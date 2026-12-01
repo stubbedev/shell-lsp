@@ -95,6 +95,23 @@ const resolveRootPagesFromDocs: Plugin = {
   },
 }
 
+const emitLeanPageChunks: Plugin = {
+  name: 'shell-lsp:emit-lean-page-chunks',
+  apply: 'build',
+  enforce: 'post',
+  generateBundle(_options, bundle) {
+    if (this.environment.config.consumer !== 'client') return
+    for (const chunk of Object.values(bundle)) {
+      if (chunk.type !== 'chunk' || !chunk.isEntry || !chunk.facadeModuleId?.endsWith('.md')) continue
+      this.emitFile({
+        type: 'asset',
+        fileName: chunk.fileName.replace(/\.js$/, '.lean.js'),
+        source: chunk.code,
+      })
+    }
+  },
+}
+
 export default defineConfig({
   title: 'shell-lsp',
   description: 'One language server for shell and every language that embeds it',
@@ -106,7 +123,7 @@ export default defineConfig({
     [home, 'index.md'],
     ...pages.map(([, route, file]) => [file, `${route}/index.md`]),
   ]),
-  vite: { plugins: [resolveRootPagesFromDocs] },
+  vite: { plugins: [resolveRootPagesFromDocs, emitLeanPageChunks] },
   cleanUrls: true,
   appearance: 'dark',
   lastUpdated: false,

@@ -10,10 +10,11 @@
   },
   "devDependencies": {
     "@iconify-json/simple-icons": "file:.vitepress/no-social-icons",
+    "esbuild": "0.28.2",
     "vitepress": "1.6.4"
   },
   "overrides": {
     "@iconify-json/simple-icons": "$@iconify-json/simple-icons",
-    "vite": "7.3.8"
+    "vite": "8.4.0"
   }
 }
