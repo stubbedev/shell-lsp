@@ -14,6 +14,6 @@
   },
   "overrides": {
     "@iconify-json/simple-icons": "$@iconify-json/simple-icons",
-    "vite": "6.4.5"
+    "vite": "7.3.8"
   }
 }
