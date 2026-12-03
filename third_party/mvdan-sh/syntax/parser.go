@@ -1784,13 +1784,17 @@ zshPrefixLoop:
 		p.pos = p.nextPos()
 		p.rune()
 		pe.Index = p.eitherIndex()
-		for p.r == '[' {
+		switch {
+		case p.lang.in(LangZsh):
+			for p.r == '[' {
+				p.pos = p.nextPos()
+				p.rune()
+				pe.Subscripts = append(pe.Subscripts, p.eitherIndex())
+			}
+		case !p.lang.in(LangKsh93|langBashLike) && p.r == '[':
 			p.checkLang(p.nextPos(), LangZsh, "multiple subscripts")
-			p.pos = p.nextPos()
-			p.rune()
-			pe.Subscripts = append(pe.Subscripts, p.eitherIndex())
 		}
-		pe.Elems = p.kshRefElems()
+		pe.Elems = p.refElems()
 	}
 	tokRune := p.r
 	p.pos = p.nextPos()
@@ -1901,18 +1905,20 @@ zshPrefixLoop:
 	return pe
 }
 
-// kshRefElems parses the further subscripts and members which may follow the
-// first subscript of a variable reference with [LangKsh93], like [j] and
-// .name in a[i][j].name, while lexing rune by rune.
-func (p *Parser) kshRefElems() []RefElem {
+// refElems parses the further subscripts and members which may follow the
+// first subscript of a variable reference, while lexing rune by rune: [j]
+// and .name in a[i][j].name with [LangKsh93], and [j] in a[i][j] with
+// [LangBash], which accepts further subscripts when parsing and rejects or
+// misreads them only when running.
+func (p *Parser) refElems() []RefElem {
 	var elems []RefElem
-	for p.lang.in(LangKsh93) {
-		switch p.r {
-		case '[':
+	for p.lang.in(LangKsh93 | langBashLike) {
+		switch {
+		case p.r == '[':
 			p.pos = p.nextPos()
 			p.rune()
 			elems = append(elems, RefElem{Index: p.eitherIndex()})
-		case '.':
+		case p.r == '.' && p.lang.in(LangKsh93):
 			p.rune()
 			pos := p.nextPos()
 			for p.newLit(p.r); paramNameRune(p.r); p.rune() {
@@ -1928,6 +1934,22 @@ func (p *Parser) kshRefElems() []RefElem {
 		}
 	}
 	return elems
+}
+
+// reference parses the subscript of the array named by name, after its '[',
+// followed by any further subscripts and members, like the [j] in a[i][j]=x or
+// [i][j]=x, and then lexes the next token.
+func (p *Parser) reference() (ArithmExpr, []RefElem) {
+	if !p.lang.in(LangKsh93 | langBashLike) {
+		return p.eitherIndex(), nil
+	}
+	old := p.quote
+	p.quote = runeByRune
+	index := p.eitherIndex()
+	elems := p.refElems()
+	p.quote = old
+	p.next()
+	return index, elems
 }
 
 // kshCountNames reports whether the current token is the "@" or "*" of
@@ -2346,17 +2368,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
 		// hasValidIdent already checks p.r is '['
 		p.rune()
 		p.pos = posAddCol(p.pos, 1)
-		if p.lang.in(LangKsh93) {
-			// Lex rune by rune to see any further subscripts or members.
-			old := p.quote
-			p.quote = runeByRune
-			as.Index = p.eitherIndex()
-			as.Elems = p.kshRefElems()
-			p.quote = old
-			p.next()
-		} else {
-			as.Index = p.eitherIndex()
-		}
+		as.Index, as.Elems = p.reference()
 		if p.spaced || p.stopToken() {
 			if needEqual {
 				p.followErr(as.Pos(), "a[b]", assgn)
@@ -2440,7 +2452,7 @@ func (p *Parser) arrayExpr() *ArrayExpr {
 		el.Comments, p.accComs = p.accComs, nil
 		if p.tok == leftBrack {
 			left := p.pos
-			el.Index = p.eitherIndex()
+			el.Index, el.Elems = p.reference()
 			switch {
 			case p.tok != assgnParen:
 				p.follow(left, `[x]`, assgn)

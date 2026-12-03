@@ -37,8 +37,8 @@ func Walk(node Node, f func(Node) bool) {
 	case *Assign:
 		walkNilable(node.Name, f)
 		walkNilable(node.Index, f)
-		walkNilable(node.Value, f)
 		walkRefElems(node.Elems, f)
+		walkNilable(node.Value, f)
 		walkNilable(node.Array, f)
 	case *Redirect:
 		walkNilable(node.N, f)
@@ -184,6 +184,7 @@ func Walk(node Node, f func(Node) bool) {
 			Walk(&node.Comments[i], f)
 		}
 		walkNilable(node.Index, f)
+		walkRefElems(node.Elems, f)
 		walkNilable(node.Value, f)
 		walkNilable(node.Array, f)
 	case *ExtGlob:
