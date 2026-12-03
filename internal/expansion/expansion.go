@@ -3,6 +3,7 @@ package expansion
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -495,10 +496,10 @@ func zshBounds(lo, hi int64, n int) (int, int) {
 	if to > int64(n) {
 		to = int64(n)
 	}
-	if from > to {
+	if from > to || from-1 > math.MaxInt || to > math.MaxInt {
 		return 0, 0
 	}
-	return int(min(from-1, int64(n))), int(min(to, int64(n)))
+	return int(from - 1), int(to)
 }
 
 func (e *Evaluator) indirect(pe *syntax.ParamExp, s *state, at int) error {
