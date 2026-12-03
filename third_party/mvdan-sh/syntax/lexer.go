@@ -254,6 +254,15 @@ func (p *Parser) nextKeepSpaces() {
 		default:
 			p.advanceLitHdoc(r)
 		}
+	case paramExpKey:
+		switch {
+		case r == ']':
+			p.tok = p.arithmToken(r)
+		case r == '`' || r == '"' || r == '$' || r == '\'':
+			p.tok = p.regToken(r)
+		default:
+			p.advanceLitOther(r)
+		}
 	case paramExpRepl:
 		if r == '/' {
 			p.rune()
@@ -1190,7 +1199,7 @@ loop:
 				rbraceEnd, rbrace = len(p.litBs), p.nextPos()
 			}
 		case '/':
-			if p.quote != paramExpExp {
+			if p.quote != paramExpExp && p.quote != paramExpKey {
 				break loop
 			}
 		case ':', '=', '%', '^', ',', '?', '!', '~', '*':
@@ -1202,6 +1211,12 @@ loop:
 				break loop
 			}
 		case '[', ']':
+			if p.quote == paramExpKey {
+				if r == ']' {
+					break loop
+				}
+				continue
+			}
 			if p.lang.in(langBashLike|langKshLike|LangZsh) && p.quote&allArithmExpr != 0 {
 				break loop
 			}

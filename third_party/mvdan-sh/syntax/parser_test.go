@@ -1984,7 +1984,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"declare 0=${o}",
-		langErr("1:9: invalid var name", LangBash|LangZsh),
+		langErr("", LangBash|LangZsh), // rejected only when running, and linted as SL2003
 	),
 	errCase(
 		"declare ab=${o})",
@@ -2249,7 +2249,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"foo=force_expansion; echo ${foo@bar}",
-		langErr("1:33: invalid @ expansion operator `bar`", LangBash),
+		langErr("", LangBash), // unknown to the shell when it runs; linted as SL2002
 	),
 	errCase(
 		"foo=force_expansion; echo ${foo@'Q'}",
