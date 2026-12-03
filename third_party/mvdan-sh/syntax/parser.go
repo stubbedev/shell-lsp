@@ -2780,8 +2780,11 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 				p.namespaceClause(s)
 			}
 		case "coproc":
-			if p.lang.in(langBashLike) { // Note that mksh lacks this one.
+			switch {
+			case p.lang.in(langBashLike): // Note that mksh lacks this one.
 				p.coprocClause(s)
+			case p.lang.in(LangZsh):
+				p.zshCoprocClause(s)
 			}
 		case "select":
 			if p.lang.in(langBashLike | langKshLike | LangZsh) {
@@ -3352,25 +3355,25 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
 	for p.tok != _EOF && (p.tok != _LitWord || p.val != stop) {
 		ci := &CaseItem{}
 		ci.Comments, p.accComs = p.accComs, nil
-		// A zsh glob flag like `(#i)` is part of the first pattern.
-		if p.tok == leftParen && (!p.lang.in(LangZsh) || p.r != '#') {
-			ci.Lparen = p.pos
-			p.next()
-		}
-		for p.tok != _EOF {
-			if w := p.getWord(); w == nil {
-				p.curErr("case patterns must consist of words")
-			} else {
-				ci.Patterns = append(ci.Patterns, w)
+		if p.lang.in(LangZsh) {
+			ci.Patterns, ci.Lparen = p.zshCasePatterns()
+		} else {
+			if p.tok == leftParen {
+				ci.Lparen = p.pos
+				p.next()
 			}
-			if p.tok == rightParen && ci.Lparen.IsValid() && p.lang.in(LangZsh) {
-				p.zshCaseGroup(ci)
-			}
-			if p.tok == rightParen {
-				break
-			}
-			if !p.got(or) {
-				p.curErr("case patterns must be separated with %#q", or)
+			for p.tok != _EOF {
+				if w := p.getWord(); w == nil {
+					p.curErr("case patterns must consist of words")
+				} else {
+					ci.Patterns = append(ci.Patterns, w)
+				}
+				if p.tok == rightParen {
+					break
+				}
+				if !p.got(or) {
+					p.curErr("case patterns must be separated with %#q", or)
+				}
 			}
 		}
 		if len(ci.Patterns) == 0 { // reached EOF right after "("
@@ -3416,35 +3419,124 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
 	return items
 }
 
-// zshCaseGroup treats the parentheses around zsh case patterns as a glob group
-// in the first pattern if more of it or `)` follows, like `(a|b)c)` or `(a))`.
-// Only literal patterns without blanks are supported, and not `(a)|b)`.
-func (p *Parser) zshCaseGroup(ci *CaseItem) {
-	if strings.ContainsRune(" \t\r\n;&|<>", p.r) || p.r == runeEOF || p.r == escNewl {
-		return // the parentheses surround the patterns
-	}
-	lits := make([]string, len(ci.Patterns))
-	end := ci.Lparen
-	for i, w := range ci.Patterns {
-		if lits[i] = w.Lit(); lits[i] == "" || w.Pos() != posAddCol(end, 1) {
-			return
+// zshCasePatterns parses the patterns of a case item with [LangZsh], up to the
+// ")" which ends them, left as the current token. A leading "(" either opens
+// the list of patterns, as in `(a|b) cmd`, or starts a parenthesized group
+// which is part of the first pattern, as in `(a|b)*) cmd`; zsh tells them
+// apart by what follows the matching ")". The position of the opening "("
+// is valid only when the parentheses surround the list of patterns.
+func (p *Parser) zshCasePatterns() (pats []*Word, listLparen Pos) {
+	switch p.tok {
+	case leftParen, dblLeftParen:
+		lparen := p.pos
+		group, bars, rparen := p.zshPatternGroup(lparen, p.tok == dblLeftParen)
+		if p.err != nil {
+			return nil, Pos{}
 		}
-		end = w.End()
+		switch p.r {
+		case ' ', '\t', '\r', '\n', escNewl, ';', '&', runeEOF:
+			if slices.Contains(group, nil) {
+				p.posErr(lparen, "case patterns must consist of words")
+			}
+			return group, lparen // the optional "(" before the patterns
+		}
+		pats = append(pats, p.zshGroupWord(lparen, group, bars, rparen))
+	default:
+		pats = append(pats, p.zshCasePattern())
 	}
-	if p.pos != end {
-		return
+	for p.tok == or {
+		p.next()
+		pats = append(pats, p.zshCasePattern())
 	}
-	group := &Lit{
-		ValuePos: ci.Lparen,
-		ValueEnd: posAddCol(end, 1),
-		Value:    "(" + strings.Join(lits, "|") + ")",
+	if p.tok != rightParen {
+		p.curErr("case patterns must be separated with %#q", or)
 	}
-	ci.Lparen = Pos{}
-	wordCont := p.wordCont
-	p.wordCont = true // like `(a)#b)`
+	return pats, Pos{}
+}
+
+// zshCasePattern parses a single zsh case pattern, which may start with a
+// parenthesized group of patterns.
+func (p *Parser) zshCasePattern() *Word {
+	switch p.tok {
+	case leftParen, dblLeftParen:
+		lparen := p.pos
+		group, bars, rparen := p.zshPatternGroup(lparen, p.tok == dblLeftParen)
+		return p.zshGroupWord(lparen, group, bars, rparen)
+	}
+	w := p.getWord()
+	if w == nil {
+		p.curErr("case patterns must consist of words")
+	}
+	return w
+}
+
+// zshPatternGroup parses the patterns of a parenthesized group, separated by
+// "|", after its "(" at lparen, and returns them with the positions of the
+// "|" and of the closing ")", which is left as the current token. If nested
+// is set, the "(" was lexed as part of "((", so the first pattern starts with
+// another group, as in `((a|b)|c)`.
+func (p *Parser) zshPatternGroup(lparen Pos, nested bool) (pats []*Word, bars []Pos, rparen Pos) {
+	// A '#' directly after '(' is part of the pattern, like in `(#i)foo`.
+	defer func(old bool) { p.wordCont = old }(p.wordCont)
+	p.wordCont = true
+	if nested {
+		inner := posAddCol(lparen, 1)
+		group, innerBars, innerRparen := p.zshPatternGroup(inner, false)
+		pats = append(pats, p.zshGroupWord(inner, group, innerBars, innerRparen))
+	} else {
+		p.next()
+		pats = append(pats, p.zshGroupAlternative())
+	}
+	for p.err == nil && p.tok == or {
+		bars = append(bars, p.pos)
+		p.next()
+		pats = append(pats, p.zshGroupAlternative())
+	}
+	rparen = p.pos
+	if p.err == nil && p.tok != rightParen {
+		p.matchingErr(lparen, leftParen, rightParen)
+	}
+	return pats, bars, rparen
+}
+
+// zshGroupAlternative parses one of the patterns separated by "|" in a
+// parenthesized group, which zsh allows to be empty, as in `(|l)server` or
+// `(un|)install`; an empty one is returned as nil.
+func (p *Parser) zshGroupAlternative() *Word {
+	if p.tok == or || p.tok == rightParen {
+		return nil
+	}
+	return p.zshCasePattern()
+}
+
+// zshGroupWord builds the word for a pattern starting with a parenthesized
+// group, consuming the closing ")" and whatever continues the word after it.
+func (p *Parser) zshGroupWord(lparen Pos, group []*Word, bars []Pos, rparen Pos) *Word {
+	if p.err != nil {
+		return nil
+	}
+	// A '#' directly after the closing ')' continues the word,
+	// like in `(a)#b)`, rather than starting a comment.
+	defer func(old bool) { p.wordCont = old }(p.wordCont)
+	p.wordCont = true
+	punct := func(pos Pos, val string) *Lit {
+		return &Lit{ValuePos: pos, ValueEnd: posAddCol(pos, len(val)), Value: val}
+	}
+	parts := []WordPart{punct(lparen, "(")}
+	for i, w := range group {
+		if i > 0 {
+			parts = append(parts, punct(bars[i-1], "|"))
+		}
+		if w != nil {
+			parts = append(parts, w.Parts...)
+		}
+	}
+	parts = append(parts, punct(rparen, ")"))
 	p.next()
-	p.wordCont = wordCont
-	ci.Patterns = []*Word{{Parts: p.wordParts([]WordPart{group})}}
+	if !p.spaced {
+		parts = p.wordParts(parts)
+	}
+	return &Word{Parts: parts}
 }
 
 func (p *Parser) testClause(s *Stmt) {
@@ -4067,6 +4159,17 @@ func (p *Parser) arithmExp(left token) *ArithmExp {
 
 // zshCoprocClause parses a zsh coproc clause, which unlike bash's takes no
 // name: the rest of the pipeline is the coprocess.
+func (p *Parser) zshCoprocClause(s *Stmt) {
+	cc := &CoprocClause{Coproc: p.pos}
+	p.enterNode()
+	defer p.leaveNode()
+	p.next()
+	if cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false); cc.Stmt == nil {
+		p.posErr(cc.Coproc, "coproc clause requires a command")
+	}
+	s.Cmd = cc
+}
+
 func (p *Parser) namespaceClause(s *Stmt) {
 	nc := &NamespaceClause{Namespace: p.pos}
 	p.next()

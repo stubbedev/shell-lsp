@@ -5550,12 +5550,12 @@ var fileTests = []fileTestCase{
 			Items: []*CaseItem{
 				{
 					Op:       Break,
-					Patterns: []*Word{word(lit("(#i)"), lit("n"), lit("(o|)"))},
+					Patterns: []*Word{word(lit("("), lit("#i"), lit(")"), lit("n"), lit("(o|)"))},
 					Stmts:    litStmts("foo"),
 				},
 				{
 					Op:       Break,
-					Patterns: []*Word{word(lit("(#i)"), lit("(y(es|)|)"))},
+					Patterns: []*Word{word(lit("("), lit("#i"), lit(")"), lit("(y(es|)|)"))},
 					Stmts:    litStmts("bar"),
 				},
 			},
@@ -5566,17 +5566,52 @@ var fileTests = []fileTestCase{
 		langFile(&CaseClause{
 			Word: litWord("i"),
 			Items: []*CaseItem{
-				{Op: Break, Patterns: []*Word{word(lit("(a|b)"), lit("c"))}, Stmts: litStmts("foo")},
-				{Op: Break, Patterns: []*Word{word(lit("(d)"), lit("#"))}, Stmts: litStmts("bar")},
-				{Op: Break, Patterns: litWords("(e)"), Stmts: litStmts("baz")},
+				{Op: Break, Patterns: []*Word{word(lit("("), lit("a"), lit("|"), lit("b"), lit(")"), lit("c"))}, Stmts: litStmts("foo")},
+				{Op: Break, Patterns: []*Word{word(lit("("), lit("d"), lit(")"), lit("#"))}, Stmts: litStmts("bar")},
+				{Op: Break, Patterns: []*Word{word(lit("("), lit("e"), lit(")"))}, Stmts: litStmts("baz")},
 			},
 		}, LangZsh),
 	),
 	fileTest(
-		// Not supported, unlike `(a)b)` or `(a))`.
+		// Unlike upstream, the fork reads `(a)` as a group in the first
+		// pattern and `b` as the second one.
 		[]string{"case i in (a)|b) foo ;; esac"},
-		langErr2("1:14: `|` can only immediately follow a statement", LangZsh),
-		flipConfirm2(LangZsh),
+		printsAs("case i in ((a) | b) foo ;; esac"),
+		langFile(&CaseClause{
+			Word: litWord("i"),
+			Items: []*CaseItem{{
+				Op:       Break,
+				Patterns: []*Word{word(lit("("), lit("a"), lit(")")), litWord("b")},
+				Stmts:    litStmts("foo"),
+			}},
+		}, LangZsh),
+	),
+	fileTest(
+		// A group may hold empty alternatives, as in zsh's own completion
+		// functions: (|l)server, (un|)esc(|ape) and (|scalar*).
+		[]string{"case i in (|l)server) a ;; (un|)esc(|ape)) b ;; (|scalar*)) c ;; esac"},
+		langFile(&CaseClause{
+			Word: litWord("i"),
+			Items: []*CaseItem{
+				{Op: Break, Patterns: []*Word{word(lit("("), lit("|"), lit("l"), lit(")"), lit("server"))}, Stmts: litStmts("a")},
+				{Op: Break, Patterns: []*Word{word(lit("("), lit("un"), lit("|"), lit(")"), lit("esc"), lit("(|ape)"))}, Stmts: litStmts("b")},
+				{Op: Break, Patterns: []*Word{word(lit("("), lit("|"), lit("scalar*"), lit(")"))}, Stmts: litStmts("c")},
+			},
+		}, LangZsh),
+	),
+	fileTest(
+		// A qualifier or a group may start a pattern, as in
+		// ((#b)([[:alpha:]]##):*) and ((scp|http(|s)|(|s)ftp):*).
+		[]string{"case $cmd in ((#b)([[:alpha:]]##):*) a ;; ((scp|http(|s)|(|s)ftp):*) b ;; ((#i)include) c ;; ((input|owner|user)_pw) d ;; esac"},
+		langFile(&CaseClause{
+			Word: word(litParamExp("cmd")),
+			Items: []*CaseItem{
+				{Op: Break, Patterns: []*Word{word(lit("("), lit("#b"), lit(")"), lit("([[:alpha:]]##)"), lit(":*"))}, Stmts: litStmts("a")},
+				{Op: Break, Patterns: []*Word{word(lit("("), lit("scp"), lit("|"), lit("http"), lit("(|s)"), lit("|"), lit("("), lit("|"), lit("s"), lit(")"), lit("ftp"), lit(")"), lit(":*"))}, Stmts: litStmts("b")},
+				{Op: Break, Patterns: []*Word{word(lit("("), lit("#i"), lit(")"), lit("include"))}, Stmts: litStmts("c")},
+				{Op: Break, Patterns: []*Word{word(lit("("), lit("input"), lit("|"), lit("owner"), lit("|"), lit("user"), lit(")"), lit("_pw"))}, Stmts: litStmts("d")},
+			},
+		}, LangZsh),
 	),
 	fileTest(
 		[]string{"foo | while read a; do b; done"},
@@ -6573,7 +6608,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"coproc foo bar"},
 		langFile(litStmt("coproc", "foo", "bar")),
-		langFile(&CoprocClause{Stmt: litStmt("foo", "bar")}, langBashLike),
+		langFile(&CoprocClause{Stmt: litStmt("foo", "bar")}, langBashLike|LangZsh),
 	),
 	fileTest(
 		[]string{"coproc name { foo; }"},

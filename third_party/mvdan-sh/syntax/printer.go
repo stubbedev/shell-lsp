@@ -1497,9 +1497,16 @@ func (p *Printer) wordJoin(ws []*Word) {
 	}
 }
 
-func (p *Printer) casePatternJoin(pats []*Word) {
+func (p *Printer) casePatternJoin(pats []*Word, lparen bool) (opened bool) {
 	anyNewline := false
 	for i, w := range pats {
+		// With zsh, a first pattern which starts with a group, like (a|b)
+		// in `(a|b) | c)`, would otherwise read as the opening parenthesis
+		// of the pattern list itself.
+		if i == 0 && !lparen && len(pats) > 1 && startsWithGroup(w) {
+			p.w.WriteString("(")
+			opened = true
+		}
 		if i > 0 {
 			p.spacedToken("|", Pos{})
 		}
@@ -1517,6 +1524,14 @@ func (p *Printer) casePatternJoin(pats []*Word) {
 	if anyNewline {
 		p.decLevel()
 	}
+	return opened
+}
+
+// startsWithGroup reports whether w starts with a parenthesized group,
+// as in zsh's `(a|b)c`.
+func startsWithGroup(w *Word) bool {
+	lit, ok := w.Parts[0].(*Lit)
+	return ok && strings.HasPrefix(lit.Value, "(")
 }
 
 func (p *Printer) arrayExpr(ae *ArrayExpr) {
@@ -1863,10 +1878,10 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			if lparen {
 				p.w.WriteByte('(')
 			}
-			p.casePatternJoin(ci.Patterns)
+			opened := p.casePatternJoin(ci.Patterns, lparen)
 			p.w.WriteByte(')')
 			// zsh reads "(esac)foo" as a single pattern.
-			if !p.minify || lparen {
+			if !p.minify || lparen || opened {
 				p.wantSpace = spaceRequired
 			} else {
 				p.wantSpace = spaceNotRequired
