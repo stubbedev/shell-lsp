@@ -81,7 +81,7 @@ index e451eb0..4243f9f 100644
  
  func TestBraces(t *testing.T) {
 diff --git a/expand/expand.go b/expand/expand.go
-index a173291..af380fa 100644
+index a173291..7cf607b 100644
 --- a/expand/expand.go
 +++ b/expand/expand.go
 @@ -455,6 +455,15 @@ func (e *expander) ansiCQuoted(s string) string {
@@ -100,24 +100,22 @@ index a173291..af380fa 100644
  // formatInto implements [Format], also reporting whether a `\c` escape
  // stopped all output. With ansiC, it decodes an ANSI-C quoted string instead,
  // where `\cX` is a control character.
-@@ -546,10 +555,14 @@ func formatInto(sb *strings.Builder, format string, args []string, ansiC bool) (
+@@ -546,10 +555,11 @@ func formatInto(sb *strings.Builder, format string, args []string, ansiC bool) (
  					// can't error
  					n, _ := strconv.ParseUint(digits, 16, 32)
  					if c == 'x' {
 -						// always as a single byte
+-						sb.WriteByte(byte(n))
 +						// always as a single byte; at most two digits reach here,
 +						// so the value always fits, but clamp it all the same
-+						if n > 0xff {
-+							n = 0xff
-+						}
- 						sb.WriteByte(byte(n))
++						sb.WriteByte(byte(min(n, 0xff)))
  					} else {
 -						sb.WriteRune(rune(n))
 +						sb.WriteRune(runeOf(int64(n)))
  					}
  					break
  				}
-@@ -1415,6 +1428,20 @@ func (e *expander) expandUser(field string, moreFields, assign bool) (prefix, re
+@@ -1415,6 +1425,20 @@ func (e *expander) expandUser(field string, moreFields, assign bool) (prefix, re
  	return u.HomeDir, rest
  }
  

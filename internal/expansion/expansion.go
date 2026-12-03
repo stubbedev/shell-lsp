@@ -498,7 +498,7 @@ func zshBounds(lo, hi int64, n int) (int, int) {
 	if from > to {
 		return 0, 0
 	}
-	return int(from - 1), int(to)
+	return int(min(from-1, int64(n))), int(min(to, int64(n)))
 }
 
 func (e *Evaluator) indirect(pe *syntax.ParamExp, s *state, at int) error {
