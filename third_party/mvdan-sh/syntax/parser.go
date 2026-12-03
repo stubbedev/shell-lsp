@@ -964,21 +964,15 @@ func (p *Parser) doHeredocs() {
 		if p.hdocStops[len(p.hdocStops)-1] == nil {
 			r.ClosePos = p.hdocClosePos
 		} else {
-			p.unclosedHdoc(r)
+			// Unlike upstream, report an unclosed heredoc for every
+			// language, so that shell-lsp can name the near miss;
+			// the body stays in r.Hdoc.
+			stop, _ := unquotedWordBytes(r.Word)
+			p.posErr(r.Pos(), "unclosed here-document %#q", stop)
 		}
 		p.hdocStops = p.hdocStops[:len(p.hdocStops)-1]
 	}
 	p.quote = old
-}
-
-// unclosedHdoc handles a heredoc which ended without its closing word.
-func (p *Parser) unclosedHdoc(r *Redirect) {
-	// Like mksh, reject an unclosed heredoc;
-	// other shells end it at EOF or a closing backquote.
-	if p.lang.in(LangMirBSDKorn) {
-		stop, _ := unquotedWordBytes(r.Word)
-		p.posErr(r.Pos(), "unclosed here-document %#q", stop)
-	}
 }
 
 func (p *Parser) got(tok token) bool {
@@ -1602,12 +1596,9 @@ func (p *Parser) wordPart() WordPart {
 			p.tok = _EOF
 			p.quoteErr(cs.Pos(), bckQuote)
 		}
-		// Like other shells, end heredocs whose bodies did not start
-		// before the closing backquote, unlike with "$(".
-		for _, r := range p.heredocs[p.buriedHdocs:] {
-			p.unclosedHdoc(r)
-		}
-		p.heredocs = p.heredocs[:p.buriedHdocs]
+		// Unlike upstream, do not end the heredocs pending at the closing
+		// backquote here: the fork reads their bodies from within the
+		// backquote, as other shells do.
 		p.postNested(old)
 		p.openBquotes--
 		if old.quote == dblQuotes {
@@ -2918,6 +2909,9 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 func (p *Parser) subshell(s *Stmt) {
 	sub := &Subshell{Lparen: p.pos}
 	old := p.preNested(subCmd)
+	// Unlike a command substitution, a subshell does not postpone the
+	// pending here-documents: their bodies start after its first newline.
+	p.buriedHdocs = old.buriedHdocs
 	p.next()
 	sub.Stmts, sub.Last = p.followStmts("(", sub.Lparen)
 	p.postNested(old)

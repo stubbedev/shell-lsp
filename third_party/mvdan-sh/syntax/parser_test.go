@@ -93,12 +93,12 @@ func TestParseConfirm(t *testing.T) {
 				case *File:
 					for j, in := range c.inputs {
 						wantErr := lang.in(c.flipConfirmSet)
-						t.Run(fmt.Sprintf("OK/%03d-%d", i, j), confirmParse(in, external.cmd, wantErr))
+						t.Run(fmt.Sprintf("OK/%03d-%d", i, j), c.shellBug.confirm(lang, in, external.cmd, wantErr))
 					}
 				case string:
 					for j, in := range c.inputs {
 						wantErr := !lang.in(c.flipConfirmSet)
-						t.Run(fmt.Sprintf("Err/%03d-%d", i, j), confirmParse(in, external.cmd, wantErr))
+						t.Run(fmt.Sprintf("Err/%03d-%d", i, j), c.shellBug.confirm(lang, in, external.cmd, wantErr))
 					}
 				}
 			}
@@ -111,7 +111,7 @@ func TestParseConfirm(t *testing.T) {
 					continue
 				}
 				wantErr := !lang.in(c.flipConfirmSet)
-				t.Run(fmt.Sprintf("ErrOld/%03d", i), confirmParse(c.in, external.cmd, wantErr))
+				t.Run(fmt.Sprintf("ErrOld/%03d", i), c.shellBug.confirm(lang, c.in, external.cmd, wantErr))
 			}
 		})
 	}
@@ -435,6 +435,23 @@ func confirmParse(in, cmd string, wantErr bool) func(*testing.T) {
 
 var cmpOpt = cmp.FilterValues(func(p1, p2 Pos) bool { return true }, cmp.Ignore())
 
+// shellBug names the real shells which crash, hang or contradict themselves
+// on a test's input, so that the input cannot be confirmed with them, and why.
+type shellBug struct {
+	langs  LangVariant
+	reason string
+}
+
+func (b shellBug) confirm(lang LangVariant, in, cmd string, wantErr bool) func(*testing.T) {
+	if b.langs&lang != 0 {
+		return func(t *testing.T) {
+			t.Logf("input: %s", in)
+			t.Skipf("%s cannot be confirmed with: %s", cmd, b.reason)
+		}
+	}
+	return confirmParse(in, cmd, wantErr)
+}
+
 func singleParse(p *Parser, in string, want *File) func(t *testing.T) {
 	return func(t *testing.T) {
 		t.Helper()
@@ -470,6 +487,9 @@ type errorCase struct {
 
 	// The real shells where testing the input succeeds rather than failing as expected.
 	flipConfirmSet LangVariant
+
+	// A real shell which cannot be confirmed with on this input, and why.
+	shellBug shellBug
 }
 
 func errCase(in string, opts ...func(*errorCase)) errorCase {
@@ -509,6 +529,15 @@ func flipConfirm(langSet LangVariant) func(*errorCase) {
 }
 
 var flipConfirmAll = flipConfirm(langResolvedVariants)
+
+func shellBugConfirm(langSet LangVariant, reason string) func(*errorCase) {
+	return func(c *errorCase) { c.shellBug = shellBug{langSet, reason} }
+}
+
+// The real shells which allow unclosed heredocs.
+// Unlike upstream, the fork rejects them for every language, so that
+// shell-lsp can name the near miss; the body stays in Redirect.Hdoc.
+var flipConfirmUnclosedHeredoc = flipConfirm(LangBash | LangPOSIX | LangBats | LangZsh | LangKsh93)
 
 func init() {
 	seenInputs := make(map[string]bool)
@@ -973,56 +1002,70 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"<<EOF",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:1: unclosed here-document `EOF`"),
+		flipConfirmUnclosedHeredoc,
 	),
 	errCase(
 		"<<EOF\n\\",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:1: unclosed here-document `EOF`"),
+		flipConfirmUnclosedHeredoc,
 	),
 	errCase(
 		"<<EOF\n\\\n",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:1: unclosed here-document `EOF`"),
+		flipConfirmUnclosedHeredoc,
 	),
 	errCase(
 		"<<EOF\n\\\nEOF",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
-		flipConfirm(LangMirBSDKorn), // why does mksh allow this?
+		langErr("1:1: unclosed here-document `EOF`"),
+		flipConfirmAll, // why does mksh allow this?
 	),
 	errCase(
 		"<<EOF\nfoo\\\nEOF",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:1: unclosed here-document `EOF`"),
+		flipConfirmUnclosedHeredoc,
 	),
 	errCase(
 		"<<'EOF'\n\\\n",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:1: unclosed here-document `EOF`"),
+		flipConfirmUnclosedHeredoc,
 	),
 	errCase(
 		"<<EOF <`\n#\n`\n``",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:1: unclosed here-document `EOF`"),
+		flipConfirmUnclosedHeredoc,
 	),
 	errCase(
 		"<<'EOF'",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:1: unclosed here-document `EOF`"),
+		flipConfirmUnclosedHeredoc,
 	),
 	errCase(
 		"<<\\EOF",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:1: unclosed here-document `EOF`"),
+		flipConfirmUnclosedHeredoc,
 	),
 	errCase(
 		"<<\\\\EOF",
-		langErr("1:1: unclosed here-document `\\EOF`", LangMirBSDKorn),
+		langErr("1:1: unclosed here-document `\\EOF`"),
+		flipConfirmUnclosedHeredoc,
 	),
 	errCase(
 		"<<-EOF",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:1: unclosed here-document `EOF`"),
+		flipConfirmUnclosedHeredoc,
 	),
 	errCase(
 		"<<-EOF\n\t",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:1: unclosed here-document `EOF`"),
+		flipConfirmUnclosedHeredoc,
+		shellBugConfirm(LangKsh93, "ksh93u+m 1.0.10 hangs at an unclosed <<- here-document ending in a tab"),
 	),
 	errCase(
 		"<<-'EOF'\n\t",
-		langErr("1:1: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:1: unclosed here-document `EOF`"),
+		flipConfirmUnclosedHeredoc,
+		shellBugConfirm(LangKsh93, "ksh93u+m 1.0.10 hangs at an unclosed <<- here-document ending in a tab"),
 	),
 	errCase(
 		"<<\nEOF\nbar\nEOF",
@@ -1030,13 +1073,19 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"$(<<EOF\nNOTEOF)",
-		langErr("1:1: reached EOF without matching `$(` with `)`", LangBash),
-		langErr("1:3: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:3: unclosed here-document `EOF`"),
 		// Note that this fails on external shells as they treat ")" as part of the heredoc.
 	),
 	errCase(
 		"`<<EOF\nNOTEOF`",
-		langErr("1:2: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr("1:2: unclosed here-document `EOF`"),
+		flipConfirmAll,
+		// Note that this works on external shells as they treat "`" as outside the heredoc.
+	),
+	errCase(
+		"cat <<EOF && (\nfoo\n)\nbar\nEOF",
+		langErr("1:14: `(` must be followed by a statement list"),
+		langErr("1:14: reached EOF without matching `(` with `)`", LangZsh|LangMirBSDKorn),
 	),
 	errCase(
 		"if",
@@ -2518,37 +2567,48 @@ func TestParseInteractiveSeq(t *testing.T) {
 	// Each yield shows the number of statements, followed by ">" if
 	// the parser is waiting for more lines to complete a statement.
 	tests := []struct {
-		in   string
-		want []string
+		in      string
+		want    []string
+		wantErr string // reported with every yield after the first
 	}{
-		{"", nil},
-		{"\n", []string{"0"}},
-		{"echo foo\n", []string{"1"}},
-		{"foo; bar\nbaz\n", []string{"2", "1"}},
-		{"if true\nthen :\nfi\n", []string{"0>", "0>", "1"}},
-		{"cat <<EOF\nbody\nEOF\n", []string{"0>", "0>", "1"}},
-		{"cat <<EOF;\nbody\nEOF\n", []string{"0>", "0>", "1"}},
+		{"", nil, ""},
+		{"\n", []string{"0"}, ""},
+		{"echo foo\n", []string{"1"}, ""},
+		{"foo; bar\nbaz\n", []string{"2", "1"}, ""},
+		{"if true\nthen :\nfi\n", []string{"0>", "0>", "1"}, ""},
+		{"cat <<EOF\nbody\nEOF\n", []string{"0>", "0>", "1"}, ""},
+		{"cat <<EOF;\nbody\nEOF\n", []string{"0>", "0>", "1"}, ""},
 		// Like Bash, run a last line without a newline.
-		{"echo foo", []string{"1"}},
-		{"foo\nbar", []string{"1", "1"}},
-		// Like Bash, EOF ends a heredoc.
-		{"cat <<EOF\n", []string{"0>", "1"}},
-		{"cat <<EOF;\n", []string{"0>", "1"}},
-		{"cat <<EOF;\nbody\n", []string{"0>", "0>", "1"}},
-		{"cat <<EOF;\nbody", []string{"0>", "1"}},
+		{"echo foo", []string{"1"}, ""},
+		{"foo\nbar", []string{"1", "1"}, ""},
+		// Like Bash, EOF ends a heredoc, and like every other unclosed
+		// heredoc, the parser reports it ending there.
+		{"cat <<EOF\n", []string{"0>", "1"}, "1:5: unclosed here-document `EOF`"},
+		{"cat <<EOF;\n", []string{"0>", "1", "2"}, "1:5: unclosed here-document `EOF`"},
+		{"cat <<EOF;\nbody\n", []string{"0>", "0>", "1", "2"}, "1:5: unclosed here-document `EOF`"},
+		{"cat <<EOF;\nbody", []string{"0>", "1", "2"}, "1:5: unclosed here-document `EOF`"},
 	}
 	for _, tc := range tests {
 		t.Run(fmt.Sprintf("%q", tc.in), func(t *testing.T) {
 			p := NewParser()
 			var got []string
+			sawErr := false
 			for stmts, err := range p.InteractiveSeq(iotest.OneByteReader(strings.NewReader(tc.in))) {
-				qt.Assert(t, qt.IsNil(err))
+				if err == nil {
+					if tc.wantErr != "" && sawErr {
+						t.Fatalf("error followed by a successful yield: %v", err)
+					}
+				} else {
+					sawErr = true
+					qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(tc.wantErr)))
+				}
 				s := fmt.Sprint(len(stmts))
 				if p.Incomplete() {
 					s += ">"
 				}
 				got = append(got, s)
 			}
+			qt.Check(t, qt.Equals(sawErr, tc.wantErr != ""))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
 		})
 	}
@@ -2984,7 +3044,7 @@ func TestLitEndEscapedNewline(t *testing.T) {
 		{LangBash, "foo \\\n\tbar", "foo", "1:4", 3},
 		{LangBash, "fo\\\no bar", "foo", "2:2", 5},
 		{LangZsh, "a\\\n[(i)b]=x", "i", "2:4", 6},
-		{LangBash, "cat <<'EOF'\nfoo\\\n", "foo\\\n", "3:1", 17},
+		{LangBash, "cat <<'EOF'\nfoo\\\nEOF", "foo\\\n", "3:4", 20},
 		{LangBash, "cat <<EOF\n\\\n$foo\nEOF", "", "3:1", 12},
 		{LangBash, "foo\\\n\tbar", "foo", "1:4", 3},
 		{LangBash, "foo\\\r\n\tbar", "foo", "1:4", 3},
@@ -3030,21 +3090,26 @@ func TestStmtEndHeredoc(t *testing.T) {
 	// A statement ends after the bodies of its heredocs,
 	// even when a separator like `;` follows the redirect.
 	tests := []struct {
-		in   string
-		want string // as printed by [Pos.String]
+		in      string
+		want    string // as printed by [Pos.String]
+		wantErr string // an unclosed here-document, which the fork reports
 	}{
-		{"cat <<EOF\nbody\nEOF\n", "3:4"},
-		{"cat <<EOF;\nbody\nEOF\n", "3:4"},
-		{"cat <<EOF &\nbody\nEOF\n", "3:4"},
-		{"cat <<EOF; echo\nbody\nEOF\n", "3:4"},
-		{"cat <<EOF;\nbody", "2:5"},
-		{"cat <<EOF >out\nbody\nEOF\n", "3:4"},
-		{"cat <<EOF >out;\nbody\nEOF\n", "3:4"},
+		{"cat <<EOF\nbody\nEOF\n", "3:4", ""},
+		{"cat <<EOF;\nbody\nEOF\n", "3:4", ""},
+		{"cat <<EOF &\nbody\nEOF\n", "3:4", ""},
+		{"cat <<EOF; echo\nbody\nEOF\n", "3:4", ""},
+		{"cat <<EOF;\nbody", "2:5", "1:5: unclosed here-document `EOF`"},
+		{"cat <<EOF >out\nbody\nEOF\n", "3:4", ""},
+		{"cat <<EOF >out;\nbody\nEOF\n", "3:4", ""},
 	}
 	for _, tc := range tests {
 		t.Run(fmt.Sprintf("%q", tc.in), func(t *testing.T) {
 			f, err := NewParser().Parse(strings.NewReader(tc.in), "")
-			qt.Assert(t, qt.IsNil(err))
+			if tc.wantErr == "" {
+				qt.Assert(t, qt.IsNil(err))
+			} else {
+				qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(tc.wantErr)))
+			}
 			qt.Assert(t, qt.Equals(f.Stmts[0].End().String(), tc.want))
 		})
 	}

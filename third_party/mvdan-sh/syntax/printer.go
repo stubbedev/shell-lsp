@@ -387,10 +387,11 @@ func (p *Printer) wantsNewline(pos Pos, escapingNewline bool) bool {
 		// We must have a newline here.
 		return true
 	}
-	if p.singleLine && len(p.pendingComments) == 0 {
+	if p.singleLine && len(p.pendingComments) == 0 && len(p.pendingHdocs) == 0 {
 		// The newline is optional, and singleLine skips it.
 		// Don't skip if there are any pending comments,
-		// as that might move them further down to the wrong place.
+		// as that might move them further down to the wrong place,
+		// or pending heredocs, whose bodies must start on a new line.
 		return false
 	}
 	if escapingNewline && p.minify {
@@ -1623,13 +1624,19 @@ func (p *Printer) redirect(r *Redirect) {
 	p.w.WriteString(r.Op.String())
 	// A process substitution always needs a space,
 	// as `< <(a)` would otherwise become the heredoc `<<(a)`.
-	if _, ok := r.Word.Parts[0].(*ProcSubst); ok ||
-		(p.spaceRedirects && r.Op != DplIn && r.Op != DplOut) {
+	// The word is nil only for ksh93's `$(n<#)`.
+	procSubst := false
+	if r.Word != nil && len(r.Word.Parts) > 0 {
+		_, procSubst = r.Word.Parts[0].(*ProcSubst)
+	}
+	if procSubst || (p.spaceRedirects && r.Op != DplIn && r.Op != DplOut) {
 		p.space()
 	} else {
 		p.wantSpace = spaceRequired
 	}
-	p.word(r.Word)
+	if r.Word != nil {
+		p.word(r.Word)
+	}
 }
 
 func (p *Printer) printRedirsUntil(redirs []*Redirect, startRedirs int, pos Pos) int {
