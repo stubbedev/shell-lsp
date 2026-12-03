@@ -4425,7 +4425,6 @@ func (p *Parser) recordKshTypes(ds *DeclClause) {
 	}
 }
 
-
 // declArgs parses the arguments of a declaration clause. The names it
 // declares after an option like -A are recorded as associative arrays
 // before their values are parsed, as in `declare -A m=([k/]=v)`.

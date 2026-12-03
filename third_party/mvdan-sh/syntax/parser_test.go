@@ -21,6 +21,7 @@ import (
 
 	"github.com/go-quicktest/qt"
 	"github.com/google/go-cmp/cmp"
+
 	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/internal/testenv"
 )
 

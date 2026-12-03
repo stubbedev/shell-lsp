@@ -1104,6 +1104,7 @@ func (c *CaseItem) Pos() Pos {
 	}
 	return c.Patterns[0].Pos()
 }
+
 func (c *CaseItem) End() Pos {
 	if c.OpPos.IsValid() {
 		return posAddCol(c.OpPos, len(c.Op.String()))
@@ -1222,6 +1223,7 @@ func (d *DeclClause) Pos() Pos {
 	}
 	return d.Variant.Pos()
 }
+
 func (d *DeclClause) End() Pos {
 	if len(d.Args) > 0 {
 		return d.Args[len(d.Args)-1].End()

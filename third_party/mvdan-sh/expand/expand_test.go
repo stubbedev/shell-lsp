@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-quicktest/qt"
+
 	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
 )
 
