@@ -57,6 +57,7 @@ func TestWalkFileTests(t *testing.T) {
 		"*syntax.BinaryTest",
 		"*syntax.UnaryTest",
 		"*syntax.ParenTest",
+		"*syntax.ModuleTest",
 		"*syntax.DeclClause",
 		"*syntax.ArrayExpr",
 		"*syntax.ArrayElem",
