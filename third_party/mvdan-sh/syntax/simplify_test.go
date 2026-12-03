@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/go-quicktest/qt"
 )
 
 type simplifyTest struct {
@@ -23,9 +25,13 @@ var simplifyTests = [...]simplifyTest{
 	{"$((a + (((b - c)))))", "$((a + (b - c)))"},
 	{"$(((b - c)))", "$((b - c))"},
 	{"(((b - c)))", "((b - c))"},
-	{"${foo[(1)]}", "${foo[1]}"},
 	{"${foo:(1):(2)}", "${foo:1:2}"},
-	{"a[(1)]=2", "a[1]=2"},
+	// Parentheses in an index are part of an associative array's key.
+	noSimple("${foo[(1)]}"),
+	noSimple("a[(1)]=2"),
+	noSimple("a[((1))]=2"),
+	noSimple("${a[($x)]}"),
+	noSimple("a=([(1)]=2)"),
 	{"$(($a + ${b}))", "$((a + b))"},
 	noSimple("$((${!a} + ${#b}))"),
 	noSimple("a[$b]=2"),
@@ -74,29 +80,33 @@ var simplifyTests = [...]simplifyTest{
 	noSimple(`foo""bar`),
 }
 
+var simplifyTestsZsh = [...]simplifyTest{
+	{"${a[1][$(((x)))]}", "${a[1][$((x))]}"},
+	noSimple("${a[1][x,$b]}"),
+	noSimple("echo $((f($i + 1, ($j))))"),
+	noSimple("${h[f($i + 1)]}"),
+	{"echo $((f(x) + $y))", "echo $((f(x) + y))"},
+}
+
 func TestSimplify(t *testing.T) {
 	t.Parallel()
-	parser := NewParser()
 	printer := NewPrinter()
-	for _, tc := range simplifyTests {
-		t.Run("", func(t *testing.T) {
-			prog, err := parser.Parse(strings.NewReader(tc.in), "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			simplified := Simplify(prog)
-			var buf bytes.Buffer
-			printer.Print(&buf, prog)
-			want := tc.want + "\n"
-			if got := buf.String(); got != want {
-				t.Fatalf("Simplify mismatch of %q\nwant: %q\ngot:  %q",
-					tc.in, want, got)
-			}
-			if simplified && tc.in == tc.want {
-				t.Fatalf("returned true but did not simplify")
-			} else if !simplified && tc.in != tc.want {
-				t.Fatalf("returned false but did simplify")
-			}
-		})
+	for lang, tests := range map[LangVariant][]simplifyTest{
+		LangBash: simplifyTests[:],
+		LangZsh:  simplifyTestsZsh[:],
+	} {
+		parser := NewParser(Variant(lang))
+		for _, tc := range tests {
+			t.Run("", func(t *testing.T) {
+				comment := qt.Commentf("input: %q", tc.in)
+				prog, err := parser.Parse(strings.NewReader(tc.in), "")
+				qt.Assert(t, qt.IsNil(err), comment)
+				simplified := Simplify(prog)
+				var buf bytes.Buffer
+				printer.Print(&buf, prog)
+				qt.Assert(t, qt.Equals(buf.String(), tc.want+"\n"), comment)
+				qt.Assert(t, qt.Equals(simplified, tc.in != tc.want), qt.Commentf("Simplify return value for %q", tc.in))
+			})
+		}
 	}
 }

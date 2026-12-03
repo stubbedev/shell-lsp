@@ -5,8 +5,10 @@ package expand
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
+	"github.com/go-quicktest/qt"
 	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
 )
 
@@ -52,6 +54,46 @@ var braceTests = []struct {
 	{
 		litWord("a{b,c}"),
 		litWords("ab", "ac"),
+	},
+	{
+		litWord("{foo},1}"),
+		litWords("foo}", "1"),
+	},
+	{
+		litWord("{a},b}"),
+		litWords("a}", "b"),
+	},
+	{
+		litWord("{{a}},b}"),
+		litWords("{a}}", "b"),
+	},
+	{
+		litWord("{a..},b}"),
+		litWords("a..}", "b"),
+	},
+	{
+		litWord("x{a},b}"),
+		litWords("xa}", "xb"),
+	},
+	{
+		litWord("{x{a},b}"),
+		litWords("x{a}", "b"),
+	},
+	{
+		litWord("{a..c},d}"),
+		litWords("a,d}", "b,d}", "c,d}"),
+	},
+	{
+		litWord("{},a}"),
+		litWords("{},a}"),
+	},
+	{
+		litWord("x{},a}"),
+		litWords("x}", "xa"),
+	},
+	{
+		litWord("{a,b}{},c}"),
+		litWords("a{},c}", "b{},c}"),
 	},
 	{
 		litWord("a{à,世界}"),
@@ -198,6 +240,18 @@ var braceTests = []struct {
 		litWords("a{1..2..3..4}"),
 	},
 	{
+		litWord("{1..2{a,b}}"),
+		litWords("{1..2{a,b}}"),
+	},
+	{
+		litWord("{x..2{a,b}}"),
+		litWords("{x..2a}", "{x..2b}"),
+	},
+	{
+		litWord("{a.{x,y}..b}"),
+		litWords("{a.{x,y}..b}"),
+	},
+	{
 		litWord("{9223372036854775806..9223372036854775807}"),
 		litWords("9223372036854775806", "9223372036854775807"),
 	},
@@ -206,20 +260,20 @@ var braceTests = []struct {
 		litWords("-9223372036854775807", "-9223372036854775808"),
 	},
 	{
-		litWord("{1..3..-9223372036854775808}"),
+		litWord("{9223372036854775800..9223372036854775807..5}"),
+		litWords("9223372036854775800", "9223372036854775805"),
+	},
+	{
+		litWord("{1..10..9223372036854775807}"),
 		litWords("1"),
 	},
 	{
-		litWord("{-9223372036854775808..9223372036854775807..9223372036854775807}"),
-		litWords("-9223372036854775808", "-1", "9223372036854775806"),
+		litWord("{1..5..-9223372036854775808}"),
+		litWords("1"),
 	},
 	{
-		litWord("{a..c..256}"),
+		litWord("{a..z..9223372036854775807}"),
 		litWords("a"),
-	},
-	{
-		litWord("{z..x}"),
-		litWords("z", "y", "x"),
 	},
 }
 
@@ -236,37 +290,14 @@ func TestBraces(t *testing.T) {
 			wantBraceExpParts(t, &inBraces, inStr != wantStr)
 
 			got := Braces(&inBraces)
-			gotStr := printWords(got...)
-			if gotStr != wantStr {
-				t.Fatalf("mismatch in %q\nwant:\n%s\ngot: %s",
-					inStr, wantStr, gotStr)
-			}
-		})
-	}
-}
+			qt.Assert(t, qt.Equals(printWords(got...), wantStr), qt.Commentf("input: %q", inStr))
 
-func TestBracesSeq(t *testing.T) {
-	t.Parallel()
-	for _, tc := range braceTests {
-		t.Run("", func(t *testing.T) {
-			inStr := printWords(tc.in)
-			wantStr := printWords(tc.want...)
-
-			inBraces := *tc.in
-			syntax.SplitBraces(&inBraces)
-
-			var got []*syntax.Word
+			got = nil
 			for w, err := range BracesSeq(nil, &inBraces) {
-				if err != nil {
-					t.Fatalf("unexpected error on %q: %v", inStr, err)
-				}
+				qt.Assert(t, qt.IsNil(err), qt.Commentf("input: %q", inStr))
 				got = append(got, w)
 			}
-			gotStr := printWords(got...)
-			if gotStr != wantStr {
-				t.Fatalf("mismatch in %q\nwant:\n%s\ngot: %s",
-					inStr, wantStr, gotStr)
-			}
+			qt.Assert(t, qt.Equals(printWords(got...), wantStr), qt.Commentf("input: %q", inStr))
 		})
 	}
 }
@@ -274,15 +305,18 @@ func TestBracesSeq(t *testing.T) {
 func TestBracesSeqError(t *testing.T) {
 	t.Parallel()
 	tests := []string{
-		"{1..100000}",
+		"{1..2000000}",
 		"a{0..9223372036854775807}b",
 		"{-9223372036854775808..9223372036854775807}",
 		"{1..1000000000..1}",
-		"{1..100}{1..100}{1..100}",
+		"{1..200}{1..100}{1..100}",
 		"{a,b,c,d}{1..100}{1..100}{1..50}",
+		strings.Repeat("{", 10_001) + "a" + strings.Repeat(",b}", 10_001),
+		strings.Repeat("{a,b}", 10_001),
 	}
 	for _, in := range tests {
-		t.Run(in, func(t *testing.T) {
+		t.Run(in[:min(len(in), 50)], func(t *testing.T) {
+			t.Parallel()
 			word := &syntax.Word{Parts: []syntax.WordPart{lit(in)}}
 			syntax.SplitBraces(word)
 			var gotErr error
@@ -292,11 +326,23 @@ func TestBracesSeqError(t *testing.T) {
 					break
 				}
 			}
-			if gotErr == nil {
-				t.Fatalf("expected error for %q", in)
-			}
+			qt.Assert(t, qt.IsNotNil(gotErr))
 		})
 	}
+}
+
+func TestBracesSeqDeep(t *testing.T) {
+	t.Parallel()
+	const depth = 10_000
+	word := litWord(strings.Repeat("{", depth-1) + "{a,b}" + strings.Repeat(",c}", depth-1))
+	syntax.SplitBraces(word)
+	var got []string
+	for w, err := range BracesSeq(nil, word) {
+		qt.Assert(t, qt.IsNil(err))
+		got = append(got, w.Lit())
+	}
+	qt.Assert(t, qt.HasLen(got, depth+1))
+	qt.Assert(t, qt.DeepEquals(got[:3], []string{"a", "b", "c"}))
 }
 
 func wantBraceExpParts(t *testing.T, word *syntax.Word, want bool) {
