@@ -1519,6 +1519,7 @@ func (p *Printer) elemJoin(elems []*ArrayElem, last []Comment) {
 		// Multi-line array expressions don't need to escape newlines.
 		p.heldSeparate(el.Pos(), nil)
 		if p.wroteIndex(el.Index) {
+			p.refElems(el.Elems)
 			p.w.WriteByte('=')
 		}
 		switch {

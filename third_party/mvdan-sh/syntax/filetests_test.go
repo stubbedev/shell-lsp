@@ -4108,7 +4108,12 @@ var fileTests = []fileTestCase{
 			Index:      litWord("1"),
 			Subscripts: []ArithmExpr{litWord("2")},
 		}, LangZsh),
-		langErr2("1:9: multiple subscripts are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langFile(&ParamExp{
+			Param: lit("var"),
+			Index: litWord("1"),
+			Elems: []RefElem{{Index: litWord("2")}},
+		}, langBashLike|LangKsh93),
+		langErr2("1:9: multiple subscripts are a zsh feature; tried parsing as LANG", LangMirBSDKorn),
 		langErr2("1:6: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
 	),
 	fileTest(
@@ -6948,6 +6953,52 @@ var fileTests = []fileTestCase{
 				{Value: word(dblQuoted(lit("foo")), lit("[0-9]"))},
 			}},
 		}}}, LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"a[1][2]=x"},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:  lit("a"),
+			Index: litWord("1"),
+			Elems: []RefElem{{Index: litWord("2")}},
+			Value: litWord("x"),
+		}}}, langBashLike|LangKsh93),
+	),
+	fileTest(
+		[]string{"typeset a[i][j]+=x"},
+		langFile(&DeclClause{Variant: lit("typeset"), Args: []*Assign{{
+			Append: true,
+			Name:   lit("a"),
+			Index:  litWord("i"),
+			Elems:  []RefElem{{Index: litWord("j")}},
+			Value:  litWord("x"),
+		}}}, langBashLike),
+	),
+	fileTest(
+		[]string{`echo "${a[1][$j]}" ${#a[1][2]}`},
+		langFile(call(
+			litWord("echo"),
+			word(dblQuoted(&ParamExp{
+				Param: lit("a"),
+				Index: litWord("1"),
+				Elems: []RefElem{{Index: word(&ParamExp{Short: true, Param: lit("j")})}},
+			})),
+			word(&ParamExp{
+				Length: true,
+				Param:  lit("a"),
+				Index:  litWord("1"),
+				Elems:  []RefElem{{Index: litWord("2")}},
+			}),
+		), langBashLike|LangKsh93),
+	),
+	fileTest(
+		[]string{"a=([1][2]=x [3]=y)"},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name: lit("a"),
+			Array: &ArrayExpr{Elems: []*ArrayElem{
+				{Index: litWord("1"), Elems: []RefElem{{Index: litWord("2")}}, Value: litWord("x")},
+				{Index: litWord("3"), Value: litWord("y")},
+			}},
+		}}}, langBashLike|LangKsh93),
 	),
 	fileTest(
 		[]string{"a]b"},

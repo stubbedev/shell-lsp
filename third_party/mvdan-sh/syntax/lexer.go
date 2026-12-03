@@ -1377,9 +1377,10 @@ loop:
 	p.tok, p.val = tok, val
 }
 
-// indexAssign peeks past the '[' just read to report whether the index is
-// followed by '=' or "+=". When unsure, such as with an index which is not
-// a plain literal or which does not fit in the buffer, it reports true.
+// indexAssign peeks past the '[' just read, and any further subscripts like
+// the [2] in a[1][2]=x, to report whether the index is followed by '=' or
+// "+=". When unsure, such as with an index which is not a plain literal or
+// which does not fit in the buffer, it reports true.
 func (p *Parser) indexAssign() bool {
 	const (
 		peekEOF  = -1
@@ -1397,15 +1398,22 @@ func (p *Parser) indexAssign() bool {
 		return int(p.bs[int(p.bsp)+i])
 	}
 	i := 0
-	for b := byteAt(i); b != ']'; b = byteAt(i) {
-		switch b {
-		case peekEOF, peekFull, ' ', '\t', '\r', '\n', '\\', '[', '{', '}':
-			return true
+	for {
+		for b := byteAt(i); b != ']'; b = byteAt(i) {
+			switch b {
+			case peekEOF, peekFull, ' ', '\t', '\r', '\n', '\\', '[', '{', '}':
+				return true
+			}
+			if regOps(rune(b)) {
+				return true
+			}
+			i++
 		}
-		if regOps(rune(b)) {
-			return true
+		// Skip any further subscript, such as the [2] in a[1][2]=x.
+		if byteAt(i+1) != '[' {
+			break
 		}
-		i++
+		i += 2
 	}
 	// next returns the following byte, skipping line continuations like bash.
 	next := func() int {
