@@ -26,9 +26,9 @@ func Walk(node syntax.Node, f func(syntax.Node) bool) {
 		}
 	case *syntax.Assign:
 		walkLit(n.Name, f)
-		walkWord(n.Value, f)
 		walkArithm(n.Index, f)
 		walkRefElems(n.Elems, f)
+		walkWord(n.Value, f)
 		if n.Array != nil {
 			Walk(n.Array, f)
 		}
@@ -230,7 +230,11 @@ func walkParamExp(n *syntax.ParamExp, f func(syntax.Node) bool) {
 		Walk(n.NestedParam, f)
 	}
 	walkArithm(n.Index, f)
+	walkArithmList(n.Subscripts, f)
 	walkRefElems(n.Elems, f)
+	for _, m := range n.Modifiers {
+		Walk(m, f)
+	}
 	if n.Slice != nil {
 		walkArithm(n.Slice.Offset, f)
 		walkArithm(n.Slice.Length, f)
@@ -241,6 +245,12 @@ func walkParamExp(n *syntax.ParamExp, f func(syntax.Node) bool) {
 	}
 	if n.Exp != nil {
 		walkWord(n.Exp.Word, f)
+	}
+}
+
+func walkArithmList(exprs []syntax.ArithmExpr, f func(syntax.Node) bool) {
+	for _, e := range exprs {
+		Walk(e, f)
 	}
 }
 
