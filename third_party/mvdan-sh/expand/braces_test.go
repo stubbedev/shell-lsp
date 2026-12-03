@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
+
 	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
 )
 
