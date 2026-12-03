@@ -1201,7 +1201,8 @@ var errorCases = []errorCase{
 	errCase(
 		"for in 1 2 3; do echo $i; done",
 		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
-		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		// zsh reads `in` as the first name and accepts it, as does zsh -n.
+		flipConfirm(LangZsh),
 	),
 	errCase(
 		"select",

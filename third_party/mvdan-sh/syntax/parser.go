@@ -3271,7 +3271,10 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
 	if wi.Name = p.getLit(); wi.Name == nil {
 		p.followErr(fpos, ftok, noQuote("a literal"))
 	}
-	for ftok != "select" && p.tok == _LitWord && ValidName(p.val) && !isKeyword(p.val, p.lang, true) {
+	for ftok != "select" && p.iterName() {
+		// Zsh assigns the words to any number of names in turn, like
+		// `for key value in ${(kv)assoc}`, and a name may be a positional
+		// parameter, as in `for 1 2 in "${(@0)tmp}"`.
 		if wi.Names == nil {
 			p.checkLang(fpos, LangZsh, "multi-name for loops")
 			wi.Names = []*Lit{wi.Name}
@@ -3320,6 +3323,23 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
 		}
 	}
 	return wi
+}
+
+// iterName reports whether the current token is one more name for a for loop
+// to assign words to, as opposed to what follows the names. With zsh a name
+// need not be a valid variable name, as in `for 1 2 in words`.
+func (p *Parser) iterName() bool {
+	if p.tok != _LitWord {
+		return false
+	}
+	switch p.val {
+	case "in", "{", "}", "then", "elif", "else", "fi", "do", "done", "esac", "end":
+		return false
+	}
+	if !p.lang.in(LangZsh) && !ValidName(p.val) {
+		return false
+	}
+	return !isKeyword(p.val, p.lang, true)
 }
 
 func (p *Parser) wordIterItem(wi *WordIter) {
