@@ -440,8 +440,13 @@ func (e *Evaluator) zshSubscript(index syntax.ArithmExpr, s *state) error {
 }
 
 func isRange(index syntax.ArithmExpr) bool {
-	b, ok := index.(*syntax.BinaryArithm)
-	return ok && b.Op == syntax.Comma
+	if b, ok := index.(*syntax.BinaryArithm); ok {
+		return b.Op == syntax.Comma
+	}
+	// The syntax package keeps a zsh subscript as its text, so a range
+	// like ${a[2,4]} is a single literal holding a comma.
+	lit, ok := parser.IndexLit(index)
+	return ok && strings.Contains(lit, ",")
 }
 
 func zshRange(index syntax.ArithmExpr) (int64, int64, bool) {
@@ -450,8 +455,30 @@ func zshRange(index syntax.ArithmExpr) (int64, int64, bool) {
 		hi, ok2 := parser.ArithmeticConstant(b.Y)
 		return lo, hi, ok1 && ok2
 	}
-	n, ok := parser.ArithmeticConstant(index)
-	return n, n, ok
+	lit, isLit := parser.IndexLit(index)
+	if isLit {
+		if lo, hi, found := strings.Cut(lit, ","); found {
+			l, ok1 := zshIndex(lo)
+			h, ok2 := zshIndex(hi)
+			return l, h, ok1 && ok2
+		}
+	}
+	if n, ok := parser.ArithmeticConstant(index); ok {
+		return n, n, true
+	}
+	if isLit {
+		// An index may carry a sign, as in ${a[-1]}, which arithmetic
+		// constants do not read.
+		n, ok := zshIndex(lit)
+		return n, n, ok
+	}
+	return 0, 0, false
+}
+
+// zshIndex reads a constant subscript like 2 or -1.
+func zshIndex(s string) (int64, bool) {
+	n, err := strconv.ParseInt(strings.TrimSpace(s), 0, 64)
+	return n, err == nil
 }
 
 func zshBounds(lo, hi int64, n int) (int, int) {
