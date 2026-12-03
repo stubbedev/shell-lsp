@@ -2997,29 +2997,39 @@ func (p *Parser) blockBody(lbrace Pos) *Block {
 func (p *Parser) ifClause(s *Stmt) {
 	rootIf := &IfClause{Position: p.pos}
 	p.next()
-	rootIf.Cond, rootIf.CondLast = p.followStmts("if", rootIf.Position, "then")
-	rootIf.ThenPos = p.followRsrv(rootIf.Position, "if <cond>", "then")
-	rootIf.Then, rootIf.ThenLast = p.followStmts("then", rootIf.ThenPos, "fi", "elif", "else")
+	p.ifBranch(rootIf, "if")
 	curIf := rootIf
 	defer func(n int) { p.openNodes = n }(p.openNodes)
-	for p.tok == _LitWord && p.val == "elif" {
+	for !curIf.Short && p.tok == _LitWord && p.val == "elif" {
 		// Each elif nests the syntax tree one level deeper.
 		p.enterNode()
 		elf := &IfClause{Position: p.pos}
 		curIf.Last, p.accComs = p.accComs, nil
 		p.next()
-		elf.Cond, elf.CondLast = p.followStmts("elif", elf.Position, "then")
-		elf.ThenPos = p.followRsrv(elf.Position, "elif <cond>", "then")
-		elf.Then, elf.ThenLast = p.followStmts("then", elf.ThenPos, "fi", "elif", "else")
+		p.ifBranch(elf, "elif")
 		curIf.Else = elf
 		curIf = elf
 	}
-	if elsePos, ok := p.gotRsrv("else"); ok {
-		curIf.Last, p.accComs = p.accComs, nil
-		els := &IfClause{Position: elsePos}
-		els.Then, els.ThenLast = p.followStmts("else", els.Position, "fi")
-		curIf.Else = els
-		curIf = els
+	if !curIf.Short {
+		if elsePos, ok := p.gotRsrv("else"); ok {
+			curIf.Last, p.accComs = p.accComs, nil
+			els := &IfClause{Position: elsePos}
+			// After a branch in braces, zsh allows "else { list }" without "fi";
+			// otherwise, a brace group simply starts the "else" list.
+			if curIf.Braces && p.tok == _LitWord && p.val == "{" {
+				els.Braces = true
+				els.Then, els.ThenLast, els.Rbrace = p.bracedBody(rootIf, "if")
+			} else {
+				els.Then, els.ThenLast = p.followStmts("else", els.Position, "fi")
+			}
+			curIf.Else = els
+			curIf = els
+		}
+	}
+	if curIf.Braces || curIf.Short {
+		// zsh's alternate forms do not end with "fi".
+		s.Cmd = rootIf
+		return
 	}
 	curIf.Last, p.accComs = p.accComs, nil
 	rootIf.FiPos = p.stmtEnd(rootIf, "if", "fi")
@@ -3028,6 +3038,69 @@ func (p *Parser) ifClause(s *Stmt) {
 		els.FiPos = rootIf.FiPos
 	}
 	s.Cmd = rootIf
+}
+
+// ifBranch parses the condition and body of an "if" or "elif" branch.
+func (p *Parser) ifBranch(ic *IfClause, rsrv string) {
+	// A zsh condition ends at a statement not followed by a separator,
+	// so that the body can follow as in `if a { b }`.
+	p.unsepEnds = p.lang.in(LangZsh)
+	ic.Cond, ic.CondLast = p.followStmts(rsrv, ic.Position, "then")
+	p.unsepEnds = false // followStmts may return without parsing a list
+	if p.lang.in(LangZsh) {
+		switch {
+		case p.tok == _LitWord && p.val == "{":
+			ic.Braces = true
+			ic.ThenPos = p.pos
+			ic.Then, ic.ThenLast, ic.Rbrace = p.bracedBody(ic, rsrv)
+			return
+		case p.shortBodyStart():
+			ic.Short = true
+			ic.Then = p.shortBody()
+			return
+		}
+	}
+	ic.ThenPos = p.followRsrv(ic.Position, rsrv+" <cond>", "then")
+	ic.Then, ic.ThenLast = p.followStmts("then", ic.ThenPos, "fi", "elif", "else")
+}
+
+// bracedBody parses the body of a compound command in braces, starting at the
+// current "{" token, and returns its statements and the position of "}".
+func (p *Parser) bracedBody(n Node, rsrv string) ([]*Stmt, []Comment, Pos) {
+	lbrace := p.pos
+	p.next()
+	stmts, last := p.followStmts("{", lbrace, "}")
+	return stmts, last, p.stmtEnd(n, rsrv, "}")
+}
+
+// shortBodyStart reports whether the current token starts the single sublist
+// which forms the body of one of zsh's short forms of complex commands,
+// such as `if [[ cond ]] body`.
+func (p *Parser) shortBodyStart() bool {
+	if p.stopToken() {
+		return false
+	}
+	if p.tok == _LitWord {
+		switch p.val {
+		case "then", "elif", "else", "fi", "do", "done", "esac", "{", "}":
+			return false
+		}
+	}
+	return true
+}
+
+// shortBody parses the single sublist which forms the body of one of zsh's
+// short forms of complex commands. Any separator after it is left to the
+// statement holding the complex command.
+func (p *Parser) shortBody() []*Stmt {
+	s := p.getStmt(false, false, true)
+	if s == nil {
+		if p.err == nil {
+			p.invalidStmtStart()
+		}
+		return nil
+	}
+	return []*Stmt{s}
 }
 
 // whileClause parses a while or until loop.

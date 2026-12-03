@@ -447,10 +447,19 @@ func (n *NamespaceClause) Pos() Pos { return n.Namespace }
 func (n *NamespaceClause) End() Pos { return n.Body.End() }
 
 // IfClause represents an if statement.
+//
+// With [LangZsh], each branch may use one of the alternate forms instead of
+// "then": a body in braces, as in `if cond { body }`, or a single sublist, as
+// in `if cond body`. An if statement whose last branch uses either of them
+// does not end with "fi".
 type IfClause struct {
 	Position Pos // position of the starting "if", "elif", or "else" token
-	ThenPos  Pos // position of "then", empty if this is an "else"
-	FiPos    Pos // position of "fi", shared with .Else if non-nil
+	ThenPos  Pos // position of "then", or of "{" with Braces; empty with Short or if this is an "else"
+	FiPos    Pos // position of "fi", shared with .Else if non-nil; empty without "fi"
+	Rbrace   Pos // position of "}" with Braces
+
+	Braces bool // zsh's alternate form with { } instead of "then"
+	Short  bool // zsh's short form, where Then is a single sublist
 
 	Cond     []*Stmt
 	CondLast []Comment
@@ -463,7 +472,22 @@ type IfClause struct {
 }
 
 func (c *IfClause) Pos() Pos { return c.Position }
-func (c *IfClause) End() Pos { return posAddCol(c.FiPos, 2) }
+func (c *IfClause) End() Pos {
+	last := c
+	for last.Else != nil {
+		last = last.Else
+	}
+	switch {
+	case last.Braces:
+		return posAddCol(last.Rbrace, len("}"))
+	case last.Short:
+		if len(last.Then) > 0 {
+			return last.Then[len(last.Then)-1].End()
+		}
+		return posAddCol(last.Position, len("if")) // as long as "elif"
+	}
+	return posAddCol(c.FiPos, len("fi"))
+}
 
 // WhileClause represents a while or an until clause.
 type WhileClause struct {
