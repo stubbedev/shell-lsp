@@ -4,8 +4,8 @@ deploy*
 
 ### array index written as a bracket glob in a substitution
 current=$(slots[idx])
->>- SC2034 1:1 -- mvdan rejects a subscripted command word as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely
->>- SC2211 1:11 -- mvdan requires = after name[...] in command position; reported as a syntax error instead
+>>> SC2034 1:1
+>>> SC2211 1:11
 
 ### question mark glob as command name
 build-v? --release

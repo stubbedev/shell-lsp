@@ -607,6 +607,11 @@ func (b *builder) builtinAssignments(call *syntax.CallExpr, name string, args []
 		}
 	case "read":
 		for _, w := range parsed.Operands {
+			if lit, ok := singleLit(w); ok && strings.Contains(lit, "[") {
+				// A subscripted name only assigns that element, which
+				// shellcheck does not count as assigning the array either.
+				continue
+			}
 			b.argumentDefinition(call, optionArgument{Word: w}, 0)
 		}
 	}
@@ -1414,4 +1419,17 @@ func (ix *Index) buildLookups() {
 			ix.functionsByBody[fn.Body] = i
 		}
 	}
+}
+
+// singleLit returns the text of w when it is one unquoted literal, which is
+// how a builtin's name operand is spelled, as in `read a[i]`.
+func singleLit(w *syntax.Word) (string, bool) {
+	if len(w.Parts) != 1 {
+		return "", false
+	}
+	l, ok := w.Parts[0].(*syntax.Lit)
+	if !ok {
+		return "", false
+	}
+	return l.Value, true
 }

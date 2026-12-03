@@ -863,10 +863,15 @@ const (
 	paramExpSlice
 	paramExpRepl
 	paramExpExp
+	// paramExpKey is the subscript of an associative array, like the `e/`
+	// in ${tree[e/]}, which is a string key ending at a ']' outside of any
+	// brackets within it.
+	paramExpKey
 	arrayElems
 
 	allKeepSpaces = runeByRune | paramExpRepl | dblQuotes | hdocBody |
-		hdocBodyTabs | hdocBodyBlanks | paramExpExp | zshSubscript
+		hdocBodyTabs | hdocBodyBlanks | paramExpExp | zshSubscript |
+		paramExpKey
 	allRegTokens = noState | subCmd | subCmdBckquo | subCmdBraces |
 		hdocWord | switchCase | arrayElems | testExpr
 	allArithmExpr = arithmExpr | arithmExprLet | arithmExprCmd |
@@ -1848,7 +1853,7 @@ zshPrefixLoop:
 		if p.lang.in(LangZsh) && p.r == '[' && (len(p.val) != 1 || !asciiDigit(p.val[0])) {
 			p.pos = p.nextPos()
 			p.rune()
-			pe.Index = p.eitherIndex()
+			pe.Index = p.subscript(pe.Param)
 		}
 		p.quote = old
 		p.next()
@@ -1865,7 +1870,7 @@ zshPrefixLoop:
 		}
 		p.pos = p.nextPos()
 		p.rune()
-		pe.Index = p.eitherIndex()
+		pe.Index = p.subscript(pe.Param)
 		switch {
 		case p.lang.in(LangZsh):
 			for p.r == '[' {
@@ -2028,13 +2033,13 @@ func (p *Parser) refElems() []RefElem {
 // reference parses the subscript of the array named by name, after its '[',
 // followed by any further subscripts and members, like the [j] in a[i][j]=x or
 // [i][j]=x, and then lexes the next token.
-func (p *Parser) reference() (ArithmExpr, []RefElem) {
+func (p *Parser) reference(name *Lit) (ArithmExpr, []RefElem) {
 	if !p.lang.in(LangKsh93 | langBashLike) {
-		return p.eitherIndex(), nil
+		return p.subscript(name), nil
 	}
 	old := p.quote
 	p.quote = runeByRune
-	index := p.eitherIndex()
+	index := p.subscript(name)
 	elems := p.refElems()
 	p.quote = old
 	p.next()
@@ -2147,7 +2152,13 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 		// Note that $1a is equivalent to ${1}a, but ${1a} is not.
 		// POSIX Shell says the latter is unspecified behavior, so match Bash's behavior.
 		pos := p.nextPos()
-		if pe.Short && singleRuneParam(p.r) {
+		if pe.Short && p.lang.in(LangZsh) && asciiDigit(p.r) {
+			// Zsh reads every digit of a short positional parameter,
+			// so $10 is ${10} rather than ${1}0.
+			for p.newLit(p.r); asciiDigit(p.r); p.rune() {
+			}
+			p.val = p.endLit()
+		} else if pe.Short && singleRuneParam(p.r) {
 			p.val = string(p.r)
 			p.rune()
 		} else {
@@ -2205,16 +2216,61 @@ func (p *Parser) paramExpExp() *Expansion {
 		case "#":
 			p.checkLang(p.pos, LangMirBSDKorn, "this expansion operator")
 		case "Q":
-		default:
-			if p.r != '}' {
-				// An expansion left open, as when completing `${name@`;
-				// the missing brace is reported when it is read.
-				break
-			}
-			p.curErr("invalid @ expansion operator %#q", p.val)
 		}
 	}
 	return &Expansion{Op: op, Word: p.getWord()}
+}
+
+// subscript parses the subscript of the array named by name, after its '['.
+// The subscript of an array declared associative earlier, like with
+// `declare -A name`, or of one of the associative arrays which zsh modules
+// provide, like functions, is a string key, so it is parsed as a word rather
+// than as an arithmetic expression; zsh subscript flags, like the `(r)` in
+// ${name[(r)pattern]}, still apply to it.
+func (p *Parser) subscript(name *Lit) ArithmExpr {
+	if name != nil && p.assocArray(name.Value) && !(p.lang.in(LangZsh) && p.r == '(') {
+		return p.keyIndex()
+	}
+	return p.eitherIndex()
+}
+
+// assocArray reports whether name is an associative array, so that its
+// subscripts are string keys.
+func (p *Parser) assocArray(name string) bool {
+	return p.assocArrays[name] || p.lang.in(LangZsh) && zshSpecialAssocArrays[name]
+}
+
+// zshSpecialAssocArrays holds the associative arrays which zsh modules
+// provide, from zsh/parameter, zsh/zleparameter, zsh/complete, zsh/mapfile,
+// zsh/terminfo, zsh/termcap, zsh/langinfo and zsh/system.
+var zshSpecialAssocArrays = map[string]bool{
+	"aliases": true, "builtins": true, "commands": true, "compstate": true,
+	"dis_aliases": true, "dis_builtins": true, "dis_functions": true,
+	"dis_functions_source": true, "dis_galiases": true, "dis_saliases": true,
+	"functions": true, "functions_source": true, "galiases": true,
+	"history": true, "jobdirs": true, "jobstates": true, "jobtexts": true,
+	"langinfo": true, "mapfile": true, "modules": true, "nameddirs": true,
+	"options": true, "parameters": true, "saliases": true, "sysparams": true,
+	"termcap": true, "terminfo": true, "userdirs": true, "usergroups": true,
+	"widgets": true,
+}
+
+// keyIndex parses the subscript of an associative array as a word, which
+// may hold any characters, like `e/` or `a.b`, up to the ']' which closes it.
+func (p *Parser) keyIndex() ArithmExpr {
+	old := p.quote
+	lpos := p.pos
+	p.quote = paramExpKey
+	p.next()
+	var key ArithmExpr
+	if w := p.getWord(); w != nil {
+		key = w
+	} else {
+		p.followErrExp(lpos, leftBrack)
+	}
+	p.quote = old
+	p.matchedArithm(lpos, leftBrack, rightBrack)
+	return key
 }
 
 func (p *Parser) eitherIndex() ArithmExpr {
@@ -2474,7 +2530,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
 		// hasValidIdent already checks p.r is '['
 		p.rune()
 		p.pos = posAddCol(p.pos, 1)
-		as.Index, as.Elems = p.reference()
+		as.Index, as.Elems = p.reference(as.Name)
 		if p.spaced || p.stopToken() {
 			if needEqual {
 				p.followErr(as.Pos(), "a[b]", assgn)
@@ -2558,7 +2614,7 @@ func (p *Parser) arrayExpr() *ArrayExpr {
 		el.Comments, p.accComs = p.accComs, nil
 		if p.tok == leftBrack {
 			left := p.pos
-			el.Index, el.Elems = p.reference()
+			el.Index, el.Elems = p.reference(nil)
 			switch {
 			case p.tok != assgnParen:
 				p.follow(left, `[x]`, assgn)
@@ -3645,7 +3701,7 @@ func (p *Parser) testClause(s *Stmt) {
 	tc := &TestClause{Left: p.pos}
 	old := p.preNested(testExpr)
 	p.next()
-	if tc.X = p.testExprBinary(false); tc.X == nil {
+	if tc.X = p.testExprOr(); tc.X == nil {
 		p.followErrExp(tc.Left, dblLeftBrack)
 	}
 	// Like the comments in a for clause's header,
@@ -3657,70 +3713,95 @@ func (p *Parser) testClause(s *Stmt) {
 	s.Cmd = tc
 }
 
-func (p *Parser) testExprBinary(pastAndOr bool) TestExpr {
+// testExprOr parses a test expression, in which || binds less tightly than
+// &&, like bash, mksh, ksh93 and zsh evaluate it: a && b || c is
+// (a && b) || c, and a || b && c is a || (b && c).
+func (p *Parser) testExprOr() TestExpr {
+	return p.testExprList(orOr, p.testExprAnd)
+}
+
+func (p *Parser) testExprAnd() TestExpr {
+	return p.testExprList(andAnd, p.testExprBinary)
+}
+
+// testExprList parses one or more operands joined by op, grouping them from
+// the right, like a || (b || c).
+func (p *Parser) testExprList(op token, operand func() TestExpr) TestExpr {
 	p.got(_Newl)
-	if !pastAndOr {
-		p.enterNode()
-		defer p.leaveNode()
-	}
-	var left TestExpr
-	if pastAndOr {
-		left = p.testExprUnary()
-	} else {
-		left = p.testExprBinary(true)
-	}
+	left := operand()
 	if left == nil {
 		return left
 	}
 	p.got(_Newl)
-	switch p.tok {
-	case andAnd, orOr:
-	case _LitWord:
-		if p.val == "]]" {
-			return left
-		}
-		if lw, ok := left.(*Word); ok && testBinaryOp(p.val) == 0 && p.zshModuleTestName(p.val) {
-			return p.zshInfixModuleTest(lw)
-		}
-		if p.tok = token(testBinaryOp(p.val)); p.tok == illegalTok {
-			p.curErr("not a valid test operator: %#q", p.val)
-		}
-	case rdrIn, rdrOut:
-	case _EOF, rightParen:
+	if p.tok != op {
 		return left
-	case _Lit:
-		p.curErr("test operator words must consist of a single literal")
-	default:
-		p.curErr("not a valid test operator: %#q", p.tok)
 	}
 	b := &BinaryTest{
 		OpPos: p.pos,
-		Op:    BinTestOperator(p.tok),
+		Op:    BinTestOperator(op),
 		X:     left,
 	}
-	switch b.Op {
-	case AndTest, OrTest:
-		p.next()
-		if b.Y = p.testExprBinary(false); b.Y == nil {
-			p.followErrExp(b.OpPos, b.Op)
+	p.next()
+	p.enterNode()
+	b.Y = p.testExprList(op, operand)
+	p.leaveNode()
+	if b.Y == nil {
+		p.followErrExp(b.OpPos, b.Op)
+	}
+	return b
+}
+
+// testExprBinary parses one or more comparisons joined by their operators,
+// without the && or || around them, so that the shell's precedence applies.
+func (p *Parser) testExprBinary() TestExpr {
+	p.got(_Newl)
+	left := p.testExprUnary()
+	if left == nil {
+		return left
+	}
+	for {
+		p.got(_Newl)
+		switch p.tok {
+		case andAnd, orOr, _EOF, rightParen:
+			return left
+		case _LitWord:
+			if p.val == "]]" {
+				return left
+			}
+			if lw, ok := left.(*Word); ok && testBinaryOp(p.val) == 0 && p.zshModuleTestName(p.val) {
+				left = p.zshInfixModuleTest(lw)
+				continue
+			}
+			if p.tok = token(testBinaryOp(p.val)); p.tok == illegalTok {
+				p.curErr("not a valid test operator: %#q", p.val)
+			}
+		case rdrIn, rdrOut:
+		case _Lit:
+			p.curErr("test operator words must consist of a single literal")
+		default:
+			p.curErr("not a valid test operator: %#q", p.tok)
 		}
-	case TsReMatch:
-		p.checkLang(p.pos, langBashLike|LangZsh|LangKsh93, "regex tests")
-		p.rxOpenParens = 0
-		// TODO(mvdan): Using nested states within a regex will break in
-		// all sorts of ways. The better fix is likely to use a stop
-		// token, like we do with heredocs.
-		p.quote = testExprRegexp
-		fallthrough
-	default:
+		b := &BinaryTest{
+			OpPos: p.pos,
+			Op:    BinTestOperator(p.tok),
+			X:     left,
+		}
+		if b.Op == TsReMatch {
+			p.checkLang(p.pos, langBashLike|LangZsh|LangKsh93, "regex tests")
+			p.rxOpenParens = 0
+			// TODO(mvdan): Using nested states within a regex will break in
+			// all sorts of ways. The better fix is likely to use a stop
+			// token, like we do with heredocs.
+			p.quote = testExprRegexp
+		}
 		if _, ok := b.X.(*Word); !ok {
 			p.posErr(b.OpPos, "expected %#q, %#q or %#q after complex expr",
 				AndTest, OrTest, dblRightBrack)
 		}
 		p.next()
 		b.Y = p.followWordTok(token(b.Op), b.OpPos)
+		left = b
 	}
-	return b
 }
 
 func (p *Parser) testExprUnary() TestExpr {
@@ -3747,7 +3828,10 @@ func (p *Parser) testExprUnary() TestExpr {
 	case exclMark:
 		u := &UnaryTest{OpPos: p.pos, Op: TsNot}
 		p.next()
-		if u.X = p.testExprBinary(false); u.X == nil {
+		p.enterNode()
+		u.X = p.testExprBinary()
+		p.leaveNode()
+		if u.X == nil {
 			p.followErrExp(u.OpPos, u.Op)
 		}
 		return u
@@ -3762,7 +3846,7 @@ func (p *Parser) testExprUnary() TestExpr {
 	case leftParen:
 		pe := &ParenTest{Lparen: p.pos}
 		p.next()
-		if pe.X = p.testExprBinary(false); pe.X == nil {
+		if pe.X = p.testExprOr(); pe.X == nil {
 			p.followErrExp(pe.Lparen, leftParen)
 		}
 		pe.Rparen = p.matched(pe.Lparen, leftParen, rightParen)
@@ -4003,6 +4087,11 @@ func (p *Parser) unexpectedInCallExpr(ce *CallExpr) {
 		}
 	}
 	p.curErr("a command can only contain words and redirects; encountered %#q", p.tok)
+	if p.err != nil && p.tok != _EOF {
+		// The error was recorded, and a recovered parse carries on, so that
+		// skipping the token keeps the caller's loop moving towards EOF.
+		p.next()
+	}
 }
 
 func (p *Parser) callExpr(s *Stmt, w *Word, assign bool) {
@@ -4336,6 +4425,7 @@ func (p *Parser) recordKshTypes(ds *DeclClause) {
 	}
 }
 
+
 // declArgs parses the arguments of a declaration clause. The names it
 // declares after an option like -A are recorded as associative arrays
 // before their values are parsed, as in `declare -A m=([k/]=v)`.
@@ -4355,8 +4445,6 @@ func (p *Parser) declArgs(ds *DeclClause) {
 				Naked: true,
 				Name:  p.getLit(),
 			})
-		} else if p.tok.isLit() && p.eqlOffs > 0 && !strings.Contains(p.val[:p.eqlOffs], "{") {
-			p.curErr("invalid var name")
 		} else if w := p.getWord(); w != nil {
 			if flags := w.Lit(); len(flags) > 1 && flags[0] == '-' && strings.ContainsRune(flags[1:], 'A') {
 				assoc = true
