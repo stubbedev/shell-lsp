@@ -735,6 +735,15 @@ func (e *expander) replaceElems(repl *syntax.Replace, elems []string) ([]string,
 	// Stop replacing once the replacements alone would not fit,
 	// before mapElems checks the results in total.
 	left := internal.MaxExpandSize
+	if repl.Whole {
+		whole := compileWholePattern(orig)
+		return mapElems(elems, func(elem string) (string, error) {
+			if whole != nil && whole.MatchString(elem) {
+				return with, nil
+			}
+			return elem, nil
+		})
+	}
 	return mapElems(elems, func(elem string) (string, error) {
 		if !repl.All {
 			if loc := rx.FindStringIndex(elem); loc != nil {

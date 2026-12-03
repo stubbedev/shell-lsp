@@ -912,7 +912,7 @@ func ArithmeticRead(parent syntax.Node, w *syntax.Word) (string, bool) {
 
 func IsArithmetic(node syntax.Node) bool {
 	switch node := node.(type) {
-	case *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.ParenArithm, *syntax.FuncArithm,
+	case *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.ParenArithm, *syntax.CallArithm,
 		*syntax.ArithmExp, *syntax.ArithmCmd, *syntax.CStyleLoop, *syntax.LetClause:
 		return true
 	case *syntax.FlagsArithm:

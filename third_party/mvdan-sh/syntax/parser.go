@@ -1812,14 +1812,17 @@ zshPrefixLoop:
 	case slash, dblSlash: // pattern search and replace
 		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, "search and replace")
 		pe.Repl = &Replace{All: p.tok == dblSlash}
-		p.quote = paramExpRepl
-		p.next()
-		pe.Repl.Orig = p.getWord()
-		p.quote = paramExpExp
-		if p.got(slash) {
-			pe.Repl.With = p.getWord()
-		}
+		p.paramExpReplace(pe.Repl)
 	case colon: // slicing
+		if p.lang.in(LangZsh) && p.r == '/' {
+			p.rune()
+			pe.Repl = &Replace{Whole: true}
+			p.paramExpReplace(pe.Repl)
+			p.quote = old
+			p.matchedArithm(pe.Dollar, dollBrace, rightBrace)
+			pe.Rbrace = p.pos
+			return pe
+		}
 		if p.lang.in(LangZsh) && (p.r == '&' || asciiLetter(p.r)) {
 			pos := p.nextPos()
 		loop:
@@ -2084,6 +2087,18 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 		pe.Param = p.lit(pos, p.val)
 	}
 	return pe
+}
+
+// paramExpReplace parses the pattern and the replacement of a search and
+// replace expansion, with [Parser.r] at the rune after the first slash.
+func (p *Parser) paramExpReplace(repl *Replace) {
+	p.quote = paramExpRepl
+	p.next()
+	repl.Orig = p.getWord()
+	p.quote = paramExpExp
+	if p.got(slash) {
+		repl.With = p.getWord()
+	}
 }
 
 func (p *Parser) paramExpExp() *Expansion {

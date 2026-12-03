@@ -241,7 +241,7 @@ func (p *pass) collectUsage(root syntax.Node, attributeBodies bool) functionUsag
 			}
 		case *syntax.CallExpr:
 			p.noteCommand(current(), n)
-		case *syntax.FuncArithm:
+		case *syntax.CallArithm:
 			current().words[n.Name.Value] = true
 			current().words[kshMathFunctions+n.Name.Value] = true
 		case *syntax.Word:

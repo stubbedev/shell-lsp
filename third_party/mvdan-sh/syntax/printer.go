@@ -950,6 +950,12 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		}
 		p.paramExp(wp)
 	case *ArithmExp:
+		if wp.Bracket {
+			p.w.WriteString("$[")
+			p.arithmExpr(wp.X, false, false)
+			p.w.WriteByte(']')
+			return
+		}
 		if !wp.Bare {
 			p.w.WriteByte('$')
 		}
@@ -1118,6 +1124,9 @@ func (p *Printer) paramExp(pe *ParamExp) {
 		}
 		p.escapeArithmNewlines = saved
 	case pe.Repl != nil:
+		if pe.Repl.Whole {
+			p.w.WriteByte(':')
+		}
 		if pe.Repl.All {
 			p.w.WriteByte('/')
 		}

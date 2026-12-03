@@ -28,7 +28,7 @@ const (
 	kindExtGlob
 	kindFile
 	kindFlagsArithm
-	kindFuncArithm
+	kindCallArithm
 	kindForClause
 	kindFuncDecl
 	kindIfClause
@@ -102,8 +102,8 @@ func nodeKindOf(n syntax.Node) nodeKind {
 		return kindFile
 	case *syntax.FlagsArithm:
 		return kindFlagsArithm
-	case *syntax.FuncArithm:
-		return kindFuncArithm
+	case *syntax.CallArithm:
+		return kindCallArithm
 	case *syntax.ForClause:
 		return kindForClause
 	case *syntax.FuncDecl:

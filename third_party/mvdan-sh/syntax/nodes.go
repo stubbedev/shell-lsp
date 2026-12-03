@@ -856,7 +856,7 @@ func (p *ParamExp) simple() bool {
 		!p.Excl && !p.Length && !p.Width && !p.IsSet && !p.Attributes &&
 		p.Split == OptUnset && p.GlobSubst == OptUnset && p.RcExpand == OptUnset &&
 		p.NestedParam == nil && p.Index == nil && len(p.Subscripts) == 0 &&
-			len(p.Elems) == 0 &&
+		len(p.Elems) == 0 &&
 		len(p.Modifiers) == 0 && p.Slice == nil &&
 		p.Repl == nil && p.Names == 0 && p.Exp == nil
 }
@@ -920,6 +920,7 @@ type Slice struct {
 // Replace represents a search and replace expression inside a [ParamExp].
 type Replace struct {
 	All        bool
+	Whole      bool // ${a:/x/y} with [LangZsh], replacing only a match of the whole value
 	Orig, With *Word
 }
 
