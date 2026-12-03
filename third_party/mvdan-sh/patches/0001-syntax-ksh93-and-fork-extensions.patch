@@ -4633,9 +4633,18 @@ index 4bb0087..7f9d88a 100644
  		}
  		p.arithmMatchingErr(lpos, ltok, dblRightParen)
 diff --git a/syntax/parser_test.go b/syntax/parser_test.go
-index c6c9684..0ab6dd6 100644
+index c6c9684..f2b3e8d 100644
 --- a/syntax/parser_test.go
 +++ b/syntax/parser_test.go
+@@ -29,7 +29,7 @@ func TestParseFiles(t *testing.T) {
+ 	for lang := range langResolvedVariants.bits() {
+ 		t.Run(lang.String(), func(t *testing.T) {
+ 			p := NewParser(Variant(lang))
+-			for i, c := range append(fileTests, fileTestsNoPrint...) {
++			for i, c := range slices.Concat(fileTests, fileTestsNoPrint) {
+ 				want := c.byLangIndex[lang.index()]
+ 				switch want := want.(type) {
+ 				case nil:
 @@ -69,8 +69,14 @@ func TestParseConfirm(t *testing.T) {
  	if testing.Short() {
  		t.Skip("calling external shells is slow")
@@ -4651,6 +4660,15 @@ index c6c9684..0ab6dd6 100644
  		t.Run(lang.String(), func(t *testing.T) {
  			external, ok := externalShells[lang]
  			if !ok {
+@@ -79,7 +85,7 @@ func TestParseConfirm(t *testing.T) {
+ 			if external.require != nil {
+ 				external.require(t)
+ 			}
+-			for i, c := range append(fileTests, fileTestsNoPrint...) {
++			for i, c := range slices.Concat(fileTests, fileTestsNoPrint) {
+ 				want := c.byLangIndex[lang.index()]
+ 				switch want.(type) {
+ 				case nil:
 @@ -87,12 +93,12 @@ func TestParseConfirm(t *testing.T) {
  				case *File:
  					for j, in := range c.inputs {
@@ -5646,6 +5664,36 @@ index 7455da0..2481115 100644
  func startsWithLparen(node Node) bool {
  	switch node := node.(type) {
  	case *Stmt:
+diff --git a/syntax/printer_test.go b/syntax/printer_test.go
+index fcb4b43..f424564 100644
+--- a/syntax/printer_test.go
++++ b/syntax/printer_test.go
+@@ -9,6 +9,7 @@ import (
+ 	"fmt"
+ 	"os"
+ 	"regexp"
++	"slices"
+ 	"strings"
+ 	"testing"
+ 
+@@ -21,7 +22,7 @@ func TestPrintFiles(t *testing.T) {
+ 		t.Run(lang.String(), func(t *testing.T) {
+ 			parser := NewParser(Variant(lang), KeepComments(true))
+ 			printer := NewPrinter()
+-			for _, c := range append(fileTests, fileTestsKeepComments...) {
++			for _, c := range slices.Concat(fileTests, fileTestsKeepComments) {
+ 				want, _ := c.byLangIndex[lang.index()].(*File)
+ 				if want == nil {
+ 					continue
+@@ -1963,7 +1964,7 @@ func TestPrintOptionsNotBroken(t *testing.T) {
+ 		printer := NewPrinter(opts.list...)
+ 		for lang := range langResolvedVariants.bits() {
+ 			parser := NewParser(Variant(lang), KeepComments(true))
+-			for _, tc := range append(fileTests, fileTestsNoPrint...) {
++			for _, tc := range slices.Concat(fileTests, fileTestsNoPrint) {
+ 				want, _ := tc.byLangIndex[lang.index()].(*File)
+ 				if want == nil {
+ 					continue
 diff --git a/syntax/token_string.go b/syntax/token_string.go
 index ef5c8c6..fd8f3de 100644
 --- a/syntax/token_string.go
