@@ -164,7 +164,21 @@ func (p *Parser) arithmExprUnary(compact bool) ArithmExpr {
 		p.got(_Newl)
 	}
 
-	switch UnAritOperator(p.tok) {
+	switch op := UnAritOperator(p.tok); op {
+	case CharCode:
+		if !p.lang.in(LangZsh) {
+			break
+		}
+		// Zsh's #name is the code of the first character of the value of name.
+		ue := &UnaryArithm{OpPos: p.pos, Op: op}
+		p.nextArith(compact)
+		p.enterNode()
+		ue.X = p.arithmExprValue(compact)
+		p.leaveNode()
+		if ue.X == nil {
+			p.followErr(ue.OpPos, ue.Op, noQuote("a name"))
+		}
+		return ue
 	case Not, BitNegation, Plus, Minus:
 		ue := &UnaryArithm{OpPos: p.pos, Op: UnAritOperator(p.tok)}
 		p.nextArithOp(compact)
