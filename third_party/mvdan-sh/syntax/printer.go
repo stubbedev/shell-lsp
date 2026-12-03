@@ -1324,9 +1324,18 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 		p.arithmExprRecurse(expr.X, false, false)
 		p.w.WriteByte(')')
 	case *FlagsArithm:
-		p.w.WriteByte('(')
-		p.writeLit(expr.Flags.Value)
-		p.w.WriteByte(')')
+		if expr.Brackets {
+			p.w.WriteByte('[')
+			p.writeLit(expr.Flags.Value)
+			p.w.WriteByte(']')
+			if !compact {
+				p.space()
+			}
+		} else {
+			p.w.WriteByte('(')
+			p.writeLit(expr.Flags.Value)
+			p.w.WriteByte(')')
+		}
 		if expr.X != nil {
 			p.arithmExprRecurse(expr.X, compact, false)
 		}
