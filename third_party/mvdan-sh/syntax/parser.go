@@ -3845,8 +3845,10 @@ func (p *Parser) isDeclKeyword() bool {
 	switch p.val {
 	case "declare":
 		return p.lang.in(langBashLike | LangZsh) // Note that mksh lacks this one.
-	case "local", "export", "readonly", "typeset", "nameref":
+	case "local": // ksh93 lacks this one.
 		return p.lang.in(langBashLike | LangMirBSDKorn | LangZsh)
+	case "export", "readonly", "typeset", "nameref":
+		return p.lang.in(langBashLike | langKshLike | LangZsh)
 	}
 	return false
 }
@@ -3855,25 +3857,8 @@ func (p *Parser) declClause(s *Stmt, assigns []*Assign) {
 	ds := &DeclClause{Variant: p.lit(p.pos, p.val), Assigns: assigns}
 	p.nakedIndex = true
 	p.next()
-	for !p.stopToken() && !p.peekRedir() {
-		if p.hasValidIdent() {
-			ds.Args = append(ds.Args, p.getAssign(false))
-		} else if p.tok.isLit() && p.eqlOffs > 0 && !strings.Contains(p.val[:p.eqlOffs], "{") {
-			p.curErr("invalid var name")
-		} else if p.tok == _LitWord && p.validVarName(p.val) {
-			ds.Args = append(ds.Args, &Assign{
-				Naked: true,
-				Name:  p.getLit(),
-			})
-		} else if w := p.getWord(); w != nil {
-			ds.Args = append(ds.Args, &Assign{
-				Naked: true,
-				Value: w,
-			})
-		} else {
-			p.followErr(p.pos, ds.Variant.Value, noQuote("names or assignments"))
-		}
-	}
+	p.declArgs(ds)
+	p.recordKshTypes(ds)
 	p.nakedIndex = false
 	s.Cmd = ds
 }
@@ -4365,6 +4350,8 @@ func (p *Parser) declArgs(ds *DeclClause) {
 				Naked: true,
 				Name:  p.getLit(),
 			})
+		} else if p.tok.isLit() && p.eqlOffs > 0 && !strings.Contains(p.val[:p.eqlOffs], "{") {
+			p.curErr("invalid var name")
 		} else if w := p.getWord(); w != nil {
 			if flags := w.Lit(); len(flags) > 1 && flags[0] == '-' && strings.ContainsRune(flags[1:], 'A') {
 				assoc = true
