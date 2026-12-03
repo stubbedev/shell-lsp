@@ -716,6 +716,7 @@ func (p *Parser) reset() {
 	p.zshBraceDepth, p.zshRbrace, p.zshSplit, p.zshKeptRbrace = 0, Pos{}, false, Pos{}
 	p.openNodes = 0
 	p.recoveredErrors = 0
+	p.eofClosers = p.eofClosers[:0]
 	p.heredocs, p.buriedHdocs = p.heredocs[:0], 0
 	p.hdocStops = nil
 	p.openBquotes = 0
@@ -1045,7 +1046,7 @@ func (p *Parser) follow(lpos Pos, left string, tok token) {
 func (p *Parser) followRsrv(lpos Pos, left, val string) Pos {
 	pos, ok := p.gotRsrv(val)
 	if !ok {
-		if p.recoverError() {
+		if p.recoverCloser(wordCloser(val)) {
 			return recoveredPos
 		}
 		p.followErr(lpos, left, val)
@@ -1093,27 +1094,27 @@ func (p *Parser) followWordTok(tok any, pos Pos) *Word {
 func (p *Parser) stmtEnd(n Node, start, end string) Pos {
 	pos, ok := p.gotRsrv(end)
 	if !ok {
-		if p.recoverError() {
+		if p.recoverCloser(wordCloser(end)) {
 			return recoveredPos
 		}
-		p.posErr(n.Pos(), "%#q statement must end with %#q", start, end)
+		p.closerErr(n.Pos(), wordCloser(end), "%#q statement must end with %#q", start, end)
 	}
 	return pos
 }
 
 func (p *Parser) quoteErr(lpos Pos, quote token) {
-	p.posErr(lpos, "reached %#q without closing quote %#q", p.tok, quote)
+	p.closerErr(lpos, quote.String(), "reached %#q without closing quote %#q", p.tok, quote)
 }
 
 func (p *Parser) matchingErr(lpos Pos, left, right token) {
-	p.posErr(lpos, "reached %#q without matching %#q with %#q", p.tok, left, right)
+	p.closerErr(lpos, closerText(left, right), "reached %#q without matching %#q with %#q", p.tok, left, right)
 }
 
 // closedQuote is like [Parser.matched] for quotes.
 func (p *Parser) closedQuote(lpos Pos, quote token) Pos {
 	pos := p.pos
 	if !p.got(quote) {
-		if p.recoverError() {
+		if p.recoverCloser(quote.String()) {
 			return recoveredPos
 		}
 		p.quoteErr(lpos, quote)
@@ -1125,7 +1126,7 @@ func (p *Parser) closedQuote(lpos Pos, quote token) Pos {
 func (p *Parser) matchedRsrv(lpos Pos, left, right token) Pos {
 	pos, ok := p.gotRsrv(right.String())
 	if !ok {
-		if p.recoverError() {
+		if p.recoverCloser(closerText(left, right)) {
 			return recoveredPos
 		}
 		p.matchingErr(lpos, left, right)
@@ -1136,12 +1137,28 @@ func (p *Parser) matchedRsrv(lpos Pos, left, right token) Pos {
 func (p *Parser) matched(lpos Pos, left, right token) Pos {
 	pos := p.pos
 	if !p.got(right) {
-		if p.recoverError() {
+		if p.recoverCloser(closerText(left, right)) {
 			return recoveredPos
 		}
 		p.matchingErr(lpos, left, right)
 	}
 	return pos
+}
+
+// closerText returns the text which closes a construct opened by left with
+// right, on a new line when right is a reserved word, like the "}" of a
+// block or the "]]" of a test, so that it is read as a word of its own.
+func closerText(left, right token) string {
+	if left == leftBrace || left == dblLeftBrack {
+		return wordCloser(right.String())
+	}
+	return right.String()
+}
+
+// wordCloser returns the text which closes a construct with a reserved
+// word, like "fi", on a new line so that it is read as a word of its own.
+func wordCloser(word string) string {
+	return "\n" + word
 }
 
 func (p *Parser) errPass(err error) {
@@ -1548,7 +1565,7 @@ func (p *Parser) wordPart() WordPart {
 				p.litBs = append(p.litBs, '\\', '\n')
 			case runeEOF:
 				p.tok = _EOF
-				if p.recoverError() {
+				if p.recoverCloser(sglQuote.String()) {
 					sq.Right = recoveredPos
 					return sq
 				}
@@ -4250,18 +4267,4 @@ func funcNames(words []*Word) ([]*Lit, bool) {
 		names = append(names, lit)
 	}
 	return names, true
-} // closerText returns the text which closes a construct opened by left with
-// right, on a new line when right is a reserved word, like the "}" of a
-// block or the "]]" of a test, so that it is read as a word of its own.
-func closerText(left, right token) string {
-	if left == leftBrace || left == dblLeftBrack {
-		return wordCloser(right.String())
-	}
-	return right.String()
-}
-
-// wordCloser returns the text which closes a construct with a reserved
-// word, like "fi", on a new line so that it is read as a word of its own.
-func wordCloser(word string) string {
-	return "\n" + word
 }
