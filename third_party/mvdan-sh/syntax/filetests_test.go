@@ -5600,6 +5600,56 @@ var fileTests = []fileTestCase{
 		}, LangZsh),
 	),
 	fileTest(
+		// zsh applies ${#name} to the result of any further operator,
+		// as in ${#PREFIX%$hash*} and ${(M)#words:#--*}.
+		[]string{"${#foo%x} ${#a:#p} ${#b/x/y}"},
+		langFile(call(
+			word(&ParamExp{
+				Length: true,
+				Param:  lit("foo"),
+				Exp:    &Expansion{Op: RemSmallSuffix, Word: litWord("x")},
+			}),
+			word(&ParamExp{
+				Length: true,
+				Param:  lit("a"),
+				Exp:    &Expansion{Op: MatchEmpty, Word: litWord("p")},
+			}),
+			word(&ParamExp{
+				Length: true,
+				Param:  lit("b"),
+				Repl:   &Replace{Orig: litWord("x"), With: litWord("y")},
+			}),
+		), LangZsh),
+	),
+	fileTest(
+		[]string{"${(M)#words[1,CURRENT-1]:#*=*} ${#precommands:|builtin_precommands} ${#words[2,CURRENT-1]:#(-*|*=*)} ${#BUFFER:$highlight_start_index}"},
+		langFile(call(
+			word(&ParamExp{
+				Flags:  lit("M"),
+				Length: true,
+				Param:  lit("words"),
+				Index:  litWord("1,CURRENT-1"),
+				Exp:    &Expansion{Op: MatchEmpty, Word: litWord("*=*")},
+			}),
+			word(&ParamExp{
+				Length: true,
+				Param:  lit("precommands"),
+				Exp:    &Expansion{Op: ArrayExclude, Word: litWord("builtin_precommands")},
+			}),
+			word(&ParamExp{
+				Length: true,
+				Param:  lit("words"),
+				Index:  litWord("2,CURRENT-1"),
+				Exp:    &Expansion{Op: MatchEmpty, Word: word(lit("(-*|*=*)"))},
+			}),
+			word(&ParamExp{
+				Length: true,
+				Param:  lit("BUFFER"),
+				Slice:  &Slice{Offset: word(litParamExp("highlight_start_index"))},
+			}),
+		), LangZsh),
+	),
+	fileTest(
 		// A qualifier or a group may start a pattern, as in
 		// ((#b)([[:alpha:]]##):*) and ((scp|http(|s)|(|s)ftp):*).
 		[]string{"case $cmd in ((#b)([[:alpha:]]##):*) a ;; ((scp|http(|s)|(|s)ftp):*) b ;; ((#i)include) c ;; ((input|owner|user)_pw) d ;; esac"},
