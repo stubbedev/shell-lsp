@@ -275,6 +275,14 @@ var braceTests = []struct {
 		litWord("{a..z..9223372036854775807}"),
 		litWords("a"),
 	},
+	{
+		litWord("{a..c..256}"),
+		litWords("a"),
+	},
+	{
+		litWord("{z..x}"),
+		litWords("z", "y", "x"),
+	},
 }
 
 func TestBraces(t *testing.T) {

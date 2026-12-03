@@ -455,6 +455,15 @@ func (e *expander) ansiCQuoted(s string) string {
 	return s
 }
 
+// runeOf converts n to a rune, giving [utf8.RuneError] for code points
+// outside the valid range rather than letting the conversion wrap around.
+func runeOf(n int64) rune {
+	if n < 0 || n > utf8.MaxRune {
+		return utf8.RuneError
+	}
+	return rune(n)
+}
+
 // formatInto implements [Format], also reporting whether a `\c` escape
 // stopped all output. With ansiC, it decodes an ANSI-C quoted string instead,
 // where `\cX` is a control character.
@@ -546,10 +555,14 @@ func formatInto(sb *strings.Builder, format string, args []string, ansiC bool) (
 					// can't error
 					n, _ := strconv.ParseUint(digits, 16, 32)
 					if c == 'x' {
-						// always as a single byte
+						// always as a single byte; at most two digits reach here,
+						// so the value always fits, but clamp it all the same
+						if n > 0xff {
+							n = 0xff
+						}
 						sb.WriteByte(byte(n))
 					} else {
-						sb.WriteRune(rune(n))
+						sb.WriteRune(runeOf(int64(n)))
 					}
 					break
 				}
