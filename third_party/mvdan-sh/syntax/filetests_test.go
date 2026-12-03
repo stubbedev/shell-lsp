@@ -842,6 +842,92 @@ var fileTests = []fileTestCase{
 		}, LangZsh),
 	),
 	fileTest(
+		[]string{"if [[ a ]] { foo }\n", "if [[ a ]] {\n\tfoo\n}\n"},
+		langFile(&IfClause{
+			Cond: stmts(&TestClause{X: litWord("a")}),
+			Then: litStmts("foo"),
+		}, LangZsh),
+		printsAs("if [[ a ]]; then foo; fi"),
+	),
+	fileTest(
+		[]string{"if ((a)) foo && bar"},
+		langFile(&IfClause{
+			Cond: stmts(arithmCmd(litWord("a"))),
+			Then: stmts(&BinaryCmd{
+				Op: AndStmt,
+				X:  litStmt("foo"),
+				Y:  litStmt("bar"),
+			}),
+		}, LangZsh),
+		printsAs("if ((a)); then foo && bar; fi"),
+	),
+	fileTest(
+		[]string{"if [[ a ]] foo elif bar"},
+		langFile(&IfClause{
+			Cond: stmts(&TestClause{X: litWord("a")}),
+			Then: stmts(litCall("foo", "elif", "bar")),
+		}, LangZsh),
+		printsAs("if [[ a ]]; then foo elif bar; fi"),
+	),
+	fileTest(
+		[]string{
+			"if [[ a ]] { foo } elif [[ b ]] { bar } else { baz }\n",
+			"if [[ a ]] {\n\tfoo\n} elif [[ b ]] {\n\tbar\n} else {\n\tbaz\n}\n",
+		},
+		langFile(&IfClause{
+			Cond: stmts(&TestClause{X: litWord("a")}),
+			Then: litStmts("foo"),
+			Else: &IfClause{
+				Cond: stmts(&TestClause{X: litWord("b")}),
+				Then: litStmts("bar"),
+				Else: &IfClause{Then: litStmts("baz")},
+			},
+		}, LangZsh),
+		printsAs("if [[ a ]]; then foo; elif [[ b ]]; then bar; else baz; fi"),
+	),
+	fileTest(
+		[]string{"if [[ a ]] { foo } elif [[ b ]] bar"},
+		langFile(&IfClause{
+			Cond: stmts(&TestClause{X: litWord("a")}),
+			Then: litStmts("foo"),
+			Else: &IfClause{
+				Cond: stmts(&TestClause{X: litWord("b")}),
+				Then: litStmts("bar"),
+			},
+		}, LangZsh),
+		printsAs("if [[ a ]]; then foo; elif [[ b ]]; then bar; fi"),
+	),
+	fileTest(
+		[]string{"if [[ a ]] { foo } else bar; fi"},
+		langFile(&IfClause{
+			Cond: stmts(&TestClause{X: litWord("a")}),
+			Then: litStmts("foo"),
+			Else: &IfClause{Then: litStmts("bar")},
+		}, LangZsh),
+		printsAs("if [[ a ]]; then foo; else bar; fi"),
+	),
+	fileTest(
+		[]string{"if a; then foo; elif [[ b ]] { bar }\n"},
+		langFile(&IfClause{
+			Cond: litStmts("a"),
+			Then: litStmts("foo"),
+			Else: &IfClause{
+				Cond: stmts(&TestClause{X: litWord("b")}),
+				Then: litStmts("bar"),
+			},
+		}, LangZsh),
+		printsAs("if a; then foo; elif [[ b ]]; then bar; fi"),
+	),
+	fileTest(
+		[]string{"if a; then foo; else { bar; } fi"},
+		langFile(&IfClause{
+			Cond: litStmts("a"),
+			Then: litStmts("foo"),
+			Else: &IfClause{Then: stmts(block(litStmt("bar")))},
+		}, LangZsh),
+		printsAs("if a; then foo; else { bar; }; fi"),
+	),
+	fileTest(
 		[]string{"select i (a b); do foo; done", "select i (a b) foo", "select i in a b; foo"},
 		langFile(&ForClause{
 			Select: true,
@@ -7647,13 +7733,32 @@ func (c sanityChecker) visit(node Node) bool {
 	case *TryClause:
 		c.checkPos(node, node.AlwaysPos, "always")
 	case *IfClause:
-		if node.ThenPos.IsValid() {
+		switch {
+		case node.Short:
+			c.checkPos(node, node.Position, "if", "elif")
+		case node.ThenPos.IsValid() && node.Braces:
+			c.checkPos(node, node.Position, "if", "elif")
+			c.checkPos(node, node.ThenPos, "{")
+		case node.ThenPos.IsValid():
 			c.checkPos(node, node.Position, "if", "elif")
 			c.checkPos(node, node.ThenPos, "then")
-		} else {
+		default:
 			c.checkPos(node, node.Position, "else")
 		}
-		c.checkPos(node, node.FiPos, "fi")
+		if node.Braces {
+			c.checkPos(node, node.Rbrace, "}")
+		}
+		last := node
+		for last.Else != nil {
+			last = last.Else
+		}
+		if !last.Braces && !last.Short {
+			c.checkPos(node, node.FiPos, "fi")
+		} else if node.FiPos.IsValid() {
+			c.tb.Errorf("Found FiPos in an if clause which ends without fi")
+		}
+		// Zero out Braces and Short, to not duplicate all the test cases.
+		node.Braces, node.Short = false, false
 	case *WhileClause:
 		rsrv := "while"
 		if node.Until {
