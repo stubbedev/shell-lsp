@@ -29,7 +29,7 @@ func TestParseFiles(t *testing.T) {
 	for lang := range langResolvedVariants.bits() {
 		t.Run(lang.String(), func(t *testing.T) {
 			p := NewParser(Variant(lang))
-			for i, c := range append(fileTests, fileTestsNoPrint...) {
+			for i, c := range slices.Concat(fileTests, fileTestsNoPrint) {
 				want := c.byLangIndex[lang.index()]
 				switch want := want.(type) {
 				case nil:
@@ -85,7 +85,7 @@ func TestParseConfirm(t *testing.T) {
 			if external.require != nil {
 				external.require(t)
 			}
-			for i, c := range append(fileTests, fileTestsNoPrint...) {
+			for i, c := range slices.Concat(fileTests, fileTestsNoPrint) {
 				want := c.byLangIndex[lang.index()]
 				switch want.(type) {
 				case nil:
