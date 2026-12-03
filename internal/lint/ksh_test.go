@@ -34,6 +34,19 @@ func TestKsh93MathFunctionsAreCalledFromArithmetic(t *testing.T) {
 	}
 }
 
+func TestKsh93TakesSubstringsOptionsAndReadsWithoutAName(t *testing.T) {
+	t.Parallel()
+
+	src := "#!/bin/ksh\n" +
+		"x=abcdef\nprint -r -- \"${x:2:4}\"\n" +
+		"if [[ -o ?globex ]]\nthen print -r -- \"${x:1:1}\"\nfi\n" +
+		"[[ -o allexport ]] && print -r -- set\n" +
+		"read -r\nread -p\n"
+	if got := findingTexts(src, dialect.Ksh); len(got) != 0 {
+		t.Errorf("findings = %q, want none for substrings, option tests and reads without a name", got)
+	}
+}
+
 func TestZshAssignAlwaysExpansionAssigns(t *testing.T) {
 	t.Parallel()
 
