@@ -150,7 +150,12 @@ func (e *expander) arithmExpr(expr syntax.ArithmExpr) (int, error) {
 		}
 		n, err := binArit(expr.Op, int64(left), int64(right))
 		return int(n), err
-	case *syntax.FlagsArithm, *syntax.CallArithm: // e.g. zsh's ${a[(r)b]} or abs(-5)
+	case *syntax.FlagsArithm:
+		if expr.Brackets { // zsh's output base only affects how the value is printed
+			return e.arithm(expr.X)
+		}
+		return 0, fmt.Errorf("unsupported")
+	case *syntax.CallArithm: // e.g. zsh's ${a[(r)b]} or abs(-5)
 		return 0, fmt.Errorf("unsupported")
 	default:
 		panic(fmt.Sprintf("unexpected arithm expr: %T", expr))

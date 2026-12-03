@@ -436,6 +436,30 @@ var fileTests = []fileTestCase{
 		langFile(arithmCmd(litWord("3#20")), LangBash|LangMirBSDKorn|LangZsh),
 	),
 	fileTest(
+		[]string{"$(([#16] a + 1))", "$(( [#16]a+1 ))"},
+		langFile(arithmExp(&FlagsArithm{
+			Brackets: true,
+			Flags:    lit("#16"),
+			X:        &BinaryArithm{Op: Add, X: litWord("a"), Y: litWord("1")},
+		}), LangZsh),
+		printsAs("$(([#16] a + 1))"),
+	),
+	fileTest(
+		[]string{"${a[(#)16]}"},
+		langFile(&ParamExp{
+			Param: lit("a"),
+			Index: litWord("(#)16"),
+		}, LangZsh),
+	),
+	fileTest(
+		[]string{"${#a[(#)16]}"},
+		langFile(&ParamExp{
+			Length: true,
+			Param:  lit("a"),
+			Index:  litWord("(#)16"),
+		}, LangZsh),
+	),
+	fileTest(
 		[]string{"((1.2 > 0.3))"},
 		langFile(arithmCmd(&BinaryArithm{
 			Op: Gtr,

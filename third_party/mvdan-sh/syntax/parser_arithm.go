@@ -201,6 +201,9 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 		}
 		x = pe
 	case leftBrack:
+		if p.lang.in(LangZsh) && p.quote&(arithmExpr|arithmExprLet|arithmExprCmd) != 0 {
+			return p.zshOutputBase(compact)
+		}
 		p.curErr("%#q must follow a name like a[i]", p.tok)
 	case colon:
 		p.curErr("ternary operator missing %#q before %#q", quest, colon)
@@ -253,6 +256,31 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 		return u
 	}
 	return x
+}
+
+// zshOutputBase parses zsh's output base for an arithmetic expression, like
+// `[#16]` in `$(( [#16] x + 1 ))`, followed by the expression it applies to.
+func (p *Parser) zshOutputBase(compact bool) ArithmExpr {
+	fa := &FlagsArithm{Brackets: true}
+	lbrack := p.pos
+	old := p.quote
+	p.quote = runeByRune
+	p.pos = p.nextPos()
+	for p.newLit(p.r); p.r != runeEOF && p.r != ']'; p.rune() {
+	}
+	p.val = p.endLit()
+	if p.r != ']' {
+		p.tok = _EOF // we can only get here due to EOF
+		p.matchingErr(lbrack, leftBrack, rightBrack)
+	}
+	fa.Flags = p.lit(p.pos, p.val)
+	p.rune()
+	p.quote = old
+	p.nextArith(compact)
+	if fa.X = p.arithmExpr(compact); fa.X == nil {
+		p.followErrExp(lbrack, leftBrack)
+	}
+	return fa
 }
 
 // callArithm parses a zsh math function call like atan(y, x),

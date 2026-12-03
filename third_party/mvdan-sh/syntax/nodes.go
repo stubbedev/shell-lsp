@@ -1032,14 +1032,16 @@ func (p *ParenArithm) End() Pos { return posAddCol(p.Rparen, 1) }
 
 // FlagsArithm represents zsh subscript flags attached to a subscript,
 // such as ${array[(flags)expr]}. X is a [*Word] holding the rest of the
-// subscript, or nil when the flags are alone.
+// subscript, or nil when the flags are alone. With Brackets, it instead holds
+// the output base of an arithmetic expression, such as $(( [#16] expr )).
 //
 // This node will only appear with [LangZsh].
 //
 // TODO(v4): remove in favor of a Subscript node with a Flags field; see doc/plan-v4.md.
 type FlagsArithm struct {
-	Flags *Lit
-	X     ArithmExpr
+	Flags    *Lit
+	Brackets bool // [flags] instead of (flags)
+	X        ArithmExpr
 }
 
 func (z *FlagsArithm) Pos() Pos { return posAddCol(z.Flags.Pos(), -1) }
@@ -1047,7 +1049,7 @@ func (z *FlagsArithm) End() Pos {
 	if z.X != nil {
 		return z.X.End()
 	}
-	return posAddCol(z.Flags.End(), 1) // closing paren
+	return posAddCol(z.Flags.End(), 1) // closing paren or bracket
 }
 
 // CallArithm represents a math function call in an arithmetic expression,
