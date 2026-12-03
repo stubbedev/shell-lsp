@@ -2206,6 +2206,11 @@ func (p *Parser) paramExpExp() *Expansion {
 			p.checkLang(p.pos, LangMirBSDKorn, "this expansion operator")
 		case "Q":
 		default:
+			if p.r != '}' {
+				// An expansion left open, as when completing `${name@`;
+				// the missing brace is reported when it is read.
+				break
+			}
 			p.curErr("invalid @ expansion operator %#q", p.val)
 		}
 	}
