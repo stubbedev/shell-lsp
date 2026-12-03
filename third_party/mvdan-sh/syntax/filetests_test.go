@@ -474,7 +474,7 @@ var fileTests = []fileTestCase{
 			Name: lit("abs"),
 			Args: []ArithmExpr{&UnaryArithm{Op: Minus, X: litWord("5")}},
 		}), LangZsh),
-		langErr2("1:7: math function calls are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr2("1:7: math function calls are a zsh/ksh93 feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"$((atan(1.0, x) * 4))", "$(( atan( 1.0 ,x )*4 ))", "$((atan(\n1.0,\nx\n)*4))"},

@@ -300,7 +300,7 @@ func (p *Parser) zshOutputBase(compact bool) ArithmExpr {
 // callArithm parses a zsh math function call like atan(y, x),
 // whose arguments are separated by commas.
 func (p *Parser) callArithm(name *Lit) *CallArithm {
-	p.checkLang(p.pos, LangZsh, "math function calls")
+	p.checkLang(p.pos, LangZsh|LangKsh93, "math function calls")
 	ca := &CallArithm{Name: name, Lparen: p.pos}
 	p.enterNode()
 	p.nextArith(false)
@@ -431,7 +431,7 @@ func (p *Parser) matchedArithm(lpos Pos, left, right token) {
 
 func (p *Parser) arithmEnd(ltok token, lpos Pos, old saveState) Pos {
 	if !p.peekArithmEnd() {
-		if p.recoverError() {
+		if p.recoverCloser(dblRightParen.String()) {
 			return recoveredPos
 		}
 		p.arithmMatchingErr(lpos, ltok, dblRightParen)
