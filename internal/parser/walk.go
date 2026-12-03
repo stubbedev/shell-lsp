@@ -132,9 +132,11 @@ func Walk(node syntax.Node, f func(syntax.Node) bool) {
 		if n.X != nil {
 			Walk(n.X, f)
 		}
-	case *syntax.FuncArithm:
+	case *syntax.CallArithm:
 		Walk(n.Name, f)
-		walkArithm(n.X, f)
+		for _, arg := range n.Args {
+			walkArithm(arg, f)
+		}
 	case *syntax.ParenTest:
 		Walk(n.X, f)
 	case *syntax.CaseClause:

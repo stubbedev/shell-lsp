@@ -250,4 +250,3 @@ func (m mapEnviron) Set(name string, vr Variable) error {
 	m[name] = vr
 	return nil
 }
-

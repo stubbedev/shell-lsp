@@ -1415,6 +1415,20 @@ func (e *expander) expandUser(field string, moreFields, assign bool) (prefix, re
 	return u.HomeDir, rest
 }
 
+// compileWholePattern compiles a shell pattern into a regular expression
+// which only matches a whole value, as zsh's ${a:/pat/repl} does.
+func compileWholePattern(pat string) *regexp.Regexp {
+	expr, err := pattern.Regexp(pat, pattern.EntireString)
+	if err != nil {
+		return nil
+	}
+	rx, err := regexp.Compile(expr)
+	if err != nil {
+		return nil
+	}
+	return rx
+}
+
 // compilePattern compiles a shell pattern into a regular expression,
 // or returns nil if it cannot. An anchor of '#' or '%' anchors the
 // pattern at the start or end of the string.

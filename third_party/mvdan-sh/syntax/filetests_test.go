@@ -8065,3 +8065,12 @@ func (c sanityChecker) visit(node Node) bool {
 	}
 	return true
 }
+
+func init() {
+	fileTests = append(fileTests,
+		fileTest(
+			[]string{`${a:/b/c}`},
+			langFile(&ParamExp{Param: lit("a"), Repl: &Replace{Whole: true, Orig: litWord("b"), With: litWord("c")}}, LangZsh),
+		),
+	)
+}
