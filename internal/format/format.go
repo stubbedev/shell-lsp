@@ -117,8 +117,8 @@ func render(file *syntax.File, d dialect.Dialect, opts Options, sizeHint int) (s
 		syntax.BinaryNextLine(opts.BinaryNextLine),
 		syntax.SwitchCaseIndent(opts.SwitchCaseIndent),
 		syntax.SpaceRedirects(opts.SpaceRedirects),
-		syntax.KeepPadding(opts.KeepPadding), //nolint:staticcheck // shfmt still honours keep_padding from .editorconfig, so matching its output needs it
-		syntax.FunctionNextLine(opts.FunctionNextLine),
+		syntax.KeepPadding(opts.KeepPadding),           //nolint:staticcheck // shfmt still honours keep_padding from .editorconfig, so matching its output needs it
+		syntax.FunctionNextLine(opts.FunctionNextLine), //nolint:staticcheck // shfmt's fn applies to functions only, where BlockNextLine also moves then and do
 		syntax.Minify(opts.Minify),
 	)
 	var out strings.Builder
