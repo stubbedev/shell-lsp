@@ -557,10 +557,7 @@ func formatInto(sb *strings.Builder, format string, args []string, ansiC bool) (
 					if c == 'x' {
 						// always as a single byte; at most two digits reach here,
 						// so the value always fits, but clamp it all the same
-						if n > 0xff {
-							n = 0xff
-						}
-						sb.WriteByte(byte(n))
+						sb.WriteByte(byte(min(n, 0xff)))
 					} else {
 						sb.WriteRune(runeOf(int64(n)))
 					}
