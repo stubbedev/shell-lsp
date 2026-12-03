@@ -134,6 +134,8 @@ func (p *pass) unaryGlob(o testOperand, span parser.Span) {
 		if !o.double {
 			p.report(2208, span, text+" is expanded as a glob here; quote the variable name given to -v.")
 		}
+	case p.dialect == dialect.Ksh && o.double && o.op == "-o" && strings.HasPrefix(parser.LiteralChars(o.word), "?"):
+		// ksh queries whether an option is set with [[ -o ?name ]].
 	case o.double || p.dialect != dialect.Ksh:
 		p.report(2144, span, o.op+" does not work with globs; loop over the matches of "+text+" and test each one.")
 	case kshFirstMatchOperators[o.op]:
