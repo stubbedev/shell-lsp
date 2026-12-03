@@ -168,7 +168,9 @@ func braceSequence(br *syntax.BraceExp, yield func(*syntax.Lit) bool) bool {
 		lit := &syntax.Lit{}
 		switch {
 		case chars:
-			lit.Value = string(rune(n))
+			// Character sequences step over single bytes, so every value fits
+			// in a rune; keep any other value as utf8.RuneError.
+			lit.Value = string(runeOf(n))
 		case width > 0:
 			lit.Value = fmt.Sprintf("%0*d", width, n)
 		default:

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"unicode/utf8"
 
 	"github.com/go-quicktest/qt"
 	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
@@ -218,6 +219,47 @@ func Test_globUnixPaths(t *testing.T) {
 			got, err := newExpander(cfg).glob(tc.base, tc.pat)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
+		})
+	}
+}
+
+func TestRuneOf(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		in   int64
+		want rune
+	}{
+		{0, 0},
+		{'a', 'a'},
+		{utf8.MaxRune, utf8.MaxRune},
+		{utf8.MaxRune + 1, utf8.RuneError},
+		{-1, utf8.RuneError},
+		{9223372036854775807, utf8.RuneError},
+	}
+	for _, tc := range tests {
+		qt.Assert(t, qt.Equals(runeOf(tc.in), tc.want), qt.Commentf("runeOf(%d)", tc.in))
+	}
+}
+
+func TestFormatEscapeBounds(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		in, want string
+	}{
+		{`\x41`, "A"},
+		{`\xff`, "\xff"},
+		{`\777`, "\xff"},
+		{`\u00e9`, "\u00e9"},
+		{`\U0010ffff`, "\U0010ffff"},
+		{`\U00110000`, "\ufffd"}, // above utf8.MaxRune
+		{`\Uffffffff`, "\ufffd"}, // does not fit in 32 bits at all
+	}
+	for _, tc := range tests {
+		t.Run(tc.in, func(t *testing.T) {
+			t.Parallel()
+			got, _, err := Format(nil, tc.in, nil)
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.Equals(got, tc.want))
 		})
 	}
 }
