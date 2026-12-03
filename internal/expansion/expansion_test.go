@@ -415,6 +415,31 @@ func TestEvaluationRefusesWhatItCannotKnow(t *testing.T) {
 	}
 }
 
+func TestZshSubscriptSlices(t *testing.T) {
+	tests := []struct {
+		setup, expr, want string
+	}{
+		{"x=foo.tar.gz", `${x[2,4]}`, "<oo.>"},
+		{"x=foo.tar.gz", `${x[-2,-1]}`, "<gz>"},
+		{"x=foo.tar.gz", `${x[-2]}`, "<g>"},
+		{"x=foo.tar.gz", `${x[0x3]}`, "<o>"},
+		{"x=foo.tar.gz", `${x[3]}`, "<o>"},
+		{`a=(b a c a "")`, `${a[2,3]}`, "<a><c>"},
+		{`a=(b a c a "")`, `${a[-3,-2]}`, "<c><a>"},
+		{`a=(b a c a "")`, `${a[-2]}`, "<a>"},
+	}
+	for _, tt := range tests {
+		got, err := ours(t, dialect.Zsh, tt.setup+"\nprintf '<%s>' "+tt.expr+"\n")
+		if err != nil {
+			t.Errorf("%s; %s: %v", tt.setup, tt.expr, err)
+			continue
+		}
+		if got != tt.want {
+			t.Errorf("%s; %s = %s, want %s", tt.setup, tt.expr, got, tt.want)
+		}
+	}
+}
+
 func TestAssumptionsNameTheirLines(t *testing.T) {
 	tree := parser.Parse("f=archive.tar.gz\nsuffix=.gz\necho \"${f%\"$suffix\"}\"\n", dialect.Bash)
 	pe := tree.File.Stmts[2].Cmd.(*syntax.CallExpr).Args[1].Parts[0].(*syntax.DblQuoted).Parts[0].(*syntax.ParamExp)
