@@ -659,6 +659,37 @@ var fileTests = []fileTestCase{
 		langErr2("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
 	),
 	fileTest(
+		// A zsh loop name need not be a valid variable name, as zsh
+		// assigns the words to positional parameters.
+		[]string{`for 1 2 in "${(@0)tmp}"; do print -r -- $1 $2; done`},
+		langFile(&ForClause{
+			Loop: &WordIter{
+				Names: lits("1", "2"),
+				Items: []*Word{word(dblQuoted(&ParamExp{
+					Flags: lit("@0"),
+					Param: lit("tmp"),
+				}))},
+			},
+			Do: stmts(call(
+				litWord("print"),
+				litWord("-r"),
+				litWord("--"),
+				word(litParamExp("1")),
+				word(litParamExp("2")),
+			)),
+		}, LangZsh),
+	),
+	fileTest(
+		[]string{"for 1 2 3; do print $1; done"},
+		langFile(&ForClause{
+			Loop: &WordIter{Names: lits("1", "2", "3")},
+			Do: stmts(call(
+				litWord("print"),
+				word(litParamExp("1")),
+			)),
+		}, LangZsh),
+	),
+	fileTest(
 		[]string{
 			"for a b in 1 2 3; do echo $a $b; done",
 			"for a b #foo\n\tin 1 2 3\ndo echo $a $b\ndone",
