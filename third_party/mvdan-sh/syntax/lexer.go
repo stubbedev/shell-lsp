@@ -278,6 +278,7 @@ func (p *Parser) nextKeepSpaces() {
 
 func (p *Parser) next() {
 	p.lineCom = Pos{}
+	p.eqlOffs = -1
 	if p.zshSplit {
 		p.zshSplit, p.zshKeptRbrace = false, Pos{}
 	}

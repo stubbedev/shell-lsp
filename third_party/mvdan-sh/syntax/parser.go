@@ -1886,7 +1886,8 @@ zshPrefixLoop:
 			pe.Exp = p.paramExpExp()
 		}
 	case plus, colPlus, minus, colMinus, quest, colQuest, assgn, colAssgn,
-		perc, dblPerc, hash, dblHash, colHash, colPipe, colStar:
+		perc, dblPerc, hash, dblHash, colHash, colPipe, colStar,
+		colColAssgn, colCaret, colDblCaret:
 		pe.Exp = p.paramExpExp()
 	case _EOF:
 	default:
@@ -2104,7 +2105,7 @@ func (p *Parser) paramExpReplace(repl *Replace) {
 func (p *Parser) paramExpExp() *Expansion {
 	op := ParExpOperator(p.tok)
 	switch op {
-	case MatchEmpty, ArrayExclude, ArrayIntersect:
+	case MatchEmpty, ArrayExclude, ArrayIntersect, AssignAlways, ArrayZip, ArrayZipLongest:
 		p.checkLang(p.pos, LangZsh, "${name%sarg}", op)
 	}
 	p.quote = paramExpExp
