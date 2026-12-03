@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 )
 
+// TODO(v4): replace the functional options with an options struct.
+
 // ParserOption is a function which can be passed to NewParser
 // to alter its behavior. To apply option to existing Parser
 // call it directly, for example KeepComments(true)(parser).
@@ -30,7 +32,10 @@ func KeepComments(enabled bool) ParserOption {
 // This type implements [flag.Value] so that it can be used as a CLI flag.
 type LangVariant int
 
-// TODO(v4): the zero value should be left as an unset and invalid value.
+// TODO(v4): rename LangVariant to Dialect.
+// TODO(v4): the zero value should be left as an unset value,
+// which selects the default in parser options and is invalid elsewhere.
+// TODO(v4): remove LangAuto, which is not a language variant; see doc/plan-v4.md.
 // TODO(v4): the type should be uint32 now that we use this as a bitset;
 // an unsigned integer is clearer, and being agnostic to uint size avoids issues.
 
@@ -45,6 +50,10 @@ const (
 
 	// LangPOSIX corresponds to the POSIX Shell language, as described at
 	// https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html.
+	//
+	// The words `[[`, `]]`, `select`, and `function`, which POSIX says may be
+	// reserved with unspecified results, are rejected at the start of a command,
+	// as they are reserved in the other dialects.
 	//
 	// Its string representation is "posix" or "sh".
 	LangPOSIX
@@ -110,11 +119,6 @@ const (
 
 	// langBashLike contains Bash plus all variants which are extensions of it.
 	langBashLike = LangBash | LangBats
-
-	// langLazyParamExp contains the variants whose shells only check what
-	// follows ${ when the expansion runs, so that a script with an expansion
-	// like ${.sh.file} or ${(f)x} parses, and fails only if it runs it.
-	langLazyParamExp = langBashLike | LangPOSIX | LangMirBSDKorn
 )
 
 // Variant changes the shell language variant that the parser will
@@ -314,7 +318,9 @@ func (p *Parser) StmtsSeq(r io.Reader) iter.Seq2[*Stmt, error] {
 	return func(yield func(*Stmt, error) bool) {
 		p.rune()
 		p.next()
-		p.stmts(yield, false)
+		if !p.stmts(yield) {
+			return
+		}
 		if p.err == nil {
 			// EOF immediately after heredoc word so no newline to
 			// trigger the parsing error.
@@ -334,6 +340,13 @@ type wrappedReader struct {
 	lastLine    int64
 	accumulated []*Stmt
 	yield       func([]*Stmt, error) bool
+	stopped     bool // yield returned false
+}
+
+// send calls yield, unless it already returned false.
+func (w *wrappedReader) send(stmts []*Stmt, err error) bool {
+	w.stopped = w.stopped || !w.yield(stmts, err)
+	return !w.stopped
 }
 
 func (w *wrappedReader) Read(p []byte) (n int, err error) {
@@ -343,12 +356,12 @@ func (w *wrappedReader) Read(p []byte) (n int, err error) {
 	if (w.p.r == '\n' || w.p.r == escNewl) && w.p.line > w.lastLine {
 		if w.p.Incomplete() {
 			// Incomplete statement; call back to print "> ".
-			if !w.yield(w.accumulated, w.p.err) {
+			if !w.send(w.accumulated, w.p.err) {
 				return 0, io.EOF
 			}
 		} else if len(w.accumulated) == 0 {
 			// Nothing was parsed; call back to print another "$ ".
-			if !w.yield(nil, w.p.err) {
+			if !w.send(nil, w.p.err) {
 				return 0, io.EOF
 			}
 		}
@@ -382,6 +395,10 @@ func (p *Parser) Interactive(r io.Reader, fn func([]*Stmt) bool) error {
 // If a line ending in an incomplete statement is parsed, the function will be
 // called with any fully parsed statements, and [Parser.Incomplete] will return true.
 //
+// Once the input ends without an error, the function is called with any
+// statements left, such as on a last line without a newline,
+// or with a heredoc ended by EOF.
+//
 // One can imagine a simple interactive shell implementation as follows:
 //
 //	fmt.Fprintf(os.Stdout, "$ ")
@@ -403,7 +420,7 @@ func (p *Parser) InteractiveSeq(r io.Reader) iter.Seq2[[]*Stmt, error] {
 		for stmts, err := range p.StmtsSeq(&w) {
 			w.accumulated = append(w.accumulated, stmts)
 			if err != nil {
-				if !yield(w.accumulated, err) {
+				if !w.send(w.accumulated, err) {
 					break
 				}
 				// If the caller wishes, they can continue in the presence of parse errors.
@@ -414,7 +431,7 @@ func (p *Parser) InteractiveSeq(r io.Reader) iter.Seq2[[]*Stmt, error] {
 			// so we finished fully parsing a number of statements. Call
 			// back to run the statements and print "$ ".
 			if p.tok == _Newl {
-				if !yield(w.accumulated, nil) {
+				if !w.send(w.accumulated, nil) {
 					break
 				}
 				w.accumulated = w.accumulated[:0]
@@ -423,6 +440,11 @@ func (p *Parser) InteractiveSeq(r io.Reader) iter.Seq2[[]*Stmt, error] {
 				// another "$ " print thinking that nothing was parsed.
 				w.lastLine = w.p.line + 1
 			}
+		}
+		// Like Bash, run the statements on a last line without a newline,
+		// including any heredoc ended by EOF.
+		if p.err == nil && len(w.accumulated) > 0 {
+			w.send(w.accumulated, nil)
 		}
 	}
 }
@@ -490,8 +512,8 @@ func (p *Parser) Document(r io.Reader) (*Word, error) {
 	p.src = r
 	p.rune()
 	p.quote = hdocBody
-	p.hdocStops = [][]byte{[]byte("MVDAN_CC_SH_SYNTAX_EOF")}
-	p.parsingDoc = true
+	// No line can match this stop word, as lines never contain newlines.
+	p.hdocStops = [][]byte{[]byte("\n")}
 	p.next()
 	w := p.getWord()
 	return w, p.err
@@ -507,6 +529,13 @@ func (p *Parser) Arithmetic(r io.Reader) (ArithmExpr, error) {
 	p.quote = arithmExpr
 	p.next()
 	expr := p.arithmExpr(false)
+	if p.err == nil && p.tok != _EOF {
+		var unexpected any = p.tok
+		if p.tok == _LitWord {
+			unexpected = p.val
+		}
+		p.curErr("unexpected %#q after the arithmetic expression", unexpected)
+	}
 	return expr, p.err
 }
 
@@ -521,13 +550,7 @@ type Parser struct {
 
 	f *File
 
-	spaced bool // whether [Parser.tok] has whitespace on its left
-
-	pushed    lexed // the token [Parser.next] hands out before lexing more
-	hasPushed bool
-
-	zshNestBraces  bool // the current [LangZsh] ${...} is unquoted, so braces in it nest
-	zshParamBraces int  // unmatched { in the words of that ${...}
+	spaced bool // whether [Parser.tok] has whitespace on its left, or otherwise starts a new word
 
 	err     error // lexer/parser error
 	readErr error // got a read error, but bytes left
@@ -542,10 +565,44 @@ type Parser struct {
 	// position of the first rune, as set by [StartAt]
 	startOffs, startLine, startCol int64
 
+	// escNewlPos is the position of the backslash starting the last run of
+	// escaped newlines, and escNewlEnd is the offset right after the run;
+	// see [Parser.litEnd].
+	escNewlPos Pos
+	escNewlEnd int64
+
 	pos Pos // position of tok
 
 	quote   quoteState // current lexer state
 	eqlOffs int        // position of '=' in [Parser.val] when [Parser.tok].isLit is true
+
+	// nakedIndex makes the lexer split words like `a[i]` even without
+	// a following '=', as in `declare a[i]`.
+	nakedIndex bool
+
+	// assocArrays holds the names declared so far as associative arrays,
+	// as `declare -A m` makes `m[a.b]` a string key rather than arithmetic.
+	assocArrays map[string]bool
+
+	// eofClosers holds the text of the closers which error recovery
+	// supplied at the end of the input, innermost last, so that a caller
+	// completing partial input can append them; see [ParseError.Closer].
+	eofClosers []string
+
+	// zshSubDepth counts the unclosed '[' within the current zsh subscript,
+	// as brackets nest and only a matching ']' ends it.
+	zshSubDepth int
+
+	// zshBraceDepth counts the unmatched '{' within the current unquoted zsh word.
+	zshBraceDepth int
+	// zshRbrace is the position of a '}' split off the end of a zsh word
+	// after lexing it, to be returned as the next token.
+	zshRbrace Pos
+	// zshSplit is set when the current token is a '}' split off the end of a zsh word.
+	zshSplit bool
+	// zshKeptRbrace is the position of an unmatched '}' kept at the end of a zsh word
+	// right before a split '}', as in `{ foo bar}}`; see [Parser.gotRsrv].
+	zshKeptRbrace Pos
 
 	keepComments bool
 	lang         LangVariant
@@ -555,25 +612,7 @@ type Parser struct {
 	recoveredErrors  int
 	recoverErrorsMax int
 
-	// eofClosers holds the text of the closers which error recovery
-	// supplied at the end of the input, innermost first.
-	eofClosers []string
-
 	forbidNested bool
-
-	// wordCont is set while the parts of a word are being parsed, so that
-	// a '#' right after one of them continues the word instead of starting
-	// a comment, also inside command substitutions.
-	wordCont bool
-
-	// inSubst is set while the statements of a command or process
-	// substitution are being parsed, outside of any further nested input,
-	// so that its closing ')' can be told apart from that of a subshell.
-	inSubst bool
-
-	// commentAtEOF is set when the input ends inside a comment, which zsh
-	// ends with a newline even then.
-	commentAtEOF bool
 
 	// list of pending heredoc bodies
 	buriedHdocs int
@@ -581,14 +620,13 @@ type Parser struct {
 
 	hdocStops [][]byte // stack of end words for open heredocs
 
-	parsingDoc bool // true if using [Parser.Document]
+	hdocClosePos Pos // position of the last closing heredoc word
 
-	// nesting is how deeply the node being parsed sits in the syntax tree.
-	nesting int
-
-	// openNodes tracks how many entire statements or words we're currently parsing.
+	// openNodes tracks how many entire statements, words, or expressions
+	// we're currently parsing.
 	// A non-zero number means that we require certain tokens or words before
 	// reaching EOF, used for [Parser.Incomplete].
+	// It is also the nesting depth, limited by [maxNesting].
 	openNodes int
 	// openBquotes is how many levels of backquotes are open at the moment.
 	openBquotes int
@@ -600,30 +638,35 @@ type Parser struct {
 	lastBquoteEsc int
 
 	rxOpenParens int
-	rxFirstPart  bool
 
-	// subFlagsBrackets is how many brackets are open in the current
-	// [paramExpSubFlagsArg] or [paramExpKey] word.
-	subFlagsBrackets int
+	// wordCont is set while parsing the parts of a word, when the next token
+	// may continue the word, like the '#' in $foo#bar.
+	wordCont bool
 
 	// kshTypes holds the names of the types defined so far with enum or
 	// typeset -T, whose commands are declarations with [LangKsh93].
 	kshTypes map[string]bool
 
-	// assocArrays holds the names declared so far as associative arrays,
-	// like with `declare -A name`, whose subscripts are string keys.
-	assocArrays map[string]bool
-
 	accComs []Comment
 	curComs *[]Comment
 
-	litBatch    []Lit
-	wordBatch   []wordAlloc
-	stmtBatch   []Stmt
-	paramBatch  []ParamExp
-	quotedBatch []quotedAlloc
-	assignBatch []Assign
-	stmtStack   []*Stmt
+	// stops holds the reserved words which end the statement list
+	// being parsed, such as "fi", "elif", and "else" in an if body.
+	// An array, unlike a slice, does not make the stop words escape.
+	stops [3]string
+
+	// unsepEnds is set before parsing a statement list which ends at
+	// a statement not followed by a separator, like zsh's loop conditions.
+	// The list consumes it, so that nested lists do not see it.
+	unsepEnds bool
+
+	// lineCom is the position of the comment which ended the logical line
+	// of the token before the current one, if any. Such a comment may be
+	// on a later line when it follows escaped newlines.
+	lineCom Pos
+
+	litBatch  []Lit
+	wordBatch []wordAlloc
 
 	readBuf [bufSize]byte
 	litBuf  [bufSize]byte
@@ -643,49 +686,84 @@ func (p *Parser) Incomplete() bool {
 
 const bufSize = 1 << 10
 
+// maxNesting is how deeply statements, words, and expressions may be nested,
+// so that a small input cannot overflow the Go stack when recursively parsing
+// or walking the syntax tree. Bash fails at a few thousand nested subshells.
+// [SplitBraces] applies it to brace expansions too.
+const maxNesting = 10_000
+
+// enterNode increments [Parser.openNodes], failing if [maxNesting] is exceeded.
+// It must be paired with a call to [Parser.leaveNode],
+// or with restoring [Parser.openNodes] to its previous value.
+func (p *Parser) enterNode() {
+	p.openNodes++
+	if p.openNodes > maxNesting {
+		p.curErr("nesting is deeper than %d levels", maxNesting)
+	}
+}
+
+func (p *Parser) leaveNode() { p.openNodes-- }
+
 func (p *Parser) reset() {
 	p.tok, p.val = illegalTok, ""
 	p.eqlOffs = 0
-	p.hasPushed = false
 	p.bs, p.bsp = nil, 0
 	p.offs, p.line, p.col = p.startOffs, p.startLine, p.startCol
+	p.escNewlPos, p.escNewlEnd = Pos{}, -1
 	p.r, p.w = 0, 0
 	p.err, p.readErr, p.readEOF = nil, nil, false
-	p.quote, p.forbidNested = noState, false
+	p.quote, p.forbidNested, p.wordCont = noState, false, false
+	p.zshBraceDepth, p.zshRbrace, p.zshSplit, p.zshKeptRbrace = 0, Pos{}, false, Pos{}
 	p.openNodes = 0
-	p.nesting = 0
 	p.recoveredErrors = 0
-	p.eofClosers = p.eofClosers[:0]
 	p.heredocs, p.buriedHdocs = p.heredocs[:0], 0
 	p.hdocStops = nil
-	p.parsingDoc = false
 	p.openBquotes = 0
 	p.openBquoteDbls = 0
-	p.subFlagsBrackets = 0
-	p.accComs = nil
 	p.accComs, p.curComs = nil, &p.accComs
 	p.litBatch = nil
 	p.wordBatch = nil
-	p.stmtStack = p.stmtStack[:0]
 	p.litBs = nil
-	p.commentAtEOF = false
 	clear(p.kshTypes)
-	clear(p.assocArrays)
 }
 
 // nextPos returns the position of the next rune, [Parser.r].
 func (p *Parser) nextPos() Pos {
+	return p.newPos(p.offs+int64(p.bsp)-int64(p.w), p.col)
+}
+
+// newPos returns the position at an offset and column in the current line.
+func (p *Parser) newPos(offset, col int64) Pos {
 	// Basic protection against offset overflow;
 	// note that an offset of 0 is valid, so we leave the maximum.
-	offset := min(p.offs+int64(p.bsp)-int64(p.w), offsetMax)
-	var line, col uint
+	offset = min(offset, offsetMax)
+	var line uint
 	if p.line <= lineMax {
 		line = uint(p.line)
 	}
-	if p.col <= colMax {
-		col = uint(p.col)
+	if col > colMax {
+		col = 0
 	}
-	return NewPos(uint(offset), line, col)
+	return NewPos(uint(offset), line, uint(col))
+}
+
+// litEnd returns the end of a literal starting at pos and followed by [Parser.r],
+// or by a '}' split off it at [Parser.zshRbrace].
+// Escaped newlines between them belong to neither,
+// so that `foo\` followed by a newline ends where `foo \` does.
+func (p *Parser) litEnd(pos Pos) Pos {
+	end := p.zshRbrace
+	if !end.IsValid() {
+		end = p.nextPos()
+	}
+	// The last run of escaped newlines ends right before end, or with [Parser.r].
+	if p.escNewlEnd == int64(end.Offset()) || p.r == escNewl {
+		if pos.After(p.escNewlPos) {
+			return pos // an empty literal after the escaped newlines
+		}
+		return p.escNewlPos
+	}
+	return end
 }
 
 func (p *Parser) lit(pos Pos, val string) *Lit {
@@ -695,7 +773,7 @@ func (p *Parser) lit(pos Pos, val string) *Lit {
 	l := &p.litBatch[0]
 	p.litBatch = p.litBatch[1:]
 	l.ValuePos = pos
-	l.ValueEnd = p.nextPos()
+	l.ValueEnd = p.litEnd(pos)
 	l.Value = val
 	return l
 }
@@ -705,23 +783,24 @@ type wordAlloc struct {
 	parts [1]WordPart
 }
 
-func (p *Parser) wordAnyNumber() *Word {
+func (p *Parser) allocWord() *wordAlloc {
 	if len(p.wordBatch) == 0 {
 		p.wordBatch = make([]wordAlloc, 32)
 	}
 	alloc := &p.wordBatch[0]
 	p.wordBatch = p.wordBatch[1:]
+	return alloc
+}
+
+func (p *Parser) wordAnyNumber() *Word {
+	alloc := p.allocWord()
 	w := &alloc.word
 	w.Parts = p.wordParts(alloc.parts[:0])
 	return w
 }
 
 func (p *Parser) wordOne(part WordPart) *Word {
-	if len(p.wordBatch) == 0 {
-		p.wordBatch = make([]wordAlloc, 32)
-	}
-	alloc := &p.wordBatch[0]
-	p.wordBatch = p.wordBatch[1:]
+	alloc := p.allocWord()
 	w := &alloc.word
 	w.Parts = alloc.parts[:1]
 	w.Parts[0] = part
@@ -749,10 +828,6 @@ const (
 	// [Parser.next] always returns [illegalTok].
 	runeByRune
 
-	// unquotedWordCont exists purely so that the '#' in $foo#bar does not
-	// get parsed as a comment; it's a tiny variation on [noState].
-	unquotedWordCont
-
 	subCmd
 	subCmdBckquo
 	// subCmdBraces is like subCmd, but for `${ stmts;}` and `${|stmts;}`,
@@ -773,25 +848,20 @@ const (
 	switchCase
 	// paramExpArithm is a subscript like ${a[i]}, which can be a string key
 	// rather than an arithmetic expression when the array is associative.
+	// Only used by Bash and mksh; see zshSubscript.
 	paramExpArithm
+	// zshSubscript is a subscript with [LangZsh], lexed like a double-quoted
+	// string where brackets nest unless escaped; see [Assign.Index].
+	zshSubscript
 	// paramExpSlice is a slice like ${a:i:j}, which is always arithmetic.
 	paramExpSlice
 	paramExpRepl
 	paramExpExp
-	// paramExpSubFlagsArg is the argument after zsh subscript flags, such as
-	// the pattern in ${a[(r)pattern]}, which ends at a ',' or ']' outside of
-	// any brackets within it.
-	paramExpSubFlagsArg
-	// paramExpKey is the subscript of an associative array, like the `e/`
-	// in ${tree[e/]}, which is a string key ending at a ']' outside of any
-	// brackets within it.
-	paramExpKey
 	arrayElems
 
 	allKeepSpaces = runeByRune | paramExpRepl | dblQuotes | hdocBody |
-		hdocBodyTabs | hdocBodyBlanks | paramExpRepl | paramExpExp |
-		paramExpSubFlagsArg | paramExpKey
-	allRegTokens = noState | unquotedWordCont | subCmd | subCmdBckquo | subCmdBraces |
+		hdocBodyTabs | hdocBodyBlanks | paramExpExp | zshSubscript
+	allRegTokens = noState | subCmd | subCmdBckquo | subCmdBraces |
 		hdocWord | switchCase | arrayElems | testExpr
 	allArithmExpr = arithmExpr | arithmExprLet | arithmExprCmd |
 		paramExpArithm | paramExpSlice
@@ -799,81 +869,46 @@ const (
 )
 
 type saveState struct {
-	quote       quoteState
-	buriedHdocs int
-	wordCont    bool
-	inSubst     bool
-}
-
-// maxNesting is how deeply the syntax tree may nest. Deeper input, such as
-// thousands of nested command substitutions or a list of thousands of
-// commands joined by "&&", is rejected with an error, so that neither
-// parsing it nor walking the resulting tree recursively can exhaust the
-// stack.
-const maxNesting = 1000
-
-// nest records that the node being parsed sits one level deeper in the
-// syntax tree, and reports an error past [maxNesting]. Each call is undone
-// by [Parser.unnest].
-func (p *Parser) nest() {
-	if p.nesting++; p.nesting > maxNesting {
-		p.curErr("syntax nests more than %d levels deep", maxNesting)
-	}
-}
-
-func (p *Parser) unnest(levels int) {
-	p.nesting -= levels
+	quote         quoteState
+	buriedHdocs   int
+	zshBraceDepth int
+	wordCont      bool
+	nakedIndex    bool
+	accComs       []Comment
 }
 
 func (p *Parser) preNested(quote quoteState) (s saveState) {
-	s.quote, s.buriedHdocs, s.wordCont, s.inSubst = p.quote, p.buriedHdocs, p.wordCont, p.inSubst
-	p.buriedHdocs, p.quote, p.wordCont, p.inSubst = len(p.heredocs), quote, false, false
-	return s
-}
-
-// preNestedSubst is like preNested for the statements of a command or
-// process substitution in parentheses.
-func (p *Parser) preNestedSubst() saveState {
-	s := p.preNested(subCmd)
-	p.inSubst = true
+	s.quote, s.buriedHdocs, s.zshBraceDepth = p.quote, p.buriedHdocs, p.zshBraceDepth
+	s.wordCont, s.nakedIndex = p.wordCont, p.nakedIndex
+	p.buriedHdocs, p.quote, p.zshBraceDepth = len(p.heredocs), quote, 0
+	p.wordCont, p.nakedIndex = false, false
+	s.accComs, p.accComs = p.accComs, nil
 	return s
 }
 
 func (p *Parser) postNested(s saveState) {
-	p.quote, p.buriedHdocs, p.wordCont, p.inSubst = s.quote, s.buriedHdocs, s.wordCont, s.inSubst
+	p.quote, p.buriedHdocs, p.zshBraceDepth = s.quote, s.buriedHdocs, s.zshBraceDepth
+	p.wordCont, p.nakedIndex = s.wordCont, s.nakedIndex
+	p.accComs = append(s.accComs, p.accComs...)
 }
 
-// substEnd reports whether the current token ends the statements of a
-// command or process substitution. zsh parses those on their own, so
-// that such a token ends the input for them.
-func (p *Parser) substEnd() bool {
-	switch p.tok {
-	case rightParen:
-		return p.inSubst
-	case bckQuote:
-		return p.backquoteEnd()
-	}
-	return false
-}
-
-func (p *Parser) unquotedWordBytes(w *Word) ([]byte, bool) {
-	buf := make([]byte, 0, 4)
-	didUnquote := false
+func unquotedWordBytes(w *Word) (buf []byte, quoted bool) {
+	buf = make([]byte, 0, 4)
 	for _, wp := range w.Parts {
-		var quoted bool
-		buf, quoted = p.unquotedWordPart(buf, wp, false)
-		// Quoting any part of the word, not just the last one, makes
-		// the here-document body literal.
-		didUnquote = didUnquote || quoted
+		var partQuoted bool
+		buf, partQuoted = unquotedWordPart(buf, wp, false)
+		quoted = quoted || partQuoted
 	}
-	return buf, didUnquote
+	return buf, quoted
 }
 
-func (p *Parser) unquotedWordPart(buf []byte, wp WordPart, quotes bool) (_ []byte, quoted bool) {
+func unquotedWordPart(buf []byte, wp WordPart, quotes bool) (_ []byte, quoted bool) {
 	switch wp := wp.(type) {
 	case *Lit:
 		for i := 0; i < len(wp.Value); i++ {
-			if b := wp.Value[i]; b == '\\' && !quotes {
+			// Within double quotes, only some backslashes are escapes.
+			if b := wp.Value[i]; b == '\\' && (!quotes ||
+				(i+1 < len(wp.Value) && dquoteEscaped(wp.Value[i+1]))) {
 				if i++; i < len(wp.Value) {
 					buf = append(buf, wp.Value[i])
 				}
@@ -887,7 +922,7 @@ func (p *Parser) unquotedWordPart(buf []byte, wp WordPart, quotes bool) (_ []byt
 		quoted = true
 	case *DblQuoted:
 		for _, wp2 := range wp.Parts {
-			buf, _ = p.unquotedWordPart(buf, wp2, true)
+			buf, _ = unquotedWordPart(buf, wp2, true)
 		}
 		quoted = true
 	}
@@ -914,7 +949,7 @@ func (p *Parser) doHeredocs() {
 		case HashHdoc:
 			p.quote = hdocBodyBlanks
 		}
-		stop, quoted := p.unquotedWordBytes(r.Word)
+		stop, quoted := unquotedWordBytes(r.Word)
 		p.hdocStops = append(p.hdocStops, stop)
 		if i > 0 && p.r == '\n' {
 			p.rune()
@@ -925,12 +960,24 @@ func (p *Parser) doHeredocs() {
 			p.next()
 			r.Hdoc = p.getWord()
 		}
-		if stop := p.hdocStops[len(p.hdocStops)-1]; stop != nil {
-			p.posErr(r.Pos(), "unclosed here-document %#q", stop)
+		if p.hdocStops[len(p.hdocStops)-1] == nil {
+			r.ClosePos = p.hdocClosePos
+		} else {
+			p.unclosedHdoc(r)
 		}
 		p.hdocStops = p.hdocStops[:len(p.hdocStops)-1]
 	}
 	p.quote = old
+}
+
+// unclosedHdoc handles a heredoc which ended without its closing word.
+func (p *Parser) unclosedHdoc(r *Redirect) {
+	// Like mksh, reject an unclosed heredoc;
+	// other shells end it at EOF or a closing backquote.
+	if p.lang.in(LangMirBSDKorn) {
+		stop, _ := unquotedWordBytes(r.Word)
+		p.posErr(r.Pos(), "unclosed here-document %#q", stop)
+	}
 }
 
 func (p *Parser) got(tok token) bool {
@@ -944,6 +991,13 @@ func (p *Parser) got(tok token) bool {
 func (p *Parser) gotRsrv(val string) (Pos, bool) {
 	pos := p.pos
 	if p.tok == _LitWord && p.val == val {
+		if p.zshSplit && p.zshKeptRbrace.IsValid() {
+			// zsh keeps the first `}` in a word like `bar}}`, but it would
+			// close the block too once separated by a space or semicolon,
+			// so the input cannot be formatted.
+			p.posErr(p.zshKeptRbrace, "%#q ending a word before a closing %#q must be quoted or escaped", rightBrace, rightBrace)
+			return pos, false
+		}
 		p.next()
 		return pos, true
 	}
@@ -1000,42 +1054,23 @@ func (p *Parser) followRsrv(lpos Pos, left, val string) Pos {
 }
 
 func (p *Parser) followStmts(left string, lpos Pos, stops ...string) ([]*Stmt, []Comment) {
-	return p.followList(left, lpos, false, stops...)
-}
-
-// followCondStmts is like [Parser.followStmts], but for the condition of an
-// `if`, `elif`, `while` or `until`. With [LangZsh] the list also ends at a
-// statement which is not followed by a separator, as in
-// `if [[ cond ]] { body }` or `while (( cond )) body`, so that zsh's
-// alternate forms of complex commands can follow the condition, and with
-// [LangKsh93] its statements cannot start with a showme `;`.
-func (p *Parser) followCondStmts(left string, lpos Pos, stops ...string) ([]*Stmt, []Comment) {
-	return p.followList(left, lpos, true, stops...)
-}
-
-func (p *Parser) followList(left string, lpos Pos, cond bool, stops ...string) ([]*Stmt, []Comment) {
 	// Language variants disallowing empty command lists:
 	// * [LangPOSIX]: "A list is a sequence of one or more AND-OR lists...".
 	// * [LangBash]: "A list is a sequence of one or more pipelines..."
-	// * [LangKsh93], where a lone `;` is an empty showme command instead.
 	//
 	// Language variants allowing empty command lists:
 	// * [LangZsh]: "A list is a sequence of zero or more sublists...".
 	// * [LangMirBSDKorn]: "Lists of commands can be created by separating pipelines...";
 	//   note that the man page is not explicit, but the shell clearly allows e.g. `{ }`.
-	// With [LangZsh], a lone `;` reads as a newline, which the list skips.
-	if !p.showmeAllowed(cond) && !p.lang.in(LangZsh) && p.got(semicolon) {
-		if p.lang.in(LangMirBSDKorn) {
+	if p.got(semicolon) {
+		if p.lang.in(LangZsh | LangMirBSDKorn) {
 			return nil, nil // allow an empty list
 		}
 		p.followErr(lpos, left, noQuote("a statement list"))
 		return nil, nil
 	}
-	stmts, last := p.stmtListUntil(cond, stops...)
-	if len(stmts) < 1 {
-		if p.lang.in(LangZsh | LangMirBSDKorn) {
-			return nil, nil // allow an empty list
-		}
+	stmts, last := p.stmtList(stops...)
+	if len(stmts) < 1 && !p.lang.in(LangZsh|LangMirBSDKorn) {
 		if p.recoverError() {
 			return []*Stmt{{Position: recoveredPos}}, nil
 		}
@@ -1044,7 +1079,7 @@ func (p *Parser) followList(left string, lpos Pos, cond bool, stops ...string) (
 	return stmts, last
 }
 
-func (p *Parser) followWordTok(tok token, pos Pos) *Word {
+func (p *Parser) followWordTok(tok any, pos Pos) *Word {
 	w := p.getWord()
 	if w == nil {
 		if p.recoverError() {
@@ -1058,26 +1093,39 @@ func (p *Parser) followWordTok(tok token, pos Pos) *Word {
 func (p *Parser) stmtEnd(n Node, start, end string) Pos {
 	pos, ok := p.gotRsrv(end)
 	if !ok {
-		if p.recoverCloser(wordCloser(end)) {
+		if p.recoverError() {
 			return recoveredPos
 		}
-		p.closerErr(n.Pos(), wordCloser(end), "%#q statement must end with %#q", start, end)
+		p.posErr(n.Pos(), "%#q statement must end with %#q", start, end)
 	}
 	return pos
 }
 
 func (p *Parser) quoteErr(lpos Pos, quote token) {
-	p.closerErr(lpos, quote.String(), "reached %#q without closing quote %#q", p.tok, quote)
+	p.posErr(lpos, "reached %#q without closing quote %#q", p.tok, quote)
 }
 
 func (p *Parser) matchingErr(lpos Pos, left, right token) {
-	p.closerErr(lpos, closerText(left, right), "reached %#q without matching %#q with %#q", p.tok, left, right)
+	p.posErr(lpos, "reached %#q without matching %#q with %#q", p.tok, left, right)
 }
 
-func (p *Parser) matched(lpos Pos, left, right token) Pos {
+// closedQuote is like [Parser.matched] for quotes.
+func (p *Parser) closedQuote(lpos Pos, quote token) Pos {
 	pos := p.pos
-	if !p.got(right) {
-		if p.recoverCloser(closerText(left, right)) {
+	if !p.got(quote) {
+		if p.recoverError() {
+			return recoveredPos
+		}
+		p.quoteErr(lpos, quote)
+	}
+	return pos
+}
+
+// matchedRsrv is like [Parser.matched] for closing reserved words.
+func (p *Parser) matchedRsrv(lpos Pos, left, right token) Pos {
+	pos, ok := p.gotRsrv(right.String())
+	if !ok {
+		if p.recoverError() {
 			return recoveredPos
 		}
 		p.matchingErr(lpos, left, right)
@@ -1085,34 +1133,15 @@ func (p *Parser) matched(lpos Pos, left, right token) Pos {
 	return pos
 }
 
-// closerText returns the text which closes a construct opened by left with
-// right, on a new line when right is a reserved word, like the "}" of a
-// block or the "]]" of a test, so that it is read as a word of its own.
-func closerText(left, right token) string {
-	if left == leftBrace || left == dblLeftBrack {
-		return wordCloser(right.String())
+func (p *Parser) matched(lpos Pos, left, right token) Pos {
+	pos := p.pos
+	if !p.got(right) {
+		if p.recoverError() {
+			return recoveredPos
+		}
+		p.matchingErr(lpos, left, right)
 	}
-	return right.String()
-}
-
-// wordCloser returns the text which closes a construct with a reserved
-// word, like "fi", on a new line so that it is read as a word of its own.
-func wordCloser(word string) string {
-	return "\n" + word
-}
-
-// recoverCloser is like [Parser.recoverError], for a missing closer, given
-// as the text which would close the construct. When the input has ended,
-// the text is noted too, so that an error about a construct around this
-// one can tell what would close both; see [ParseError.Closer].
-func (p *Parser) recoverCloser(closer string) bool {
-	if !p.recoverError() {
-		return false
-	}
-	if p.tok == _EOF {
-		p.eofClosers = append(p.eofClosers, closer)
-	}
-	return true
+	return pos
 }
 
 func (p *Parser) errPass(err error) {
@@ -1122,9 +1151,10 @@ func (p *Parser) errPass(err error) {
 		p.r = runeEOF
 		p.w = 1
 		p.tok = _EOF
-		p.hasPushed = false
 	}
 }
+
+// TODO(v4): remove in favor of [errors.Is] with [io.ErrUnexpectedEOF].
 
 // IsIncomplete reports whether a Parser error could have been avoided with
 // extra input bytes. For example, if an [io.EOF] was encountered while there was
@@ -1134,14 +1164,13 @@ func IsIncomplete(err error) bool {
 	return ok && perr.Incomplete
 }
 
-// TODO: probably redo with a [LangVariant] argument.
+// TODO(v4): redo with a [LangVariant] argument.
 // Perhaps offer an iterator version as well.
 
 // IsKeyword returns true if the given word is a language keyword
 // in POSIX Shell or Bash.
 func IsKeyword(word string) bool {
 	// This list has been copied from the bash 5.1 source code, file y.tab.c +4460
-	// TODO: should we include entries for zsh here? e.g. "{}", "repeat", "always", ...
 	switch word {
 	case
 		"!",
@@ -1151,6 +1180,7 @@ func IsKeyword(word string) bool {
 		"coproc", // only if COPROCESS_SUPPORT is defined
 		"do",
 		"done",
+		"elif",
 		"else",
 		"esac",
 		"fi",
@@ -1170,6 +1200,30 @@ func IsKeyword(word string) bool {
 	return false
 }
 
+// isKeyword is like [IsKeyword], but also covers the reserved words
+// of other language variants, such as zsh's.
+//
+// Zsh's declaration builtins like `typeset` are reserved words too,
+// but they only differ from the builtins in how they parse assignment
+// arguments, so they are only included when decl is true.
+//
+// TODO(v4): fold into IsKeyword by adding a LangVariant parameter.
+func isKeyword(word string, lang LangVariant, decl bool) bool {
+	if IsKeyword(word) {
+		return true
+	}
+	if lang.in(LangZsh) {
+		// See the "Reserved Words" section of the zshmisc manual.
+		switch word {
+		case "end", "foreach", "nocorrect", "repeat":
+			return true
+		case "declare", "export", "float", "integer", "local", "readonly", "typeset":
+			return decl
+		}
+	}
+	return false
+}
+
 // ParseError represents an error found when parsing a source file, from which
 // the parser cannot recover.
 type ParseError struct {
@@ -1179,16 +1233,13 @@ type ParseError struct {
 
 	Incomplete bool
 
-	// Closer is the text which was missing to close the construct starting
-	// at Pos: its closing token, such as "}" for a "${", on a new line when
-	// that is a reserved word, such as "\n]]" for a "[[". It is empty for
-	// errors of any other kind. When Incomplete is set too, the input ended
-	// inside that construct, and Closer starts with what error recovery
-	// supplied there to close the constructs inside it, such as "\"\n]]"
-	// for `[[ "$a`, so that a caller completing partial input, such as a
-	// shell prompt being typed, can append Closer and parse again.
+	// Closer is the text which would close the constructs left open at the
+	// error, innermost last, so that a caller completing partial input can
+	// append it and parse again.
 	Closer string
 }
+
+// TODO(v4): return error types as pointers, with pointer receivers.
 
 func (e ParseError) Error() string {
 	if e.Filename == "" {
@@ -1241,28 +1292,12 @@ func (e LangError) Error() string {
 }
 
 func (p *Parser) posErr(pos Pos, format string, args ...any) {
-	p.closerErr(pos, "", format, args...)
-}
-
-// closerErr is like posErr, for an error about the construct starting at
-// pos, which the closer text was missing to close; an empty closer means
-// that the error is not about a missing closer.
-func (p *Parser) closerErr(pos Pos, closer string, format string, args ...any) {
-	// for i, arg := range args {
-	// 	if arg, ok := arg.(fmt.Stringer); ok && arg != _EOF {
-	// 		args[i] = quotedToken(arg)
-	// 	}
-	// }
-	err := ParseError{
+	p.errPass(ParseError{
 		Filename:   p.f.Name,
 		Pos:        pos,
 		Text:       fmt.Sprintf(format, args...),
 		Incomplete: p.tok == _EOF && p.Incomplete(),
-	}
-	if closer != "" {
-		err.Closer = strings.Join(p.eofClosers, "") + closer
-	}
-	p.errPass(err)
+	})
 }
 
 func (p *Parser) curErr(format string, args ...any) {
@@ -1287,28 +1322,26 @@ func (p *Parser) checkLang(pos Pos, langSet LangVariant, format string, a ...any
 	})
 }
 
-// stmts parses statements until EOF or one of the stop words.
-// If cond is set, the statements form the condition of an `if`, `elif`,
-// `while` or `until`; see [Parser.followCondStmts].
-func (p *Parser) stmts(yield func(*Stmt, error) bool, cond bool, stops ...string) {
-	// With [LangZsh], a condition list also ends at a statement which is not
-	// followed by a separator, or at a reserved word which closes a compound
-	// command, so that a short form without "then" or "do" can follow it.
-	zshCond := cond && p.lang.in(LangZsh)
-	showme := p.showmeAllowed(cond)
+// stmts reports false if yield stopped it.
+func (p *Parser) stmts(yield func(*Stmt, error) bool, stops ...string) bool {
+	defer func(old [3]string) { p.stops = old }(p.stops)
+	p.stops = [3]string{}
+	copy(p.stops[:], stops)
+	unsepEnds := p.unsepEnds
+	p.unsepEnds = false
 	gotEnd := true
 loop:
 	for p.tok != _EOF {
-		newLine := p.linebreak()
+		newLine := p.got(_Newl)
+		if !newLine && !gotEnd && unsepEnds {
+			break
+		}
 		switch p.tok {
 		case _LitWord:
 			for _, stop := range stops {
 				if p.val == stop {
 					break loop
 				}
-			}
-			if zshCond && p.closingRsrv() {
-				break loop
 			}
 			if p.val == "}" {
 				p.curErr(`%#q can only be used to close a block`, rightBrace)
@@ -1326,63 +1359,34 @@ loop:
 				break loop
 			}
 			p.curErr("%#q can only be used in a case clause", p.tok)
-		case or, orAnd, andAnd, orOr:
-			// The condition list ends before an operator which cannot
-			// start a statement, so that the clause takes the short form
-			// with an empty body and is itself its left-hand side, as in
-			// `while a; | b`.
-			if zshCond {
-				break loop
-			}
 		}
-		// A reserved word which closes a compound command is reported as
-		// such below, which is more precise than a missing separator; it
-		// can follow a statement directly after zsh's short form of "if".
-		if !newLine && !gotEnd && !p.closingRsrv() {
-			if zshCond {
-				break
-			}
+		if !newLine && !gotEnd {
 			p.curErr("statements must be separated by &, ; or a newline")
 		}
 		if p.tok == _EOF {
 			break
 		}
-		p.openNodes++
-		var s *Stmt
-		if showme && p.tok == semicolon {
-			s = p.showmeStmt(true, false)
-		} else {
-			s = p.getStmt(true, false, false)
-		}
-		p.openNodes--
+		s := p.getStmt(true, false, false)
 		if s == nil {
 			p.invalidStmtStart()
 			break
 		}
 		gotEnd = s.Semicolon.IsValid()
 		if !yield(s, p.err) {
-			break
+			return false
 		}
 	}
+	return true
 }
 
 func (p *Parser) stmtList(stops ...string) ([]*Stmt, []Comment) {
-	return p.stmtListUntil(false, stops...)
-}
-
-func (p *Parser) stmtListUntil(cond bool, stops ...string) ([]*Stmt, []Comment) {
 	var stmts []*Stmt
 	var last []Comment
-	mark := len(p.stmtStack)
 	fn := func(s *Stmt, err error) bool {
-		p.stmtStack = append(p.stmtStack, s)
+		stmts = append(stmts, s)
 		return true
 	}
-	p.stmts(fn, cond, stops...)
-	if len(p.stmtStack) > mark {
-		stmts = slices.Clone(p.stmtStack[mark:])
-		p.stmtStack = p.stmtStack[:mark]
-	}
+	p.stmts(fn, stops...)
 	split := len(p.accComs)
 	if p.tok == _LitWord && (p.val == "elif" || p.val == "else" || p.val == "fi") {
 		// Split the comments, so that any aligned with an opening token
@@ -1393,20 +1397,26 @@ func (p *Parser) stmtListUntil(cond bool, stops ...string) ([]*Stmt, []Comment) 
 		//     # document the else
 		//     else
 		//     fi
-		// TODO(mvdan): look into deduplicating this with similar logic
-		// in caseItems.
-		for i, c := range slices.Backward(p.accComs) {
-			if c.Pos().Col() != p.pos.Col() {
-				break
-			}
-			split = i
-		}
+		split = p.alignedComsStart()
 	}
 	if split > 0 { // keep last nil if empty
 		last = p.accComs[:split]
 	}
 	p.accComs = p.accComs[split:]
 	return stmts, last
+}
+
+// alignedComsStart returns the index into p.accComs where the trailing
+// comments aligned with the current token begin.
+func (p *Parser) alignedComsStart() int {
+	split := len(p.accComs)
+	for i, c := range slices.Backward(p.accComs) {
+		if c.Pos().Col() != p.pos.Col() {
+			break
+		}
+		split = i
+	}
+	return split
 }
 
 func (p *Parser) invalidStmtStart() {
@@ -1437,19 +1447,12 @@ func (p *Parser) getLit() *Lit {
 }
 
 func (p *Parser) wordParts(wps []WordPart) []WordPart {
-	if p.quote == noState {
-		p.quote = unquotedWordCont
-		defer func() { p.quote = noState }()
-	}
-	wordCont := p.wordCont
+	defer func(old bool) { p.wordCont = old }(p.wordCont)
 	p.wordCont = true
-	defer func() { p.wordCont = wordCont }()
 	for {
-		p.openNodes++
-		p.nest()
+		p.enterNode()
 		n := p.wordPart()
-		p.unnest(1)
-		p.openNodes--
+		p.leaveNode()
 		if n == nil {
 			if len(wps) == 0 {
 				return nil // normalize empty lists into nil
@@ -1493,16 +1496,9 @@ func (p *Parser) wordPart() WordPart {
 			p.next()
 			cs.Stmts, cs.Last = p.stmtList("}")
 			p.postNested(old)
-			pos, ok := p.gotRsrv("}")
-			if !ok {
-				p.matchingErr(cs.Left, dollBrace, rightBrace)
-			}
-			cs.Right = pos
+			cs.Right = p.matchedRsrv(cs.Left, dollBrace, rightBrace)
 			return cs
 		default:
-			if p.unexpandableStart() {
-				return p.unexpandableParamExp()
-			}
 			return p.paramExp()
 		}
 	case dollDblParen, dollBrack:
@@ -1526,7 +1522,7 @@ func (p *Parser) wordPart() WordPart {
 	case cmdIn, cmdOut:
 		p.ensureNoNested(p.pos)
 		ps := &ProcSubst{Op: ProcOperator(p.tok), OpPos: p.pos}
-		old := p.preNestedSubst()
+		old := p.preNested(subCmd)
 		p.next()
 		ps.Stmts, ps.Last = p.stmtList()
 		p.postNested(old)
@@ -1552,9 +1548,8 @@ func (p *Parser) wordPart() WordPart {
 				p.litBs = append(p.litBs, '\\', '\n')
 			case runeEOF:
 				p.tok = _EOF
-				if p.recoverCloser(sglQuote.String()) {
+				if p.recoverError() {
 					sq.Right = recoveredPos
-					sq.Value = p.endLit()
 					return sq
 				}
 				p.quoteErr(sq.Pos(), sglQuote)
@@ -1590,22 +1585,20 @@ func (p *Parser) wordPart() WordPart {
 			p.tok = _EOF
 			p.quoteErr(cs.Pos(), bckQuote)
 		}
+		// Like other shells, end heredocs whose bodies did not start
+		// before the closing backquote, unlike with "$(".
+		for _, r := range p.heredocs[p.buriedHdocs:] {
+			p.unclosedHdoc(r)
+		}
+		p.heredocs = p.heredocs[:p.buriedHdocs]
 		p.postNested(old)
 		p.openBquotes--
 		if old.quote == dblQuotes {
 			p.openBquoteDbls--
 		}
-		cs.Right = p.pos
-
 		// Like above, the lexer didn't call p.rune for us.
 		p.rune()
-		if !p.got(bckQuote) {
-			if p.recoverCloser(bckQuote.String()) {
-				cs.Right = recoveredPos
-			} else {
-				p.quoteErr(cs.Pos(), bckQuote)
-			}
-		}
+		cs.Right = p.closedQuote(cs.Pos(), bckQuote)
 		return cs
 	case leftParen:
 		if (p.lang.in(LangZsh) || p.kshPatternGroup()) && p.r != ')' {
@@ -1649,6 +1642,2159 @@ func (p *Parser) wordPart() WordPart {
 		return eg
 	default:
 		return nil
+	}
+}
+
+func (p *Parser) cmdSubst() *CmdSubst {
+	cs := &CmdSubst{Left: p.pos}
+	old := p.preNested(subCmd)
+	p.next()
+	cs.Stmts, cs.Last = p.stmtList()
+	p.postNested(old)
+	cs.Right = p.matched(cs.Left, dollParen, rightParen)
+	return cs
+}
+
+func (p *Parser) dblQuoted() *DblQuoted {
+	alloc := &struct {
+		quoted DblQuoted
+		parts  [1]WordPart
+	}{
+		quoted: DblQuoted{Left: p.pos, Dollar: p.tok == dollDblQuote},
+	}
+	q := &alloc.quoted
+	old := p.quote
+	p.quote = dblQuotes
+	p.next()
+	q.Parts = p.wordParts(alloc.parts[:0])
+	p.quote = old
+	q.Right = p.closedQuote(q.Pos(), dblQuote)
+	return q
+}
+
+// paramExp parses a short or full parameter expansion, depending on whether
+// [Parser.tok] is [dollar] or [dollBrace]. It returns nil if a [dollar] token
+// does not form a valid parameter expansion, in which case it should be parsed
+// as a literal.
+func (p *Parser) paramExp() *ParamExp {
+	old := p.quote
+	p.quote = runeByRune
+	// [ParamExp.Short] means we are parsing $exp rather than ${exp}.
+	pe := &ParamExp{
+		Dollar: p.pos,
+		Short:  p.tok == dollar,
+	}
+	if !pe.Short && p.r == '(' {
+		p.checkLang(pe.Pos(), LangZsh, `parameter expansion flags`)
+		pe.Flags = p.zshFlags()
+	}
+	// Zsh-only prefixes that change how the parameter is expanded.
+	// They may appear in any combination, like ${=^name}.
+	// Doubling the rune (${==a}, ${~~a}, ${^^a}) forces the option off.
+zshPrefixLoop:
+	for p.lang.in(LangZsh) {
+		var field *OptState
+		switch p.r {
+		case '=':
+			field = &pe.Split
+		case '~':
+			field = &pe.GlobSubst
+		case '^':
+			field = &pe.RcExpand
+		default:
+			break zshPrefixLoop
+		}
+		next, after := p.peekTwo()
+		state := OptOn
+		check := next
+		if rune(next) == p.r {
+			state = OptOff
+			check = after
+		}
+		if check == utf8.RuneSelf || check == '}' {
+			break zshPrefixLoop
+		}
+		// For the short form, only treat as a prefix if followed by something
+		// that could start a parameter name or another zsh prefix.
+		if pe.Short && check != '=' && check != '~' && check != '^' &&
+			!paramNameStartRune(check) {
+			break zshPrefixLoop
+		}
+		if state == OptOff {
+			p.rune() // consume the first of the doubled pair
+		}
+		p.rune()
+		*field = state
+	}
+	if !pe.Short || p.lang.in(LangZsh) {
+		// Prefixes, like ${#name} to get the length of a variable.
+		// Note that zsh allows the short forms $#name and $+name too,
+		// but not $%name nor $!name.
+		switch p.r {
+		case '#':
+			if p.paramNameStart(pe) {
+				pe.Length = true
+			}
+		case '%':
+			if !pe.Short && p.paramNameStart(pe) {
+				p.checkLang(pe.Pos(), LangMirBSDKorn, "`${%%foo}`")
+				pe.Width = true
+			}
+		case '!':
+			if !pe.Short && p.paramNameStart(pe) {
+				p.checkLang(pe.Pos(), langBashLike|langKshLike, "`${!foo}`")
+				pe.Excl = true
+			}
+		case '+':
+			if p.paramNameStart(pe) {
+				p.checkLang(pe.Pos(), LangZsh, "`${+foo}`")
+				pe.IsSet = true
+			}
+		case '@':
+			if p.lang.in(LangKsh93) && !pe.Short && p.paramNameStart(pe) {
+				pe.Attributes = true
+			}
+		}
+	}
+	if pe = p.paramExpParameter(pe); pe == nil {
+		p.quote = old
+		return nil // just "$"
+	}
+	// In short mode, any indexing or suffixes is not allowed, and we don't require '}'.
+	// Zsh is an exception: $foo[1] and $foo[1,3] are valid. Note that $1[x] does not qualify.
+	if pe.Short {
+		if p.lang.in(LangZsh) && p.r == '[' && (len(p.val) != 1 || !asciiDigit(p.val[0])) {
+			p.pos = p.nextPos()
+			p.rune()
+			pe.Index = p.eitherIndex()
+		}
+		p.quote = old
+		p.next()
+		return pe
+	}
+	// Index expressions like ${foo[1]}. Note that expansion suffixes can be combined,
+	// like ${foo[@]//replace/with}.
+	if p.r == '[' {
+		p.checkLang(p.nextPos(), langBashLike|langKshLike|LangZsh, "arrays")
+		// In zsh some of these like ${@[-1]} or ${*[1,3]} work,
+		// so we don't do this sort of check at all.
+		if !p.lang.in(LangZsh) && pe.Param != nil && !p.validVarName(pe.Param.Value) {
+			p.posErr(p.nextPos(), "cannot index a special parameter name")
+		}
+		p.pos = p.nextPos()
+		p.rune()
+		pe.Index = p.eitherIndex()
+		for p.r == '[' {
+			p.checkLang(p.nextPos(), LangZsh, "multiple subscripts")
+			p.pos = p.nextPos()
+			p.rune()
+			pe.Subscripts = append(pe.Subscripts, p.eitherIndex())
+		}
+		pe.Elems = p.kshRefElems()
+	}
+	tokRune := p.r
+	p.pos = p.nextPos()
+	p.tok = p.paramToken(p.r)
+	if p.tok == rightBrace {
+		pe.Rbrace = p.pos
+		p.quote = old
+		p.next()
+		return pe
+	}
+	if p.tok != _EOF && (pe.Length || pe.Width || pe.IsSet || pe.Attributes) && !p.kshCountNames(pe) {
+		p.curErr("cannot combine multiple parameter expansion operators")
+	}
+	switch p.tok {
+	case slash, dblSlash: // pattern search and replace
+		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, "search and replace")
+		pe.Repl = &Replace{All: p.tok == dblSlash}
+		p.quote = paramExpRepl
+		p.next()
+		pe.Repl.Orig = p.getWord()
+		p.quote = paramExpExp
+		if p.got(slash) {
+			pe.Repl.With = p.getWord()
+		}
+	case colon: // slicing
+		if p.lang.in(LangZsh) && (p.r == '&' || asciiLetter(p.r)) {
+			pos := p.nextPos()
+		loop:
+			for p.newLit(p.r); ; p.rune() {
+				switch p.r {
+				case runeEOF:
+					p.tok = _EOF
+					p.matchingErr(pe.Dollar, dollBrace, rightBrace)
+					break loop
+				case '}':
+					pe.Modifiers = append(pe.Modifiers, p.lit(pos, p.endLit()))
+					pe.Rbrace = p.nextPos()
+					p.rune()
+					break loop
+				case ':':
+					pe.Modifiers = append(pe.Modifiers, p.lit(pos, p.endLit()))
+					p.rune()
+					pos = p.nextPos()
+					p.newLit(p.r)
+				}
+			}
+			p.quote = old
+			p.next()
+			return pe
+		}
+		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, "slicing")
+		pe.Slice = &Slice{}
+		colonPos := p.pos
+		p.quote = paramExpSlice
+		if p.next(); p.tok != colon {
+			pe.Slice.Offset = p.followArithm(colon, colonPos)
+		}
+		colonPos = p.pos
+		if p.got(colon) {
+			pe.Slice.Length = p.followArithm(colon, colonPos)
+		}
+		// Need to use a different matched style so arithm errors
+		// get reported correctly
+		p.quote = old
+		pe.Rbrace = p.pos
+		p.matchedArithm(pe.Dollar, dollBrace, rightBrace)
+		return pe
+	case caret, dblCaret, comma, dblComma: // upper/lower case
+		p.checkLang(p.pos, langBashLike|LangKsh93, "this expansion operator")
+		pe.Exp = p.paramExpExp()
+	case at, star:
+		switch {
+		case p.kshCountNames(pe):
+			pe.Names = ParNamesOperator(p.tok)
+			p.next()
+		case p.tok == star && !pe.Excl:
+			p.curErr("not a valid parameter expansion operator: %#q", p.tok)
+		case pe.Excl && p.r == '}':
+			p.checkLang(pe.Pos(), langBashLike|LangKsh93, "`${!foo%s}`", p.tok)
+			pe.Names = ParNamesOperator(p.tok)
+			p.next()
+		case p.tok == at:
+			p.checkLang(p.pos, langBashLike|LangMirBSDKorn, "this expansion operator")
+			fallthrough
+		default:
+			pe.Exp = p.paramExpExp()
+		}
+	case plus, colPlus, minus, colMinus, quest, colQuest, assgn, colAssgn,
+		perc, dblPerc, hash, dblHash, colHash, colPipe, colStar:
+		pe.Exp = p.paramExpExp()
+	case _EOF:
+	default:
+		if paramNameRune(tokRune) {
+			if pe.Param != nil {
+				p.curErr("%#q cannot be followed by a word", pe.Param.Value)
+			} else {
+				p.curErr("nested parameter expansion cannot be followed by a word")
+			}
+		} else {
+			p.curErr("not a valid parameter expansion operator: %#q", string(tokRune))
+		}
+	}
+	if p.tok != _EOF && p.tok != rightBrace {
+		p.tok = p.paramToken(p.r)
+	}
+	p.quote = old
+	pe.Rbrace = p.matched(pe.Dollar, dollBrace, rightBrace)
+	return pe
+}
+
+// kshRefElems parses the further subscripts and members which may follow the
+// first subscript of a variable reference with [LangKsh93], like [j] and
+// .name in a[i][j].name, while lexing rune by rune.
+func (p *Parser) kshRefElems() []RefElem {
+	var elems []RefElem
+	for p.lang.in(LangKsh93) {
+		switch p.r {
+		case '[':
+			p.pos = p.nextPos()
+			p.rune()
+			elems = append(elems, RefElem{Index: p.eitherIndex()})
+		case '.':
+			p.rune()
+			pos := p.nextPos()
+			for p.newLit(p.r); paramNameRune(p.r); p.rune() {
+			}
+			name := p.endLit()
+			if !ValidName(name) {
+				p.posErr(pos, "invalid parameter name")
+				return elems
+			}
+			elems = append(elems, RefElem{Member: p.lit(pos, name)})
+		default:
+			return elems
+		}
+	}
+	return elems
+}
+
+// kshCountNames reports whether the current token is the "@" or "*" of
+// ksh93's ${#prefix@} or ${#prefix*}, which count the variables whose names
+// start with prefix.
+func (p *Parser) kshCountNames(pe *ParamExp) bool {
+	return p.lang.in(LangKsh93) && pe.Length && (p.tok == at || p.tok == star) && p.r == '}'
+}
+
+// paramNameStart reports whether a parameter name can begin after a prefix rune
+// such as the '#' in ${#foo}, consuming the prefix rune if so.
+// Only the long form allows a quoted nested expansion like ${#"$(foo)"} or EOF;
+// in the short form the prefix rune is the parameter itself, as in "$#" or $#"$foo".
+func (p *Parser) paramNameStart(pe *ParamExp) bool {
+	r := p.peek()
+	if paramNameStartRune(r) || (r == '.' && !pe.Short && p.lang.in(LangKsh93)) || (!pe.Short && (r == '"' || r == utf8.RuneSelf)) {
+		p.rune()
+		return true
+	}
+	return false
+}
+
+func (p *Parser) nestedParameterStart(pe *ParamExp) (left token, quotePos Pos) {
+	if pe.Short {
+		return illegalTok, Pos{}
+	}
+	if p.r == '"' {
+		quotePos = p.nextPos()
+		p.rune()
+	}
+	if p.r != '$' {
+		if quotePos.IsValid() {
+			return dollar, quotePos
+		}
+		return illegalTok, Pos{}
+	}
+	switch p1 := p.peek(); p1 {
+	case '{', '(':
+		p.pos = p.nextPos()
+		p.checkLang(p.pos, LangZsh, "nested parameter expansions")
+		if p.err != nil {
+			return illegalTok, Pos{}
+		}
+		p.rune()
+		p.rune()
+		if p1 == '{' {
+			left = dollBrace
+		} else { // '('
+			left = dollParen
+		}
+	}
+	return left, quotePos
+}
+
+func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
+	// Check for Zsh nested parameter expressions like ${(f)"$(foo)"}.
+	if left, quotePos := p.nestedParameterStart(pe); left != illegalTok {
+		var wp WordPart
+		switch p.tok = left; p.tok {
+		case dollBrace: // ${#${nested parameter}}
+			p.enterNode()
+			wp = p.paramExp()
+			p.leaveNode()
+		case dollParen: // ${#$(nested command)}
+			wp = p.cmdSubst()
+		default: // dollar
+			p.posErr(pe.Pos(), "invalid nested parameter expansion")
+		}
+		if quotePos.IsValid() {
+			if p.r != '"' {
+				p.tok = p.paramToken(p.r)
+				if p.tok == illegalTok {
+					p.posErr(pe.Pos(), "invalid nested parameter expansion")
+				} else {
+					p.quoteErr(quotePos, dblQuote)
+				}
+			}
+			pe.NestedParam = &DblQuoted{
+				Left:  quotePos,
+				Right: p.nextPos(),
+				Parts: []WordPart{wp},
+			}
+			p.rune()
+		} else {
+			pe.NestedParam = wp
+		}
+		return pe
+	}
+	// The parameter name itself, like $foo or $?.
+	switch p.r {
+	case '?', '-':
+		if pe.Length && p.peek() != '}' {
+			// actually ${#-default}, not ${#-}; fix the ambiguity
+			pe.Length = false
+			pos := p.nextPos()
+			pe.Param = p.lit(posAddCol(pos, -1), "#")
+			pe.Param.ValueEnd = pos
+			break
+		}
+		fallthrough
+	case '@', '*', '#', '!', '$':
+		r, pos := p.r, p.nextPos()
+		p.rune()
+		pe.Param = p.lit(pos, string(r))
+	default:
+		// Note that $1a is equivalent to ${1}a, but ${1a} is not.
+		// POSIX Shell says the latter is unspecified behavior, so match Bash's behavior.
+		pos := p.nextPos()
+		if pe.Short && singleRuneParam(p.r) {
+			p.val = string(p.r)
+			p.rune()
+		} else {
+			// With ksh93, ${a.b} and ${.sh.version} name variables too.
+			dots := !pe.Short && p.lang.in(LangKsh93)
+			for p.newLit(p.r); p.r != runeEOF; p.rune() {
+				if !paramNameRune(p.r) && p.r != escNewl && (!dots || p.r != '.') {
+					break
+				}
+			}
+			p.val = p.endLit()
+			if !numberLiteral(p.val) && !p.validVarName(p.val) && !p.kshNamePrefix(pe, p.val) {
+				if pe.Short {
+					return nil // just "$"
+				}
+				if p.lang.in(LangZsh) && p.val == "" {
+					// Zsh allows omitting the parameter name, e.g. ${:-word}.
+					return pe
+				}
+				p.posErr(pos, "invalid parameter name")
+			}
+		}
+		pe.Param = p.lit(pos, p.val)
+	}
+	return pe
+}
+
+func (p *Parser) paramExpExp() *Expansion {
+	op := ParExpOperator(p.tok)
+	switch op {
+	case MatchEmpty, ArrayExclude, ArrayIntersect:
+		p.checkLang(p.pos, LangZsh, "${name%sarg}", op)
+	}
+	p.quote = paramExpExp
+	p.next()
+	if op == OtherParamOps {
+		if !p.tok.isLit() {
+			p.curErr("@ expansion operator requires a literal")
+		}
+		switch p.val {
+		case "a", "k", "u", "A", "E", "K", "L", "P", "U":
+			p.checkLang(p.pos, langBashLike, "this expansion operator")
+		case "#":
+			p.checkLang(p.pos, LangMirBSDKorn, "this expansion operator")
+		case "Q":
+		default:
+			p.curErr("invalid @ expansion operator %#q", p.val)
+		}
+	}
+	return &Expansion{Op: op, Word: p.getWord()}
+}
+
+func (p *Parser) eitherIndex() ArithmExpr {
+	lpos := p.pos
+	if p.lang.in(LangZsh) {
+		return p.zshSubscript(lpos)
+	}
+	old := p.quote
+	p.quote = paramExpArithm
+	p.next()
+	if p.tok == star || p.tok == at {
+		p.tok, p.val = _LitWord, p.tok.String()
+	}
+	expr := p.followArithm(leftBrack, lpos)
+	p.quote = old
+	p.matchedArithm(lpos, leftBrack, rightBrack)
+	return expr
+}
+
+// zshSubscript parses a subscript as a word, as zsh treats the text between
+// the brackets like a double-quoted string; see [Assign.Index].
+func (p *Parser) zshSubscript(lpos Pos) ArithmExpr {
+	var flags *FlagsArithm
+	var paren *Lit // leading parentheses which are not flags, kept as text
+	if p.r == '(' {
+		l := p.zshFlags()
+		if zshSubFlagsValid(l.Value) {
+			flags = &FlagsArithm{Flags: l}
+		} else {
+			// zsh evaluates ${a[(1+1)*2]} as arithmetic rather than flags.
+			l.Value = "(" + l.Value + ")"
+			l.ValuePos = posAddCol(l.ValuePos, -1)
+			l.ValueEnd = posAddCol(l.ValueEnd, 1)
+			paren = l
+		}
+	}
+	old, oldDepth := p.quote, p.zshSubDepth
+	p.quote, p.zshSubDepth = zshSubscript, 0
+	p.next()
+	w := p.getWord()
+	p.quote, p.zshSubDepth = old, oldDepth
+	p.matchedArithm(lpos, leftBrack, rightBrack)
+	if paren != nil {
+		if w == nil {
+			w = p.wordOne(paren)
+		} else if first, ok := w.Parts[0].(*Lit); ok {
+			first.Value = paren.Value + first.Value
+			first.ValuePos = paren.ValuePos
+		} else {
+			w.Parts = append([]WordPart{paren}, w.Parts...)
+		}
+	}
+	if flags != nil {
+		if w != nil {
+			flags.X = w
+		}
+		return flags
+	}
+	if w == nil {
+		p.followErrExp(lpos, leftBrack)
+		return nil
+	}
+	return w
+}
+
+// zshSubFlagsValid reports whether the text between the parentheses starting
+// a zsh subscript is a sequence of subscript flags. The flags s, n, and b take
+// an argument between a repeated delimiter, like (s:.:w).
+func zshSubFlagsValid(s string) bool {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case 'w', 'p', 'f', 'r', 'R', 'i', 'I', 'k', 'K', 'e':
+		case 's', 'n', 'b':
+			i++
+			if i >= len(s) {
+				return false
+			}
+			end := strings.IndexByte(s[i+1:], s[i])
+			if end < 0 {
+				return false
+			}
+			i += 1 + end
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// zshFlags lexes parenthesized zsh flags like ${(flags)name} or ${a[(flags)b]},
+// with [Parser.r] at the opening paren, leaving the rune after ')' as next.
+//
+// For now, for simplicity, we parse flags as just a literal.
+// In the future, parsing as a word is better for cases like `${(ps.$sep.)val}`.
+func (p *Parser) zshFlags() *Lit {
+	lparen := p.nextPos()
+	p.rune()
+	p.pos = p.nextPos()
+	for p.newLit(p.r); p.r != runeEOF && p.r != ')'; p.rune() {
+	}
+	p.val = p.endLit()
+	if p.r != ')' {
+		p.tok = _EOF // we can only get here due to EOF
+		p.matchingErr(lparen, leftParen, rightParen)
+	}
+	flags := p.lit(p.pos, p.val)
+	p.rune()
+	return flags
+}
+
+func (p *Parser) stopToken() bool {
+	switch p.tok {
+	case _EOF, _Newl, semicolon, and, or, andAnd, orOr, orAnd, andPipe, andBang,
+		dblSemicolon, semiAnd, dblSemiAnd, semiOr, rightParen:
+		return true
+	case bckQuote:
+		return p.backquoteEnd()
+	case _LitWord:
+		// Zsh does not require a semicolon to close a block.
+		return p.lang.in(LangZsh) && p.val == "}"
+	}
+	return false
+}
+
+func (p *Parser) backquoteEnd() bool {
+	return p.lastBquoteEsc < p.openBquotes
+}
+
+// ValidName returns whether val is a valid name as per the POSIX spec.
+func ValidName(val string) bool { return validName(val) }
+
+func validName[T string | []byte](val T) bool {
+	if len(val) == 0 {
+		return false
+	}
+	for i, r := range string(val) {
+		switch {
+		case asciiLetter(r), r == '_':
+		case i > 0 && asciiDigit(r):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// kshNamePrefix reports whether val is the prefix ending with a dot of
+// ksh93's ${!prefix@} or ${#prefix@}, like config. in ${!config.@}, followed
+// by the @ or * which ends the parameter expansion.
+func (p *Parser) kshNamePrefix(pe *ParamExp, val string) bool {
+	prefix, found := strings.CutSuffix(val, ".")
+	return p.lang.in(LangKsh93) && (pe.Excl || pe.Length) && found &&
+		p.validVarName(prefix) && (p.r == '@' || p.r == '*') && p.peek() == '}'
+}
+
+// validVarName reports whether val is a valid variable name in the language
+// variant. With [LangKsh93], it may be a vname: identifiers separated by
+// dots and optionally starting with one, like a.b or .sh.version.
+func (p *Parser) validVarName(val string) bool {
+	if !p.lang.in(LangKsh93) {
+		return ValidName(val)
+	}
+	rest := strings.TrimPrefix(val, ".")
+	for {
+		ident, after, found := strings.Cut(rest, ".")
+		if !ValidName(ident) {
+			return false
+		}
+		if !found {
+			return true
+		}
+		rest = after
+	}
+}
+
+func numberLiteral[T string | []byte](val T) bool {
+	if len(val) == 0 {
+		return false
+	}
+	for _, r := range string(val) {
+		if !asciiDigit(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// validFuncName reports whether name is a valid function name.
+// Bash allows names like `a[i]`, unlike mksh.
+func (p *Parser) validFuncName(name string) bool {
+	switch {
+	case p.lang.in(LangPOSIX):
+		return ValidName(name)
+	case p.lang.in(langKshLike):
+		return !strings.ContainsAny(name, "*?[]")
+	}
+	return true
+}
+
+func (p *Parser) hasValidIdent() bool {
+	if !p.tok.isLit() {
+		return false
+	}
+	if end := p.eqlOffs; end > 0 {
+		if p.val[end-1] == '+' && p.lang.in(langBashLike|langKshLike|LangZsh) {
+			end-- // a+=x
+		}
+		if p.validVarName(p.val[:end]) {
+			return true
+		}
+	} else if !p.validVarName(p.val) {
+		return false // *[i]=x
+	}
+	return p.r == '[' // a[i]=x, as the lexer only splits after a valid name
+}
+
+func (p *Parser) getAssign(needEqual bool) *Assign {
+	as := p.assign(needEqual)
+	if as == nil || as.Naked || as.Array != nil || !p.zshSplit {
+		return as
+	}
+	// Zsh does not split a '}' off the end of an assignment like `a=b}`.
+	if as.Value == nil {
+		as.Value = p.wordOne(p.lit(p.pos, p.val))
+	} else if l, ok := as.Value.Parts[len(as.Value.Parts)-1].(*Lit); ok && l.ValueEnd == p.pos {
+		l.Value += p.val
+		l.ValueEnd = p.litEnd(l.ValuePos)
+	} else {
+		as.Value.Parts = append(as.Value.Parts, p.lit(p.pos, p.val))
+	}
+	p.next()
+	return as
+}
+
+// assign parses an assignment, which [Parser.getAssign] wraps to keep
+// a trailing '}' in its value with [LangZsh].
+func (p *Parser) assign(needEqual bool) *Assign {
+	as := &Assign{}
+	if p.eqlOffs > 0 { // foo=bar
+		nameEnd := p.eqlOffs
+		if p.lang.in(langBashLike|langKshLike|LangZsh) && p.val[p.eqlOffs-1] == '+' {
+			// a+=b
+			as.Append = true
+			nameEnd--
+		}
+		as.Name = p.lit(p.pos, p.val[:nameEnd])
+		// since we're not using the entire p.val
+		as.Name.ValueEnd = posAddCol(as.Name.ValuePos, nameEnd)
+		left := p.lit(posAddCol(p.pos, 1), p.val[p.eqlOffs+1:])
+		if left.Value != "" {
+			left.ValuePos = posAddCol(left.ValuePos, p.eqlOffs)
+			as.Value = p.wordOne(left)
+		}
+		p.next()
+	} else { // foo[x]=bar
+		as.Name = p.lit(p.pos, p.val)
+		// hasValidIdent already checks p.r is '['
+		p.rune()
+		p.pos = posAddCol(p.pos, 1)
+		if p.lang.in(LangKsh93) {
+			// Lex rune by rune to see any further subscripts or members.
+			old := p.quote
+			p.quote = runeByRune
+			as.Index = p.eitherIndex()
+			as.Elems = p.kshRefElems()
+			p.quote = old
+			p.next()
+		} else {
+			as.Index = p.eitherIndex()
+		}
+		if p.spaced || p.stopToken() {
+			if needEqual {
+				p.followErr(as.Pos(), "a[b]", assgn)
+			} else {
+				as.Naked = true
+				return as
+			}
+		}
+		if p.tok == assgnParen {
+			if !p.lang.in(LangZsh) {
+				p.curErr("arrays cannot be nested")
+				return nil
+			}
+			// zsh allows a[i]=(values...).
+			// assgnParen consumed both '=' and '(',
+			// so rewrite as leftParen for array parsing below.
+			p.tok = leftParen
+			p.pos = posAddCol(p.pos, 1)
+		} else {
+			if len(p.val) > 0 && p.val[0] == '+' {
+				as.Append = true
+				p.val = p.val[1:]
+				p.pos = posAddCol(p.pos, 1)
+			}
+			if len(p.val) < 1 || p.val[0] != '=' {
+				if as.Append {
+					p.followErr(as.Pos(), "a[b]+", assgn)
+				} else {
+					p.followErr(as.Pos(), "a[b]", assgn)
+				}
+				return nil
+			}
+			p.pos = posAddCol(p.pos, 1)
+			p.val = p.val[1:]
+			if p.val == "" {
+				p.next()
+			}
+		}
+	}
+	if p.spaced || p.stopToken() {
+		return as
+	}
+	if as.Value == nil && p.tok == leftParen {
+		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, "arrays")
+		if as.Array = p.arrayExpr(); as.Array == nil {
+			return nil
+		}
+	} else if w := p.getWord(); w != nil {
+		if as.Value == nil {
+			as.Value = w
+		} else {
+			as.Value.Parts = append(as.Value.Parts, w.Parts...)
+		}
+	}
+	return as
+}
+
+// arrayExpr parses an array expression, starting at its "(". With
+// [LangKsh93], it may instead hold the list of a compound assignment, like
+// `(a=1 b=2)` or `(typeset -i a=1; b=2)`, and its elements may themselves be
+// compound or array values, like in `( (a=1) (a=2) )` or `([k]=(a=1))`.
+// It returns nil if the elements are not valid.
+func (p *Parser) arrayExpr() *ArrayExpr {
+	ae := &ArrayExpr{Lparen: p.pos}
+	newQuote := p.quote
+	if p.lang.in(langBashLike | LangZsh | LangKsh93) {
+		newQuote = arrayElems
+	}
+	old := p.preNested(newQuote)
+	p.next()
+	p.got(_Newl)
+	if p.lang.in(LangKsh93) && p.kshCompoundStart() {
+		p.quote = subCmd
+		ae.Stmts, ae.Last = p.stmtList()
+		p.postNested(old)
+		ae.Rparen = p.matched(ae.Lparen, leftParen, rightParen)
+		return ae
+	}
+	for p.tok != _EOF && p.tok != rightParen {
+		el := &ArrayElem{}
+		el.Comments, p.accComs = p.accComs, nil
+		if p.tok == leftBrack {
+			left := p.pos
+			el.Index = p.eitherIndex()
+			switch {
+			case p.tok != assgnParen:
+				p.follow(left, `[x]`, assgn)
+			case p.lang.in(LangKsh93):
+				// ksh93 allows [k]=(values...), like zsh's a[i]=(values...).
+				// assgnParen consumed both '=' and '(',
+				// so rewrite as leftParen for the nested array below.
+				p.tok = leftParen
+				p.pos = posAddCol(p.pos, 1)
+			default:
+				p.curErr("arrays cannot be nested")
+				return nil
+			}
+		}
+		if p.lang.in(LangKsh93) && p.tok == leftParen {
+			if el.Array = p.arrayExpr(); el.Array == nil {
+				return nil
+			}
+		} else if el.Value = p.getWord(); el.Value == nil {
+			switch p.tok {
+			case _Newl, rightParen, leftBrack:
+				// TODO: support [index]=[
+			default:
+				p.curErr("array element values must be words")
+				return nil
+			}
+		}
+		if len(p.accComs) > 0 {
+			c := p.accComs[0]
+			if c.Pos().Line() == el.End().Line() {
+				el.Comments = append(el.Comments, c)
+				p.accComs = p.accComs[1:]
+			}
+		}
+		ae.Elems = append(ae.Elems, el)
+		p.got(_Newl)
+	}
+	ae.Last, p.accComs = p.accComs, nil
+	p.postNested(old)
+	ae.Rparen = p.matched(ae.Lparen, leftParen, rightParen)
+	return ae
+}
+
+// kshCompoundStart reports whether the current token starts the list of a
+// ksh93 compound assignment, like `a=1` in `x=(a=1 b=2)` or `typeset` in
+// `x=(typeset -i a=1)`, rather than the first element of an array.
+func (p *Parser) kshCompoundStart() bool {
+	if !p.tok.isLit() {
+		return false
+	}
+	if p.eqlOffs > 0 && p.hasValidIdent() {
+		return true
+	}
+	if p.tok != _LitWord {
+		return false
+	}
+	switch p.val {
+	case "typeset", "integer", "float", "compound", "nameref", "readonly", "export", "enum", "function", ".":
+		return true
+	}
+	return false
+}
+
+func (p *Parser) peekRedir() bool {
+	switch p.tok {
+	case _LitRedir, rdrOut, appOut, rdrIn, rdrInOut, dplIn, dplOut,
+		rdrClob, appClob, hdoc, dashHdoc, wordHdoc,
+		rdrAll, rdrAllClob, appAll, appAllClob,
+		hashHdoc, rdrOutRepl, rdrInOutTr, seekIn, seekInCopy, seekOut:
+		return true
+	}
+	return false
+}
+
+func (p *Parser) doRedirect(s *Stmt) {
+	var r *Redirect
+	if s.Redirs == nil {
+		var alloc struct {
+			redirs [4]*Redirect
+			redir  Redirect
+		}
+		s.Redirs = alloc.redirs[:0]
+		r = &alloc.redir
+		s.Redirs = append(s.Redirs, r)
+	} else {
+		r = &Redirect{}
+		s.Redirs = append(s.Redirs, r)
+	}
+	r.N = p.getLit()
+	if r.N != nil && r.N.Value[0] == '{' {
+		p.checkLang(r.N.Pos(), langBashLike|LangZsh|LangKsh93, "`{varname}` redirects")
+	}
+	r.Op, r.OpPos = RedirOperator(p.tok), p.pos
+	switch r.Op {
+	case RdrAll, AppAll:
+		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, "%#q redirects", r.Op)
+	case AppClob, RdrAllClob, AppAllClob:
+		p.checkLang(p.pos, LangZsh, "%#q redirects", r.Op)
+	}
+	p.next()
+	switch r.Op {
+	case Hdoc, DashHdoc, HashHdoc:
+		old := p.quote
+		p.quote, p.forbidNested = hdocWord, true
+		r.Word = p.followWordTok(token(r.Op), r.OpPos)
+		if r.Word != nil {
+			// Only queue heredocs with a word, unlike a broken "<<" alone.
+			p.heredocs = append(p.heredocs, r)
+		}
+		p.quote, p.forbidNested = old, false
+		if p.tok == _Newl {
+			p.gotLineCom(s)
+			p.doHeredocs()
+		}
+	case WordHdoc:
+		p.checkLang(r.OpPos, langBashLike|langKshLike|LangZsh, "herestrings")
+		r.Word = p.followWordTok(token(r.Op), r.OpPos)
+	case SeekIn, SeekOut:
+		switch {
+		case p.tok == dblLeftParen:
+			// ksh93's <#((expr)) seeks to the offset that expr evaluates to.
+			r.Word = p.wordOne(p.arithmExp(dblLeftParen))
+		case r.Op == SeekIn && p.tok == rightParen && p.quote == subCmd:
+			// ksh93's $(n<#) expands to the offset of file descriptor n.
+		default:
+			r.Word = p.followWordTok(token(r.Op), r.OpPos)
+		}
+	default:
+		r.Word = p.followWordTok(token(r.Op), r.OpPos)
+	}
+}
+
+func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
+	defer func(n int) { p.openNodes = n }(p.openNodes)
+	p.enterNode()
+	pos, ok := p.gotRsrv("!")
+	s := &Stmt{Position: pos}
+	if ok {
+		s.Negated = true
+		if p.stopToken() {
+			p.posErr(s.Pos(), `%#q cannot form a statement alone`, exclMark)
+		}
+		if _, ok := p.gotRsrv("!"); ok {
+			p.posErr(s.Pos(), `cannot negate a command multiple times`)
+		}
+	}
+	if s = p.gotStmtPipe(s, false); s == nil || p.err != nil {
+		return nil
+	}
+	// instead of using recursion, iterate manually
+	for p.tok == andAnd || p.tok == orOr {
+		if binCmd {
+			// left associativity: in a list of BinaryCmds, the
+			// right recursion should only read a single element
+			return s
+		}
+		// Each operator in a chain nests the syntax tree one level deeper.
+		p.enterNode()
+		b := &BinaryCmd{
+			OpPos: p.pos,
+			Op:    BinCmdOperator(p.tok),
+			X:     s,
+		}
+		p.next()
+		p.got(_Newl)
+		b.Y = p.getStmt(false, true, false)
+		if b.Y == nil || p.err != nil {
+			if p.recoverError() {
+				b.Y = &Stmt{Position: recoveredPos}
+			} else {
+				p.followErr(b.OpPos, b.Op, noQuote("a statement"))
+				return nil
+			}
+		}
+		s = &Stmt{Position: s.Position}
+		s.Cmd = b
+		s.Comments, b.X.Comments = b.X.Comments, nil
+	}
+	if readEnd {
+		switch p.tok {
+		case semicolon, and, orAnd, andPipe, andBang:
+			s.Background = p.tok == and
+			s.Coprocess = p.tok == orAnd
+			s.Disown = p.tok == andPipe || p.tok == andBang
+			s.Semicolon = p.pos
+			p.next()
+		}
+	}
+	if !binCmd && !fnBody {
+		p.gotLineCom(s)
+	}
+	return s
+}
+
+// gotLineCom attaches the comment which ended the logical line to s.
+func (p *Parser) gotLineCom(s *Stmt) {
+	if len(p.accComs) > 0 && p.accComs[0].Hash == p.lineCom {
+		s.Comments = append(s.Comments, p.accComs[0])
+		p.accComs = p.accComs[1:]
+	}
+}
+
+// posixReserved reports a word which POSIX says may be reserved with
+// unspecified results, as an error is more helpful than parsing it as a
+// command name. It is only reserved when it starts a command,
+// so not after a redirect.
+func (p *Parser) posixReserved(s *Stmt, pos Pos, feature string) {
+	if len(s.Redirs) == 0 {
+		p.checkLang(pos, langBashLike|LangMirBSDKorn|LangZsh, "%s", feature)
+	}
+}
+
+func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+	s.Comments, p.accComs = p.accComs, nil
+	for p.peekRedir() {
+		p.doRedirect(s)
+	}
+	redirsStart := len(s.Redirs)
+	switch p.tok {
+	case _LitWord:
+		if p.gotBlock(s) {
+			break
+		}
+		// Set for POSIX words which [Parser.posixReserved] rejects
+		// unless they name a func declaration.
+		var rsrvFeature string
+		switch p.val {
+		case "if":
+			p.ifClause(s)
+		case "while", "until":
+			p.whileClause(s)
+		case "for":
+			p.forClause(s)
+		case "foreach":
+			if p.lang.in(LangZsh) {
+				p.forClause(s)
+			}
+		case "repeat":
+			if p.lang.in(LangZsh) {
+				p.repeatClause(s)
+			}
+		case "end":
+			if p.lang.in(LangZsh) {
+				p.curErr("%#q can only be used to end a `foreach`", p.val)
+			}
+		case "case":
+			p.caseClause(s)
+		case "}", "then", "elif", "else", "fi", "do", "done", "esac", "!":
+			// Only reserved as the first word, so not after a redirect,
+			// except in zsh.
+			if redirsStart > 0 && !p.lang.in(LangZsh) {
+				break
+			}
+			switch p.val {
+			case "}":
+				p.curErr(`%#q can only be used to close a block`, rightBrace)
+			case "then", "elif", "else":
+				p.curErr("%#q can only be used in an `if`", p.val)
+			case "fi":
+				p.curErr("%#q can only be used to end an `if`", p.val)
+			case "do":
+				p.curErr(`%#q can only be used in a loop`, p.val)
+			case "done":
+				p.curErr(`%#q can only be used to end a loop`, p.val)
+			case "esac":
+				p.curErr("%#q can only be used to end a `case`", p.val)
+			case "!":
+				if !s.Negated {
+					p.curErr(`%#q can only be used in full statements`, exclMark)
+				}
+			}
+		case "[[", "]]":
+			if !p.lang.in(langBashLike | langKshLike | LangMirBSDKorn | LangZsh) {
+				// Unlike `function` and `select`, not valid func names either.
+				p.posixReserved(s, p.pos, "`[[ ]]` tests")
+			} else if p.val == "[[" {
+				p.testClause(s)
+			} else {
+				p.curErr(`%#q can only be used to close a test`, dblRightBrack)
+			}
+		case "let":
+			if p.lang.in(langBashLike | langKshLike | LangZsh) {
+				p.letClause(s)
+			}
+		case "function":
+			if p.lang.in(langBashLike | langKshLike | LangZsh) {
+				p.bashFuncDecl(s)
+			} else {
+				rsrvFeature = "`function` declarations"
+			}
+		case "declare", "local", "export", "readonly", "typeset", "nameref":
+			if p.isDeclKeyword() {
+				p.declClause(s, nil)
+			}
+		case "time":
+			if p.lang.in(langBashLike | langKshLike | LangZsh) {
+				p.timeClause(s)
+			}
+		case "namespace":
+			if p.lang.in(LangKsh93) {
+				p.namespaceClause(s)
+			}
+		case "coproc":
+			if p.lang.in(langBashLike) { // Note that mksh lacks this one.
+				p.coprocClause(s)
+			}
+		case "select":
+			if p.lang.in(langBashLike | langKshLike | LangZsh) {
+				p.forClause(s)
+			} else {
+				rsrvFeature = "`select` loops"
+			}
+		case "@test":
+			if p.lang.in(LangBats) {
+				p.testDecl(s)
+			}
+		}
+		if s.Cmd != nil {
+			break
+		}
+		if p.hasValidIdent() {
+			p.callExpr(s, nil, true)
+			break
+		}
+		name := p.lit(p.pos, p.val)
+		p.next()
+		// In zsh, ( after a word is a glob qualifier unless followed
+		// immediately by ), which is the func declaration syntax.
+		if p.tok == leftParen && (!p.lang.in(LangZsh) || p.r == ')') {
+			p.next()
+			p.follow(name.ValuePos, "foo(", rightParen)
+			if !p.validFuncName(name.Value) {
+				p.posErr(name.Pos(), "invalid func name")
+			}
+			p.funcDecl(s, name.ValuePos, false, true, name)
+		} else {
+			if rsrvFeature != "" {
+				p.posixReserved(s, name.ValuePos, rsrvFeature)
+			}
+			w := p.wordOne(name)
+			if (p.lang.in(LangZsh) || p.kshPatternGroup()) && !p.spaced {
+				w.Parts = append(w.Parts, p.wordParts(nil)...)
+			}
+			p.callExpr(s, w, false)
+		}
+	case bckQuote:
+		if p.backquoteEnd() {
+			break
+		}
+		fallthrough
+	case _Lit, dollBrace, dollDblParen, dollParen, dollar, cmdIn, assgnParen, cmdOut,
+		sglQuote, dollSglQuote, dblQuote, dollDblQuote, dollBrack,
+		globQuest, globStar, globPlus, globAt, globExcl:
+		if p.gotBlock(s) {
+			break
+		}
+		if p.hasValidIdent() {
+			p.callExpr(s, nil, true)
+			break
+		}
+		w := p.wordAnyNumber()
+		if p.got(leftParen) {
+			p.posErr(w.Pos(), "invalid func name")
+		}
+		p.callExpr(s, w, false)
+	case leftParen:
+		if p.r == ')' {
+			p.rune()
+			fpos := p.pos
+			p.next()
+			if p.tok == _LitWord && p.val == "{" {
+				p.checkLang(fpos, LangZsh, "anonymous functions")
+			}
+			p.funcDecl(s, fpos, false, true)
+			break
+		}
+		p.subshell(s)
+	case dblLeftParen:
+		p.arithmExpCmd(s)
+	}
+	if s.Cmd == nil && len(s.Redirs) == 0 {
+		// No statement found; leave the comments for the caller.
+		p.accComs = append(s.Comments, p.accComs...)
+		return nil
+	}
+	if redirsStart > 0 && s.Cmd != nil {
+		if _, ok := s.Cmd.(*CallExpr); !ok {
+			p.checkLang(s.Pos(), LangZsh, "redirects before compound commands")
+		}
+	}
+	for p.peekRedir() {
+		p.doRedirect(s)
+	}
+	// instead of using recursion, iterate manually
+	defer func(n int) { p.openNodes = n }(p.openNodes)
+	for p.tok == or || p.tok == orAnd {
+		if binCmd {
+			// left associativity: in a list of BinaryCmds, the
+			// right recursion should only read a single element
+			return s
+		}
+		if p.tok == orAnd && p.lang.in(langKshLike) {
+			// No need to check for LangPOSIX, as on that language
+			// we parse |& as two tokens.
+			break
+		}
+		// Each operator in a chain nests the syntax tree one level deeper.
+		p.enterNode()
+		b := &BinaryCmd{OpPos: p.pos, Op: BinCmdOperator(p.tok), X: s}
+		p.next()
+		p.got(_Newl)
+		if b.Y = p.gotStmtPipe(&Stmt{Position: p.pos}, true); b.Y == nil || p.err != nil {
+			if p.recoverError() {
+				b.Y = &Stmt{Position: recoveredPos}
+			} else {
+				p.followErr(b.OpPos, b.Op, noQuote("a statement"))
+				break
+			}
+		}
+		s = &Stmt{Position: s.Position}
+		s.Cmd = b
+		s.Comments, b.X.Comments = b.X.Comments, nil
+		// in "! x | y", the bang applies to the entire pipeline
+		s.Negated = b.X.Negated
+		b.X.Negated = false
+	}
+	return s
+}
+
+func (p *Parser) subshell(s *Stmt) {
+	sub := &Subshell{Lparen: p.pos}
+	old := p.preNested(subCmd)
+	p.next()
+	sub.Stmts, sub.Last = p.followStmts("(", sub.Lparen)
+	p.postNested(old)
+	sub.Rparen = p.matched(sub.Lparen, leftParen, rightParen)
+	s.Cmd = sub
+}
+
+func (p *Parser) arithmExpCmd(s *Stmt) {
+	ar := &ArithmCmd{Left: p.pos}
+	old := p.preNested(arithmExprCmd)
+	p.next()
+	if p.got(hash) {
+		p.checkLang(ar.Pos(), LangMirBSDKorn, "unsigned expressions")
+		ar.Unsigned = true
+	}
+	ar.X = p.followArithm(dblLeftParen, ar.Left)
+	ar.Right = p.arithmEnd(dblLeftParen, ar.Left, old)
+	s.Cmd = ar
+}
+
+// gotBlock parses a block if the current token in command position opens one,
+// as well as a zsh `{ try-list } always { always-list }`.
+func (p *Parser) gotBlock(s *Stmt) bool {
+	b := p.openBlock()
+	if b == nil {
+		return false
+	}
+	if p.tok != _LitWord || p.val != "always" {
+		s.Cmd = b
+		return true
+	}
+	// "always" must directly follow the closing brace on the same line.
+	p.checkLang(p.pos, LangZsh, "`always` blocks")
+	tc := &TryClause{Try: b, AlwaysPos: p.pos}
+	p.next()
+	for p.got(_Newl) || p.got(semicolon) {
+	}
+	if tc.Always = p.openBlock(); tc.Always == nil {
+		if !p.recoverError() {
+			p.followErr(tc.AlwaysPos, "always", "{")
+		}
+		// Keep the node complete even in a partial tree after an error.
+		tc.Always = &Block{Lbrace: recoveredPos, Rbrace: recoveredPos}
+	}
+	s.Cmd = tc
+	return true
+}
+
+// openBlock parses a block if the current token in command position opens one,
+// returning nil otherwise. Zsh also allows `{}`, and splits a leading `{`
+// off any longer word, as in `{foo bar}`.
+func (p *Parser) openBlock() *Block {
+	lbrace := p.pos
+	switch {
+	case p.tok == _LitWord && p.val == "{":
+		p.next()
+		return p.blockBody(lbrace)
+	case p.tok == _LitWord && p.val == "{}" && p.lang.in(LangZsh):
+		b := &Block{Lbrace: lbrace, Rbrace: posAddCol(lbrace, 1)}
+		b.Last, p.accComs = p.accComs, nil // e.g. `always # c\n{}`
+		p.next()
+		return b
+	case !p.lang.in(LangZsh), p.tok != _LitWord && p.tok != _Lit,
+		!strings.HasPrefix(p.val, "{"), p.val == "{}",
+		strings.HasPrefix(p.val, "{#"): // would start a comment
+		return nil
+	}
+	end := zshLbraceEnd(p.val)
+	if end == 0 && p.zshBraceDepth > 0 {
+		p.zshBraceDepth-- // the lexer counted the leading '{' as open
+	}
+	rest := p.val[1:]
+	if rest == "" { // followed by a quote or expansion, as in `{$foo}`
+		p.next()
+		return p.blockBody(lbrace)
+	}
+	p.pos = posAddCol(p.pos, 1)
+	if p.eqlOffs > 0 {
+		p.eqlOffs--
+	}
+	if p.tok == _LitWord && end == len(p.val) {
+		// The '}' closing the leading '{' ends the word, and is now unmatched.
+		rbrace := posAddCol(p.pos, len(rest)-1)
+		if p.zshRbrace.IsValid() {
+			// A '}' was already split off the word, as in `{{foo}}`.
+			p.zshKeptRbrace = rbrace
+		} else if p.r != '(' && !strings.Contains(rest, "\n") {
+			rest = rest[:len(rest)-1]
+			p.zshRbrace = rbrace
+		}
+	}
+	p.val = rest
+	return p.blockBody(lbrace)
+}
+
+// zshLbraceEnd returns the offset just past the '}' which closes the '{'
+// starting a literal, or zero if there is none.
+func zshLbraceEnd(s string) int {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++ // escaped byte follows
+		case '{':
+			depth++
+		case '}':
+			if depth--; depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return 0
+}
+
+func (p *Parser) blockBody(lbrace Pos) *Block {
+	b := &Block{Lbrace: lbrace}
+	b.Stmts, b.Last = p.followStmts("{", b.Lbrace, "}")
+	b.Rbrace = p.matchedRsrv(b.Lbrace, leftBrace, rightBrace)
+	return b
+}
+
+func (p *Parser) ifClause(s *Stmt) {
+	rootIf := &IfClause{Position: p.pos}
+	p.next()
+	rootIf.Cond, rootIf.CondLast = p.followStmts("if", rootIf.Position, "then")
+	rootIf.ThenPos = p.followRsrv(rootIf.Position, "if <cond>", "then")
+	rootIf.Then, rootIf.ThenLast = p.followStmts("then", rootIf.ThenPos, "fi", "elif", "else")
+	curIf := rootIf
+	defer func(n int) { p.openNodes = n }(p.openNodes)
+	for p.tok == _LitWord && p.val == "elif" {
+		// Each elif nests the syntax tree one level deeper.
+		p.enterNode()
+		elf := &IfClause{Position: p.pos}
+		curIf.Last, p.accComs = p.accComs, nil
+		p.next()
+		elf.Cond, elf.CondLast = p.followStmts("elif", elf.Position, "then")
+		elf.ThenPos = p.followRsrv(elf.Position, "elif <cond>", "then")
+		elf.Then, elf.ThenLast = p.followStmts("then", elf.ThenPos, "fi", "elif", "else")
+		curIf.Else = elf
+		curIf = elf
+	}
+	if elsePos, ok := p.gotRsrv("else"); ok {
+		curIf.Last, p.accComs = p.accComs, nil
+		els := &IfClause{Position: elsePos}
+		els.Then, els.ThenLast = p.followStmts("else", els.Position, "fi")
+		curIf.Else = els
+		curIf = els
+	}
+	curIf.Last, p.accComs = p.accComs, nil
+	rootIf.FiPos = p.stmtEnd(rootIf, "if", "fi")
+	for els := rootIf.Else; els != nil; els = els.Else {
+		// All the nested IfClauses share the same FiPos.
+		els.FiPos = rootIf.FiPos
+	}
+	s.Cmd = rootIf
+}
+
+// whileClause parses a while or until loop.
+func (p *Parser) whileClause(s *Stmt) {
+	rsrv := p.val
+	wc := &WhileClause{WhilePos: p.pos, Until: rsrv == "until"}
+	p.next()
+	// A zsh loop condition ends at a statement not followed by a separator,
+	// so that the body can follow as in `while ((x)) { body }`.
+	p.unsepEnds = p.lang.in(LangZsh)
+	wc.Cond, wc.CondLast = p.followStmts(rsrv, wc.WhilePos, "do")
+	p.unsepEnds = false // followStmts may return without parsing a list
+	var end string
+	wc.DoPos, end, wc.Do, wc.DoLast, wc.DonePos = p.loopBody(s, wc, rsrv)
+	wc.Braces, wc.Short = end == "}", end == ""
+	s.Cmd = wc
+}
+
+// forClause parses a for, foreach, or select loop.
+func (p *Parser) forClause(s *Stmt) {
+	rsrv := p.val
+	fc := &ForClause{ForPos: p.pos, Select: rsrv == "select"}
+	p.next()
+	fc.Loop = p.loop(rsrv, fc.ForPos)
+	var end string
+	fc.DoPos, end, fc.Do, fc.DoLast, fc.DonePos = p.loopBody(s, fc, rsrv)
+	fc.Braces, fc.Foreach, fc.Short = end == "}", end == "end", end == ""
+	s.Cmd = fc
+}
+
+func (p *Parser) repeatClause(s *Stmt) {
+	rc := &RepeatClause{RepeatPos: p.pos}
+	p.next()
+	rc.Count = p.followWordTok("repeat", rc.RepeatPos)
+	var end string
+	rc.DoPos, end, rc.Do, rc.DoLast, rc.DonePos = p.loopBody(s, rc, "repeat")
+	rc.Braces, rc.Short = end == "}", end == ""
+	s.Cmd = rc
+}
+
+// loopBody parses the body of the loop n, as `do list done` or `{ list }`.
+// With [LangZsh], it can also be `list end` in a foreach loop,
+// or a single statement in the short form, for which it returns an empty end.
+func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string, body []*Stmt, last []Comment, donePos Pos) {
+	// Comments left over from the header go before the body,
+	// including those between zsh's parenthesized words.
+	s.Comments, p.accComs = append(s.Comments, p.accComs...), nil
+	if p.lang.in(LangZsh) {
+		for p.got(semicolon) || p.got(_Newl) {
+		}
+	}
+	start := "do"
+	end = "done"
+	if pos, ok := p.gotRsrv("{"); ok {
+		p.checkLang(pos, langBashLike|langKshLike|LangZsh, "%s loops with braces", rsrv)
+		doPos = pos
+		start, end = "{", "}"
+	} else if pos, ok := p.gotRsrv("do"); ok {
+		doPos = pos
+	} else if !p.lang.in(LangZsh) {
+		header := rsrv + " foo [in words]"
+		if _, ok := n.(*WhileClause); ok {
+			header = rsrv + " <cond>"
+		}
+		doPos = p.followRsrv(n.Pos(), header, "do")
+	} else if rsrv == "foreach" {
+		start, end = "foreach", "end"
+	} else {
+		end = ""
+	}
+	switch {
+	case end != "":
+		body, last = p.followStmts(start, doPos, end)
+		donePos = p.stmtEnd(n, rsrv, end)
+	case p.tok == _LitWord && slices.Contains(p.stops[:], p.val):
+		// The short form, allowed by zsh's SHORT_LOOPS option, which is on by default.
+		// Like zsh, allow an empty body, such as before the enclosing list's closing word.
+		// Any comments are left for the enclosing list.
+	default:
+		stmt := p.getStmt(false, false, true)
+		switch {
+		case stmt != nil:
+			// Comments before the body go before the implied `do`, as with the long form.
+			s.Comments, stmt.Comments = append(s.Comments, stmt.Comments...), nil
+			body = []*Stmt{stmt}
+		case p.tok == and || p.tok == andPipe || p.tok == andBang:
+			// Unlike `|` or `&&`, zsh does not allow backgrounding an empty body.
+			p.invalidStmtStart()
+		}
+	}
+	return doPos, end, body, last, donePos
+}
+
+func (p *Parser) loop(ftok string, fpos Pos) Loop {
+	if ftok != "for" {
+		return p.wordIter(ftok, fpos)
+	}
+	switch p.tok {
+	case leftParen, dblLeftParen:
+		p.checkLang(p.pos, langBashLike|LangZsh|LangKsh93, "c-style fors")
+	}
+	if p.tok == dblLeftParen {
+		cl := &CStyleLoop{Lparen: p.pos}
+		old := p.preNested(arithmExprCmd)
+		p.next()
+		cl.Init = p.arithmExpr(false)
+		if !p.got(dblSemicolon) {
+			p.follow(p.pos, "expr", semicolon)
+			cl.Cond = p.arithmExpr(false)
+			p.follow(p.pos, "expr", semicolon)
+		}
+		cl.Post = p.arithmExpr(false)
+		cl.Rparen = p.arithmEnd(dblLeftParen, cl.Lparen, old)
+		p.got(semicolon)
+		p.got(_Newl)
+		return cl
+	}
+	return p.wordIter(ftok, fpos)
+}
+
+func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
+	wi := &WordIter{}
+	if wi.Name = p.getLit(); wi.Name == nil {
+		p.followErr(fpos, ftok, noQuote("a literal"))
+	}
+	for ftok != "select" && p.tok == _LitWord && ValidName(p.val) && !isKeyword(p.val, p.lang, true) {
+		if wi.Names == nil {
+			p.checkLang(fpos, LangZsh, "multi-name for loops")
+			wi.Names = []*Lit{wi.Name}
+			wi.Name = nil
+		}
+		wi.Names = append(wi.Names, p.getLit())
+	}
+	if p.got(semicolon) {
+		p.got(_Newl)
+		return wi
+	}
+	newLine := p.got(_Newl)
+	zsh := p.lang.in(LangZsh)
+	if pos, ok := p.gotRsrv("in"); ok {
+		wi.InPos = pos
+		for !p.stopToken() {
+			p.wordIterItem(wi)
+		}
+		semi := p.got(semicolon)
+		newl := p.got(_Newl)
+		if zsh && !semi && !newl && !p.recoverError() {
+			// Without the separator, zsh would not know where the words end.
+			p.followErr(fpos, ftok+" foo in words", noQuote("`;` or a newline"))
+		}
+	} else if zsh && !newLine && p.tok == leftParen && p.r != ')' {
+		// Zsh's alternate form, where newlines and semicolons may separate the words.
+		wi.Lparen = p.pos
+		p.next()
+		for p.tok != rightParen && p.tok != _EOF {
+			if !p.got(_Newl) && !p.got(semicolon) {
+				p.wordIterItem(wi)
+			}
+		}
+		wi.Rparen = p.matched(wi.Lparen, leftParen, rightParen)
+	} else {
+		do := p.tok == _LitWord && p.val == "do"
+		// With zsh, the body can also follow in braces or in the short form,
+		// like `for i\n echo $i` or `for i () echo $i` with an anonymous function.
+		zshBody := zsh && (newLine || p.tok == leftParen || (p.tok == _LitWord && p.val == "{"))
+		if !do && !zshBody {
+			want := "`in`, `do`, `;`, or a newline"
+			if zsh {
+				want = "`in`, `(`, `do`, `{`, `;`, or a newline"
+			}
+			p.followErr(fpos, ftok+" foo", noQuote(want))
+		}
+	}
+	return wi
+}
+
+func (p *Parser) wordIterItem(wi *WordIter) {
+	if w := p.getWord(); w == nil {
+		p.curErr("word list can only contain words")
+	} else {
+		wi.Items = append(wi.Items, w)
+	}
+}
+
+func (p *Parser) caseClause(s *Stmt) {
+	cc := &CaseClause{Case: p.pos}
+	p.next()
+	cc.Word = p.getWord()
+	if cc.Word == nil {
+		p.followErr(cc.Case, "case", noQuote("a word"))
+	}
+	end := "esac"
+	p.got(_Newl)
+	if pos, ok := p.gotRsrv("{"); ok {
+		cc.In = pos
+		cc.Braces = true
+		p.checkLang(cc.Pos(), LangMirBSDKorn|LangZsh, "`case i {`")
+		end = "}"
+	} else {
+		cc.In = p.followRsrv(cc.Case, "case x", "in")
+	}
+	cc.Items = p.caseItems(end)
+	cc.Last, p.accComs = p.accComs, nil
+	cc.Esac = p.stmtEnd(cc, "case", end)
+	s.Cmd = cc
+}
+
+func (p *Parser) caseItems(stop string) (items []*CaseItem) {
+	p.got(_Newl)
+	for p.tok != _EOF && (p.tok != _LitWord || p.val != stop) {
+		ci := &CaseItem{}
+		ci.Comments, p.accComs = p.accComs, nil
+		// A zsh glob flag like `(#i)` is part of the first pattern.
+		if p.tok == leftParen && (!p.lang.in(LangZsh) || p.r != '#') {
+			ci.Lparen = p.pos
+			p.next()
+		}
+		for p.tok != _EOF {
+			if w := p.getWord(); w == nil {
+				p.curErr("case patterns must consist of words")
+			} else {
+				ci.Patterns = append(ci.Patterns, w)
+			}
+			if p.tok == rightParen && ci.Lparen.IsValid() && p.lang.in(LangZsh) {
+				p.zshCaseGroup(ci)
+			}
+			if p.tok == rightParen {
+				break
+			}
+			if !p.got(or) {
+				p.curErr("case patterns must be separated with %#q", or)
+			}
+		}
+		if len(ci.Patterns) == 0 { // reached EOF right after "("
+			if !p.recoverError() {
+				p.curErr("case patterns must consist of words")
+			}
+			ci.Patterns = append(ci.Patterns, p.wordOne(&Lit{ValuePos: recoveredPos}))
+		}
+		old := p.preNested(switchCase)
+		p.next()
+		ci.Stmts, ci.Last = p.stmtList(stop)
+		p.postNested(old)
+		switch p.tok {
+		case dblSemicolon, semiAnd, dblSemiAnd, semiOr:
+		default:
+			ci.Op = Break
+			items = append(items, ci)
+			return items
+		}
+		ci.Last = append(ci.Last, p.accComs...)
+		p.accComs = nil
+		ci.OpPos = p.pos
+		ci.Op = CaseOperator(p.tok)
+		p.next()
+		p.got(_Newl)
+
+		// Split the comments:
+		//
+		// case x in
+		// a)
+		//   foo
+		//   ;;
+		//   # comment for a
+		// # comment for b
+		// b)
+		//   [...]
+		split := p.alignedComsStart()
+		ci.Comments = append(ci.Comments, p.accComs[:split]...)
+		p.accComs = p.accComs[split:]
+
+		items = append(items, ci)
+	}
+	return items
+}
+
+// zshCaseGroup treats the parentheses around zsh case patterns as a glob group
+// in the first pattern if more of it or `)` follows, like `(a|b)c)` or `(a))`.
+// Only literal patterns without blanks are supported, and not `(a)|b)`.
+func (p *Parser) zshCaseGroup(ci *CaseItem) {
+	if strings.ContainsRune(" \t\r\n;&|<>", p.r) || p.r == runeEOF || p.r == escNewl {
+		return // the parentheses surround the patterns
+	}
+	lits := make([]string, len(ci.Patterns))
+	end := ci.Lparen
+	for i, w := range ci.Patterns {
+		if lits[i] = w.Lit(); lits[i] == "" || w.Pos() != posAddCol(end, 1) {
+			return
+		}
+		end = w.End()
+	}
+	if p.pos != end {
+		return
+	}
+	group := &Lit{
+		ValuePos: ci.Lparen,
+		ValueEnd: posAddCol(end, 1),
+		Value:    "(" + strings.Join(lits, "|") + ")",
+	}
+	ci.Lparen = Pos{}
+	wordCont := p.wordCont
+	p.wordCont = true // like `(a)#b)`
+	p.next()
+	p.wordCont = wordCont
+	ci.Patterns = []*Word{{Parts: p.wordParts([]WordPart{group})}}
+}
+
+func (p *Parser) testClause(s *Stmt) {
+	tc := &TestClause{Left: p.pos}
+	old := p.preNested(testExpr)
+	p.next()
+	if tc.X = p.testExprBinary(false); tc.X == nil {
+		p.followErrExp(tc.Left, dblLeftBrack)
+	}
+	// Like the comments in a for clause's header,
+	// the comments inside the test belong to its statement.
+	s.Comments = append(s.Comments, p.accComs...)
+	p.accComs = nil
+	tc.Right = p.matchedRsrv(tc.Left, dblLeftBrack, dblRightBrack)
+	p.postNested(old)
+	s.Cmd = tc
+}
+
+func (p *Parser) testExprBinary(pastAndOr bool) TestExpr {
+	p.got(_Newl)
+	if !pastAndOr {
+		p.enterNode()
+		defer p.leaveNode()
+	}
+	var left TestExpr
+	if pastAndOr {
+		left = p.testExprUnary()
+	} else {
+		left = p.testExprBinary(true)
+	}
+	if left == nil {
+		return left
+	}
+	p.got(_Newl)
+	switch p.tok {
+	case andAnd, orOr:
+	case _LitWord:
+		if p.val == "]]" {
+			return left
+		}
+		if p.tok = token(testBinaryOp(p.val)); p.tok == illegalTok {
+			p.curErr("not a valid test operator: %#q", p.val)
+		}
+	case rdrIn, rdrOut:
+	case _EOF, rightParen:
+		return left
+	case _Lit:
+		p.curErr("test operator words must consist of a single literal")
+	default:
+		p.curErr("not a valid test operator: %#q", p.tok)
+	}
+	b := &BinaryTest{
+		OpPos: p.pos,
+		Op:    BinTestOperator(p.tok),
+		X:     left,
+	}
+	switch b.Op {
+	case AndTest, OrTest:
+		p.next()
+		if b.Y = p.testExprBinary(false); b.Y == nil {
+			p.followErrExp(b.OpPos, b.Op)
+		}
+	case TsReMatch:
+		p.checkLang(p.pos, langBashLike|LangZsh|LangKsh93, "regex tests")
+		p.rxOpenParens = 0
+		// TODO(mvdan): Using nested states within a regex will break in
+		// all sorts of ways. The better fix is likely to use a stop
+		// token, like we do with heredocs.
+		p.quote = testExprRegexp
+		fallthrough
+	default:
+		if _, ok := b.X.(*Word); !ok {
+			p.posErr(b.OpPos, "expected %#q, %#q or %#q after complex expr",
+				AndTest, OrTest, dblRightBrack)
+		}
+		p.next()
+		b.Y = p.followWordTok(token(b.Op), b.OpPos)
+	}
+	return b
+}
+
+func (p *Parser) testExprUnary() TestExpr {
+	switch p.tok {
+	case _EOF, rightParen:
+		return nil
+	case _LitWord:
+		op := token(testUnaryOp(p.val))
+		switch op {
+		case illegalTok:
+		case tsRefVar: // not available in mksh nor zsh
+			if p.lang.in(langBashLike | LangKsh93) {
+				p.tok = op
+			}
+		case tsModif: // not available in mksh
+			if p.lang.in(langBashLike | LangZsh | LangKsh93) {
+				p.tok = op
+			}
+		default:
+			p.tok = op
+		}
+	}
+	switch p.tok {
+	case exclMark:
+		u := &UnaryTest{OpPos: p.pos, Op: TsNot}
+		p.next()
+		if u.X = p.testExprBinary(false); u.X == nil {
+			p.followErrExp(u.OpPos, u.Op)
+		}
+		return u
+	case tsExists, tsRegFile, tsDirect, tsCharSp, tsBlckSp, tsNmPipe,
+		tsSocket, tsSmbLink, tsSticky, tsGIDSet, tsUIDSet, tsGrpOwn,
+		tsUsrOwn, tsModif, tsRead, tsWrite, tsExec, tsNoEmpty,
+		tsFdTerm, tsEmpStr, tsNempStr, tsOptSet, tsVarSet, tsRefVar:
+		u := &UnaryTest{OpPos: p.pos, Op: UnTestOperator(p.tok)}
+		p.next()
+		u.X = p.followWordTok(token(u.Op), u.OpPos)
+		return u
+	case leftParen:
+		pe := &ParenTest{Lparen: p.pos}
+		p.next()
+		if pe.X = p.testExprBinary(false); pe.X == nil {
+			p.followErrExp(pe.Lparen, leftParen)
+		}
+		pe.Rparen = p.matched(pe.Lparen, leftParen, rightParen)
+		return pe
+	case _LitWord:
+		if p.val == "]]" {
+			return nil
+		}
+		fallthrough
+	default:
+		if w := p.getWord(); w != nil {
+			return w
+		}
+		// otherwise we'd return a typed nil above
+		return nil
+	}
+}
+
+func (p *Parser) isDeclKeyword() bool {
+	switch p.val {
+	case "declare":
+		return p.lang.in(langBashLike | LangZsh) // Note that mksh lacks this one.
+	case "local", "export", "readonly", "typeset", "nameref":
+		return p.lang.in(langBashLike | LangMirBSDKorn | LangZsh)
+	}
+	return false
+}
+
+func (p *Parser) declClause(s *Stmt, assigns []*Assign) {
+	ds := &DeclClause{Variant: p.lit(p.pos, p.val), Assigns: assigns}
+	p.nakedIndex = true
+	p.next()
+	for !p.stopToken() && !p.peekRedir() {
+		if p.hasValidIdent() {
+			ds.Args = append(ds.Args, p.getAssign(false))
+		} else if p.tok.isLit() && p.eqlOffs > 0 && !strings.Contains(p.val[:p.eqlOffs], "{") {
+			p.curErr("invalid var name")
+		} else if p.tok == _LitWord && p.validVarName(p.val) {
+			ds.Args = append(ds.Args, &Assign{
+				Naked: true,
+				Name:  p.getLit(),
+			})
+		} else if w := p.getWord(); w != nil {
+			ds.Args = append(ds.Args, &Assign{
+				Naked: true,
+				Value: w,
+			})
+		} else {
+			p.followErr(p.pos, ds.Variant.Value, noQuote("names or assignments"))
+		}
+	}
+	p.nakedIndex = false
+	s.Cmd = ds
+}
+
+func isBashCompoundCommand(tok token, val string) bool {
+	switch tok {
+	case leftParen, dblLeftParen:
+		return true
+	case _LitWord:
+		switch val {
+		case "{", "if", "while", "until", "for", "case", "[[",
+			"coproc", "let", "function", "declare", "local",
+			"export", "readonly", "typeset", "nameref":
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Parser) timeClause(s *Stmt) {
+	tc := &TimeClause{Time: p.pos}
+	p.next()
+	if _, ok := p.gotRsrv("-p"); ok {
+		tc.PosixFormat = true
+	}
+	p.enterNode()
+	tc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false)
+	p.leaveNode()
+	s.Cmd = tc
+}
+
+func (p *Parser) coprocClause(s *Stmt) {
+	cc := &CoprocClause{Coproc: p.pos}
+	p.enterNode()
+	defer p.leaveNode()
+	if p.next(); isBashCompoundCommand(p.tok, p.val) {
+		// has no name
+		cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false)
+		s.Cmd = cc
+		return
+	}
+	cc.Name = p.getWord()
+	cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false)
+	if cc.Stmt == nil {
+		if cc.Name == nil {
+			p.posErr(cc.Coproc, "coproc clause requires a command")
+			return
+		}
+		// name was in fact the stmt
+		cc.Stmt = &Stmt{Position: cc.Name.Pos()}
+		cc.Stmt.Cmd = p.call(cc.Name)
+		cc.Name = nil
+	} else if cc.Name != nil {
+		if call, ok := cc.Stmt.Cmd.(*CallExpr); ok {
+			// name was in fact the start of a call
+			call.Args = append([]*Word{cc.Name}, call.Args...)
+			cc.Name = nil
+		}
+	}
+	s.Cmd = cc
+}
+
+func (p *Parser) letClause(s *Stmt) {
+	lc := &LetClause{Let: p.pos}
+	old := p.preNested(arithmExprLet)
+	p.next()
+	for !p.stopToken() && !p.peekRedir() {
+		x := p.arithmExpr(true)
+		if x == nil {
+			break
+		}
+		lc.Exprs = append(lc.Exprs, x)
+	}
+	if len(lc.Exprs) == 0 {
+		p.followErrExp(lc.Let, "let")
+	}
+	p.postNested(old)
+	s.Cmd = lc
+}
+
+func (p *Parser) bashFuncDecl(s *Stmt) {
+	fpos := p.pos
+	p.next()
+	names := make([]*Lit, 0, 1)
+	var params []*Lit
+	for p.tok == _LitWord && p.val != "{" {
+		if !p.validFuncName(p.val) {
+			p.curErr("invalid func name")
+			return
+		}
+		names = append(names, p.lit(p.pos, p.val))
+		p.next()
+	}
+	hasParens := p.got(leftParen)
+	switch len(names) {
+	case 0:
+		if hasParens || (p.tok == _LitWord && p.val == "{") {
+			p.checkLang(fpos, LangZsh, "anonymous functions")
+		} else if !p.lang.in(LangZsh) {
+			p.followErr(fpos, "function", noQuote("a name"))
+		}
+		names = nil // avoid non-nil zero-length slices
+	case 1:
+		// allowed in all variants
+	default:
+		if p.lang.in(LangKsh93) && strings.HasPrefix(names[0].Value, ".sh.math.") {
+			// The other words name the arguments of an arithmetic function.
+			params = names[1:]
+			names = names[:1]
+			break
+		}
+		p.checkLang(fpos, LangZsh, "multi-name functions")
+	}
+	if hasParens {
+		p.follow(fpos, "function foo(", rightParen)
+	}
+	p.funcDecl(s, fpos, true, hasParens, names...).Params = params
+}
+
+func (p *Parser) testDecl(s *Stmt) {
+	td := &TestDecl{Position: p.pos}
+	p.next()
+	if td.Description = p.getWord(); td.Description == nil {
+		p.followErr(td.Position, "@test", noQuote("a description word"))
+	}
+	if td.Body = p.getStmt(false, false, true); td.Body == nil {
+		p.followErr(td.Position, `@test "desc"`, noQuote("a statement"))
+	}
+	s.Cmd = td
+}
+
+func (p *Parser) unexpectedInCallExpr(ce *CallExpr) {
+	// Note that we'll only keep the first error that happens.
+	if len(ce.Args) > 0 {
+		if cmd := ce.Args[0].Lit(); isBashCompoundCommand(_LitWord, cmd) {
+			p.checkLang(p.pos, langBashLike, "the %#q builtin", cmd)
+		}
+	}
+	p.curErr("a command can only contain words and redirects; encountered %#q", p.tok)
+}
+
+func (p *Parser) callExpr(s *Stmt, w *Word, assign bool) {
+	ce := p.call(w)
+	if w == nil {
+		ce.Args = ce.Args[:0]
+	}
+	if assign {
+		ce.Assigns = append(ce.Assigns, p.getAssign(true))
+	}
+loop:
+	for {
+		switch p.tok {
+		case _EOF, _Newl, semicolon, and, or, andAnd, orOr, orAnd, andPipe, andBang,
+			dblSemicolon, semiAnd, dblSemiAnd, semiOr:
+			break loop
+		case _LitWord:
+			if p.kshTypeDecl(s, ce) {
+				return
+			}
+			if len(ce.Args) == 0 && p.hasValidIdent() {
+				ce.Assigns = append(ce.Assigns, p.getAssign(true))
+				break
+			}
+			if len(ce.Args) == 0 && p.isDeclKeyword() {
+				p.checkInlineAssigns(ce.Assigns)
+				p.declClause(s, ce.Assigns)
+				return
+			}
+			if p.stopToken() {
+				break loop
+			}
+			w := p.wordOne(p.lit(p.pos, p.val))
+			p.next()
+			if (p.lang.in(LangZsh) || p.kshPatternGroup()) && !p.spaced {
+				w.Parts = append(w.Parts, p.wordParts(nil)...)
+			}
+			ce.Args = append(ce.Args, w)
+		case _Lit:
+			if len(ce.Args) == 0 && p.hasValidIdent() {
+				ce.Assigns = append(ce.Assigns, p.getAssign(true))
+				break
+			}
+			ce.Args = append(ce.Args, p.wordAnyNumber())
+		case bckQuote:
+			if p.backquoteEnd() {
+				break loop
+			}
+			fallthrough
+		case dollBrace, dollDblParen, dollParen, dollar, cmdIn, assgnParen, cmdOut,
+			sglQuote, dollSglQuote, dblQuote, dollDblQuote, dollBrack,
+			globQuest, globStar, globPlus, globAt, globExcl:
+			ce.Args = append(ce.Args, p.wordAnyNumber())
+		case dblLeftParen:
+			if p.lang.in(LangZsh) {
+				ce.Args = append(ce.Args, p.wordAnyNumber())
+				break
+			}
+			p.curErr("%#q can only be used to open an arithmetic cmd", p.tok)
+		case leftParen:
+			if p.lang.in(LangZsh) && p.r != ')' {
+				ce.Args = append(ce.Args, p.wordAnyNumber())
+				break
+			}
+			if p.lang.in(LangZsh) && len(ce.Assigns) == 0 {
+				// Zsh defines many functions at once with `foo bar () { ... }`.
+				if names, ok := funcNames(ce.Args); ok {
+					p.next()
+					p.follow(names[0].ValuePos, "foo(", rightParen)
+					p.funcDecl(s, names[0].ValuePos, false, true, names...)
+					return
+				}
+			}
+			p.unexpectedInCallExpr(ce)
+		case rightParen:
+			if p.quote == subCmd {
+				break loop
+			}
+			p.unexpectedInCallExpr(ce)
+		default:
+			if p.peekRedir() {
+				p.doRedirect(s)
+				continue
+			}
+			p.unexpectedInCallExpr(ce)
+		}
+	}
+	if len(ce.Args) == 0 {
+		ce.Args = nil
+	} else if !p.lang.in(LangZsh) {
+		// Zsh allows arrays and elements in assignments before a command,
+		// like `a=(1 2) cmd`, which apply for the command's duration.
+		p.checkInlineAssigns(ce.Assigns)
+	}
+	s.Cmd = ce
+}
+
+func (p *Parser) checkInlineAssigns(assigns []*Assign) {
+	for _, asgn := range assigns {
+		if asgn.Index != nil || asgn.Array != nil {
+			p.posErr(asgn.Pos(), "inline variables cannot be arrays")
+		}
+	}
+}
+
+func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit) *FuncDecl {
+	fd := &FuncDecl{
+		Position: pos,
+		RsrvWord: long,
+		Parens:   withParens,
+	}
+	if len(names) == 1 {
+		fd.Name = names[0]
+	} else {
+		fd.Names = names
+	}
+	if p.lang.in(LangZsh) {
+		// Zsh allows a separator before the body, as in `function f; cmd`.
+		p.got(semicolon)
+	}
+	p.got(_Newl)
+	// TODO: reject any body which isn't a compound command, like a quoted word
+	if fd.Body = p.getStmt(false, false, true); fd.Body == nil {
+		p.followErr(fd.Pos(), "foo()", noQuote("a statement"))
+	} else if tc, ok := fd.Body.Cmd.(*TryClause); ok {
+		// Zsh only allows `always` after a block which is a statement by itself.
+		p.posErr(tc.AlwaysPos, "`always` cannot follow a function body")
+	}
+	if len(names) == 0 && p.lang.in(LangZsh) {
+		p.anonFuncArgs(s, fd)
+	}
+	s.Cmd = fd
+	return fd
+}
+
+// anonFuncArgs parses the words following a zsh anonymous function body,
+// which are its arguments. Redirects may be mixed with them.
+func (p *Parser) anonFuncArgs(s *Stmt, fd *FuncDecl) {
+	for !p.stopToken() {
+		switch {
+		case p.peekRedir():
+			p.doRedirect(s)
+			continue
+		case p.tok == leftParen && p.r == ')':
+			return
+		}
+		w := p.getWord()
+		if w == nil {
+			return
+		}
+		fd.Args = append(fd.Args, w)
 	}
 }
 
@@ -1739,2298 +3885,51 @@ func (p *Parser) arithmExp(left token) *ArithmExp {
 	return ar
 }
 
-func (p *Parser) cmdSubst() *CmdSubst {
-	cs := &CmdSubst{Left: p.pos}
-	old := p.preNestedSubst()
+// zshCoprocClause parses a zsh coproc clause, which unlike bash's takes no
+// name: the rest of the pipeline is the coprocess.
+func (p *Parser) namespaceClause(s *Stmt) {
+	nc := &NamespaceClause{Namespace: p.pos}
 	p.next()
-	cs.Stmts, cs.Last = p.stmtList()
-	p.postNested(old)
-	cs.Right = p.matched(cs.Left, dollParen, rightParen)
-	return cs
-}
-
-type quotedAlloc struct {
-	quoted DblQuoted
-	parts  [1]WordPart
-}
-
-func (p *Parser) dblQuoted() *DblQuoted {
-	if len(p.quotedBatch) == 0 {
-		p.quotedBatch = make([]quotedAlloc, 16)
+	if nc.Name = p.getLit(); nc.Name == nil {
+		p.followErr(nc.Namespace, "namespace", noQuote("a name"))
 	}
-	alloc := &p.quotedBatch[0]
-	p.quotedBatch = p.quotedBatch[1:]
-	q := &alloc.quoted
-	q.Left, q.Dollar = p.pos, p.tok == dollDblQuote
-	old := p.quote
-	p.quote = dblQuotes
-	p.next()
-	q.Parts = p.wordParts(alloc.parts[:0])
-	p.quote = old
-	q.Right = p.pos
-	if !p.got(dblQuote) {
-		if p.recoverCloser(dblQuote.String()) {
-			q.Right = recoveredPos
-		} else {
-			p.quoteErr(q.Pos(), dblQuote)
-		}
-	}
-	return q
-}
-
-// unexpandableStart reports whether the ${ token just lexed starts an
-// expansion that bash, POSIX shells and mksh can never expand, but which
-// they only reject with "bad substitution" when the expansion runs: one that
-// starts with a rune that cannot begin a parameter, like ${(%):-%x} or
-// ${.sh.file}, or a special parameter followed by a word, like ${@name@}.
-// Such expansions are common in scripts which run them only under zsh or
-// ksh93, and in templates whose placeholders are filled in later.
-func (p *Parser) unexpandableStart() bool {
-	if !p.lang.in(langLazyParamExp) {
-		return false
-	}
-	switch r := p.r; {
-	case r == runeEOF || r == escNewl || paramNameRune(r) || r == '#' || r == '!':
-		return false
-	case r == '%':
-		return !p.lang.in(LangMirBSDKorn)
-	case singleRuneParam(r):
-		next := p.peek()
-		return paramNameRune(next) || next == '{' || next == '('
-	}
-	return true
-}
-
-// unexpandableParamExp parses an expansion which [Parser.unexpandableStart]
-// accepted as a literal holding its text, up to the '}' that closes it
-// outside of quotes and nested braces, like the shells do.
-func (p *Parser) unexpandableParamExp() *Lit {
-	pos := p.pos
-	var text strings.Builder
-	text.WriteString("${")
-	depth, quote, escaped := 0, rune(0), false
-	for ; ; p.rune() {
-		r := p.r
-		switch {
-		case r == runeEOF:
-			p.tok = _EOF
-			p.matchingErr(pos, dollBrace, rightBrace)
-			return p.lit(pos, text.String())
-		case r == escNewl:
-			continue
-		case escaped:
-			escaped = false
-		case r == '\\' && quote != '\'':
-			escaped = true
-		case quote != 0:
-			if r == quote {
-				quote = 0
-			}
-		case r == '\'' || r == '"' || r == '`':
-			quote = r
-		case r == '{':
-			depth++
-		case r == '}' && depth == 0:
-			text.WriteRune(r)
-			p.rune()
-			l := p.lit(pos, text.String())
-			p.next()
-			return l
-		case r == '}':
-			depth--
-		}
-		text.WriteRune(r)
-	}
-}
-
-// paramExp parses a short or full parameter expansion, depending on whether
-// [Parser.tok] is [dollar] or [dollBrace]. It returns nil if a [dollar] token
-// does not form a valid parameter expansion, in which case it should be parsed
-// as a literal.
-func (p *Parser) paramExp() *ParamExp {
-	old := p.quote
-	oldNest, oldBraces := p.zshNestBraces, p.zshParamBraces
-	if old&(allParamExp|runeByRune|paramExpSubFlagsArg|paramExpKey) == 0 {
-		p.zshNestBraces = p.lang.in(LangZsh) && old&(dblQuotes|hdocBody|hdocBodyTabs|hdocBodyBlanks) == 0
-	}
-	p.zshParamBraces = 0
-	defer func() { p.zshNestBraces, p.zshParamBraces = oldNest, oldBraces }()
-	p.quote = runeByRune
-	// [ParamExp.Short] means we are parsing $exp rather than ${exp}.
-	if len(p.paramBatch) == 0 {
-		p.paramBatch = make([]ParamExp, 16)
-	}
-	pe := &p.paramBatch[0]
-	p.paramBatch = p.paramBatch[1:]
-	pe.Dollar = p.pos
-	pe.Short = p.tok == dollar
-	if !pe.Short && p.r == '(' {
-		p.checkLang(pe.Pos(), LangZsh, `parameter expansion flags`)
-		// For now, for simplicity, we parse flags as just a literal.
-		// In the future, parsing as a word is better for cases like
-		// `${(ps.$sep.)val}`.
-		lparen := p.nextPos()
-		p.rune()
-		p.pos = p.nextPos()
-		for p.newLit(p.r); p.r != runeEOF && p.r != ')'; p.rune() {
-		}
-		p.val = p.endLit()
-		if p.r != ')' {
-			p.tok = _EOF // we can only get here due to EOF
-			p.matchingErr(lparen, leftParen, rightParen)
-		}
-		pe.Flags = p.lit(p.pos, p.val)
-		p.rune()
-	}
-	// Zsh-only prefixes that change how the parameter is expanded.
-	// They may appear in any combination, like ${=^name}.
-	// Doubling the rune (${==a}, ${~~a}, ${^^a}) forces the option off.
-zshPrefixLoop:
-	for p.lang.in(LangZsh) {
-		var field *OptState
-		switch p.r {
-		case '=':
-			field = &pe.Split
-		case '~':
-			field = &pe.GlobSubst
-		case '^':
-			field = &pe.RcExpand
-		default:
-			break zshPrefixLoop
-		}
-		next, after := p.peekTwo()
-		state := OptOn
-		check := next
-		if rune(next) == p.r {
-			state = OptOff
-			check = after
-		}
-		if check == utf8.RuneSelf || check == '}' {
-			break zshPrefixLoop
-		}
-		// For the short form, only treat as a prefix if followed by something
-		// that could start a parameter name or another zsh prefix.
-		if pe.Short && check != '=' && check != '~' && check != '^' &&
-			!paramNameStartRune(check) {
-			break zshPrefixLoop
-		}
-		if state == OptOff {
-			p.rune() // consume the first of the doubled pair
-		}
-		p.rune()
-		*field = state
-	}
-	if !pe.Short || p.lang.in(LangZsh) {
-		// Prefixes, like ${#name} to get the length of a variable.
-		// Note that zsh allows the short forms $#name and $+name too,
-		// but not $%name nor $!name.
-		switch p.r {
-		case '#':
-			if p.paramNameStart(pe) {
-				pe.Length = true
-			}
-		case '%':
-			if !pe.Short && p.paramNameStart(pe) {
-				p.checkLang(pe.Pos(), LangMirBSDKorn, "`${%%foo}`")
-				pe.Width = true
-			}
-		case '!':
-			if !pe.Short && p.paramNameStart(pe) {
-				p.checkLang(pe.Pos(), langBashLike|langKshLike, "`${!foo}`")
-				pe.Excl = true
-			}
-		case '+':
-			if p.paramNameStart(pe) {
-				p.checkLang(pe.Pos(), LangZsh, "`${+foo}`")
-				pe.IsSet = true
-			}
-		case '@':
-			if p.lang.in(LangKsh93) && !pe.Short && p.paramNameStart(pe) {
-				pe.Attributes = true
-			}
-		}
-	}
-	if pe = p.paramExpParameter(pe); pe == nil {
-		p.quote = old
-		return nil // just "$"
-	}
-	// In short mode, any indexing or suffixes is not allowed, and we don't require '}'.
-	// Zsh is an exception: $foo[1] and $foo[1,3] are valid. Note that $1[x] does not qualify.
-	if pe.Short {
-		if p.lang.in(LangZsh) && p.r == '[' && (len(p.val) != 1 || !positionalRuneParam(p.val[0])) {
-			p.pos = p.nextPos()
-			p.rune()
-			pe.Index = p.subscript(pe.Param)
-			pe.Elems = p.refElems()
-		}
-		p.quote = old
-		p.next()
-		return pe
-	}
-	// Index expressions like ${foo[1]}. Note that expansion suffixes can be combined,
-	// like ${foo[@]//replace/with}.
-	if p.r == '[' {
-		p.checkLang(p.nextPos(), langBashLike|langKshLike|LangZsh, "arrays")
-		// In zsh some of these like ${@[-1]} or ${*[1,3]} work,
-		// so we don't do this sort of check at all.
-		if !p.lang.in(LangZsh) && pe.Param != nil && !p.validVarName(pe.Param.Value) {
-			p.posErr(p.nextPos(), "cannot index a special parameter name")
-		}
-		p.pos = p.nextPos()
-		p.rune()
-		pe.Index = p.subscript(pe.Param)
-		pe.Elems = p.refElems()
-	}
-	tokRune := p.r
-	p.pos = p.nextPos()
-	p.nextParamToken()
-	if p.tok == rightBrace {
-		pe.Rbrace = p.pos
-		p.quote = old
-		p.next()
-		return pe
-	}
-	// Zsh applies ${#name} to the result of any further operator,
-	// so ${#name%pat} is the length of ${name%pat}.
-	zshLength := pe.Length && p.lang.in(LangZsh)
-	if p.tok != _EOF && (pe.Length && !zshLength || pe.Width || pe.IsSet || pe.Attributes) && !p.kshCountNames(pe) {
-		p.curErr("cannot combine multiple parameter expansion operators")
-	}
-	switch p.tok {
-	case slash, dblSlash: // pattern search and replace
-		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, "search and replace")
-		pe.Repl = &Replace{All: p.tok == dblSlash}
-		p.paramExpReplace(pe.Repl)
-	case colon: // slicing
-		if p.lang.in(LangZsh) && p.r == '/' {
-			p.rune()
-			pe.Repl = &Replace{Whole: true}
-			p.paramExpReplace(pe.Repl)
-			break
-		}
-		if p.lang.in(LangZsh) && (p.r == '&' || asciiLetter(p.r)) {
-			pos := p.nextPos()
-		loop:
-			for p.newLit(p.r); ; p.rune() {
-				switch p.r {
-				case runeEOF:
-					p.tok = _EOF
-					p.matchingErr(pe.Dollar, dollBrace, rightBrace)
-					break loop
-				case '}':
-					pe.Modifiers = append(pe.Modifiers, p.lit(pos, p.endLit()))
-					pe.Rbrace = p.nextPos()
-					p.rune()
-					break loop
-				case ':':
-					pe.Modifiers = append(pe.Modifiers, p.lit(pos, p.endLit()))
-					p.rune()
-					pos = p.nextPos()
-					p.newLit(p.r)
-				}
-			}
-			p.quote = old
-			p.next()
-			return pe
-		}
-		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, "slicing")
-		pe.Slice = &Slice{}
-		colonPos := p.pos
-		p.quote = paramExpSlice
-		if p.next(); p.tok != colon {
-			pe.Slice.Offset = p.followArithm(colon, colonPos)
-		}
-		colonPos = p.pos
-		if p.got(colon) {
-			pe.Slice.Length = p.followArithm(colon, colonPos)
-		}
-		// Need to use a different matched style so arithm errors
-		// get reported correctly
-		p.quote = old
-		pe.Rbrace = p.pos
-		p.matchedArithm(pe.Dollar, dollBrace, rightBrace)
-		return pe
-	case caret, dblCaret, comma, dblComma: // upper/lower case
-		p.checkLang(p.pos, langBashLike|LangKsh93, "this expansion operator")
-		pe.Exp = p.paramExpExp()
-	case at, star:
-		switch {
-		case p.kshCountNames(pe):
-			pe.Names = ParNamesOperator(p.tok)
-			p.next()
-		case p.tok == star && !pe.Excl:
-			p.curErr("not a valid parameter expansion operator: %#q", p.tok)
-		case pe.Excl && p.r == '}':
-			p.checkLang(pe.Pos(), langBashLike|LangKsh93, "`${!foo%s}`", p.tok)
-			pe.Names = ParNamesOperator(p.tok)
-			p.next()
-		case p.tok == at:
-			p.checkLang(p.pos, langBashLike|LangMirBSDKorn, "this expansion operator")
-			fallthrough
-		default:
-			pe.Exp = p.paramExpExp()
-		}
-	case plus, colPlus, minus, colMinus, quest, colQuest, assgn, colAssgn,
-		perc, dblPerc, hash, dblHash, colHash, colPipe, colStar,
-		colColAssgn, colCaret, colDblCaret:
-		pe.Exp = p.paramExpExp()
-	case _EOF:
-	default:
-		if paramNameRune(tokRune) {
-			if pe.Param != nil {
-				p.curErr("%#q cannot be followed by a word", pe.Param.Value)
-			} else {
-				p.curErr("nested parameter expansion cannot be followed by a word")
-			}
-		} else {
-			p.curErr("not a valid parameter expansion operator: %#q", string(tokRune))
-		}
-	}
-	if p.tok != _EOF && p.tok != rightBrace {
-		p.nextParamToken()
-	}
-	p.quote = old
-	pe.Rbrace = p.matched(pe.Dollar, dollBrace, rightBrace)
-	return pe
-}
-
-// refElems parses the further subscripts and members which may follow the
-// first subscript of a variable reference, while lexing rune by rune: [j]
-// and .name in a[i][j].name with [LangKsh93], and [j] in a[i][j] with
-// [LangBash], which accepts further subscripts when parsing and rejects or
-// misreads them only when running.
-func (p *Parser) refElems() []RefElem {
-	var elems []RefElem
-	for p.lang.in(LangKsh93 | langBashLike | LangZsh) {
-		switch {
-		case p.r == '[':
-			p.pos = p.nextPos()
-			p.rune()
-			elems = append(elems, RefElem{Index: p.eitherIndex()})
-		case p.r == '.' && p.lang.in(LangKsh93):
-			p.rune()
-			pos := p.nextPos()
-			for p.newLit(p.r); paramNameRune(p.r); p.rune() {
-			}
-			name := p.endLit()
-			if !ValidName(name) {
-				p.posErr(pos, "invalid parameter name")
-				return elems
-			}
-			elems = append(elems, RefElem{Member: p.lit(pos, name)})
-		default:
-			return elems
-		}
-	}
-	return elems
-}
-
-// reference parses the subscript of the array named by name, after its '[',
-// followed by any further subscripts and members, like the [j] in a[i][j]=x
-// or [i][j]=x, and then lexes the next token.
-func (p *Parser) reference(name *Lit) (ArithmExpr, []RefElem) {
-	if !p.lang.in(LangKsh93 | langBashLike) {
-		return p.subscript(name), nil
-	}
-	old := p.quote
-	p.quote = runeByRune
-	index := p.subscript(name)
-	elems := p.refElems()
-	p.quote = old
-	p.next()
-	return index, elems
-}
-
-// kshCountNames reports whether the current token is the "@" or "*" of
-// ksh93's ${#prefix@} or ${#prefix*}, which count the variables whose names
-// start with prefix.
-func (p *Parser) kshCountNames(pe *ParamExp) bool {
-	return p.lang.in(LangKsh93) && pe.Length && (p.tok == at || p.tok == star) && p.r == '}'
-}
-
-// paramNameStart reports whether a parameter name can begin after a prefix rune
-// such as the '#' in ${#foo}, consuming the prefix rune if so.
-// Only the long form allows a quoted nested expansion like ${#"$(foo)"} or EOF;
-// in the short form the prefix rune is the parameter itself, as in "$#" or $#"$foo".
-func (p *Parser) paramNameStart(pe *ParamExp) bool {
-	r := p.peek()
-	if paramNameStartRune(r) || (r == '.' && !pe.Short && p.lang.in(LangKsh93)) || (!pe.Short && (r == '"' || r == utf8.RuneSelf)) {
-		p.rune()
-		return true
-	}
-	return false
-}
-
-func (p *Parser) nestedParameterStart(pe *ParamExp) (left token, quotePos Pos) {
-	if pe.Short {
-		return illegalTok, Pos{}
-	}
-	if p.r == '"' {
-		quotePos = p.nextPos()
-		p.rune()
-	}
-	if p.r != '$' {
-		if quotePos.IsValid() {
-			return dollar, quotePos
-		}
-		return illegalTok, Pos{}
-	}
-	switch p1 := p.peek(); p1 {
-	case '{', '(':
-		p.pos = p.nextPos()
-		p.checkLang(p.pos, LangZsh, "nested parameter expansions")
-		if p.err != nil {
-			return illegalTok, Pos{} // xxx given that we overwrite p.tok below
-		}
-		p.rune()
-		p.rune()
-		if p1 == '{' {
-			left = dollBrace
-		} else { // '('
-			left = dollParen
-		}
-	}
-	return left, quotePos
-}
-
-func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
-	// Check for Zsh nested parameter expressions like ${(f)"$(foo)"}.
-	if left, quotePos := p.nestedParameterStart(pe); left != illegalTok {
-		var wp WordPart
-		p.nest()
-		switch p.tok = left; p.tok {
-		case dollBrace: // ${#${nested parameter}}
-			p.tok = dollBrace
-			wp = p.paramExp()
-		case dollParen: // ${#$(nested command)}
-			wp = p.cmdSubst()
-		default: // dollar
-			p.posErr(pe.Pos(), "invalid nested parameter expansion")
-		}
-		p.unnest(1)
-		if quotePos.IsValid() {
-			if p.r != '"' {
-				p.nextParamToken()
-				if p.tok == illegalTok {
-					p.posErr(pe.Pos(), "invalid nested parameter expansion")
-				} else {
-					p.quoteErr(quotePos, dblQuote)
-				}
-			}
-			pe.NestedParam = &DblQuoted{
-				Left:  quotePos,
-				Right: p.nextPos(),
-				Parts: []WordPart{wp},
-			}
-			p.rune()
-		} else {
-			pe.NestedParam = wp
-		}
-		return pe
-	}
-	// The parameter name itself, like $foo or $?.
-	switch p.r {
-	case '?', '-':
-		if pe.Length && p.peek() != '}' {
-			// actually ${#-default}, not ${#-}; fix the ambiguity
-			pe.Length = false
-			pos := p.nextPos()
-			pe.Param = p.lit(posAddCol(pos, -1), "#")
-			pe.Param.ValueEnd = pos
-			break
-		}
-		fallthrough
-	case '@', '*', '#', '!', '$':
-		r, pos := p.r, p.nextPos()
-		p.rune()
-		pe.Param = p.lit(pos, string(r))
-	default:
-		// Note that $1a is equivalent to ${1}a, but ${1a} is not.
-		// POSIX Shell says the latter is unspecified behavior, so match Bash's behavior.
-		pos := p.nextPos()
-		if pe.Short && p.lang.in(LangZsh) && asciiDigit(p.r) {
-			// Zsh reads every digit of a short positional parameter,
-			// so $10 is ${10} rather than ${1}0.
-			for p.newLit(p.r); asciiDigit(p.r); p.rune() {
-			}
-			p.val = p.endLit()
-		} else if pe.Short && singleRuneParam(p.r) {
-			p.val = string(p.r)
-			p.rune()
-		} else {
-			// With ksh93, ${a.b} and ${.sh.version} name variables too.
-			dots := !pe.Short && p.lang.in(LangKsh93)
-			for p.newLit(p.r); p.r != runeEOF; p.rune() {
-				if !paramNameRune(p.r) && p.r != escNewl && (!dots || p.r != '.') {
-					break
-				}
-			}
-			p.val = p.endLit()
-			if !numberLiteral(p.val) && !p.validVarName(p.val) && !p.kshNamePrefix(pe, p.val) {
-				if pe.Short {
-					return nil // just "$"
-				}
-				if p.lang.in(LangZsh) && p.val == "" {
-					// Zsh allows omitting the parameter name, e.g. ${:-word}.
-					return pe
-				}
-				p.posErr(pos, "invalid parameter name")
-			}
-		}
-		pe.Param = p.lit(pos, p.val)
-	}
-	return pe
-}
-
-// paramExpReplace parses the pattern and replacement of a search and replace
-// parameter expansion, after the slash which starts them.
-func (p *Parser) paramExpReplace(repl *Replace) {
-	p.quote = paramExpRepl
-	p.next()
-	repl.Orig = p.getWord()
-	p.quote = paramExpExp
-	if p.got(slash) {
-		repl.With = p.getWord()
-	}
-}
-
-func (p *Parser) paramExpExp() *Expansion {
-	op := ParExpOperator(p.tok)
-	switch op {
-	case MatchEmpty, ArrayExclude, ArrayIntersect, AssignAlways, ArrayZip, ArrayZipLongest:
-		p.checkLang(p.pos, LangZsh, "${name%sarg}", op)
-	}
-	p.quote = paramExpExp
-	p.next()
-	if op == OtherParamOps {
-		if !p.tok.isLit() {
-			p.curErr("@ expansion operator requires a literal")
-		}
-		switch p.val {
-		case "a", "k", "u", "A", "E", "K", "L", "P", "U":
-			p.checkLang(p.pos, langBashLike, "this expansion operator")
-		case "#":
-			p.checkLang(p.pos, LangMirBSDKorn, "this expansion operator")
-		}
-	}
-	return &Expansion{Op: op, Word: p.getWord()}
-}
-
-// subscript parses the subscript of the array named by name, after its '['.
-// The subscript of an array declared associative earlier, like with
-// `declare -A name`, or of one of the associative arrays which zsh modules
-// provide, like functions, is a string key, so it is parsed as a word rather
-// than as an arithmetic expression; zsh subscript flags, like the `(r)` in
-// ${name[(r)pattern]}, still apply to it.
-func (p *Parser) subscript(name *Lit) ArithmExpr {
-	if name != nil && p.assocArray(name.Value) && !(p.lang.in(LangZsh) && p.r == '(') {
-		return p.keyIndex()
-	}
-	return p.eitherIndex()
-}
-
-// zshSpecialAssocArrays holds the associative arrays which zsh modules
-// provide: zsh/parameter, zsh/zleparameter, zsh/complete, zsh/mapfile,
-// zsh/terminfo, zsh/termcap, zsh/langinfo and zsh/system.
-var zshSpecialAssocArrays = map[string]bool{
-	"aliases": true, "builtins": true, "commands": true, "compstate": true,
-	"dis_aliases": true, "dis_builtins": true, "dis_functions": true,
-	"dis_functions_source": true, "dis_galiases": true, "dis_saliases": true,
-	"functions": true, "functions_source": true, "galiases": true,
-	"history": true, "jobdirs": true, "jobstates": true, "jobtexts": true,
-	"langinfo": true, "mapfile": true, "modules": true, "nameddirs": true,
-	"options": true, "parameters": true, "saliases": true, "sysparams": true,
-	"termcap": true, "terminfo": true, "userdirs": true, "usergroups": true,
-	"widgets": true,
-}
-
-// assocArray reports whether name is an associative array, so that its
-// subscripts are string keys.
-func (p *Parser) assocArray(name string) bool {
-	return p.assocArrays[name] || p.lang.in(LangZsh) && zshSpecialAssocArrays[name]
-}
-
-// keyIndex parses the subscript of an associative array as a word, which
-// may hold any characters, like `e/` or `a.b`, up to the ']' which closes it.
-func (p *Parser) keyIndex() ArithmExpr {
-	old, oldBrackets := p.quote, p.subFlagsBrackets
-	lpos := p.pos
-	p.quote, p.subFlagsBrackets = paramExpKey, 0
-	p.next()
-	var key ArithmExpr
-	if w := p.getWord(); w != nil {
-		key = w
-	} else {
-		p.followErrExp(lpos, leftBrack)
-	}
-	p.quote, p.subFlagsBrackets = old, oldBrackets
-	p.matchedArithm(lpos, leftBrack, rightBrack)
-	return key
-}
-
-func (p *Parser) eitherIndex() ArithmExpr {
-	old := p.quote
-	lpos := p.pos
-	p.quote = paramExpArithm
-	p.next()
-	if p.tok == star || p.tok == at {
-		p.tok, p.val = _LitWord, p.tok.String()
-	}
-	expr := p.followArithm(leftBrack, lpos)
-	p.quote = old
-	p.matchedArithm(lpos, leftBrack, rightBrack)
-	return expr
-}
-
-func (p *Parser) zshSubFlags() *FlagsArithm {
-	zf := &FlagsArithm{}
-	// Lex flags as raw text, like paramExp does for ${(flags)...}.
-	lparen := p.pos
-	old := p.quote
-	p.quote = runeByRune
-	p.pos = p.nextPos()
-	for p.newLit(p.r); p.r != runeEOF && p.r != ')'; p.rune() {
-	}
-	p.val = p.endLit()
-	if p.r != ')' {
-		p.tok = _EOF
-		p.matchingErr(lparen, leftParen, rightParen)
-	}
-	zf.Flags = p.lit(p.pos, p.val)
-	p.rune()
-	// Parse the argument as a word rather than an arithmetic expression,
-	// since zsh treats it as a pattern which undergoes parameter expansion,
-	// command substitution and quote removal. It ends at the ',' or ']' token
-	// which the arithmetic expression continues with.
-	oldBrackets := p.subFlagsBrackets
-	p.quote, p.subFlagsBrackets = paramExpSubFlagsArg, 0
-	p.next()
-	if w := p.getWord(); w != nil {
-		zf.X = w
-	}
-	p.quote, p.subFlagsBrackets = old, oldBrackets
-	return zf
-}
-
-// subFlagsBracket tracks the brackets in a [paramExpSubFlagsArg] word, such as
-// the bracket expression in ${a[(r)[ab]*]}, and reports whether r still
-// belongs to the word.
-func (p *Parser) subFlagsBracket(r rune) bool {
-	switch {
-	case r == '[':
-		p.subFlagsBrackets++
-	case p.subFlagsBrackets == 0:
-		return false
-	default:
-		p.subFlagsBrackets--
-	}
-	return true
-}
-
-// closesBlock reports whether the current token is a "}" which closes a block
-// with [LangZsh], which unlike other shells does not require a separator
-// before it, as in `{ local x }`.
-func (p *Parser) closesBlock() bool {
-	return p.lang.in(LangZsh) && p.tok == _LitWord && p.val == "}"
-}
-
-func (p *Parser) stopToken() bool {
-	switch p.tok {
-	case _EOF, _Newl, semicolon, and, or, andAnd, orOr, orAnd, andPipe, andBang,
-		dblSemicolon, semiAnd, dblSemiAnd, semiOr, rightParen:
-		return true
-	case bckQuote:
-		return p.backquoteEnd()
-	}
-	return false
-}
-
-func (p *Parser) backquoteEnd() bool {
-	return p.lastBquoteEsc < p.openBquotes
-}
-
-// ValidName returns whether val is a valid name as per the POSIX spec.
-func ValidName(val string) bool {
-	if val == "" {
-		return false
-	}
-	for i, r := range val {
-		switch {
-		case asciiLetter(r), r == '_':
-		case i > 0 && asciiDigit(r):
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// kshNamePrefix reports whether val is the prefix ending with a dot of
-// ksh93's ${!prefix@} or ${#prefix@}, like config. in ${!config.@}, followed
-// by the @ or * which ends the parameter expansion.
-func (p *Parser) kshNamePrefix(pe *ParamExp, val string) bool {
-	prefix, found := strings.CutSuffix(val, ".")
-	return p.lang.in(LangKsh93) && (pe.Excl || pe.Length) && found &&
-		p.validVarName(prefix) && (p.r == '@' || p.r == '*') && p.peek() == '}'
-}
-
-// validVarName reports whether val is a valid variable name in the language
-// variant. With [LangKsh93], it may be a vname: identifiers separated by
-// dots and optionally starting with one, like a.b or .sh.version.
-func (p *Parser) validVarName(val string) bool {
-	if !p.lang.in(LangKsh93) {
-		return ValidName(val)
-	}
-	rest := strings.TrimPrefix(val, ".")
-	for {
-		ident, after, found := strings.Cut(rest, ".")
-		if !ValidName(ident) {
-			return false
-		}
-		if !found {
-			return true
-		}
-		rest = after
-	}
-}
-
-func numberLiteral[T string | []byte](val T) bool {
-	if len(val) == 0 {
-		return false
-	}
-	for _, r := range string(val) {
-		if !asciiDigit(r) {
-			return false
-		}
-	}
-	return true
-}
-
-func (p *Parser) hasValidIdent() bool {
-	if !p.tok.isLit() {
-		return false
-	}
-	if end := p.eqlOffs; end > 0 {
-		if p.val[end-1] == '+' && p.lang.in(langBashLike|langKshLike|LangZsh) {
-			end-- // a+=x
-		}
-		if p.validVarName(p.val[:end]) {
-			return true
-		}
-	} else if !p.validVarName(p.val) {
-		return false // *[i]=x
-	}
-	return p.r == '[' // a[i]=x
-}
-
-func (p *Parser) getAssign(needEqual bool) *Assign {
-	if len(p.assignBatch) == 0 {
-		p.assignBatch = make([]Assign, 16)
-	}
-	as := &p.assignBatch[0]
-	p.assignBatch = p.assignBatch[1:]
-	if p.eqlOffs > 0 { // foo=bar
-		nameEnd := p.eqlOffs
-		if p.lang.in(langBashLike|langKshLike|LangZsh) && p.val[p.eqlOffs-1] == '+' {
-			// a+=b
-			as.Append = true
-			nameEnd--
-		}
-		as.Name = p.lit(p.pos, p.val[:nameEnd])
-		// since we're not using the entire p.val
-		as.Name.ValueEnd = posAddCol(as.Name.ValuePos, nameEnd)
-		left := p.lit(posAddCol(p.pos, 1), p.val[p.eqlOffs+1:])
-		if left.Value != "" {
-			left.ValuePos = posAddCol(left.ValuePos, p.eqlOffs)
-			as.Value = p.wordOne(left)
-		}
-		p.next()
-	} else { // foo[x]=bar
-		as.Name = p.lit(p.pos, p.val)
-		// hasValidIdent already checks p.r is '['
-		p.rune()
-		p.pos = posAddCol(p.pos, 1)
-		as.Index, as.Elems = p.reference(as.Name)
-		if p.spaced || p.stopToken() {
-			if needEqual {
-				p.followErr(as.Pos(), "a[b]", assgn)
-			} else {
-				as.Naked = true
-				return as
-			}
-		}
-		if p.tok == assgnParen {
-			if !p.lang.in(LangZsh) {
-				p.curErr("arrays cannot be nested")
-				return nil
-			}
-			// zsh allows a[i]=(values...).
-			// assgnParen consumed both '=' and '(',
-			// so rewrite as leftParen for array parsing below.
-			p.tok = leftParen
-			p.pos = posAddCol(p.pos, 1)
-		} else {
-			if len(p.val) > 0 && p.val[0] == '+' {
-				as.Append = true
-				p.val = p.val[1:]
-				p.pos = posAddCol(p.pos, 1)
-			}
-			if len(p.val) < 1 || p.val[0] != '=' {
-				if as.Append {
-					p.followErr(as.Pos(), "a[b]+", assgn)
-				} else {
-					p.followErr(as.Pos(), "a[b]", assgn)
-				}
-				return nil
-			}
-			p.pos = posAddCol(p.pos, 1)
-			p.val = p.val[1:]
-			if p.val == "" {
-				p.next()
-			}
-		}
-	}
-	if p.spaced || p.stopToken() {
-		return as
-	}
-	if as.Value == nil && p.tok == leftParen {
-		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, "arrays")
-		if as.Array = p.arrayExpr(as.Name); as.Array == nil {
-			return nil
-		}
-	} else if w := p.getWord(); w != nil {
-		if as.Value == nil {
-			as.Value = w
-		} else {
-			as.Value.Parts = append(as.Value.Parts, w.Parts...)
-		}
-	}
-	return as
-}
-
-// arrayExpr parses an array expression, starting at its "(". With
-// [LangKsh93], it may instead hold the list of a compound assignment, like
-// `(a=1 b=2)` or `(typeset -i a=1; b=2)`, and its elements may themselves be
-// compound or array values, like in `( (a=1) (a=2) )` or `([k]=(a=1))`.
-// It returns nil if the elements are not valid.
-func (p *Parser) arrayExpr(name *Lit) *ArrayExpr {
-	ae := &ArrayExpr{Lparen: p.pos}
-	newQuote := p.quote
-	if p.lang.in(langBashLike | LangZsh | LangKsh93) {
-		newQuote = arrayElems
-	}
-	old := p.preNested(newQuote)
-	p.next()
-	p.linebreak()
-	if p.lang.in(LangKsh93) && p.kshCompoundStart() {
-		p.quote = subCmd
-		ae.Stmts, ae.Last = p.stmtList()
-		p.postNested(old)
-		ae.Rparen = p.matched(ae.Lparen, leftParen, rightParen)
-		return ae
-	}
-	for p.tok != _EOF && p.tok != rightParen {
-		el := &ArrayElem{}
-		el.Comments, p.accComs = p.accComs, nil
-		if p.tok == leftBrack {
-			left := p.pos
-			el.Index, el.Elems = p.reference(name)
-			switch {
-			case p.tok != assgnParen:
-				p.follow(left, `[x]`, assgn)
-			case p.lang.in(LangKsh93):
-				// ksh93 allows [k]=(values...), like zsh's a[i]=(values...).
-				// assgnParen consumed both '=' and '(',
-				// so rewrite as leftParen for the nested array below.
-				p.tok = leftParen
-				p.pos = posAddCol(p.pos, 1)
-			default:
-				p.curErr("arrays cannot be nested")
-				return nil
-			}
-		}
-		if p.lang.in(LangKsh93) && p.tok == leftParen {
-			p.nest()
-			el.Array = p.arrayExpr(nil)
-			p.unnest(1)
-			if el.Array == nil {
-				return nil
-			}
-		} else if el.Value = p.getWord(); el.Value == nil {
-			switch p.tok {
-			case _Newl, rightParen, leftBrack:
-				// TODO: support [index]=[
-			default:
-				p.curErr("array element values must be words")
-				return nil
-			}
-		}
-		if len(p.accComs) > 0 {
-			c := p.accComs[0]
-			if c.Pos().Line() == el.End().Line() {
-				el.Comments = append(el.Comments, c)
-				p.accComs = p.accComs[1:]
-			}
-		}
-		ae.Elems = append(ae.Elems, el)
-		p.linebreak()
-	}
-	ae.Last, p.accComs = p.accComs, nil
-	p.postNested(old)
-	ae.Rparen = p.matched(ae.Lparen, leftParen, rightParen)
-	return ae
-}
-
-// kshCompoundStart reports whether the current token starts the list of a
-// ksh93 compound assignment, like `a=1` in `x=(a=1 b=2)` or `typeset` in
-// `x=(typeset -i a=1)`, rather than the first element of an array.
-func (p *Parser) kshCompoundStart() bool {
-	if !p.tok.isLit() {
-		return false
-	}
-	if p.eqlOffs > 0 && p.hasValidIdent() {
-		return true
-	}
-	if p.tok != _LitWord {
-		return false
-	}
-	switch p.val {
-	case "typeset", "integer", "float", "compound", "nameref", "readonly", "export", "enum", "function", ".":
-		return true
-	}
-	return false
-}
-
-func (p *Parser) peekRedir() bool {
-	switch p.tok {
-	case _LitRedir, rdrOut, appOut, rdrIn, rdrInOut, dplIn, dplOut,
-		rdrClob, appClob, hdoc, dashHdoc, wordHdoc,
-		rdrAll, rdrAllClob, appAll, appAllClob,
-		hashHdoc, rdrOutRepl, rdrInOutTr, seekIn, seekInCopy, seekOut:
-		return true
-	}
-	return false
-}
-
-func (p *Parser) doRedirect(s *Stmt) {
-	var r *Redirect
-	if s.Redirs == nil {
-		var alloc struct {
-			redirs [4]*Redirect
-			redir  Redirect
-		}
-		s.Redirs = alloc.redirs[:0]
-		r = &alloc.redir
-		s.Redirs = append(s.Redirs, r)
-	} else {
-		r = &Redirect{}
-		s.Redirs = append(s.Redirs, r)
-	}
-	r.N = p.getLit()
-	if r.N != nil && r.N.Value[0] == '{' {
-		p.checkLang(r.N.Pos(), langBashLike|LangZsh|LangKsh93, "`{varname}` redirects")
-	}
-	r.Op, r.OpPos = RedirOperator(p.tok), p.pos
-	switch r.Op {
-	case RdrAll:
-		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, "%#q redirects", r.Op)
-	case AppAll:
-		p.checkLang(p.pos, langBashLike|LangMirBSDKorn|LangZsh, "%#q redirects", r.Op)
-	case AppClob, RdrAllClob, AppAllClob:
-		p.checkLang(p.pos, LangZsh, "%#q redirects", r.Op)
-	}
-	p.next()
-	switch r.Op {
-	case Hdoc, DashHdoc, HashHdoc:
-		old := p.quote
-		p.quote, p.forbidNested = hdocWord, true
-		r.Word = p.followWordTok(token(r.Op), r.OpPos)
-		p.heredocs = append(p.heredocs, r)
-		p.quote, p.forbidNested = old, false
-		if p.tok == _Newl {
-			if len(p.accComs) > 0 {
-				c := p.accComs[0]
-				if c.Pos().Line() == s.End().Line() {
-					s.Comments = append(s.Comments, c)
-					p.accComs = p.accComs[1:]
-				}
-			}
-			p.doHeredocs()
-		}
-	case WordHdoc:
-		p.checkLang(r.OpPos, langBashLike|langKshLike|LangZsh, "herestrings")
-		r.Word = p.followWordTok(token(r.Op), r.OpPos)
-	case SeekIn, SeekOut:
-		switch {
-		case p.tok == dblLeftParen:
-			// ksh93's <#((expr)) seeks to the offset that expr evaluates to.
-			r.Word = p.wordOne(p.arithmExp(dblLeftParen))
-		case r.Op == SeekIn && p.tok == rightParen && p.quote == subCmd:
-			// ksh93's $(n<#) expands to the offset of file descriptor n.
-		default:
-			r.Word = p.followWordTok(token(r.Op), r.OpPos)
-		}
-	default:
-		r.Word = p.followWordTok(token(r.Op), r.OpPos)
-		p.splitZshCloseBrace(r.Word)
-	}
-}
-
-func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
-	levels := 1
-	p.nest()
-	defer func() { p.unnest(levels) }()
-	pos, ok := p.gotRsrv("!")
-	if len(p.stmtBatch) == 0 {
-		p.stmtBatch = make([]Stmt, 32)
-	}
-	s := &p.stmtBatch[0]
-	p.stmtBatch = p.stmtBatch[1:]
-	s.Position = pos
-	if ok {
-		s.Negated = true
-		if p.stopToken() {
-			p.posErr(s.Pos(), `%#q cannot form a statement alone`, exclMark)
-		}
-		if _, ok := p.gotRsrv("!"); ok {
-			p.posErr(s.Pos(), `cannot negate a command multiple times`)
-		}
-	}
-	if s = p.gotStmtPipe(s, false); s == nil || p.err != nil {
-		return nil
-	}
-	// instead of using recursion, iterate manually
-	for p.tok == andAnd || p.tok == orOr {
-		if binCmd {
-			// left associativity: in a list of BinaryCmds, the
-			// right recursion should only read a single element
-			return s
-		}
-		b := &BinaryCmd{
-			OpPos: p.pos,
-			Op:    BinCmdOperator(p.tok),
-			X:     s,
-		}
-		levels++
-		p.nest()
-		p.next()
-		p.linebreak()
-		switch {
-		case p.showmeAllowed(false) && p.tok == semicolon:
-			b.Y = p.showmeStmt(false, true)
-		case p.zshEmptyOperand():
-			// The operator only ends the list in zsh, which runs the
-			// commands before it as if it were not there.
-			b.Y = &Stmt{Position: posAddCol(b.OpPos, 2)}
-		default:
-			b.Y = p.getStmt(false, true, false)
-		}
-		if b.Y == nil || p.err != nil {
-			if p.recoverError() {
-				b.Y = &Stmt{Position: recoveredPos}
-			} else {
-				p.followErr(b.OpPos, b.Op, noQuote("a statement"))
-				return nil
-			}
-		}
-		s = &Stmt{Position: s.Position}
-		s.Cmd = b
-		s.Comments, b.X.Comments = b.X.Comments, nil
-	}
-	if readEnd {
-		switch p.tok {
-		case semicolon:
-			s.Semicolon = p.pos
-			p.next()
-		case and:
-			s.Semicolon = p.pos
-			p.next()
-			s.Background = true
-		case orAnd:
-			s.Semicolon = p.pos
-			p.next()
-			s.Coprocess = true
-		case andPipe, andBang:
-			s.Semicolon = p.pos
-			p.next()
-			s.Disown = true
-		}
-	}
-	if len(p.accComs) > 0 && !binCmd && !fnBody {
-		c := p.accComs[0]
-		if c.Pos().Line() == s.End().Line() {
-			s.Comments = append(s.Comments, c)
-			p.accComs = p.accComs[1:]
-		}
-	}
-	return s
-}
-
-// cmdAfterRedirs reports whether cmd can follow the redirections which start
-// its statement outside zsh: a simple command, and with ksh93 also a
-// subshell, an arithmetic command, a declaration or a POSIX-style function
-// declaration.
-func (p *Parser) cmdAfterRedirs(cmd Command) bool {
-	switch cmd := cmd.(type) {
-	case *CallExpr:
-		return true
-	case *Subshell, *ArithmCmd, *DeclClause, *LetClause:
-		return p.lang.in(LangKsh93)
-	case *FuncDecl:
-		return p.lang.in(LangKsh93) && !cmd.RsrvWord
-	}
-	return false
-}
-
-// showmeAllowed reports whether a statement in a list can start with ksh93's
-// showme `;`, which can precede any simple command of a list outside the
-// condition of an `if`, `elif`, `while` or `until`.
-func (p *Parser) showmeAllowed(cond bool) bool {
-	return !cond && p.lang.in(LangKsh93)
-}
-
-// showmeStmt parses a statement starting with ksh93's showme `;`: a simple
-// command which does not start with a redirection, or nothing at all. The
-// shell ignores the `;` unless `set -o showme` is on, which prints the
-// command instead of running it.
-func (p *Parser) showmeStmt(readEnd, binCmd bool) *Stmt {
-	pos := p.pos
-	p.next()
-	if p.stopToken() || p.closingRsrv() {
-		s := &Stmt{Position: pos, Showme: true}
-		if readEnd && p.tok == and {
-			s.Semicolon, s.Background = p.pos, true
-			p.next()
-		}
-		return s
-	}
-	s := p.getStmt(readEnd, binCmd, false)
-	if s == nil || p.err != nil {
-		return nil
-	}
-	first := s
-	for {
-		b, ok := first.Cmd.(*BinaryCmd)
-		if !ok {
-			break
-		}
-		first = b.X
-	}
-	if !showmeCmd(first) {
-		p.posErr(pos, "%#q can only precede a simple command", semicolon)
-		return nil
-	}
-	s.Position, s.Showme = pos, true
-	return s
-}
-
-// closingRsrv reports whether the current token is a reserved word which
-// closes or continues a compound command, so that it cannot start one.
-func (p *Parser) closingRsrv() bool {
-	if p.tok != _LitWord {
-		return false
-	}
-	switch p.val {
-	case "}", "then", "elif", "else", "fi", "do", "done", "esac":
-		return true
-	case "end":
-		return p.lang.in(LangZsh)
-	}
-	return false
-}
-
-// zshEmptyOperand reports whether the current token, after `&&` or `||` and
-// any newlines or `;`, lets zsh end the list there with no command after the
-// operator: the end of the input, or a token which closes an enclosing
-// construct and so cannot start a command. Any other token which cannot
-// start a command, like `&` or `|`, is still an error.
-func (p *Parser) zshEmptyOperand() bool {
-	if !p.lang.in(LangZsh) {
-		return false
-	}
-	switch p.tok {
-	case _EOF, rightParen, dblSemicolon, semiAnd, dblSemiAnd, semiOr:
-		return true
-	case bckQuote:
-		return p.backquoteEnd()
-	}
-	return p.closingRsrv()
-}
-
-// showmeCmd reports whether a statement can follow ksh93's showme `;`.
-func showmeCmd(s *Stmt) bool {
-	if s.Negated || (len(s.Redirs) > 0 && (s.Cmd == nil || s.Cmd.Pos().After(s.Redirs[0].Pos()))) {
-		return false
-	}
-	switch cmd := s.Cmd.(type) {
-	case *CallExpr, *DeclClause, *LetClause:
-		return true
-	case *FuncDecl:
-		return !cmd.RsrvWord
-	}
-	return false
-}
-
-func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
-	s.Comments, p.accComs = p.accComs, nil
-	for p.peekRedir() {
-		p.doRedirect(s)
-	}
-	redirsStart := len(s.Redirs)
-	if p.zshGluedBrace() {
-		p.splitGluedBrace()
-	}
-	switch p.tok {
-	case _LitWord:
-		switch p.val {
-		case "{":
-			p.block(s)
-		case "{}":
-			// Zsh treats closing braces in a special way, allowing this.
-			if p.lang.in(LangZsh) {
-				s.Cmd = &Block{Lbrace: p.pos, Rbrace: posAddCol(p.pos, 1)}
-				p.next()
-			}
-		case "if":
-			p.ifClause(s)
-		case "while", "until":
-			p.whileClause(s, p.val == "until")
-		case "repeat":
-			if p.lang.in(LangZsh) {
-				p.repeatClause(s)
-			}
-		case "for":
-			p.forClause(s)
-		case "foreach":
-			if p.lang.in(LangZsh) {
-				p.foreachClause(s)
-			}
-		case "case":
-			p.caseClause(s)
-		case "}":
-			p.curErr(`%#q can only be used to close a block`, rightBrace)
-		case "then", "elif":
-			p.curErr("%#q can only be used in an `if`", p.val)
-		case "fi":
-			p.curErr("%#q can only be used to end an `if`", p.val)
-		case "do":
-			p.curErr(`%#q can only be used in a loop`, p.val)
-		case "done":
-			p.curErr(`%#q can only be used to end a loop`, p.val)
-		case "esac":
-			p.curErr("%#q can only be used to end a `case`", p.val)
-		case "end":
-			if p.lang.in(LangZsh) {
-				p.curErr("%#q can only be used to end a `foreach`", p.val)
-			}
-		case "!":
-			if !s.Negated {
-				p.curErr(`%#q can only be used in full statements`, exclMark)
-				break
-			}
-		case "[[":
-			if p.lang.in(langBashLike | langKshLike | LangZsh) {
-				p.testClause(s)
-			}
-		case "]]":
-			if p.lang.in(langBashLike | langKshLike | LangZsh) {
-				p.curErr(`%#q can only be used to close a test`, dblRightBrack)
-			}
-		case "let":
-			if p.lang.in(langBashLike | langKshLike | LangZsh) {
-				p.letClause(s)
-			}
-		case "function":
-			if p.lang.in(langBashLike | langKshLike | LangZsh) {
-				p.bashFuncDecl(s)
-			}
-		case "declare":
-			if p.lang.in(langBashLike | LangZsh) { // Note that mksh lacks this one.
-				p.declClause(s)
-			}
-		case "local": // Note that ksh93 lacks this one.
-			if p.lang.in(langBashLike | LangMirBSDKorn | LangZsh) {
-				p.declClause(s)
-			}
-		case "export", "readonly", "typeset", "nameref":
-			if p.lang.in(langBashLike | langKshLike | LangZsh) {
-				p.declClause(s)
-			}
-		case "time":
-			if p.lang.in(langBashLike | langKshLike | LangZsh) {
-				p.timeClause(s)
-			}
-		case "namespace":
-			if p.lang.in(LangKsh93) {
-				p.namespaceClause(s)
-			}
-		case "coproc":
-			switch {
-			case p.lang.in(langBashLike): // Note that mksh lacks this one.
-				p.coprocClause(s)
-			case p.lang.in(LangZsh):
-				p.zshCoprocClause(s)
-			}
-		case "select":
-			if p.lang.in(langBashLike | langKshLike | LangZsh) {
-				p.selectClause(s)
-			}
-		case "@test":
-			if p.lang.in(LangBats) {
-				p.testDecl(s)
-			}
-		}
-		if s.Cmd != nil {
-			break
-		}
-		if p.hasValidIdent() {
-			p.callExpr(s, nil, true)
-			break
-		}
-		name := p.lit(p.pos, p.val)
-		p.next()
-		// In zsh, ( after a word is a glob qualifier unless followed
-		// immediately by ), which is the func declaration syntax.
-		if p.tok == leftParen && (!p.lang.in(LangZsh) || p.r == ')') {
-			p.next()
-			p.follow(name.ValuePos, "foo(", rightParen)
-			if p.lang.in(LangPOSIX) && !ValidName(name.Value) {
-				p.posErr(name.Pos(), "invalid func name")
-			}
-			p.funcDecl(s, name.ValuePos, false, true, name)
-		} else {
-			w := p.wordOne(name)
-			if (p.lang.in(LangZsh) || p.kshPatternGroup()) && !p.spaced {
-				w.Parts = append(w.Parts, p.wordParts(nil)...)
-			}
-			p.callExpr(s, w, false)
-		}
-	case bckQuote:
-		if p.backquoteEnd() {
-			break
-		}
-		fallthrough
-	case _Lit, dollBrace, dollDblParen, dollParen, dollar, cmdIn, assgnParen, cmdOut,
-		sglQuote, dollSglQuote, dblQuote, dollDblQuote, dollBrack,
-		globQuest, globStar, globPlus, globAt, globExcl:
-		if p.hasValidIdent() {
-			p.callExpr(s, nil, true)
-			break
-		}
-		w := p.wordAnyNumber()
-		if p.got(leftParen) {
-			p.posErr(w.Pos(), "invalid func name")
-		}
-		p.callExpr(s, w, false)
-	case leftParen:
-		if p.r == ')' {
-			p.rune()
-			fpos := p.pos
-			p.next()
-			if p.tok == _LitWord && p.val == "{" {
-				p.checkLang(fpos, LangZsh, "anonymous functions")
-			}
-			p.funcDecl(s, fpos, false, true)
-			break
-		}
-		p.subshell(s)
-	case dblLeftParen:
-		p.arithmExpCmd(s)
-	}
-	if s.Cmd == nil && len(s.Redirs) == 0 {
-		return nil // no statement found
-	}
-	if redirsStart > 0 && s.Cmd != nil && !p.cmdAfterRedirs(s.Cmd) {
-		p.checkLang(s.Pos(), LangZsh, "redirects before compound commands")
-	}
-	for p.peekRedir() {
-		p.doRedirect(s)
-	}
-	levels := 0
-	defer func() { p.unnest(levels) }()
-	// instead of using recursion, iterate manually
-	for p.tok == or || p.tok == orAnd {
-		if binCmd {
-			// left associativity: in a list of BinaryCmds, the
-			// right recursion should only read a single element
-			return s
-		}
-		if p.tok == orAnd && p.lang.in(langKshLike) {
-			// No need to check for LangPOSIX, as on that language
-			// we parse |& as two tokens.
-			break
-		}
-		b := &BinaryCmd{OpPos: p.pos, Op: BinCmdOperator(p.tok), X: s}
-		levels++
-		p.nest()
-		p.next()
-		p.linebreak()
-		if b.Y = p.gotStmtPipe(&Stmt{Position: p.pos}, true); b.Y == nil || p.err != nil {
-			if p.recoverError() {
-				b.Y = &Stmt{Position: recoveredPos}
-			} else {
-				p.followErr(b.OpPos, b.Op, noQuote("a statement"))
-				break
-			}
-		}
-		s = &Stmt{Position: s.Position}
-		s.Cmd = b
-		s.Comments, b.X.Comments = b.X.Comments, nil
-		// in "! x | y", the bang applies to the entire pipeline
-		s.Negated = b.X.Negated
-		b.X.Negated = false
-	}
-	return s
-}
-
-func (p *Parser) subshell(s *Stmt) {
-	sub := &Subshell{Lparen: p.pos}
-	old := p.preNested(subCmd)
-	// Unlike a command substitution, a subshell does not postpone the
-	// pending here-documents: their bodies start after its first newline.
-	p.buriedHdocs = old.buriedHdocs
-	p.next()
-	sub.Stmts, sub.Last = p.followStmts("(", sub.Lparen)
-	p.postNested(old)
-	sub.Rparen = p.matched(sub.Lparen, leftParen, rightParen)
-	s.Cmd = sub
-}
-
-func (p *Parser) arithmExpCmd(s *Stmt) {
-	ar := &ArithmCmd{Left: p.pos}
-	old := p.preNested(arithmExprCmd)
-	p.next()
-	if !p.lang.in(LangZsh) && p.got(hash) {
-		p.checkLang(ar.Pos(), LangMirBSDKorn, "unsigned expressions")
-		ar.Unsigned = true
-	}
-	ar.X = p.followArithm(dblLeftParen, ar.Left)
-	ar.Right = p.arithmEnd(dblLeftParen, ar.Left, old)
-	s.Cmd = ar
-}
-
-func (p *Parser) block(s *Stmt) {
-	b := p.braceGroup()
-	if !p.lang.in(LangZsh) || p.tok != _LitWord || p.val != "always" {
-		s.Cmd = b
-		return
-	}
-	// Zsh runs the always list after the try list, however that one ends.
-	tc := &TryClause{Try: b, AlwaysPos: p.pos}
-	p.next()
 	if p.tok != _LitWord || p.val != "{" {
-		p.followErr(tc.AlwaysPos, "always", leftBrace)
+		p.followErr(nc.Namespace, "namespace foo", leftBrace)
 	}
-	tc.Always = p.braceGroup()
-	s.Cmd = tc
+	nc.Body = p.braceGroup()
+	s.Cmd = nc
 }
 
-// braceGroup parses a list of statements in braces, starting at the current
-// "{" token.
-func (p *Parser) braceGroup() *Block {
-	b := &Block{Lbrace: p.pos}
-	p.next()
-	b.Stmts, b.Last = p.followStmts("{", b.Lbrace, "}")
-	if pos, ok := p.gotRsrv("}"); ok {
-		b.Rbrace = pos
-	} else if p.recoverCloser(wordCloser(rightBrace.String())) {
-		b.Rbrace = recoveredPos
-	} else {
-		p.matchingErr(b.Lbrace, leftBrace, rightBrace)
-	}
-	return b
-}
-
-func (p *Parser) ifClause(s *Stmt) {
-	rootIf := &IfClause{Position: p.pos}
-	p.next()
-	p.ifBranch(rootIf, "if")
-	curIf := rootIf
-	levels := 0
-	defer func() { p.unnest(levels) }()
-	for !curIf.Short && p.tok == _LitWord && p.val == "elif" {
-		levels++
-		p.nest()
-		elf := &IfClause{Position: p.pos}
-		curIf.Last = p.accComs
-		p.accComs = nil
-		p.next()
-		p.ifBranch(elf, "elif")
-		curIf.Else = elf
-		curIf = elf
-	}
-	if curIf.Short {
-		// zsh attaches an "else" right after the short form to the "if",
-		// but always fails to parse it, as it expects "fi" right away.
-		if p.tok == _LitWord && p.val == "else" {
-			p.curErr("%#q cannot follow the short form of an `if` branch", "else")
-		}
-	} else {
-		if elsePos, ok := p.gotRsrv("else"); ok {
-			curIf.Last = p.accComs
-			p.accComs = nil
-			els := &IfClause{Position: elsePos}
-			// After a branch in braces, zsh allows "else { list }" without "fi";
-			// otherwise, a brace group simply starts the "else" list.
-			if curIf.Braces && p.tok == _LitWord && p.val == "{" {
-				els.Braces = true
-				els.Then, els.ThenLast, els.Rbrace = p.bracedBody(rootIf, "if")
-			} else {
-				els.Then, els.ThenLast = p.followStmts("else", els.Position, "fi")
-			}
-			curIf.Else = els
-			curIf = els
-		}
-	}
-	if curIf.Braces || curIf.Short {
-		// zsh's alternate forms do not end with "fi".
-		s.Cmd = rootIf
-		return
-	}
-	curIf.Last = p.accComs
-	p.accComs = nil
-	rootIf.FiPos = p.stmtEnd(rootIf, "if", "fi")
-	for els := rootIf.Else; els != nil; els = els.Else {
-		// All the nested IfClauses share the same FiPos.
-		els.FiPos = rootIf.FiPos
-	}
-	s.Cmd = rootIf
-}
-
-// ifBranch parses the condition and body of an "if" or "elif" branch.
-func (p *Parser) ifBranch(ic *IfClause, rsrv string) {
-	ic.Cond, ic.CondLast = p.followCondStmts(rsrv, ic.Position, "then")
-	if p.lang.in(LangZsh) {
-		switch {
-		case p.tok == _LitWord && p.val == "{":
-			ic.Braces = true
-			ic.ThenPos = p.pos
-			ic.Then, ic.ThenLast, ic.Rbrace = p.bracedBody(ic, rsrv)
-			return
-		case p.tok != _EOF && !p.substEnd() && !(p.tok == _LitWord && p.val == "then"):
-			// The single sublist of the short form may be empty, so that
-			// whatever closes an enclosing construct also ends the "if",
-			// as in `{ if a; b; }`, where both a and b form the condition.
-			// Like the end of the input, the end of a substitution does not.
-			ic.Short = true
-			if p.shortBodyStart() {
-				ic.Then = p.shortBody()
-			}
-			return
-		}
-	}
-	ic.ThenPos = p.followRsrv(ic.Position, rsrv+" <cond>", "then")
-	ic.Then, ic.ThenLast = p.followStmts("then", ic.ThenPos, "fi", "elif", "else")
-}
-
-// bracedBody parses the body of a complex command in braces, starting at the
-// current "{" token, and returns its statements and the position of "}".
-// The node and its reserved word are used for error messages.
-func (p *Parser) bracedBody(n Node, rsrv string) ([]*Stmt, []Comment, Pos) {
-	lbrace := p.pos
-	p.next()
-	stmts, last := p.followStmts("{", lbrace, "}")
-	return stmts, last, p.stmtEnd(n, rsrv, "}")
-}
-
-// shortBodyStart reports whether the current token starts the single sublist
-// which forms the body of one of zsh's short forms of complex commands,
-// such as `if [[ cond ]] body` or `for name (words) body`.
-func (p *Parser) shortBodyStart() bool {
-	return !p.stopToken() && !p.closingRsrv() && !(p.tok == _LitWord && p.val == "{")
-}
-
-// shortBody parses the single sublist which forms the body of one of zsh's
-// short forms of complex commands. Any separator after it is left to the
-// statement holding the complex command.
-func (p *Parser) shortBody() []*Stmt {
-	s := p.getStmt(false, false, true)
-	if s == nil {
-		if p.err == nil {
-			p.invalidStmtStart()
-		}
-		return nil
-	}
-	return []*Stmt{s}
-}
-
-// loopBody holds the body of a loop clause, which follows its header.
-type loopBody struct {
-	doPos, donePos Pos
-	braces, short  bool
-	stmts          []*Stmt
-	last           []Comment
-}
-
-// loopBody parses the body of a loop clause: "do list done", "{ list }" with
-// braceLangs, or with [LangZsh] a single sublist, which may be empty, so that
-// whatever ends the header, such as the end of the input or a token closing
-// an enclosing construct, also ends the loop. A non-empty braceFeature
-// names braces as a feature to report in other language variants.
-// The comments before the body are moved to hoist if it is non-nil.
-// The node, its reserved word, the description of its header and the
-// position of the reserved word are used for error messages.
-func (p *Parser) loopBody(n Node, rsrv, header string, rsrvPos Pos, braceLangs LangVariant, braceFeature string, hoist *Stmt) (b loopBody) {
-	hoistComments := func() {
-		if hoist != nil {
-			hoist.Comments = append(hoist.Comments, p.accComs...)
-			p.accComs = nil
-		}
-	}
-	if p.tok == _LitWord && p.val == "{" {
-		if braceFeature != "" {
-			p.checkLang(p.pos, braceLangs, "%s", braceFeature)
-		}
-		if p.lang.in(braceLangs) {
-			b.braces = true
-			b.doPos = p.pos
-			p.next()
-			hoistComments()
-			b.stmts, b.last = p.followStmts("{", b.doPos, "}")
-			b.donePos = p.stmtEnd(n, rsrv, "}")
-			return b
-		}
-	}
-	if p.lang.in(LangZsh) && !(p.tok == _LitWord && p.val == "do") {
-		b.short = true
-		hoistComments()
-		switch {
-		case p.shortBodyStart():
-			b.stmts = p.shortBody()
-		case p.tok == and || p.tok == andPipe || p.tok == andBang:
-			p.curErr("%#q cannot follow a loop with an empty body", p.tok)
-		}
-		return b
-	}
-	b.doPos = p.followRsrv(rsrvPos, header, "do")
-	hoistComments()
-	b.stmts, b.last = p.followStmts("do", b.doPos, "done")
-	b.donePos = p.stmtEnd(n, rsrv, "done")
-	return b
-}
-
-func (p *Parser) whileClause(s *Stmt, until bool) {
-	wc := &WhileClause{WhilePos: p.pos, Until: until}
-	rsrv := "while"
-	rsrvCond := "while <cond>"
-	if wc.Until {
-		rsrv = "until"
-		rsrvCond = "until <cond>"
-	}
-	p.next()
-	wc.Cond, wc.CondLast = p.followCondStmts(rsrv, wc.WhilePos, "do")
-	b := p.loopBody(wc, rsrv, rsrvCond, wc.WhilePos, LangZsh, "", nil)
-	wc.DoPos, wc.DonePos, wc.Braces, wc.Short, wc.Do, wc.DoLast = b.doPos, b.donePos, b.braces, b.short, b.stmts, b.last
-	s.Cmd = wc
-}
-
-func (p *Parser) repeatClause(s *Stmt) {
-	rc := &RepeatClause{RepeatPos: p.pos}
-	p.next()
-	if rc.Count = p.getWord(); rc.Count == nil {
-		p.followErr(rc.RepeatPos, "repeat", noQuote("a word"))
-	}
-	p.headerSeps()
-	b := p.loopBody(rc, "repeat", "repeat word", rc.RepeatPos, LangZsh, "", nil)
-	rc.DoPos, rc.DonePos, rc.Braces, rc.Short, rc.Do, rc.DoLast = b.doPos, b.donePos, b.braces, b.short, b.stmts, b.last
-	s.Cmd = rc
-}
-
-func (p *Parser) forClause(s *Stmt) {
-	fc := &ForClause{ForPos: p.pos}
-	p.next()
-	fc.Loop = p.loop(fc.ForPos)
-	b := p.loopBody(fc, "for", "for foo [in words]", fc.ForPos, langBashLike|langKshLike|LangZsh, "for loops with braces", s)
-	fc.DoPos, fc.DonePos, fc.Braces, fc.Short, fc.Do, fc.DoLast = b.doPos, b.donePos, b.braces, b.short, b.stmts, b.last
-	s.Cmd = fc
-}
-
-func (p *Parser) foreachClause(s *Stmt) {
-	fc := &ForClause{ForPos: p.pos, Foreach: true}
-	p.next()
-	fc.Loop = p.wordIter("foreach", fc.ForPos)
-	s.Comments = append(s.Comments, p.accComs...)
-	p.accComs = nil
-	fc.Do, fc.DoLast = p.followStmts("foreach", fc.ForPos, "end")
-	fc.DonePos = p.stmtEnd(fc, "foreach", "end")
-	s.Cmd = fc
-}
-
-func (p *Parser) loop(fpos Pos) Loop {
-	switch p.tok {
-	case leftParen, dblLeftParen:
-		p.checkLang(p.pos, langBashLike|LangZsh|LangKsh93, "c-style fors")
-	}
-	if p.tok == dblLeftParen {
-		cl := &CStyleLoop{Lparen: p.pos}
-		old := p.preNested(arithmExprCmd)
-		p.next()
-		cl.Init = p.arithmExpr(false)
-		if !p.got(dblSemicolon) {
-			p.follow(p.pos, "expr", semicolon)
-			cl.Cond = p.arithmExpr(false)
-			p.follow(p.pos, "expr", semicolon)
-		}
-		cl.Post = p.arithmExpr(false)
-		cl.Rparen = p.arithmEnd(dblLeftParen, cl.Lparen, old)
-		if p.got(semicolon) && p.tok == _Newl {
-			// ksh93 wants `do` or `{` on the same line as the `;`.
-			p.checkLang(p.pos, langBashLike|LangZsh, "a newline after `));`")
-		}
-		p.headerSeps()
-		return cl
-	}
-	return p.wordIter("for", fpos)
-}
-
-func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
-	wi := &WordIter{}
-	if wi.Name = p.getLit(); wi.Name == nil {
-		p.followErr(fpos, ftok, noQuote("a literal"))
-	}
-	if p.lang.in(LangZsh) && ftok != "select" && p.iterName() {
-		// Zsh assigns the words to any number of names in turn,
-		// like `for key value in ${(kv)assoc}`.
-		wi.Names = []*Lit{wi.Name}
-		wi.Name = nil
-		for p.iterName() {
-			wi.Names = append(wi.Names, p.getLit())
-		}
-	}
-	if p.tok == semicolon {
-		p.headerSeps()
-		return wi
-	}
-	newline := p.got(_Newl)
-	if pos, ok := p.gotRsrv("in"); ok {
-		wi.InPos = pos
-		for !p.stopToken() {
-			if w := p.getWord(); w == nil {
-				p.curErr("word list can only contain words")
-			} else {
-				wi.Items = append(wi.Items, w)
-			}
-		}
-		if !p.headerSeps() && p.lang.in(LangZsh) && !(p.tok == _EOF && p.commentAtEOF) {
-			// zsh needs a separator to end the words, even before
-			// the end of the input or a token closing a construct,
-			// although a comment at the end of the input will do.
-			p.followErr(fpos, ftok+" foo in words", noQuote("`;` or a newline"))
-		}
-	} else if p.lang.in(LangZsh) && p.tok == leftParen {
-		wi.Lparen = p.pos
-		p.next()
-		for {
-			p.got(_Newl)
-			if p.tok == rightParen || p.tok == _EOF {
-				break
-			}
-			w := p.getWord()
-			if w == nil {
-				p.curErr("word list can only contain words")
-				break
-			}
-			wi.Items = append(wi.Items, w)
-		}
-		wi.Rparen = p.matched(wi.Lparen, leftParen, rightParen)
-		p.headerSeps()
-	} else if p.tok == _LitWord && p.val == "do" {
-	} else if p.lang.in(LangZsh) && (newline || ftok != "foreach") {
-		// With zsh, the short form of the body may follow the names
-		// directly, and it may be empty, as in `{ for i }`.
-	} else {
-		p.followErr(fpos, ftok+" foo", noQuote("`in`, `do`, `;`, or a newline"))
-	}
-	return wi
-}
-
-// iterName reports whether the current token is one more name for a zsh
-// loop to assign words to, as opposed to what follows the names.
-func (p *Parser) iterName() bool {
-	if p.tok != _LitWord || p.closingRsrv() {
+// kshTypeDecl turns a call with [LangKsh93] into a declaration clause when
+// it is named after a type defined earlier with enum or typeset -T, or when
+// one of its arguments, the current token, is an assignment of a compound or
+// array value. Such a command is a declaration command created by enum or
+// typeset -T, as in `Pt_t p=(x=1 y=2)`, which ksh93 parses as one once its
+// type is defined, even if the type is defined in another file. It reports
+// whether it did so.
+func (p *Parser) kshTypeDecl(s *Stmt, ce *CallExpr) bool {
+	if !p.lang.in(LangKsh93) || len(ce.Assigns) > 0 || len(ce.Args) == 0 {
 		return false
 	}
-	switch p.val {
-	case "in", "{":
+	names, ok := funcNames(ce.Args[:1])
+	if !ok {
 		return false
 	}
-	return true
-}
-
-// headerSeps consumes the separators which end the header of a loop, which
-// are a `;` and a newline, or with [LangZsh] any number of either, and
-// reports whether there were any.
-func (p *Parser) headerSeps() bool {
-	semi := p.got(semicolon)
-	return p.linebreak() || semi
-}
-
-// linebreak consumes a newline, or with [LangZsh] any number of newlines and
-// `;`, as zsh reads a `;` which does not end a statement as a newline, and
-// reports whether there were any.
-func (p *Parser) linebreak() bool {
-	got := p.got(_Newl)
-	for p.lang.in(LangZsh) && (p.got(semicolon) || p.got(_Newl)) {
-		got = true
+	if !p.kshTypes[names[0].Value] && (p.r != '(' || p.eqlOffs != len(p.val)-1 || !p.hasValidIdent()) {
+		return false
 	}
-	return got
-}
-
-func (p *Parser) selectClause(s *Stmt) {
-	fc := &ForClause{ForPos: p.pos, Select: true}
-	p.next()
-	fc.Loop = p.wordIter("select", fc.ForPos)
-	b := p.loopBody(fc, "select", "select foo [in words]", fc.ForPos, LangZsh, "", nil)
-	fc.DoPos, fc.DonePos, fc.Braces, fc.Short, fc.Do, fc.DoLast = b.doPos, b.donePos, b.braces, b.short, b.stmts, b.last
-	s.Cmd = fc
-}
-
-func (p *Parser) caseClause(s *Stmt) {
-	cc := &CaseClause{Case: p.pos}
-	p.next()
-	cc.Word = p.getWord()
-	if cc.Word == nil {
-		p.followErr(cc.Case, "case", noQuote("a word"))
-	}
-	end := "esac"
-	p.linebreak()
-	if pos, ok := p.gotRsrv("{"); ok {
-		cc.In = pos
-		cc.Braces = true
-		p.checkLang(cc.Pos(), LangMirBSDKorn|LangZsh, "`case i {`")
-		end = "}"
-	} else {
-		cc.In = p.followRsrv(cc.Case, "case x", "in")
-	}
-	cc.Items = p.caseItems(end)
-	cc.Last, p.accComs = p.accComs, nil
-	cc.Esac = p.stmtEnd(cc, "case", end)
-	s.Cmd = cc
-}
-
-// zshCasePatterns parses the patterns of a case item with [LangZsh], up to the
-// ")" which ends them, left as the current token. A leading "(" either opens
-// the list of patterns, as in `(a|b) cmd`, or starts a parenthesized group
-// which is part of the first pattern, as in `(a|b)*) cmd`; zsh tells them
-// apart by what follows the matching ")".
-func (p *Parser) zshCasePatterns() []*Word {
-	var pats []*Word
-	switch p.tok {
-	case leftParen, dblLeftParen:
-		lparen := p.pos
-		group, bars, rparen := p.zshPatternGroup(lparen, p.tok == dblLeftParen)
-		if p.err != nil {
-			return nil
-		}
-		switch p.r {
-		case ' ', '\t', '\r', '\n', escNewl, ';', '&', runeEOF:
-			if slices.Contains(group, nil) {
-				p.posErr(lparen, "case patterns must consist of words")
-			}
-			return group // the optional "(" before the patterns
-		}
-		pats = append(pats, p.zshGroupWord(lparen, group, bars, rparen))
-	default:
-		pats = append(pats, p.zshCasePattern())
-	}
-	for p.tok == or {
-		p.next()
-		pats = append(pats, p.zshCasePattern())
-	}
-	if p.tok != rightParen {
-		p.curErr("case patterns must be separated with %#q", or)
-	}
-	return pats
-}
-
-// zshCasePattern parses a single zsh case pattern, which may start with a
-// parenthesized group of patterns.
-func (p *Parser) zshCasePattern() *Word {
-	switch p.tok {
-	case leftParen, dblLeftParen:
-		lparen := p.pos
-		group, bars, rparen := p.zshPatternGroup(lparen, p.tok == dblLeftParen)
-		return p.zshGroupWord(lparen, group, bars, rparen)
-	}
-	w := p.getWord()
-	if w == nil {
-		p.curErr("case patterns must consist of words")
-	}
-	return w
-}
-
-// zshPatternGroup parses the patterns of a parenthesized group, separated by
-// "|", after its "(" at lparen, and returns them with the positions of the
-// "|" and of the closing ")", which is left as the current token. If nested
-// is set, the "(" was lexed as part of "((", so the first pattern starts with
-// another group, as in `((a|b)|c)`.
-func (p *Parser) zshPatternGroup(lparen Pos, nested bool) (pats []*Word, bars []Pos, rparen Pos) {
-	// A '#' directly after '(' is part of the pattern, like in `(#i)foo`.
-	old := p.quote
-	p.quote = unquotedWordCont
-	defer func() { p.quote = old }()
-	if nested {
-		inner := posAddCol(lparen, 1)
-		group, innerBars, innerRparen := p.zshPatternGroup(inner, false)
-		pats = append(pats, p.zshGroupWord(inner, group, innerBars, innerRparen))
-	} else {
-		p.next()
-		pats = append(pats, p.zshGroupAlternative())
-	}
-	for p.err == nil && p.tok == or {
-		bars = append(bars, p.pos)
-		p.next()
-		pats = append(pats, p.zshGroupAlternative())
-	}
-	rparen = p.pos
-	if p.err == nil && p.tok != rightParen {
-		p.matchingErr(lparen, leftParen, rightParen)
-	}
-	return pats, bars, rparen
-}
-
-// zshGroupAlternative parses one of the patterns separated by "|" in a
-// parenthesized group, which zsh allows to be empty, as in `(|l)server` or
-// `(un|)install`; an empty one is returned as nil.
-func (p *Parser) zshGroupAlternative() *Word {
-	if p.tok == or || p.tok == rightParen {
-		return nil
-	}
-	return p.zshCasePattern()
-}
-
-// zshGroupWord builds the word for a pattern starting with a parenthesized
-// group, consuming the closing ")" and whatever continues the word after it.
-func (p *Parser) zshGroupWord(lparen Pos, group []*Word, bars []Pos, rparen Pos) *Word {
-	if p.err != nil {
-		return nil
-	}
-	punct := func(pos Pos, val string) *Lit {
-		return &Lit{ValuePos: pos, ValueEnd: posAddCol(pos, len(val)), Value: val}
-	}
-	parts := []WordPart{punct(lparen, "(")}
-	for i, w := range group {
-		if i > 0 {
-			parts = append(parts, punct(bars[i-1], "|"))
-		}
-		if w != nil {
-			parts = append(parts, w.Parts...)
-		}
-	}
-	parts = append(parts, punct(rparen, ")"))
-	p.next()
-	if !p.spaced {
-		parts = p.wordParts(parts)
-	}
-	return &Word{Parts: parts}
-}
-
-func (p *Parser) caseItems(stop string) (items []*CaseItem) {
-	p.linebreak()
-	for p.tok != _EOF && (p.tok != _LitWord || p.val != stop) {
-		ci := &CaseItem{}
-		ci.Comments, p.accComs = p.accComs, nil
-		if p.lang.in(LangZsh) {
-			ci.Patterns = p.zshCasePatterns()
+	ds := &DeclClause{Variant: names[0]}
+	for _, w := range ce.Args[1:] {
+		if lits, ok := funcNames([]*Word{w}); ok && p.validVarName(lits[0].Value) {
+			ds.Args = append(ds.Args, &Assign{Naked: true, Name: lits[0]})
 		} else {
-			p.got(leftParen)
-			for p.tok != _EOF {
-				if w := p.getWord(); w == nil {
-					p.curErr("case patterns must consist of words")
-				} else {
-					ci.Patterns = append(ci.Patterns, w)
-				}
-				if p.tok == rightParen {
-					break
-				}
-				if !p.got(or) {
-					p.curErr("case patterns must be separated with %#q", or)
-				}
-			}
-		}
-		old := p.preNested(switchCase)
-		p.next()
-		ci.Stmts, ci.Last = p.stmtList(stop)
-		p.postNested(old)
-		switch p.tok {
-		case dblSemicolon, semiAnd, dblSemiAnd, semiOr:
-		default:
-			ci.Op = Break
-			items = append(items, ci)
-			return items
-		}
-		ci.Last = append(ci.Last, p.accComs...)
-		p.accComs = nil
-		ci.OpPos = p.pos
-		ci.Op = CaseOperator(p.tok)
-		if ci.Op == Resume {
-			p.checkLang(ci.OpPos, langBashLike, "%#q", ci.Op)
-		}
-		p.next()
-		p.linebreak()
-
-		// Split the comments:
-		//
-		// case x in
-		// a)
-		//   foo
-		//   ;;
-		//   # comment for a
-		// # comment for b
-		// b)
-		//   [...]
-		split := len(p.accComs)
-		for i, c := range slices.Backward(p.accComs) {
-			if c.Pos().Col() != p.pos.Col() {
-				break
-			}
-			split = i
-		}
-		ci.Comments = append(ci.Comments, p.accComs[:split]...)
-		p.accComs = p.accComs[split:]
-
-		items = append(items, ci)
-	}
-	return items
-}
-
-func (p *Parser) testClause(s *Stmt) {
-	tc := &TestClause{Left: p.pos}
-	old := p.preNested(testExpr)
-	p.next()
-	if tc.X = p.testExprOr(); tc.X == nil {
-		p.followErrExp(tc.Left, dblLeftBrack)
-	}
-	tc.Right = p.pos
-	if _, ok := p.gotRsrv("]]"); !ok {
-		p.matchingErr(tc.Left, dblLeftBrack, dblRightBrack)
-	}
-	p.postNested(old)
-	s.Cmd = tc
-}
-
-// testExprOr parses a test expression, in which || binds less tightly than
-// &&, like bash, mksh, ksh93 and zsh evaluate it: a && b || c is
-// (a && b) || c, and a || b && c is a || (b && c).
-func (p *Parser) testExprOr() TestExpr {
-	return p.testExprList(orOr, p.testExprAnd)
-}
-
-func (p *Parser) testExprAnd() TestExpr {
-	return p.testExprList(andAnd, p.testExprBinary)
-}
-
-// testExprList parses one or more operands joined by op, grouping them from
-// the right, like a || (b || c).
-func (p *Parser) testExprList(op token, operand func() TestExpr) TestExpr {
-	p.got(_Newl)
-	left := operand()
-	if left == nil {
-		return left
-	}
-	p.got(_Newl)
-	if p.tok != op {
-		return left
-	}
-	b := &BinaryTest{
-		OpPos: p.pos,
-		Op:    BinTestOperator(op),
-		X:     left,
-	}
-	p.next()
-	p.nest()
-	b.Y = p.testExprList(op, operand)
-	p.unnest(1)
-	if b.Y == nil {
-		p.followErrExp(b.OpPos, b.Op)
-	}
-	return b
-}
-
-func (p *Parser) testExprBinary() TestExpr {
-	p.got(_Newl)
-	left := p.testExprUnary()
-	if left == nil {
-		return left
-	}
-	for {
-		p.got(_Newl)
-		switch p.tok {
-		case andAnd, orOr, _EOF, rightParen:
-			return left
-		case _LitWord:
-			if p.val == "]]" {
-				return left
-			}
-			if lw, ok := left.(*Word); ok && testBinaryOp(p.val) == 0 && p.zshModuleTestName(p.val) {
-				left = p.zshInfixModuleTest(lw)
-				continue
-			}
-			if p.tok = token(testBinaryOp(p.val)); p.tok == illegalTok {
-				p.curErr("not a valid test operator: %#q", p.val)
-			}
-		case rdrIn, rdrOut:
-		case _Lit:
-			p.curErr("test operator words must consist of a single literal")
-		default:
-			p.curErr("not a valid test operator: %#q", p.tok)
-		}
-		b := &BinaryTest{
-			OpPos: p.pos,
-			Op:    BinTestOperator(p.tok),
-			X:     left,
-		}
-		if b.Op == TsReMatch {
-			p.checkLang(p.pos, langBashLike|LangZsh|LangKsh93, "regex tests")
-			p.rxOpenParens = 0
-			p.rxFirstPart = true
-			// TODO(mvdan): Using nested states within a regex will break in
-			// all sorts of ways. The better fix is likely to use a stop
-			// token, like we do with heredocs.
-			p.quote = testExprRegexp
-		}
-		if _, ok := b.X.(*Word); !ok {
-			p.posErr(b.OpPos, "expected %#q, %#q or %#q after complex expr",
-				AndTest, OrTest, dblRightBrack)
-		}
-		p.next()
-		b.Y = p.followWordTok(token(b.Op), b.OpPos)
-		left = b
-	}
-}
-
-func (p *Parser) testExprUnary() TestExpr {
-	switch p.tok {
-	case _EOF, rightParen:
-		return nil
-	case _LitWord:
-		op := token(testUnaryOp(p.val))
-		switch op {
-		case illegalTok:
-		case tsRefVar: // not available in mksh nor zsh
-			if p.lang.in(langBashLike | LangKsh93) {
-				p.tok = op
-			}
-		case tsModif: // not available in mksh
-			if p.lang.in(langBashLike | LangZsh | LangKsh93) {
-				p.tok = op
-			}
-		default:
-			p.tok = op
+			ds.Args = append(ds.Args, &Assign{Naked: true, Value: w})
 		}
 	}
-	switch p.tok {
-	case exclMark:
-		u := &UnaryTest{OpPos: p.pos, Op: TsNot}
-		p.next()
-		p.nest()
-		u.X = p.testExprBinary()
-		p.unnest(1)
-		if u.X == nil {
-			p.followErrExp(u.OpPos, u.Op)
-		}
-		return u
-	case tsExists, tsRegFile, tsDirect, tsCharSp, tsBlckSp, tsNmPipe,
-		tsSocket, tsSmbLink, tsSticky, tsGIDSet, tsUIDSet, tsGrpOwn,
-		tsUsrOwn, tsModif, tsRead, tsWrite, tsExec, tsNoEmpty,
-		tsFdTerm, tsEmpStr, tsNempStr, tsOptSet, tsVarSet, tsRefVar:
-		u := &UnaryTest{OpPos: p.pos, Op: UnTestOperator(p.tok)}
-		p.next()
-		u.X = p.followWordTok(token(u.Op), u.OpPos)
-		return u
-	case leftParen:
-		pe := &ParenTest{Lparen: p.pos}
-		p.next()
-		p.nest()
-		pe.X = p.testExprOr()
-		p.unnest(1)
-		if pe.X == nil {
-			p.followErrExp(pe.Lparen, leftParen)
-		}
-		pe.Rparen = p.matched(pe.Lparen, leftParen, rightParen)
-		return pe
-	case _LitWord:
-		if p.val == "]]" {
-			return nil
-		}
-		fallthrough
-	default:
-		if w := p.getWord(); w != nil {
-			if mt := p.zshPrefixModuleTest(w); mt != nil {
-				return mt
-			}
-			return w
-		}
-		// otherwise we'd return a typed nil above
-		return nil
-	}
-}
-
-// zshModuleTestName reports whether name, read where a test operator could
-// be, names a zsh condition provided by a module: zsh accepts any word
-// starting with '-' there and looks the condition up when the test runs.
-func (p *Parser) zshModuleTestName(name string) bool {
-	return p.lang.in(LangZsh) && len(name) > 1 && name[0] == '-'
-}
-
-// zshPrefixModuleTest parses the arguments of a prefix zsh condition provided
-// by a module, like [[ -prefix -c ]] or [[ -between 1 a b ]], after its name
-// w. It returns nil if w is not such a name, or if what follows is a binary
-// operator, in which case w is its left operand.
-func (p *Parser) zshPrefixModuleTest(w *Word) *ModuleTest {
-	name, ok := w.Parts[0].(*Lit)
-	if len(w.Parts) != 1 || !ok || !p.zshModuleTestName(name.Value) || testUnaryOp(name.Value) != 0 {
-		return nil
-	}
-	if p.tok == _LitWord && testBinaryOp(p.val) != 0 {
-		return nil
-	}
-	mt := &ModuleTest{Name: name}
-	for !p.testOperandsEnd() {
-		arg := p.getWord()
-		if arg == nil {
-			break
-		}
-		mt.Args = append(mt.Args, arg)
-	}
-	if len(mt.Args) == 0 {
-		return nil
-	}
-	return mt
-}
-
-// zshInfixModuleTest parses an infix zsh condition provided by a module, like
-// [[ $s -pcre-match pat ]], whose name is the current token, after its left
-// operand.
-func (p *Parser) zshInfixModuleTest(left *Word) *ModuleTest {
-	mt := &ModuleTest{Left: left, Name: p.lit(p.pos, p.val)}
-	p.next()
-	if arg := p.getWord(); arg != nil {
-		mt.Args = []*Word{arg}
-	} else {
-		p.followErr(mt.Name.Pos(), mt.Name.Value, noQuote("a word"))
-	}
-	return mt
-}
-
-// testOperandsEnd reports whether the current token ends the operands of a
-// test expression.
-func (p *Parser) testOperandsEnd() bool {
-	switch p.tok {
-	case _EOF, _Newl, andAnd, orOr, rightParen:
-		return true
-	case _LitWord:
-		return p.val == "]]"
-	}
-	return false
-}
-
-func (p *Parser) declClause(s *Stmt) {
-	ds := &DeclClause{Variant: p.lit(p.pos, p.val)}
-	p.next()
 	p.declArgs(ds)
 	p.recordKshTypes(ds)
 	s.Cmd = ds
+	return true
 }
 
 // recordKshTypes remembers the types which a declaration clause defines with
@@ -4100,13 +3999,55 @@ func (p *Parser) declArgs(ds *DeclClause) {
 	}
 }
 
-// assignedName returns the name assigned by the current token, which
-// [Parser.hasValidIdent] has accepted, like the `a` in `a=1`, `a+=1` or `a[i]=1`.
-func (p *Parser) assignedName() string {
-	if p.eqlOffs > 0 {
-		return strings.TrimSuffix(p.val[:p.eqlOffs], "+")
+// closerErr is [Parser.posErr] for a construct which is missing its closer.
+func (p *Parser) closerErr(pos Pos, closer string, format string, args ...any) {
+	err := ParseError{
+		Filename:   p.f.Name,
+		Pos:        pos,
+		Text:       fmt.Sprintf(format, args...),
+		Incomplete: p.tok == _EOF && p.Incomplete(),
 	}
-	return p.val
+	if closer != "" {
+		err.Closer = strings.Join(p.eofClosers, "") + closer
+	}
+	p.errPass(err)
+}
+
+// recoverCloser is like [Parser.recoverError], for a missing closer, given
+// as the text which would close the construct. When the input has ended,
+// the text is noted too, so that an error about a construct around this
+// one can tell what would close both; see [ParseError.Closer].
+func (p *Parser) recoverCloser(closer string) bool {
+	if !p.recoverError() {
+		return false
+	}
+	if p.tok == _EOF {
+		p.eofClosers = append(p.eofClosers, closer)
+	}
+	return true
+}
+
+// braceGroup parses a list of statements in braces, starting at the current
+// "{" token.
+func (p *Parser) braceGroup() *Block {
+	b := &Block{Lbrace: p.pos}
+	p.next()
+	b.Stmts, b.Last = p.followStmts("{", b.Lbrace, "}")
+	if pos, ok := p.gotRsrv("}"); ok {
+		b.Rbrace = pos
+	} else if p.recoverCloser(wordCloser(rightBrace.String())) {
+		b.Rbrace = recoveredPos
+	} else {
+		p.matchingErr(b.Lbrace, leftBrace, rightBrace)
+	}
+	return b
+}
+
+// closesBlock reports whether the current token is a "}" which closes a block
+// with [LangZsh], which unlike other shells does not require a separator
+// before it, as in `{ local x }`.
+func (p *Parser) closesBlock() bool {
+	return p.lang.in(LangZsh) && p.tok == _LitWord && p.val == "}"
 }
 
 func (p *Parser) recordAssocArray(name string) {
@@ -4116,463 +4057,13 @@ func (p *Parser) recordAssocArray(name string) {
 	p.assocArrays[name] = true
 }
 
-// kshTypeDecl turns a call with [LangKsh93] into a declaration clause when
-// it is named after a type defined earlier with enum or typeset -T, or when
-// one of its arguments, the current token, is an assignment of a compound or
-// array value. Such a command is a declaration command created by enum or
-// typeset -T, as in `Pt_t p=(x=1 y=2)`, which ksh93 parses as one once its
-// type is defined, even if the type is defined in another file. It reports
-// whether it did so.
-func (p *Parser) kshTypeDecl(s *Stmt, ce *CallExpr) bool {
-	if !p.lang.in(LangKsh93) || len(ce.Assigns) > 0 || len(ce.Args) == 0 {
-		return false
-	}
-	names, ok := funcNames(ce.Args[:1])
-	if !ok {
-		return false
-	}
-	if !p.kshTypes[names[0].Value] && (p.r != '(' || p.eqlOffs != len(p.val)-1 || !p.hasValidIdent()) {
-		return false
-	}
-	ds := &DeclClause{Variant: names[0]}
-	for _, w := range ce.Args[1:] {
-		if lits, ok := funcNames([]*Word{w}); ok && p.validVarName(lits[0].Value) {
-			ds.Args = append(ds.Args, &Assign{Naked: true, Name: lits[0]})
-		} else {
-			ds.Args = append(ds.Args, &Assign{Naked: true, Value: w})
-		}
-	}
-	p.declArgs(ds)
-	p.recordKshTypes(ds)
-	s.Cmd = ds
-	return true
-}
-
-func isBashCompoundCommand(tok token, val string) bool {
-	switch tok {
-	case leftParen, dblLeftParen:
-		return true
-	case _LitWord:
-		switch val {
-		case "{", "if", "while", "until", "for", "case", "[[",
-			"coproc", "let", "function", "declare", "local",
-			"export", "readonly", "typeset", "nameref":
-			return true
-		}
-	}
-	return false
-}
-
-func (p *Parser) timeClause(s *Stmt) {
-	tc := &TimeClause{Time: p.pos}
-	p.next()
-	if _, ok := p.gotRsrv("-p"); ok {
-		tc.PosixFormat = true
-	}
-	if !p.closesBlock() {
-		tc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false)
-	}
-	s.Cmd = tc
-}
-
-func (p *Parser) coprocClause(s *Stmt) {
-	cc := &CoprocClause{Coproc: p.pos}
-	if p.next(); isBashCompoundCommand(p.tok, p.val) {
-		// has no name
-		cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false)
-		s.Cmd = cc
-		return
-	}
-	cc.Name = p.getWord()
-	cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false)
-	if cc.Stmt == nil {
-		if cc.Name == nil {
-			p.posErr(cc.Coproc, "coproc clause requires a command")
-			return
-		}
-		// name was in fact the stmt
-		cc.Stmt = &Stmt{Position: cc.Name.Pos()}
-		cc.Stmt.Cmd = p.call(cc.Name)
-		cc.Name = nil
-	} else if cc.Name != nil {
-		if call, ok := cc.Stmt.Cmd.(*CallExpr); ok {
-			// name was in fact the start of a call
-			call.Args = append([]*Word{cc.Name}, call.Args...)
-			cc.Name = nil
-		}
-	}
-	s.Cmd = cc
-}
-
-// zshCoprocClause parses a zsh coproc clause, which unlike bash's takes no
-// name: the rest of the pipeline is the coprocess.
-func (p *Parser) namespaceClause(s *Stmt) {
-	nc := &NamespaceClause{Namespace: p.pos}
-	p.next()
-	if nc.Name = p.getLit(); nc.Name == nil {
-		p.followErr(nc.Namespace, "namespace", noQuote("a name"))
-	}
-	if p.tok != _LitWord || p.val != "{" {
-		p.followErr(nc.Namespace, "namespace foo", leftBrace)
-	}
-	nc.Body = p.braceGroup()
-	s.Cmd = nc
-}
-
-func (p *Parser) zshCoprocClause(s *Stmt) {
-	cc := &CoprocClause{Coproc: p.pos}
-	p.next()
-	if cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false); cc.Stmt == nil {
-		p.posErr(cc.Coproc, "coproc clause requires a command")
-	}
-	s.Cmd = cc
-}
-
-func (p *Parser) letClause(s *Stmt) {
-	lc := &LetClause{Let: p.pos}
-	old := p.preNested(arithmExprLet)
-	p.next()
-	for !p.stopToken() && !p.peekRedir() && !p.closesBlock() {
-		x := p.arithmExpr(true)
-		if x == nil {
-			break
-		}
-		lc.Exprs = append(lc.Exprs, x)
-	}
-	if len(lc.Exprs) == 0 {
-		p.followErrExp(lc.Let, "let")
-	}
-	p.postNested(old)
-	s.Cmd = lc
-}
-
-func (p *Parser) bashFuncDecl(s *Stmt) {
-	fpos := p.pos
-	p.next()
-	names := make([]*Lit, 0, 1)
-	var params []*Lit
-	for p.tok == _LitWord && p.val != "{" {
-		names = append(names, p.lit(p.pos, p.val))
-		p.next()
-	}
-	hasParens := p.got(leftParen)
-	switch len(names) {
-	case 0:
-		if hasParens || (p.tok == _LitWord && p.val == "{") {
-			p.checkLang(fpos, LangZsh, "anonymous functions")
-		} else if !p.lang.in(LangZsh) {
-			p.followErr(fpos, "function", noQuote("a name"))
-		}
-		names = nil // avoid non-nil zero-length slices
-	case 1:
-		// allowed in all variants
-	default:
-		if p.lang.in(LangKsh93) && strings.HasPrefix(names[0].Value, ".sh.math.") {
-			// The other words name the arguments of an arithmetic function.
-			params = names[1:]
-			names = names[:1]
-			break
-		}
-		p.checkLang(fpos, LangZsh, "multi-name functions")
-	}
-	if hasParens {
-		p.follow(fpos, "function foo(", rightParen)
-	}
-	p.funcDecl(s, fpos, true, hasParens, names...).Params = params
-}
-
-func (p *Parser) testDecl(s *Stmt) {
-	td := &TestDecl{Position: p.pos}
-	p.next()
-	if td.Description = p.getWord(); td.Description == nil {
-		p.followErr(td.Position, "@test", noQuote("a description word"))
-	}
-	if td.Body = p.getStmt(false, false, true); td.Body == nil {
-		p.followErr(td.Position, `@test "desc"`, noQuote("a statement"))
-	}
-	s.Cmd = td
-}
-
-func (p *Parser) unexpectedInCallExpr(ce *CallExpr) {
-	// Note that we'll only keep the first error that happens.
-	if len(ce.Args) > 0 {
-		if cmd := ce.Args[0].Lit(); isBashCompoundCommand(_LitWord, cmd) {
-			p.checkLang(p.pos, langBashLike, "the %#q builtin", cmd)
-		}
-	}
-	p.curErr("a command can only contain words and redirects; encountered %#q", p.tok)
-}
-
-type lexed struct {
-	tok     token
-	val     string
-	pos     Pos
-	spaced  bool
-	eqlOffs int
-}
-
-func (p *Parser) push(next lexed) {
-	p.pushed = lexed{tok: p.tok, val: p.val, pos: p.pos, spaced: p.spaced, eqlOffs: p.eqlOffs}
-	p.hasPushed = true
-	p.tok, p.val, p.pos, p.spaced, p.eqlOffs = next.tok, next.val, next.pos, next.spaced, next.eqlOffs
-}
-
-func (p *Parser) zshGluedBrace() bool {
-	return p.lang.in(LangZsh) && (p.tok == _LitWord || p.tok == _Lit) && len(p.val) > 1 && p.val[0] == '{' && p.val != "{}"
-}
-
-func (p *Parser) splitGluedBrace() {
-	lbrace, spaced := p.pos, p.spaced
-	p.val, p.pos, p.spaced = p.val[1:], posAddCol(p.pos, 1), false
+// assignedName returns the name assigned by the current token, which
+// [Parser.hasValidIdent] has accepted, like the `a` in `a=1`, `a+=1` or `a[i]=1`.
+func (p *Parser) assignedName() string {
 	if p.eqlOffs > 0 {
-		p.eqlOffs--
+		return strings.TrimSuffix(p.val[:p.eqlOffs], "+")
 	}
-	p.push(lexed{tok: _LitWord, val: "{", pos: lbrace, spaced: spaced, eqlOffs: -1})
-}
-
-func (p *Parser) splitZshCloseBrace(w *Word) {
-	if !p.lang.in(LangZsh) || w == nil || !(p.spaced || p.stopToken() || p.peekRedir()) || !zshClosesBrace(w.Parts) {
-		return
-	}
-	last := w.Parts[len(w.Parts)-1].(*Lit)
-	if len(w.Parts) == 1 && last.Value == "}" {
-		return
-	}
-	last.Value = last.Value[:len(last.Value)-1]
-	last.ValueEnd = posAddCol(last.ValueEnd, -1)
-	if last.Value == "" {
-		w.Parts = w.Parts[:len(w.Parts)-1]
-	}
-	p.push(lexed{tok: _LitWord, val: "}", pos: last.ValueEnd, spaced: true, eqlOffs: -1})
-}
-
-func zshClosesBrace(parts []WordPart) bool {
-	open := 0
-	for i, part := range parts {
-		lit, ok := part.(*Lit)
-		if !ok {
-			open += zshBracesWithin(part)
-			continue
-		}
-		for j := 0; j < len(lit.Value); j++ {
-			switch lit.Value[j] {
-			case '\\':
-				j++
-			case '{':
-				open++
-			case '}':
-				if open > 0 {
-					open--
-				} else if i == len(parts)-1 && j == len(lit.Value)-1 {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-func zshBracesWithin(part WordPart) int {
-	pe, ok := part.(*ParamExp)
-	if !ok {
-		return 0
-	}
-	open := 0
-	if pe.NestedParam != nil {
-		open += zshBracesWithin(pe.NestedParam)
-	}
-	for _, w := range []*Word{expansionWord(pe.Exp), replaceWord(pe.Repl, false), replaceWord(pe.Repl, true)} {
-		if w == nil {
-			continue
-		}
-		for _, part := range w.Parts {
-			lit, ok := part.(*Lit)
-			if !ok {
-				open += zshBracesWithin(part)
-				continue
-			}
-			for j := 0; j < len(lit.Value); j++ {
-				switch lit.Value[j] {
-				case '\\':
-					j++
-				case '{':
-					open++
-				case '}':
-					open--
-				}
-			}
-		}
-	}
-	return max(open, 0)
-}
-
-func expansionWord(e *Expansion) *Word {
-	if e == nil {
-		return nil
-	}
-	return e.Word
-}
-
-func replaceWord(r *Replace, with bool) *Word {
-	switch {
-	case r == nil:
-		return nil
-	case with:
-		return r.With
-	}
-	return r.Orig
-}
-
-func (p *Parser) callExpr(s *Stmt, w *Word, assign bool) {
-	ce := p.call(w)
-	redirsStart := len(s.Redirs)
-	if w == nil {
-		ce.Args = ce.Args[:0]
-	}
-	if assign {
-		ce.Assigns = append(ce.Assigns, p.getAssign(true))
-	}
-	checked := 0
-loop:
-	for {
-		for ; checked < len(ce.Args); checked++ {
-			p.splitZshCloseBrace(ce.Args[checked])
-		}
-		switch p.tok {
-		case _EOF, _Newl, semicolon, and, or, andAnd, orOr, orAnd, andPipe, andBang,
-			dblSemicolon, semiAnd, dblSemiAnd, semiOr:
-			break loop
-		case _LitWord:
-			if p.kshTypeDecl(s, ce) {
-				return
-			}
-			if len(ce.Args) == 0 && p.hasValidIdent() {
-				ce.Assigns = append(ce.Assigns, p.getAssign(true))
-				break
-			}
-			// Avoid failing later with the confusing "} can only be used to close a block".
-			if p.val == "{" && w != nil && w.Lit() == "function" {
-				p.checkLang(p.pos, langBashLike, `the "function" builtin`)
-			}
-			// Zsh does not require a semicolon to close a block.
-			if p.lang.in(LangZsh) && p.val == "}" {
-				break loop
-			}
-			w := p.wordOne(p.lit(p.pos, p.val))
-			p.next()
-			if (p.lang.in(LangZsh) || p.kshPatternGroup()) && !p.spaced {
-				w.Parts = append(w.Parts, p.wordParts(nil)...)
-			}
-			ce.Args = append(ce.Args, w)
-		case _Lit:
-			if len(ce.Args) == 0 && p.hasValidIdent() {
-				ce.Assigns = append(ce.Assigns, p.getAssign(true))
-				break
-			}
-			ce.Args = append(ce.Args, p.wordAnyNumber())
-		case bckQuote:
-			if p.backquoteEnd() {
-				break loop
-			}
-			fallthrough
-		case dollBrace, dollDblParen, dollParen, dollar, cmdIn, assgnParen, cmdOut,
-			sglQuote, dollSglQuote, dblQuote, dollDblQuote, dollBrack,
-			globQuest, globStar, globPlus, globAt, globExcl:
-			ce.Args = append(ce.Args, p.wordAnyNumber())
-		case dblLeftParen:
-			if p.lang.in(LangZsh) {
-				ce.Args = append(ce.Args, p.wordAnyNumber())
-				break
-			}
-			p.curErr("%#q can only be used to open an arithmetic cmd", p.tok)
-		case leftParen:
-			if p.lang.in(LangZsh) && p.r != ')' {
-				ce.Args = append(ce.Args, p.wordAnyNumber())
-				break
-			}
-			if p.lang.in(LangZsh) && len(ce.Assigns) == 0 && len(s.Redirs) == redirsStart {
-				// Zsh defines many functions at once with `foo bar () { ... }`.
-				if names, ok := funcNames(ce.Args); ok {
-					p.next()
-					p.follow(names[0].ValuePos, "foo(", rightParen)
-					p.funcDecl(s, names[0].ValuePos, false, true, names...)
-					return
-				}
-			}
-			p.unexpectedInCallExpr(ce)
-		case rightParen:
-			if p.quote == subCmd {
-				break loop
-			}
-			p.unexpectedInCallExpr(ce)
-		default:
-			if p.peekRedir() {
-				p.doRedirect(s)
-				continue
-			}
-			p.unexpectedInCallExpr(ce)
-		}
-	}
-	if len(ce.Args) == 0 {
-		ce.Args = nil
-	} else if !p.lang.in(LangZsh) {
-		// Zsh allows arrays and elements in assignments before a command,
-		// like `a=(1 2) cmd`, which apply for the command's duration.
-		for _, asgn := range ce.Assigns {
-			if asgn.Index != nil || asgn.Array != nil {
-				p.posErr(asgn.Pos(), "inline variables cannot be arrays")
-			}
-		}
-	}
-	s.Cmd = ce
-}
-
-func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit) *FuncDecl {
-	fd := &FuncDecl{
-		Position: pos,
-		RsrvWord: long,
-		Parens:   withParens,
-	}
-	if len(names) == 1 {
-		fd.Name = names[0]
-	} else {
-		fd.Names = names
-	}
-	if p.lang.in(LangZsh) {
-		// Zsh allows a separator before the body, as in `function f; cmd`.
-		p.got(semicolon)
-	}
-	p.got(_Newl)
-	// TODO: reject any body which isn't a compound command, like a quoted word
-	if fd.Body = p.getStmt(false, false, true); fd.Body == nil {
-		p.followErr(fd.Pos(), "foo()", noQuote("a statement"))
-	}
-	if len(names) == 0 && p.lang.in(LangZsh) {
-		// Zsh runs an anonymous function right away,
-		// passing it any words which follow its body.
-		p.funcArgs(s, fd)
-	}
-	s.Cmd = fd
-	return fd
-}
-
-// funcArgs parses the arguments which follow the body of an anonymous
-// function with [LangZsh], adding any redirects among them to s.
-func (p *Parser) funcArgs(s *Stmt, fd *FuncDecl) {
-	for {
-		if p.peekRedir() {
-			p.doRedirect(s)
-			continue
-		}
-		if p.closesBlock() {
-			return
-		}
-		w := p.getWord()
-		if w == nil {
-			return
-		}
-		fd.Args = append(fd.Args, w)
-	}
+	return p.val
 }
 
 // funcNames returns the names of the words before `()` in a zsh function
@@ -4590,4 +4081,18 @@ func funcNames(words []*Word) ([]*Lit, bool) {
 		names = append(names, lit)
 	}
 	return names, true
+} // closerText returns the text which closes a construct opened by left with
+// right, on a new line when right is a reserved word, like the "}" of a
+// block or the "]]" of a test, so that it is read as a word of its own.
+func closerText(left, right token) string {
+	if left == leftBrace || left == dblLeftBrack {
+		return wordCloser(right.String())
+	}
+	return right.String()
+}
+
+// wordCloser returns the text which closes a construct with a reserved
+// word, like "fi", on a new line so that it is read as a word of its own.
+func wordCloser(word string) string {
+	return "\n" + word
 }

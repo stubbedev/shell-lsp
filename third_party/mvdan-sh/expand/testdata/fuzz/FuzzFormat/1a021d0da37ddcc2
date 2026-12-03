@@ -1,3 +1,0 @@
-go test fuzz v1
-string("%1100000x")
-string("0")

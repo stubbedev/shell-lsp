@@ -4,28 +4,27 @@
 package expand
 
 import (
+	"io"
 	"io/fs"
 	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/go-quicktest/qt"
-
 	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
 )
 
-func parseWord(t *testing.T, src string) *syntax.Word {
+func parseWord(t *testing.T, src string, opts ...syntax.ParserOption) *syntax.Word {
 	t.Helper()
-	p := syntax.NewParser()
+	p := syntax.NewParser(opts...)
 	word, err := p.Document(strings.NewReader(src))
-	if err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
 	return word
 }
 
 func TestConfigNils(t *testing.T) {
-	os.Setenv("EXPAND_GLOBAL", "value")
+	t.Setenv("EXPAND_GLOBAL", "value")
 	tests := []struct {
 		name string
 		cfg  *Config
@@ -55,17 +54,32 @@ func TestConfigNils(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			word := parseWord(t, tc.src)
 			got, err := Literal(tc.cfg, word)
-			if err != nil {
-				t.Fatalf("did not want error, got %v", err)
-			}
-			if got != tc.want {
-				t.Fatalf("wanted %q, got %q", tc.want, got)
-			}
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.Equals(got, tc.want))
 		})
 	}
 }
 
+func TestMirBSDKornHash(t *testing.T) {
+	t.Parallel()
+	word := parseWord(t, "${foo@#}", syntax.Variant(syntax.LangMirBSDKorn))
+	_, err := Literal(nil, word)
+	qt.Assert(t, qt.ErrorMatches(err, "unsupported"))
+}
+
+func TestCmdSubstTooLarge(t *testing.T) {
+	t.Parallel()
+	cfg := &Config{CmdSubst: func(w io.Writer, cs *syntax.CmdSubst) error {
+		// The expansion fails even if the handler ignores the write error.
+		io.WriteString(w, strings.Repeat("x", 16<<20+1))
+		return nil
+	}}
+	_, err := Literal(cfg, parseWord(t, "$(foo)"))
+	qt.Assert(t, qt.ErrorMatches(err, "expansion would exceed 16777216 bytes"))
+}
+
 func TestFieldsIdempotency(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		src  string
 		want []string
@@ -83,9 +97,7 @@ func TestFieldsIdempotency(t *testing.T) {
 		word := parseWord(t, tc.src)
 		for range 2 {
 			got, err := Fields(nil, word)
-			if err != nil {
-				t.Fatalf("did not want error, got %v", err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
 		}
 	}
@@ -129,7 +141,8 @@ func TestFieldsEscapedGlob(t *testing.T) {
 }
 
 func Test_glob(t *testing.T) {
-	cfg := &Config{
+	t.Parallel()
+	baseCfg := Config{
 		ReadDir2: func(string) ([]fs.DirEntry, error) {
 			return []fs.DirEntry{
 				// The filenames here are sorted, just like [io/fs.ReadDirFS].
@@ -157,11 +170,53 @@ func Test_glob(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.pat, func(t *testing.T) {
+			t.Parallel()
+			cfg := baseCfg
 			cfg.NoCaseGlob = tc.noCaseGlob
-			got, err := cfg.glob("/", tc.pat)
-			if err != nil {
-				t.Fatalf("did not want error, got %v", err)
+			got, err := newExpander(&cfg).glob("/", tc.pat)
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.DeepEquals(got, tc.want))
+		})
+	}
+}
+
+// Test_globUnixPaths globs a virtual filesystem with Unix paths, which must
+// not be resolved as OS paths on Windows: "/etc/*" is absolute, and the
+// directories read and the matches use slashes.
+func Test_globUnixPaths(t *testing.T) {
+	t.Parallel()
+	fsys := fstest.MapFS{
+		"tmp/file":  {},
+		"etc/hosts": {},
+	}
+	cfg := &Config{
+		ReadDir2: func(path string) ([]fs.DirEntry, error) {
+			if path == "/" {
+				return fs.ReadDir(fsys, ".")
 			}
+			if !strings.HasPrefix(path, "/") {
+				return nil, &fs.PathError{Op: "readdir", Path: path, Err: fs.ErrNotExist}
+			}
+			return fs.ReadDir(fsys, path[1:])
+		},
+	}
+
+	tests := []struct {
+		base, pat string
+		want      []string
+	}{
+		{"/", "/etc/*", []string{"/etc/hosts"}},
+		{"/", "etc/*", []string{"etc/hosts"}},
+		{"/", "*/hosts", []string{"etc/hosts"}},
+		{"/", "/*/", []string{"/etc/", "/tmp/"}},
+		{"/tmp", "*", []string{"file"}},
+		{"/tmp", "../etc/*", []string{"../etc/hosts"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.base+" "+tc.pat, func(t *testing.T) {
+			t.Parallel()
+			got, err := newExpander(cfg).glob(tc.base, tc.pat)
+			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
 		})
 	}
@@ -196,85 +251,3 @@ func (m mapEnviron) Set(name string, vr Variable) error {
 	return nil
 }
 
-func TestZshWholeReplaceAndAssignAlways(t *testing.T) {
-	p := syntax.NewParser(syntax.Variant(syntax.LangZsh))
-	word, err := p.Document(strings.NewReader("${a:/f*/x} ${b:/f/x} ${c::=new} $c"))
-	qt.Assert(t, qt.IsNil(err))
-	env := mapEnviron{}
-	for name, value := range map[string]string{"a": "foo", "b": "foo", "c": "old"} {
-		env[name] = Variable{Set: true, Kind: String, Str: value}
-	}
-	got, err := Literal(&Config{Env: env}, word)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(got, "x foo new new"))
-}
-
-func TestFormatBackslashInDirective(t *testing.T) {
-	t.Parallel()
-	// bash: printf: `\': invalid format character
-	_, _, err := Format(nil, `%1\A00x`, []string{"0"})
-	qt.Assert(t, qt.ErrorMatches(err, `invalid format char: \\`))
-}
-
-func literalWithEnv(t *testing.T, in string) (string, error) {
-	t.Helper()
-	word, err := syntax.NewParser().Document(strings.NewReader(in))
-	qt.Assert(t, qt.IsNil(err))
-	env := mapEnviron{
-		"s": {Set: true, Kind: String, Str: "abc"},
-		"a": {Set: true, Kind: Indexed, List: []string{"x", "y"}},
-	}
-	return Literal(&Config{Env: env}, word)
-}
-
-func TestIntegerConversionBounds(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		in, want string
-	}{
-		{"$(( 9223372036854775807 + 1 ))", "-9223372036854775808"},
-		{"$(( 2 ** 63 ))", "-9223372036854775808"},
-		{"$(( x = 9223372036854775807, x += 1 ))", "-9223372036854775808"},
-		{"$(( 1 << 63 ))", "-9223372036854775808"},
-		{"$(( 1 << 64 ))", "0"},
-		{"$(( 1 << -1 ))", "0"},
-		{"$(( -8 >> 1 ))", "-4"},
-		{"$(( -8 >> 64 ))", "-1"},
-		{"$(( 8 >> -1 ))", "0"},
-		{"$(( x = 1, x <<= 64 ))", "0"},
-		{"$(( x = -1, x >>= -1 ))", "-1"},
-		{"${s:9223372036854775807}", ""},
-		{"${s: -9223372036854775808}", ""},
-		{"${s:1:-9223372036854775808}", "bc"},
-		{"${a[@]:9223372036854775807}", ""},
-		{"${a[@]: -9223372036854775808}", ""},
-		{"${a[@]:1:9223372036854775807}", "y"},
-		{"${a[9223372036854775807]}", ""},
-	}
-	for _, tc := range tests {
-		t.Run(tc.in, func(t *testing.T) {
-			got, err := literalWithEnv(t, tc.in)
-			qt.Assert(t, qt.IsNil(err))
-			qt.Assert(t, qt.Equals(got, tc.want))
-		})
-	}
-	escapes := []struct {
-		in, want string
-	}{
-		{`\xff`, "\xff"},
-		{`\U0010ffff`, "\U0010ffff"},
-		{`\U00110000`, "\ufffd"},
-		{`\Uffffffff`, "\ufffd"},
-	}
-	for _, tc := range escapes {
-		t.Run(tc.in, func(t *testing.T) {
-			got, _, err := Format(nil, tc.in, nil)
-			qt.Assert(t, qt.IsNil(err))
-			qt.Assert(t, qt.Equals(got, tc.want))
-		})
-	}
-	t.Run("negative index below the array", func(t *testing.T) {
-		_, err := literalWithEnv(t, "${a[-9223372036854775808]}")
-		qt.Assert(t, qt.ErrorMatches(err, "negative array index"))
-	})
-}

@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/go-quicktest/qt"
 )
 
 func TestPrintFiles(t *testing.T) {
@@ -35,6 +37,74 @@ func TestPrintFiles(t *testing.T) {
 					printTest(t, parser, printer, in, cmp.Or(c.printedAs, in))
 				})
 			}
+		})
+	}
+}
+
+// TestPrintZsh covers formatting which only arises with zsh syntax,
+// as [TestPrintFiles] only prints the canonical input of each case.
+func TestPrintZsh(t *testing.T) {
+	t.Parallel()
+	parser := NewParser(Variant(LangZsh), KeepComments(true))
+	printer := NewPrinter()
+	for _, tc := range []printCase{
+		{"{ foo; } always\n{ bar; }", "{ foo; } always { bar; }"},
+		{"{ foo; } always # c\n{ bar; }", "{ foo; } always { # c\n\tbar\n}"},
+		{"{ foo; } always # c\n{}", "{ foo; } always { # c\n}"},
+		{"{ foo; } always # c\n{ }", "{ foo; } always { # c\n}"},
+		samePrint("if a & then; fi"),
+		samePrint("while a & do; done"),
+		{"repeat 3\n\n\nfoo", "repeat 3; do foo; done"},
+		{"repeat 3 # c\n\nfoo", "repeat 3; do # c\n\tfoo\ndone"},
+		{"repeat 3\n# c", "repeat 3; do; done\n# c"},
+		{"{ repeat 3\n# c\n}", "{\n\trepeat 3; do; done\n\t# c\n}"},
+		{"for i (a b) foo", "for i (a b); do foo; done"},
+		{"for i (a b) # c\nfoo", "for i (a b); do # c\n\tfoo\ndone"},
+		{"for i (a b) {\nfoo\n}", "for i (a b); do\n\tfoo\ndone"},
+		{"for i (\na b\n  c\n) foo", "for i (\n\ta b\n\tc\n); do foo; done"},
+		{"for i (a # c\nb) foo", "for i (a # c\n\tb); do foo; done"},
+		{"for i (\na # c1\n# c2\nb\n\n# c3\n) foo", "for i (\n\ta # c1\n\t# c2\n\tb\n\n\t# c3\n); do foo; done"},
+		{"select i (a # c1\nb) { # c2\nfoo; }", "select i (a # c1\n\tb); do # c2\n\tfoo\ndone"},
+		{"for i (\na # c1\nb\n) # c2\nfoo", "for i (\n\ta # c1\n\tb\n); do # c2\n\tfoo\ndone"},
+		{"for i ( # c\n) foo", "for i ( # c\n); do foo; done"},
+		{"for i ( ) foo", "for i ( ); do foo; done"},
+		{"for i () foo", "for i; do () foo; done"},
+		{"foreach i (a b) # c\nfoo # d\n# e\nend # f", "for i (a b); do # c\n\tfoo # d\n\t# e\ndone # f"},
+		{"foreach i (a b)\n# c\nfoo\nend", "for i (a b); do\n\t# c\n\tfoo\ndone"},
+		{"foreach i (a\nb)\nfoo\nend", "for i (a\n\tb); do\n\tfoo\ndone"},
+		{"while ((x)) foo # c", "while ((x)); do foo; done # c"},
+		{"while ((x)) { # c\nfoo\n}", "while ((x)); do # c\n\tfoo\ndone"},
+		samePrint("echo ${a:s/x\ty/z/} ${a:s/x\fy/z/}"),
+		samePrint("echo ${a[(ws:\t:)1]} ${a[(ws:\v:)1]}"),
+		samePrint("function a\vb { :; }"),
+	} {
+		t.Run("", func(t *testing.T) {
+			printTest(t, parser, printer, tc.in, tc.want)
+		})
+	}
+	minifier := NewPrinter(Minify(true))
+	for _, tc := range []printCase{
+		{"if a & then; elif b & then; else; fi", "if a&then;elif b&then;else;fi"},
+		{"while a & do; done", "while a&do;done"},
+		{"echo ${${x:-$((a +\nb))}}", "echo ${${x:-$((a+b))}}"},
+	} {
+		t.Run("", func(t *testing.T) {
+			printTest(t, parser, minifier, tc.in, tc.want)
+		})
+	}
+}
+
+// TestPrintMksh covers formatting which only arises with mksh syntax.
+func TestPrintMksh(t *testing.T) {
+	t.Parallel()
+	parser := NewParser(Variant(LangMirBSDKorn), KeepComments(true))
+	printer := NewPrinter()
+	for _, tc := range []printCase{
+		samePrint("((# a)) && echo $((# b))"),
+		samePrint("((#\na)) && echo $((#\nb))"),
+	} {
+		t.Run("", func(t *testing.T) {
+			printTest(t, parser, printer, tc.in, tc.want)
 		})
 	}
 }
@@ -75,6 +145,36 @@ var printTests = []printCase{
 	// newline at the beginning of second chunk
 	{"a" + strings.Repeat(" ", bufSize-2) + "\nb", "a\nb"},
 	{"foo; bar", "foo\nbar"},
+	// Statement pairs ending in a control-flow command, such as exit
+	// guards, stay on a single line; see issues #564 and #679.
+	samePrint(`main "$@"; exit $?`),
+	samePrint("a=$1; shift"),
+	samePrint("foo; return $?"),
+	samePrint("foo; break"),
+	samePrint("foo; continue"),
+	samePrint("foo; ! exit 1"),
+	samePrint("foo & exit 1"),
+	samePrint("{ echo $(a &); }"),
+	samePrint("{ echo >$(a &); }"),
+	samePrint("for f in $(a &); do b; done"),
+	samePrint("select f in <(a &); do b; done"),
+	{"echo $((x))<(a) `b`<(c)", "echo $((x))<(a) $(b)<(c)"},
+	samePrint("echo 2> <(a)<(b)<(c) d"),
+	samePrint("a=([1]=<(b) [2]=<(c))"),
+	samePrint("declare a[1]=<(b)"),
+	samePrint("[[ ! <(a)<(b) =~ c ]]"),
+	samePrint("case $(a)<(b) in c) d ;; esac"),
+	samePrint("for f in x; do case a in b) c ;; esac; done"),
+	samePrint("cat <<DOC; exit 1\nbody\nDOC"),
+	{"foo; exit 1; bar", "foo; exit 1\nbar"},
+	{"if a; then b; exit 1; fi", "if a; then\n\tb; exit 1\nfi"},
+	{"foo || { echo err; exit 1; }", "foo || {\n\techo err; exit 1\n}"},
+	{"case $1 in\n-v) x=1; break ;;\nesac", "case $1 in\n-v)\n\tx=1; break\n\t;;\nesac"},
+	// These must always be split or left alone.
+	{"exit 1; foo", "exit 1\nfoo"},
+	{`foo; "exit" 1`, "foo\n\"exit\" 1"},
+	{"foo; exit=1", "foo\nexit=1"},
+	samePrint("foo\nexit 1"),
 	{"foo\n\n\nbar", "foo\n\nbar"},
 	{"foo\n\n", "foo"},
 	{"\n\nfoo", "foo"},
@@ -83,7 +183,10 @@ var printTests = []printCase{
 	samePrint("#c1\\\n#c2"),
 	samePrint("#\\\n#"),
 	{"#\\\r\n#", "#\\\n#"},
+	{"foo #\\\r\nbar", "foo #\\\nbar"},
 	samePrint("{\n\tfoo\n\t# bar \\\n}"),
+	samePrint("time # c"),
+	samePrint("{\n\ttime # c\n}"),
 	samePrint("foo\\\\\nbar"),
 	samePrint("a=b # inline\nbar"),
 	samePrint("a=$(b) # inline"),
@@ -103,6 +206,7 @@ var printTests = []printCase{
 	{"foo <<EOF bar\nl1\nEOF", "foo bar <<EOF\nl1\nEOF"},
 	samePrint("foo <<\\\\\\\\EOF\nbar\n\\\\EOF"),
 	samePrint("foo <<\"\\EOF\"\nbar\n\\EOF"),
+	samePrint("foo <<'EOF'2\nbar\\\nEOF2"),
 	samePrint("foo <<\"EOF\"\nbar\nEOF\nbar"),
 	samePrint("foo <<EOF && bar\nl1\nEOF"),
 	samePrint("foo <<EOF &&\nl1\nEOF\n\tbar"),
@@ -155,8 +259,18 @@ var printTests = []printCase{
 		"a bb\\\ncc d",
 		"a bbcc d",
 	},
+	{"a b\\\n\"c\" d", "a b\"c\" d"},
+	{"a b\\\n$((c)) d", "a b$((c)) d"},
+	{"a \"b\"\\\n\"c\" d", "a \"b\"\"c\" d"},
+	{"a 'b'\\\n$((c)) d", "a 'b'$((c)) d"},
+	{"a <<< \\\n\\\n\t\"b\"", "a <<< \\\n\t\"b\""},
 	samePrint("a \\\n\tb \\\n\t\"c\" \\\n\t;"),
 	samePrint("a=1 \\\n\tb=2 \\\n\tc=\"3\" \\\n\t;"),
+	{"a\\\n\tb\\\n\t\"c\"\\\n\t;", "a \\\n\tb \\\n\t\"c\" \\\n\t;"},
+	{"a=1\\\n\tb=2\\\n\tc=\"3\"\\\n\t;", "a=1 \\\n\tb=2 \\\n\tc=\"3\" \\\n\t;"},
+	{"a\\\n\tb\\\n\tc", "a \\\n\tb \\\n\tc"},
+	{"a $b\\\n\tc", "a $b \\\n\tc"},
+	{"if a\\\n\t; then b; fi", "if a \\\n\t; then b; fi"},
 	{
 		"a=\\\nfoo\nb=\\\n\"bar\"\nc=\\\n'baz'",
 		"a=foo\nb=\"bar\"\nc='baz'",
@@ -215,10 +329,7 @@ var printTests = []printCase{
 		"foo bar # 1\n! foo # 2",
 		"foo bar # 1\n! foo   # 2",
 	},
-	{
-		"aa #b\nc  #d\ne\nf #g",
-		"aa #b\nc  #d\ne\nf #g",
-	},
+	samePrint("aa #b\nc  #d\ne\nf #g"),
 	{
 		"{ a; } #x\nbbb #y\n{ #z\nc\n}",
 		"{ a; } #x\nbbb    #y\n{      #z\n\tc\n}",
@@ -241,6 +352,77 @@ var printTests = []printCase{
 		"aa #c1\n{\n\tb\n\tc\n} #c2",
 	},
 	samePrint("a #c1\n'b\ncc' #c2"),
+	// The tabwriter treats tabs, vertical tabs, and formfeeds as cell and
+	// line terminators, so literals and comments must escape them.
+	samePrint("echo 'a\vb\fc' #c1"),
+	samePrint("echo a #x\vy\fz"),
+	samePrint("echo `#a\tb`"),
+	// Comments are only aligned with those on adjacent lines at the same
+	// indentation level, so not with those inside a block.
+	{
+		"{ #c1\nfoobar #c2\n}",
+		"{ #c1\n\tfoobar #c2\n}",
+	},
+	{
+		"if a; then #c1\nfoobar #c2\nfi",
+		"if a; then #c1\n\tfoobar #c2\nfi",
+	},
+	{
+		"{\nfoo #c1\n} #c2",
+		"{\n\tfoo #c1\n} #c2",
+	},
+	{
+		"f() {\nfoo #c1\n} #c2",
+		"f() {\n\tfoo #c1\n} #c2",
+	},
+	{
+		"(\nfoo #c1\n) #c2",
+		"(\n\tfoo #c1\n) #c2",
+	},
+	{
+		"a=$(\nfoo #c1\n) #c2",
+		"a=$(\n\tfoo #c1\n) #c2",
+	},
+	{
+		"a=(\nb #c1\n) #c2",
+		"a=(\n\tb #c1\n) #c2",
+	},
+	{
+		"if a; then\nfoo #c1\nfi #c2",
+		"if a; then\n\tfoo #c1\nfi #c2",
+	},
+	{
+		"if a; then\nfoobar #c1\nelse #c2\nb\nfi",
+		"if a; then\n\tfoobar #c1\nelse #c2\n\tb\nfi",
+	},
+	{
+		"for a; do\nfoobar #c1\ndone #c2",
+		"for a; do\n\tfoobar #c1\ndone #c2",
+	},
+	{
+		"a <(\nfoo #c1\n) #c2",
+		"a <(\n\tfoo #c1\n) #c2",
+	},
+	{
+		"{\nfoo #c1\n} #c2\nfoobar #c3",
+		"{\n\tfoo #c1\n}      #c2\nfoobar #c3",
+	},
+	{
+		"for a; do\nif b; then\nfoobar #c1\nfi #c2\ndone #c3",
+		"for a; do\n\tif b; then\n\t\tfoobar #c1\n\tfi #c2\ndone #c3",
+	},
+	// Case items are not indented by default, so they align with `esac`.
+	{
+		"case a in\nb) foo;; #c1\nesac #c2",
+		"case a in\nb) foo ;; #c1\nesac      #c2",
+	},
+	// `;;` is indented like the body, so it aligns with it.
+	samePrint("case a in\nb)\n\tfoo #c1\n\t;;  #c2\nesac"),
+	// Nor with those in a heredoc body.
+	{
+		"{\nfoooooooo <<EOF #c0\n$({ #c1\na\n})\nEOF\n}",
+		"{\n\tfoooooooo <<EOF #c0\n$({ #c1\n\t\ta\n\t})\nEOF\n}",
+	},
 	{
 		"(\nbar\n# extra\n)",
 		"(\n\tbar\n\t# extra\n)",
@@ -291,18 +473,89 @@ var printTests = []printCase{
 		"a \\\n\t&& if foo; then\nbar\nfi",
 		"a &&\n\tif foo; then\n\t\tbar\n\tfi",
 	},
+	// A pipe within a split chain does not indent its own operands,
+	// but chains within its block or subshell operands are indented.
+	{
+		"a &&\nb | {\nc &&\nd\n}",
+		"a &&\n\tb | {\n\t\tc &&\n\t\t\td\n\t}",
+	},
+	{
+		"a &&\n(\nb &&\nc\n) | d",
+		"a &&\n\t(\n\t\tb &&\n\t\t\tc\n\t) | d",
+	},
+	{
+		"a &&\nb |\nc |\nd",
+		"a &&\n\tb |\n\tc |\n\td",
+	},
+	samePrint("a && b && {\n\tc\n}"),
+	samePrint("a &&\n\tb |\n\tc | case x in\n\ty) z ;;\n\tesac"),
+	// As after a line break, a pipe following a split chain
+	// does not indent its own operands.
+	samePrint("a &&\n\tb && c |\n\td"),
+	// An operand following a continuation line, such as the last operand
+	// of a split chain, is indented like that line.
+	{
+		"a &&\nb && {\nc\n}",
+		"a &&\n\tb && {\n\t\tc\n\t}",
+	},
+	{
+		"a ||\nb || (\nc\n)",
+		"a ||\n\tb || (\n\t\tc\n\t)",
+	},
+	{
+		"a |\nb | $(\nc\n)",
+		"a |\n\tb | $(\n\t\tc\n\t)",
+	},
+	{
+		"a &&\nb && if foo; then\nbar\nfi",
+		"a &&\n\tb && if foo; then\n\t\tbar\n\tfi",
+	},
+	{
+		"a &&\nb && {\nc\n} &&\nd",
+		"a &&\n\tb && {\n\t\tc\n\t} &&\n\td",
+	},
+	{
+		"a && b |\nc && {\nd\n}",
+		"a && b |\n\tc && {\n\t\td\n\t}",
+	},
+	{
+		"[[ a &&\nb ]] && {\nc\n}",
+		"[[ a &&\n\tb ]] && {\n\t\tc\n\t}",
+	},
+	{
+		"a \\\nb && {\nc\n}",
+		"a \\\n\tb && {\n\t\tc\n\t}",
+	},
+	{
+		"a &&\nb && [[ c &&\nd ]]",
+		"a &&\n\tb && [[ c &&\n\t\td ]]",
+	},
+	{
+		"a &&\nb && foo \\\nbar",
+		"a &&\n\tb && foo \\\n\t\tbar",
+	},
+	{
+		"a &&\nb && c | {\nd &&\ne\n}",
+		"a &&\n\tb && c | {\n\t\td &&\n\t\t\te\n\t}",
+	},
 	{
 		"if\nfoo\nthen\nbar\nfi",
 		"if\n\tfoo\nthen\n\tbar\nfi",
 	},
 	{
 		"if foo \\\nbar\nthen\nbar\nfi",
-		"if foo \\\n\tbar; then\n\tbar\nfi",
+		"if foo \\\n\tbar\nthen\n\tbar\nfi",
 	},
 	{
 		"if foo \\\n&& bar\nthen\nbar\nfi",
-		"if foo &&\n\tbar; then\n\tbar\nfi",
+		"if foo &&\n\tbar\nthen\n\tbar\nfi",
 	},
+	samePrint("if foo &&\n\tbar\nthen\n\tbar\nfi"),
+	samePrint("if foo &&\n\tbar; then\n\tbar\nfi"),
+	samePrint("if a; then\n\tb\nelif c &&\n\td\nthen\n\te\nfi"),
+	samePrint("while foo &&\n\tbar\ndo\n\tbar\ndone"),
+	samePrint("until foo &&\n\tbar\ndo\n\tbar\ndone"),
+	samePrint("for i in a b \\\n\tc\ndo\n\td\ndone"),
 	{
 		"a |\nb |\nc",
 		"a |\n\tb |\n\tc",
@@ -440,6 +693,81 @@ var printTests = []printCase{
 		"[[ a && \\\nb \\\n && c ]]",
 		"[[ a &&\n\tb &&\n\tc ]]",
 	},
+	{
+		"[[ a\n]]; foo",
+		"[[ a ]]\nfoo",
+	},
+	{
+		"[[ a\n]] # comment",
+		"[[ a ]] # comment",
+	},
+	{
+		"[[ a ]] &&\n# 1\n[[ b && $(c) == d ||\n# 2\ne || f ||\n# 3\ng ]]",
+		"[[ a ]] &&\n\t# 1\n\t[[ b && $(c) == d ||\n\t\t# 2\n\t\te || f ||\n\t\t# 3\n\t\tg ]]",
+	},
+	{
+		"x && [[ a ||\n#c\nb ]]",
+		"x && [[ a ||\n\t#c\n\tb ]]",
+	},
+	{
+		"[[ a ||\n# c\n$(b) ]]",
+		"[[ a ||\n\t# c\n\t$(b) ]]",
+	},
+	{
+		"((a\n)) && b",
+		"((a)) && b",
+	},
+	{
+		"((a\n)) # comment",
+		"((a)) # comment",
+	},
+	{
+		"((a + (1\n) + 2))",
+		"((a + (1) + 2))",
+	},
+	// Newlines need no escaping within "((" and "$((",
+	// but they do within array indices and slices.
+	{
+		"((\n a > 2\n &&\n a < 10\n)) && echo in range",
+		"((\na > 2 &&\na < 10)) && echo in range",
+	},
+	{
+		"if x; then\n((a &&\nb))\nfi",
+		"if x; then\n\t((a &&\n\tb))\nfi",
+	},
+	{
+		"echo $((a +\n\tb)) \"$((c,\n\td))\"",
+		"echo $((a +\nb)) \"$((c,\nd))\"",
+	},
+	{
+		"for ((i = 0;\n\ti < 3;\n\ti++)); do\n\tfoo\ndone",
+		"for ((i = 0;\ni < 3;\ni++)); do\n\tfoo\ndone",
+	},
+	{
+		"echo $((a[b +\nc] +\nd)) ${a[b +\nc]} ${a:b +\nc}",
+		"echo $((a[b + \\\nc] +\nd)) ${a[b + \\\nc]} ${a:b+ \\\nc}",
+	},
+	{
+		"echo ${a[$((b +\nc))]}\na[$((b +\nc))]=x",
+		"echo ${a[$((b + \\\nc))]}\na[$((b + \\\n\tc))]=x",
+	},
+	// Each let argument is a single word, which spaces would split.
+	{
+		"let a+\\\nb y=e[f+\\\ng] a[i+1]=x",
+		"let a+b y=e[f+g] a[i+1]=x",
+	},
+	{
+		"f() {\n\tlet a+\\\nb x=$((c +\nd))\n}",
+		"f() {\n\tlet a+b x=$((c + d))\n}",
+	},
+	{
+		"echo $((a +\n-b)) $((\n(a + b))) $((\n! a))",
+		"echo $((a +\n-b)) $((\n(a + b))) $((\n! a))",
+	},
+	{
+		"[[ (a\n) && b ]]",
+		"[[ (a) && b ]]",
+	},
 	samePrint("{\n\t[[ a || b ]]\n}"),
 	{
 		"a=(\nb\nc\n) b=c",
@@ -453,14 +781,120 @@ var printTests = []printCase{
 	samePrint("a=(\n\n)"),
 	samePrint("a=(\n\tx\n\n\ty\n)"),
 	samePrint("foo <<EOF | $(bar)\n3\nEOF"),
+	// A heredoc's body cannot start within a later substitution.
+	{
+		"cat <<EOF | tee >({ a; b; } >&2)\nbody\nEOF",
+		"cat <<EOF | tee >({\n\ta\n\tb\n} >&2)\nbody\nEOF",
+	},
+	samePrint("cat <<EOF | tee $(\n\ta\n\tb\n)\nbody\nEOF"),
+	{
+		"cat <<EOF <$(a; b)\nbody\nEOF",
+		"cat <<EOF <$(\n\ta\n\tb\n)\nbody\nEOF",
+	},
 	{
 		"a <<EOF\n$(\n\tb\n\tc)\nEOF",
 		"a <<EOF\n$(\n\tb\n\tc\n)\nEOF",
 	},
 	samePrint("<<EOF1\n$(\n\t<<EOF2\ninner\nEOF2\n)\nEOF1"),
+	// With a single command or pipeline whose heredocs end right before
+	// the closing token, it stays on the opening line.
 	{
 		"<(<<EOF\nbody\nEOF\n)",
-		"<(\n\t<<EOF\nbody\nEOF\n)",
+		"<(<<EOF\nbody\nEOF\n)",
+	},
+	{
+		"$(cat <<EOF\nbody\nEOF\n)",
+		"$(cat <<EOF\nbody\nEOF\n)",
+	},
+	{
+		"\"$(cat <<EOF | sed x\nbody\nEOF\n)\"",
+		"\"$(cat <<EOF | sed x\nbody\nEOF\n)\"",
+	},
+	{
+		"$(cat <<EOF\nEOF\n)",
+		"$(cat <<EOF\nEOF\n)",
+	},
+	{
+		"$(cat <<-EOF\n\tEOF\n)",
+		"$(cat <<-EOF\nEOF\n)",
+	},
+	{
+		"${ cat <<EOF\nbody\nEOF\n}",
+		"${ cat <<EOF\nbody\nEOF\n}",
+	},
+	{
+		"f() {\n\tx=$(cat <<-EOF\n\t\tbody\n\tEOF\n\t)\n}",
+		"f() {\n\tx=$(cat <<-EOF\n\t\tbody\n\tEOF\n\t)\n}",
+	},
+	{
+		"`cat <<EOF\nbody\nEOF`",
+		"$(cat <<EOF\nbody\nEOF\n)",
+	},
+	{
+		"{ cat <<EOF\nbody\nEOF\n}",
+		"{ cat <<EOF\nbody\nEOF\n}",
+	},
+	{
+		"usage() { cat <<EOF\nbody\nEOF\n}",
+		"usage() { cat <<EOF\nbody\nEOF\n}",
+	},
+	{
+		"if a; then cat <<EOF\nbody\nEOF\nfi",
+		"if a; then cat <<EOF\nbody\nEOF\nfi",
+	},
+	{
+		"$(if a; then cat <<EOF\nbody\nEOF\nfi)",
+		"$(if a; then cat <<EOF\nbody\nEOF\nfi)",
+	},
+	{
+		"$(cat \"$(a; b)\" <<EOF\nbody\nEOF\n)",
+		"$(cat \"$(\n\ta\n\tb\n)\" <<EOF\nbody\nEOF\n)",
+	},
+	{
+		"$(a &&\n\tcat <<EOF\nbody\nEOF\n)",
+		"$(a &&\n\tcat <<EOF\nbody\nEOF\n)",
+	},
+	{
+		"$(cat <<EOF >\"$(dirname x)/y\"\nbody\nEOF\n)",
+		"$(cat <<EOF >\"$(dirname x)/y\"\nbody\nEOF\n)",
+	},
+	{
+		"$(cat <<EOF | tee $(a && b)\nbody\nEOF\n)",
+		"$(cat <<EOF | tee $(a && b)\nbody\nEOF\n)",
+	},
+	samePrint("$(cat <<A | cat - <<B\na\nA\n$(\n\tb\n\tc\n)\nB\n)"),
+	{
+		"$(cat <<EOF | tee $(a; b)\nbody\nEOF\n)",
+		"$(cat <<EOF | tee $(\n\ta\n\tb\n)\nbody\nEOF\n)",
+	},
+	{
+		"$(cat <<EOF <$(a; b)\nbody\nEOF\n)",
+		"$(cat <<EOF <$(\n\ta\n\tb\n)\nbody\nEOF\n)",
+	},
+	{
+		"$(cat <<EOF \"a\nb\" >\"c\nd\"\nbody\nEOF\n)",
+		"$(cat \"a\nb\" <<EOF >\"c\nd\"\nbody\nEOF\n)",
+	},
+	// Otherwise, it goes on its own line.
+	{
+		"$({ cat <<EOF; }\nbody\nEOF\n)",
+		"$(\n\t{ cat <<EOF; }\nbody\nEOF\n)",
+	},
+	{
+		"$({ a; cat <<EOF; }\nbody\nEOF\n)",
+		"$(\n\t{\n\t\ta\n\t\tcat <<EOF\nbody\nEOF\n\t}\n)",
+	},
+	{
+		"$(cat <<EOF && { a; b; }\nbody\nEOF\n)",
+		"$(\n\tcat <<EOF && {\nbody\nEOF\n\t\ta\n\t\tb\n\t}\n)",
+	},
+	samePrint("$(\n\tcat <<EOF\nbody\nEOF\n)"),
+	samePrint("$(\n\tcat <<EOF\nbody\nEOF\n\n)"),
+	samePrint("$(\n\tcat <<EOF\nbody\nEOF\n\t# c\n)"),
+	samePrint("$(if a; then\n\tcat <<EOF\nbody\nEOF\nfi)"),
+	{
+		"$(cat <<EOF \\\n\t| sed x\nbody\nEOF\n)",
+		"$(\n\tcat <<EOF |\nbody\nEOF\n\t\tsed x\n)",
 	},
 	{
 		"( (foo) )\n$( (foo) )\n<( (foo) )",
@@ -487,7 +921,45 @@ var printTests = []printCase{
 		"a=b \\\nc=d \\\nfoo \\\nbar",
 		"a=b \\\n\tc=d \\\n\tfoo \\\n\tbar",
 	},
+	{
+		"a=b \\\nlocal c",
+		"a=b \\\n\tlocal c",
+	},
+	{
+		"a=b \\\nexport \\\nc=d",
+		"a=b \\\n\texport \\\n\tc=d",
+	},
 	samePrint("a $(x) \\\n\tb"),
+	{"a=$(b) \\\nc=d \\\nfoo", "a=$(b) \\\n\tc=d \\\n\tfoo"},
+	{"a=`b` \\\nc=d \\\nfoo", "a=$(b) \\\n\tc=d \\\n\tfoo"},
+	{"a=<(b) \\\nc=d \\\nfoo", "a=<(b) \\\n\tc=d \\\n\tfoo"},
+	{"a=${ b;} \\\nc=d \\\nfoo", "a=${ b;} \\\n\tc=d \\\n\tfoo"},
+	{"a=$((1 + $(b))) \\\nc=d \\\nfoo", "a=$((1 + $(b))) \\\n\tc=d \\\n\tfoo"},
+	{"a=$(b >c) \\\nd=e \\\nfoo", "a=$(b >c) \\\n\td=e \\\n\tfoo"},
+	{"foo >$(a) \\\n2>b", "foo >$(a) \\\n\t2>b"},
+	samePrint("x=${b:-\\\nc}"),
+	samePrint("echo $(a)${b:-\\\nc} ${b:-x\\\n$c}"),
+	samePrint("echo \"$(a)${b/x/\\\nc}\" ${b//\\\nx/y}"),
+	samePrint("cat <<<\"${b:-\\\nc}\""),
+	samePrint("f() { echo \"${b:-\\\nc}\"; }"),
+	{"a=($(b)\nc)", "a=($(b)\n\tc)"},
+	{"a=(`b`\nc)", "a=($(b)\n\tc)"},
+	{"a=(\"$(b)\" <(c)\nd\n$(e))", "a=(\"$(b)\" <(c)\n\td\n\t$(e))"},
+	{
+		"case a in\nb) case \"$(c)\" in\nd) e ;;\nesac ;;\nesac",
+		"case a in\nb) case \"$(c)\" in\n\td) e ;;\n\tesac ;;\nesac",
+	},
+	{"foo $(case a in b) c ;;\nd) e ;;\nesac)", "foo $(case a in b) c ;;\n\td) e ;;\n\tesac)"},
+	samePrint("a=(${b}\n\tc)"),
+	samePrint("a=($(b)\n)"),
+	samePrint("a=(\n\t$(b)\n\tc\n)"),
+	samePrint("a=$(\n\tb\n)"),
+	samePrint("a=$(b $(c) \\\n\td)"),
+	samePrint("foo $(if a \"x\ny\"\nthen\n\tb\nfi)"),
+	samePrint("foo $(case a in b) c ;;\nesac)"),
+	samePrint("case a in\nb) case c in d) e ;;\nesac ;;\nesac"),
+	// TODO: indent the lines following a multi-line substitution too.
+	samePrint("a=$(if b; then\n\tc\nfi) \\\nd=$(e) \\\nf=g"),
 	samePrint("\"foo\nbar\"\netc"),
 	samePrint("\"foo\nbar\nbar2\"\netc"),
 	samePrint("a=\"$b\n\"\nd=e"),
@@ -547,7 +1019,13 @@ var printTests = []printCase{
 	samePrint("f <<-A\n\ta $(\n\t\tg <<-B\n\t\t\tb1\n\t\t\tb2\n\t\tB\n\t)\nA"),
 	samePrint("f <<-A\n\ta $(\n\t\tg <<-B\n\t\t\tb $(\n\t\t\t\th <<-C\n\t\t\t\t\tc1\n\t\t\t\tC\n\t\t\t)\n\t\tB\n\t)\nA"),
 	samePrint("f <<-EOF\n\tfoo\tbar\nEOF"),
+	samePrint("f <<EOF\na\vb\fc\nEOF"),
+	samePrint("f <<-EOF\n\ta\vb\f\tc\nEOF"),
 	samePrint("f <<-EOF\n\ta $(\n\t\techo \"x\ty\"\n\t)\nEOF"),
+	{
+		"f <<-EOF\n\t$(\n\tfoo #c1\n\tfoobar #c2\n\t)\nEOF",
+		"f <<-EOF\n\t$(\n\t\tfoo    #c1\n\t\tfoobar #c2\n\t)\nEOF",
+	},
 	samePrint("f <<-A\n\ta $(\n\t\tg <<B\nb1\nB\n\t)\nA"),
 	samePrint("f <<-A\n\ta $(\n\t\tg <<B\nb1\tx\n\t\tkeep\nB\n\t)\nA"),
 	samePrint("f <<-A\n\ta $(\n\t\tg <<-B\n\t\t\tb $(\n\t\t\t\th <<C\nc1\nC\n\t\t\t)\n\t\tB\n\t)\nA"),
@@ -556,12 +1034,48 @@ var printTests = []printCase{
 	samePrint("f <<EOF # inline\n$(\n\t# inside\n)\nEOF\n# outside\nbar"),
 	samePrint("while foo; do\n\tbar\ndone <<-EOF # inline\n\tbaz\nEOF"),
 	samePrint("{\n\tcat <<EOF\nEOF\n\t# comment\n}"),
+	// A trailing comment may follow an escaped newline.
+	samePrint("foo \\\n\tbar \\\n\t# comment\n\nbaz"),
+	samePrint("foo \\\n\t# comment\nbar"),
+	samePrint("{\n\tfoo \\\n\t\tbar \\\n\t\t# comment\n}"),
+	samePrint("case x in\na)\n\tfoo \\\n\t\t# comment\n\t;;\nesac"),
+	samePrint("foo >bar \\\n\t# comment"),
+	samePrint("foo & \\\n\t# comment"),
+	samePrint("f() { foo; } \\\n\t# comment"),
+	samePrint("foo &&\n\tbar \\\n\t# comment"),
+	samePrint("foo |\n\tbar \\\n\t# comment"),
+	samePrint("cat <<EOF \\\n\t# comment\nbody\nEOF"),
+	samePrint("<<EOF \\\n\t# comment\nbody\nEOF"),
+	{
+		"foo <<EOF \\\n\tbar \\\n\t# comment\nbody\nEOF",
+		"foo \\\n\tbar <<EOF \\\n\t# comment\nbody\nEOF",
+	},
+	{
+		"foo; \\\n\t# comment",
+		"foo \\\n\t# comment",
+	},
+	{
+		"foo \\\n\\\n\t\t# comment",
+		"foo \\\n\t# comment",
+	},
+	{
+		"foo && \\\n\t# comment\n\tbar",
+		"foo &&\n\t# comment\n\tbar",
+	},
+	{
+		"a=(x \\\n\t# comment\n)",
+		"a=(x\n\t# comment\n)",
+	},
 	{
 		"if foo # inline\nthen\n\tbar\nfi",
 		"if foo; then # inline\n\tbar\nfi",
 	},
 	samePrint("for i; do echo $i; done"),
 	samePrint("for i in; do echo $i; done"),
+	{
+		"x && for i in a # c\ndo :; done",
+		"x && for i in a; do # c\n\t:\ndone",
+	},
 	{
 		"for foo in a b # inline\ndo\n\tbar\ndone",
 		"for foo in a b; do # inline\n\tbar\ndone",
@@ -667,19 +1181,37 @@ var printTests = []printCase{
 		"(\n\t((foo++))\n\tbar\n)",
 	},
 	samePrint("(foo && (bar) )"),
+	// The formatted output of single-line sources such as "$( (foo; bar) )"
+	// or "`(foo; bar)`".
+	samePrint("$( (\n\tfoo\n\tbar\n) )"),
+	samePrint("( (\n\tfoo\n\tbar\n) )"),
+	samePrint("$(foo && (\n\tbar\n\tbaz\n) )"),
 	samePrint("( (foo) >redir)"),
 	samePrint("(\n\t((foo++))\n)"),
 	samePrint("(foo && bar)"),
 	samePrint(`$foo#bar ${foo}#bar 'foo'#bar "foo"#bar`),
+	{"`\nfoo $bar#baz\n`", "$(\n\tfoo $bar#baz\n)"},
+	samePrint("cat <<\"EOF\"#x\nbody\nEOF#x"),
 	samePrint("case $i in\n1)\n\ta\n\t;;\n(esac)\n\tb\n\t;;\nesac"),
 	samePrint("case $i in\n1)\n\ta\n\t;;\n(esac | 2)\n\tb\n\t;;\nesac"),
 	samePrint("case $i in\n1)\n\ta\n\t;;\n2 | esac)\n\tb\n\t;;\nesac"),
-	// TODO: support cases with command substitutions as well
-	// {
-	// 	"`foo`#bar",
-	// 	"$(foo)#bar",
-	// },
-	// samePrint(`$("foo"#bar)#bar`),
+	// The optional "(" before case patterns is kept only if all items use it.
+	samePrint("case $i in (1 | 2) a ;; (*) b ;; esac"),
+	samePrint("case $i in\n#c\n(1)\n\ta\n\t;;\n(esac | 2)\n\tb\n\t;;\nesac"),
+	{
+		"case $i in\n(1) a ;;\n2) b ;;\n(3) c ;;\nesac",
+		"case $i in\n1) a ;;\n2) b ;;\n3) c ;;\nesac",
+	},
+	{
+		"case $i in\n(esac) a ;;\n(2) b ;;\n3) c ;;\nesac",
+		"case $i in\n(esac) a ;;\n2) b ;;\n3) c ;;\nesac",
+	},
+	samePrint("case $i in (\\\n\t1) a ;; (2) b ;; esac"),
+	{
+		"case $i in (\\\n1) a ;; 2) b ;; esac",
+		"case $i in\n1) a ;; 2) b ;; esac",
+	},
+	samePrint(`$("foo"#bar)#bar`),
 	samePrint("${array[dash - string]}"),
 	samePrint("array[dash - string]=123"),
 	samePrint("${arr[0,1]}"),
@@ -722,22 +1254,16 @@ func TestPrintMultiline(t *testing.T) {
 	t.Parallel()
 	prog := parsePath(t, canonicalPath)
 	got, err := strPrint(NewPrinter(), prog)
-	if err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
 
 	wantBs, err := os.ReadFile(canonicalPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
 
 	// If we're on Windows and it was set up to automatically replace LF
 	// with CRLF, that might make this test fail. Just ignore \r characters.
 	want := strings.ReplaceAll(string(wantBs), "\r", "")
 	got = strings.ReplaceAll(got, "\r", "")
-	if got != want {
-		t.Fatalf("Print mismatch in canonical.sh")
-	}
+	qt.Assert(t, qt.Equals(got, want))
 }
 
 func TestPrintSpaces(t *testing.T) {
@@ -764,7 +1290,12 @@ func TestPrintSpaces(t *testing.T) {
 		{
 			2,
 			"if foo; then # inline1\nbar # inline2\n# withfi\nfi",
-			"if foo; then # inline1\n  bar        # inline2\n# withfi\nfi",
+			"if foo; then # inline1\n  bar # inline2\n# withfi\nfi",
+		},
+		{
+			2,
+			"{\nfoo #c1\n} #c2",
+			"{\n  foo #c1\n} #c2",
 		},
 		{
 			2,
@@ -800,13 +1331,7 @@ func TestWriteErr(t *testing.T) {
 		},
 	}}
 	err := NewPrinter().Print(badWriter{}, f)
-	if err == nil {
-		t.Fatalf("Expected error with bad writer")
-	}
-	if err != errBadWriter {
-		t.Fatalf("Error mismatch with bad writer:\nwant: %v\ngot:  %v",
-			errBadWriter, err)
-	}
+	qt.Assert(t, qt.Equals(err, errBadWriter))
 }
 
 func TestPrintBinaryNextLine(t *testing.T) {
@@ -842,9 +1367,20 @@ func TestPrintBinaryNextLine(t *testing.T) {
 			"a \\\n\t&& if foo; then\nbar\nfi",
 			"a \\\n\t&& if foo; then\n\t\tbar\n\tfi",
 		},
+		samePrint("a \\\n\t&& b && c \\\n\t| d"),
+		// An operand following a continuation line, such as the last operand
+		// of a split chain, is indented like that line.
+		{
+			"a \\\n&& b && {\nc\n}",
+			"a \\\n\t&& b && {\n\t\tc\n\t}",
+		},
+		{
+			"a \\\n&& b && {\nc\n} \\\n&& d",
+			"a \\\n\t&& b && {\n\t\tc\n\t} \\\n\t&& d",
+		},
 		{
 			"if foo \\\n&& bar\nthen\nbar\nfi",
-			"if foo \\\n\t&& bar; then\n\tbar\nfi",
+			"if foo \\\n\t&& bar\nthen\n\tbar\nfi",
 		},
 		{
 			"a |\nb |\nc",
@@ -869,14 +1405,41 @@ func TestPrintBinaryNextLine(t *testing.T) {
 			"a \\\n\t| b \\\n\t|\n\t#c2\n\tc",
 		},
 		samePrint("a \\\n\t&"),
+		samePrint("[[ a\n\t|| b ]]"),
 		{
-			"a \\\n\tb \\\n\tc \\\n\t# EOC",
-			"a \\\n\tb \\\n\tc\n# EOC",
+			"[[ a &&\nb ]]",
+			"[[ a\n\t&& b ]]",
 		},
 		{
-			"a \\\n\t| b \\\n\t| c \\\n\t# EOC",
-			"a \\\n\t| b \\\n\t| c\n# EOC",
+			"[[ a ||\nb ||\nc ]]",
+			"[[ a\n\t|| b\n\t|| c ]]",
 		},
+		{
+			"if [[ a ||\nb ]]; then\nc\nfi",
+			"if [[ a\n\t|| b ]]; then\n\tc\nfi",
+		},
+		{
+			"((a \\\n\t|| b))",
+			"((a\n\t|| b))",
+		},
+		{
+			"((a &&\nb))",
+			"((a\n\t&& b))",
+		},
+		{
+			"((a ||\nb ||\nc))",
+			"((a\n\t|| b\n\t|| c))",
+		},
+		{
+			"if ((a ||\nb)); then\nc\nfi",
+			"if ((a\n\t|| b)); then\n\tc\nfi",
+		},
+		{
+			"echo $((a +\nb))",
+			"echo $((a\n\t+ b))",
+		},
+		samePrint("a \\\n\tb \\\n\tc \\\n\t# EOC"),
+		samePrint("a \\\n\t| b \\\n\t| c \\\n\t# EOC"),
 	}
 	parser := NewParser(KeepComments(true))
 	printer := NewPrinter(BinaryNextLine(true))
@@ -898,7 +1461,20 @@ func TestPrintSwitchCaseIndent(t *testing.T) {
 			"case $i in\n1)\na\n;;\n2)\nb\n;;\nesac",
 			"case $i in\n\t1)\n\t\ta\n\t\t;;\n\t2)\n\t\tb\n\t\t;;\nesac",
 		},
+		{
+			"case $i in\n(1)\na\n;;\n(2)\nb\n;;\nesac",
+			"case $i in\n\t(1)\n\t\ta\n\t\t;;\n\t(2)\n\t\tb\n\t\t;;\nesac",
+		},
 		samePrint("case $i in\n\t#foo\nesac"),
+		samePrint("foo $(case a in b) c ;;\nesac)"),
+		{
+			"case a in\nb) case c in d) e ;;\nesac ;;\nesac",
+			"case a in\n\tb) case c in d) e ;;\n\tesac ;;\nesac",
+		},
+		{
+			"case a in\nb) foo;; #c1\nesac #c2",
+			"case a in\n\tb) foo ;; #c1\nesac #c2",
+		},
 	}
 	parser := NewParser(KeepComments(true))
 	printer := NewPrinter(SwitchCaseIndent(true))
@@ -936,6 +1512,10 @@ func TestPrintFunctionNextLine(t *testing.T) {
 			"{ foo() { bar; }; }",
 			"{\n\tfoo()\n\t{\n\t\tbar\n\t}\n}",
 		},
+		{
+			"a=$(foo() {\n\tbar\n})",
+			"a=$(foo()\n{\n\tbar\n})",
+		},
 	}
 	parser := NewParser(KeepComments(true))
 	printer := NewPrinter(FunctionNextLine(true))
@@ -944,6 +1524,113 @@ func TestPrintFunctionNextLine(t *testing.T) {
 			printTest(t, parser, printer, tc.in, tc.want)
 		})
 	}
+}
+
+func TestPrintBlockNextLine(t *testing.T) {
+	t.Parallel()
+	tests := [...]printCase{
+		// Single-line statements are left alone.
+		samePrint("foo() { bar; }"),
+		samePrint("if a; then b; fi"),
+		samePrint("if a; then b; else c; fi"),
+		samePrint("while a; do b; done"),
+		samePrint("for i in 1 2; do b; done"),
+		{
+			"foo() { bar; baz; }",
+			"foo()\n{\n\tbar\n\tbaz\n}",
+		},
+		{
+			"foo() {\n\tbar\n}",
+			"foo()\n{\n\tbar\n}",
+		},
+		{
+			"foo()\n{ bar; }",
+			"foo()\n{\n\tbar\n}",
+		},
+		{
+			"function foo {\n\tbar\n}",
+			"function foo\n{\n\tbar\n}",
+		},
+		{
+			"{ foo() { bar; baz; }; }",
+			"{ foo()\n{\n\tbar\n\tbaz\n}; }",
+		},
+		{
+			"{\n\tfoo() { bar; baz; }\n}",
+			"{\n\tfoo()\n\t{\n\t\tbar\n\t\tbaz\n\t}\n}",
+		},
+		{
+			"if a; then\n\tb\nfi",
+			"if a\nthen\n\tb\nfi",
+		},
+		{
+			"if a; then b; c; fi",
+			"if a\nthen\n\tb\n\tc\nfi",
+		},
+		{
+			"if a; then\n\tb\nelif c; then\n\td\nelse\n\te\nfi",
+			"if a\nthen\n\tb\nelif c\nthen\n\td\nelse\n\te\nfi",
+		},
+		{
+			"while a; do\n\tb\ndone",
+			"while a\ndo\n\tb\ndone",
+		},
+		{
+			"until a; do\n\tb\ndone",
+			"until a\ndo\n\tb\ndone",
+		},
+		{
+			"for i in 1 2; do\n\tb\ndone",
+			"for i in 1 2\ndo\n\tb\ndone",
+		},
+		{
+			"select i in 1 2; do\n\tb\ndone",
+			"select i in 1 2\ndo\n\tb\ndone",
+		},
+		{
+			"for i in 1 2 3; do if a; then b; c; fi; d; done",
+			"for i in 1 2 3\ndo\n\tif a\n\tthen\n\t\tb\n\t\tc\n\tfi\n\td\ndone",
+		},
+		// A newline before a coproc's brace would change the program.
+		samePrint("coproc foo {\n\tbar\n\tbaz\n}"),
+		// Only function body braces are placed on their own line.
+		samePrint("foo() (\n\tbar\n\tbaz\n)"),
+		{
+			"foo() if a; then\n\tb\n\tc\nfi",
+			"foo() if a\nthen\n\tb\n\tc\nfi",
+		},
+		{
+			"foo $(if a; then\n\tb\nfi)",
+			"foo $(if a\nthen\n\tb\nfi)",
+		},
+		{
+			"a=$(while b; do\n\tc\ndone)",
+			"a=$(while b\ndo\n\tc\ndone)",
+		},
+		{
+			"a=$(for b in c; do\n\td\ndone)",
+			"a=$(for b in c\ndo\n\td\ndone)",
+		},
+		{
+			"a=$(for b in $(c); do\n\td\ndone)",
+			"a=$(for b in $(c)\ndo\n\td\ndone)",
+		},
+		{
+			"a=$(foo() {\n\tbar\n})",
+			"a=$(foo()\n{\n\tbar\n})",
+		},
+	}
+	parser := NewParser(KeepComments(true))
+	printer := NewPrinter(BlockNextLine(true))
+	for _, tc := range tests {
+		t.Run("", func(t *testing.T) {
+			printTest(t, parser, printer, tc.in, tc.want)
+		})
+	}
+
+	printer = NewPrinter(FunctionNextLine(true), BlockNextLine(true))
+	_, err := strPrint(printer, &File{})
+	qt.Assert(t, qt.IsNotNil(err), qt.Commentf("mixing FunctionNextLine and BlockNextLine"))
 }
 
 func TestPrintSpaceRedirects(t *testing.T) {
@@ -987,6 +1674,9 @@ func TestPrintKeepPadding(t *testing.T) {
 		samePrint("{  a;  }"),
 		samePrint("(  a   )"),
 		samePrint("'foo\nbar'   # x"),
+		// The escape bytes around the formfeed count as padding columns.
+		{"'a\fb'   # x", "'a\fb' # x"},
+		samePrint("{\n\tfoo\n}   >bar"),
 		{"\tfoo", "foo"},
 		{"  if foo; then bar; fi", "if   foo; then bar; fi"},
 		samePrint("echo '★'  || true"),
@@ -1070,18 +1760,21 @@ func TestPrintMinify(t *testing.T) {
 			"((1 + 2))",
 			"((1+2))",
 		},
-		// TODO: see https://github.com/mvdan/sh/issues/1169
 		{
 			"((\nfoo\n))",
-			"((\\\nfoo))",
+			"((foo))",
 		},
 		{
 			"((\na > 0\n&&\na < 10\n))",
-			"((\\\na>0&& \\\na<10))",
+			"((a>0&&a<10))",
 		},
 		{
 			"((a > 0 &&\na < 10))",
-			"((a>0&& \\\na<10))",
+			"((a>0&&a<10))",
+		},
+		{
+			"echo ${a[b +\nc]} ${s:1 +\n2} ${a[$((b +\nc))]}\nlet x=$((a +\nb))",
+			"echo ${a[b+c]} ${s:1+2} ${a[$((b+c))]}\nlet x=$((a+b))",
 		},
 		{
 			"echo $a ${b} ${c}-d ${e}f ${g}_h",
@@ -1094,6 +1787,34 @@ func TestPrintMinify(t *testing.T) {
 		{
 			"case $a in\nx) c ;;\ny | z)\n\td\n\t;;\nesac",
 			"case $a in\nx)c;;\ny|z)d\nesac",
+		},
+		{
+			"{ case a in b) c ;; d) ;; esac; }",
+			"{ case a in b)c;;d)esac;}",
+		},
+		{
+			"case a in b) ;; esac",
+			"case a in b)esac",
+		},
+		{
+			"{ case a in b) ;; esac; }",
+			"{ case a in b)esac;}",
+		},
+		{
+			"case a in (esac) ;; esac",
+			"case a in (esac) esac",
+		},
+		{
+			"case a in (esac)\nesac",
+			"case a in (esac)\nesac",
+		},
+		{
+			"case a in (esac) b ;; c) ;; esac",
+			"case a in (esac) b;;c)esac",
+		},
+		{
+			"case a in (b) c ;; (esac) ;; esac",
+			"case a in b)c;;(esac) esac",
 		},
 		{
 			"a && b | c",
@@ -1111,6 +1832,7 @@ func TestPrintMinify(t *testing.T) {
 			"#!/bin/sh\necho 1\n#!/bin/sh\necho 2",
 			"#!/bin/sh\necho 1\necho 2",
 		},
+		samePrint("#!/usr/bin/env\tsh\fx\necho"),
 		samePrint("foo >bar 2>baz <etc"),
 		samePrint("<<-EOF\n$(a|b)\nEOF"),
 		{
@@ -1122,6 +1844,30 @@ func TestPrintMinify(t *testing.T) {
 			"(cat <<EOF\n hello\nEOF\n)",
 		},
 		samePrint("diff -y <(cat <<EOF\n1\n2\n3\nEOF\n) <(cat <<EOF\n1\n4\n3\nEOF\n)"),
+		{
+			"$(foo && (bar\nbaz) )",
+			"$(foo&&(bar\nbaz) )",
+		},
+		{
+			"( (foo)\n# c\n)",
+			"( (foo) )",
+		},
+		{
+			"(a\n); foo",
+			"(a)\nfoo",
+		},
+		{
+			"(a\n) 3>&1",
+			"(a) 3>&1",
+		},
+		{
+			"a=(b\n) >out",
+			"a=(b) >out",
+		},
+		{
+			"foo <<EOF \\\n\t# comment\nbody\nEOF",
+			"foo <<EOF\nbody\nEOF",
+		},
 	}
 	parser := NewParser(KeepComments(true))
 	printer := NewPrinter(Minify(true))
@@ -1178,6 +1924,14 @@ func TestPrintSingleLine(t *testing.T) {
 		},
 		samePrint("foo >bar 2>baz <etc"),
 		samePrint("<<-EOF\n\t$(a | b)\nEOF"),
+		{
+			"<<EOF\n$(a\nb)\nEOF",
+			"<<EOF\n$(a; b)\nEOF",
+		},
+		{
+			"<<-EOF\n\t$(a\n\tb)\nEOF",
+			"<<-EOF\n\t$(a; b)\nEOF",
+		},
 	}
 	parser := NewParser(KeepComments(true))
 	printer := NewPrinter(SingleLine(true))
@@ -1196,9 +1950,7 @@ func TestPrintOptionsNotBroken(t *testing.T) {
 			return
 		}
 		got = strings.TrimSuffix(got, "\n") // trailing newline is expected
-		if strings.Contains(got, "\n") {
-			t.Fatalf("unexpected newline with SingleLine: %q", got)
-		}
+		qt.Assert(t, qt.Not(qt.StringContains(got, "\n")))
 	}
 
 	for _, opts := range []struct {
@@ -1224,16 +1976,12 @@ func TestPrintOptionsNotBroken(t *testing.T) {
 						t.Skipf("skipping due to error; TestParsePass should catch this")
 					}
 					got, err := strPrint(printer, prog)
-					if err != nil {
-						t.Fatal(err)
-					}
+					qt.Assert(t, qt.IsNil(err))
 					if opts.name == "SingleLine" {
 						checkSingleLine(t, got)
 					}
 					_, err = parser.Parse(strings.NewReader(got), "")
-					if err != nil {
-						t.Fatalf("program was broken: %v\noriginal:\n%s\nfinal:\n%s", err, in, got)
-					}
+					qt.Assert(t, qt.IsNil(err), qt.Commentf("program was broken\noriginal:\n%s\nfinal:\n%s", in, got))
 				})
 			}
 		}
@@ -1245,16 +1993,12 @@ func TestPrintOptionsNotBroken(t *testing.T) {
 					t.Skipf("skipping due to error; TestPrintTable should catch this")
 				}
 				got, err := strPrint(printer, prog)
-				if err != nil {
-					t.Fatal(err)
-				}
+				qt.Assert(t, qt.IsNil(err))
 				if opts.name == "SingleLine" {
 					checkSingleLine(t, got)
 				}
 				_, err = parser.Parse(strings.NewReader(got), "")
-				if err != nil {
-					t.Fatalf("program was broken: %v\noriginal:\n%s\nfinal:\n%s", err, tc.in, got)
-				}
+				qt.Assert(t, qt.IsNil(err), qt.Commentf("program was broken\noriginal:\n%s\nfinal:\n%s", tc.in, got))
 			})
 		}
 	}
@@ -1264,31 +2008,19 @@ func printTest(t *testing.T, parser *Parser, printer *Printer, in, want string) 
 	t.Helper()
 	t.Logf("input: %s", in)
 	prog, err := parser.Parse(strings.NewReader(in), "")
-	if err != nil {
-		t.Fatalf("parsing got an error: %s:\n%s", err, in)
-	}
+	qt.Assert(t, qt.IsNil(err))
 	want += "\n"
 	got, err := strPrint(printer, prog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != want {
-		t.Fatalf("Print mismatch:\nwant:\n%q\ngot:\n%q", want, got)
-	}
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(got, want))
 
 	// With the "want" output string, including the added trailing newline,
 	// make sure that it's idempotent when formatted again.
 	progAgain, err := parser.Parse(strings.NewReader(want), "")
-	if err != nil {
-		t.Fatalf("Result is not valid shell:\n%s", want)
-	}
+	qt.Assert(t, qt.IsNil(err), qt.Commentf("result is not valid shell"))
 	gotAgain, err := strPrint(printer, progAgain)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if gotAgain != want {
-		t.Fatalf("Re-print mismatch:\nwant:\n%q\ngot:\n%q", want, gotAgain)
-	}
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(gotAgain, want), qt.Commentf("re-print mismatch"))
 }
 
 func TestPrintNodeTypes(t *testing.T) {
@@ -1297,9 +2029,7 @@ func TestPrintNodeTypes(t *testing.T) {
 	multiline, err := NewParser().Parse(strings.NewReader(`
 		echo foo
 	`), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	qt.Assert(t, qt.IsNil(err))
 
 	tests := [...]struct {
 		in      Node
@@ -1359,15 +2089,12 @@ func TestPrintNodeTypes(t *testing.T) {
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
 			got, err := strPrint(printer, tc.in)
-			if err == nil && tc.wantErr {
-				t.Fatalf("wanted an error but found none")
-			} else if err != nil && !tc.wantErr {
-				t.Fatalf("didn't want an error but got %v", err)
+			if tc.wantErr {
+				qt.Assert(t, qt.IsNotNil(err))
+			} else {
+				qt.Assert(t, qt.IsNil(err))
 			}
-			if got != tc.want {
-				t.Fatalf("Print mismatch:\nwant:\n%s\ngot:\n%s",
-					tc.want, got)
-			}
+			qt.Assert(t, qt.Equals(got, tc.want))
 		})
 	}
 }
@@ -1389,19 +2116,13 @@ func TestPrintManyStmts(t *testing.T) {
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
 			f, err := parser.Parse(strings.NewReader(tc.in), "")
-			if err != nil {
-				t.Fatal(err)
-			}
+			qt.Assert(t, qt.IsNil(err))
 			var buf bytes.Buffer
 			for _, stmt := range f.Stmts {
 				printer.Print(&buf, stmt)
 				buf.WriteByte('\n')
 			}
-			got := buf.String()
-			if got != tc.want {
-				t.Fatalf("Print mismatch:\nwant:\n%s\ngot:\n%s",
-					tc.want, got)
-			}
+			qt.Assert(t, qt.Equals(buf.String(), tc.want))
 		})
 	}
 }

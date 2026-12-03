@@ -10,6 +10,7 @@ import (
 )
 
 func TestListEnviron(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		insensitive bool
@@ -60,6 +61,7 @@ func TestListEnviron(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			gotEnv := listEnviron_(tc.insensitive, tc.pairs...)
 			got := gotEnv.(listEnviron).pairs
 			qt.Assert(t, qt.DeepEquals(got, tc.want))
@@ -68,13 +70,8 @@ func TestListEnviron(t *testing.T) {
 }
 
 func TestGetWithSameSubPrefix(t *testing.T) {
+	t.Parallel()
 	gotEnv := ListEnviron("GREETING=text1", "GREETING2=text2")
-	got := gotEnv.Get("GREETING2").String()
-	if got != "text2" {
-		t.Fatalf("ListEnviron.Get(GREETING2) wanted text2, got %q", got)
-	}
-	got = gotEnv.Get("GREETING").String()
-	if got != "text1" {
-		t.Fatalf("ListEnviron.Get(GREETING) wanted text1, got %q", got)
-	}
+	qt.Assert(t, qt.Equals(gotEnv.Get("GREETING2").String(), "text2"))
+	qt.Assert(t, qt.Equals(gotEnv.Get("GREETING").String(), "text1"))
 }
