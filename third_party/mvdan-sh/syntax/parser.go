@@ -1569,6 +1569,7 @@ func (p *Parser) wordPart() WordPart {
 				p.tok = _EOF
 				if p.recoverCloser(sglQuote.String()) {
 					sq.Right = recoveredPos
+					sq.Value = p.endLit()
 					return sq
 				}
 				p.quoteErr(sq.Pos(), sglQuote)
