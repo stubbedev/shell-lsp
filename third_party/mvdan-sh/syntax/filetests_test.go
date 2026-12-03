@@ -137,12 +137,19 @@ type fileTestCase struct {
 	// The real shells where testing the input succeeds or fails in the opposite way.
 	flipConfirmSet LangVariant
 
+	// A real shell which cannot be confirmed with on this input, and why.
+	shellBug shellBug
+
 	// The languages with an explicit entry in byLangIndex.
 	langsSet LangVariant
 }
 
 func flipConfirm2(langSet LangVariant) func(*fileTestCase) {
 	return func(c *fileTestCase) { c.flipConfirmSet = langSet }
+}
+
+func shellBugConfirm2(langSet LangVariant, reason string) func(*fileTestCase) {
+	return func(c *fileTestCase) { c.shellBug = shellBug{langSet, reason} }
 }
 
 func (c *fileTestCase) setForLangs(val any, langSets ...LangVariant) {
@@ -2399,8 +2406,9 @@ var fileTests = []fileTestCase{
 			}},
 		}),
 	),
-	// Only mksh rejects heredocs ending at EOF or at a closing backquote;
-	// the printer adds their missing closing lines.
+	// The fork rejects heredocs ending at EOF or at a closing backquote for
+	// every language, so that shell-lsp can name the near miss; the printer
+	// adds their missing closing lines.
 	fileTest(
 		[]string{"foo <<EOF", "foo <<EOF\n", "foo <<EOF\n\\\n"},
 		printsAs("foo <<EOF\nEOF"),
@@ -2411,7 +2419,7 @@ var fileTests = []fileTestCase{
 				Word: litWord("EOF"),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:5: unclosed here-document `EOF`"),
 	),
 	fileTest(
 		[]string{"foo <<EOF\nbar", "foo <<EOF\nbar\\\n"},
@@ -2424,7 +2432,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord("bar"),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:5: unclosed here-document `EOF`"),
 	),
 	fileTest(
 		[]string{"foo <<EOF\nbar\n"},
@@ -2437,7 +2445,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord("bar\n"),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:5: unclosed here-document `EOF`"),
 	),
 	fileTest(
 		[]string{"foo <<EOF\n$bar"},
@@ -2450,7 +2458,7 @@ var fileTests = []fileTestCase{
 				Hdoc: word(litParamExp("bar")),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:5: unclosed here-document `EOF`"),
 	),
 	fileTest(
 		[]string{"foo <<EOF\nbar\\"},
@@ -2463,7 +2471,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord(`bar\`),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:5: unclosed here-document `EOF`"),
 	),
 	fileTest(
 		[]string{"foo <<'EOF'\nbar\\"},
@@ -2476,7 +2484,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord(`bar\`),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:5: unclosed here-document `EOF`"),
 	),
 	fileTest(
 		[]string{"foo <<-EOF\n\tbar"},
@@ -2489,7 +2497,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord("\tbar"),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:5: unclosed here-document `EOF`"),
 	),
 	fileTest(
 		[]string{"foo <<-EOF\n\tbar\n\t"},
@@ -2502,7 +2510,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord("\tbar\n\t"),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:5: unclosed here-document `EOF`"),
 	),
 	fileTest(
 		[]string{"foo <<-EOF\n$bar\t"},
@@ -2515,7 +2523,22 @@ var fileTests = []fileTestCase{
 				Hdoc: word(litParamExp("bar"), lit("\t")),
 			}},
 		}),
-		langErr2("1:5: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:5: unclosed here-document `EOF`"),
+	),
+	fileTest(
+		[]string{"cat <<EOF && (\nbar\nEOF\n\tfoo\n)"},
+		langFile(&BinaryCmd{
+			Op: AndStmt,
+			X: &Stmt{
+				Cmd: litCall("cat"),
+				Redirs: []*Redirect{{
+					Op:   Hdoc,
+					Word: litWord("EOF"),
+					Hdoc: litWord("bar\n"),
+				}},
+			},
+			Y: stmt(subshell(litStmt("foo"))),
+		}),
 	),
 	fileTest(
 		[]string{"foo <<EOF || bar <<EOF\nbaz\nEOF"},
@@ -2538,7 +2561,7 @@ var fileTests = []fileTestCase{
 				}},
 			},
 		}),
-		langErr2("1:18: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:18: unclosed here-document `EOF`"),
 	),
 	fileTest(
 		[]string{"`foo <<EOF\nbar`"},
@@ -2551,7 +2574,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord("bar"),
 			}},
 		})),
-		langErr2("1:6: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:6: unclosed here-document `EOF`"),
 	),
 	fileTest(
 		[]string{"`foo <<'EOF'\nbar`"},
@@ -2564,7 +2587,7 @@ var fileTests = []fileTestCase{
 				Hdoc: litWord("bar"),
 			}},
 		})),
-		langErr2("1:6: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:6: unclosed here-document `EOF`"),
 	),
 	fileTest(
 		[]string{"`foo <<EOF`"},
@@ -2576,23 +2599,21 @@ var fileTests = []fileTestCase{
 				Word: litWord("EOF"),
 			}},
 		})),
-		langErr2("1:6: unclosed here-document `EOF`", LangMirBSDKorn),
+		langErr2("1:6: unclosed here-document `EOF`"),
 	),
 	fileTest(
 		[]string{"`foo <<EOF`\nbar\nEOF"},
-		printsAs("$(\n\tfoo <<EOF\nEOF\n)\nbar\nEOF"),
+		printsAs("$(foo <<EOF)\nbar\nEOF"),
 		langFile([]*Stmt{
 			stmt(call(word(cmdSubst(&Stmt{
 				Cmd: litCall("foo"),
 				Redirs: []*Redirect{{
 					Op:   Hdoc,
 					Word: litWord("EOF"),
+					Hdoc: litWord("bar\n"),
 				}},
 			})))),
-			litStmt("bar"),
-			litStmt("EOF"),
 		}),
-		langErr2("1:6: unclosed here-document `EOF`", LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{
