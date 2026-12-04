@@ -15,11 +15,9 @@ ksh93 variant and the API the rest of shell-lsp reads from the tree:
 - FlagsArithm.Brackets, zsh's output base in ${a[(#)16]};
 - ModuleTest, the conditions zsh modules add to [[ ]];
 - the printer keeping $[expr] as written, and zsh's braces around a block.
+- Quote closing a ksh93 and mksh $'\xXX' escape before a following hex digit,
+  which those shells would otherwise read as one longer escape.
 
-diff --git a/expand/arith.go b/expand/arith.go
-index 45efa89..91f7f73 100644
---- a/expand/arith.go
-+++ b/expand/arith.go
 diff --git a/expand/arith.go b/expand/arith.go
 index 45efa89..91f7f73 100644
 --- a/expand/arith.go
@@ -6191,3 +6189,63 @@ index 76f3dc3..1c5e767 100644
  		"*syntax.DeclClause",
  		"*syntax.ArrayExpr",
  		"*syntax.ArrayElem",
+diff --git a/syntax/quote.go b/syntax/quote.go
+index 757ba7e..33655d0 100644
+--- a/syntax/quote.go
++++ b/syntax/quote.go
+@@ -124,9 +124,9 @@ func Quote(s string, lang LangVariant) (string, error) {
+ 			case r < utf8.RuneSelf, r == utf8.RuneError && size == 1:
+ 				// \xXX, fixed at two hexadecimal characters.
+ 				fmt.Fprintf(&b, "\\x%02x", rem[0])
+-				// Unfortunately, mksh allows \x to consume more hex characters.
+-				// Ensure that we don't allow it to read more than two.
+-				if lang.in(LangMirBSDKorn) {
++				// Unfortunately, mksh and ksh93 allow \x to consume more hex
++				// characters. Ensure that we don't allow it to read more than two.
++				if lang.in(langKshLike) {
+ 					nextRequoteIfHex = true
+ 				}
+ 			case r > utf8.MaxRune:
+diff --git a/syntax/quote_test.go b/syntax/quote_test.go
+index 4ef6524..dc2d7d6 100644
+--- a/syntax/quote_test.go
++++ b/syntax/quote_test.go
+@@ -41,6 +41,11 @@ func TestQuote(t *testing.T) {
+ 		{"mksh16\U00086199", LangMirBSDKorn, &QuoteError{6, quoteErrMksh}},
+ 		{"\x1b\x1caaa", LangBash, `$'\x1b\x1caaa'`},
+ 		{"\x1b\x1caaa", LangMirBSDKorn, `$'\x1b\x1c'$'aaa'`},
++		{"\x1b\x1caaa", LangKsh93, `$'\x1b\x1c'$'aaa'`},
++		{"\xe200", LangKsh93, `$'\xe2'$'00'`},
++		{"\xe70", LangMirBSDKorn, `$'\xe7'$'0'`},
++		{"\xe70", LangKsh93, `$'\xe7'$'0'`},
++		{"\xe7q", LangKsh93, `$'\xe7q'`},
+ 		{"\xff\x00", LangBash, &QuoteError{1, quoteErrNull}},
+ 	}
+ 
+diff --git a/syntax/testdata/fuzz/FuzzQuote/4844427719de0b87 b/syntax/testdata/fuzz/FuzzQuote/4844427719de0b87
+new file mode 100644
+index 0000000..6e1da3d
+--- /dev/null
++++ b/syntax/testdata/fuzz/FuzzQuote/4844427719de0b87
+@@ -0,0 +1,3 @@
++go test fuzz v1
++string("\xe200")
++byte(' ')
+diff --git a/syntax/testdata/fuzz/FuzzQuote/9883b753f8c88bf6 b/syntax/testdata/fuzz/FuzzQuote/9883b753f8c88bf6
+new file mode 100644
+index 0000000..3b5c26c
+--- /dev/null
++++ b/syntax/testdata/fuzz/FuzzQuote/9883b753f8c88bf6
+@@ -0,0 +1,3 @@
++go test fuzz v1
++string("\xe70")
++byte(' ')
+diff --git a/syntax/testdata/fuzz/FuzzQuote/f399c956f1bcb758 b/syntax/testdata/fuzz/FuzzQuote/f399c956f1bcb758
+new file mode 100644
+index 0000000..5a52859
+--- /dev/null
++++ b/syntax/testdata/fuzz/FuzzQuote/f399c956f1bcb758
+@@ -0,0 +1,3 @@
++go test fuzz v1
++string("\x0f0")
++byte(' ')

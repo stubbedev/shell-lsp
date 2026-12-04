@@ -63,3 +63,5 @@ set, as CI's nix job does after `go mod download "$(cat UPSTREAM)"`;
 - `FlagsArithm.Brackets` for zsh's output base in `${a[(#)16]}`.
 - `ModuleTest` for the conditions zsh modules add to `[[ ]]`.
 - The printer keeping `$[expr]` as written.
+- `Quote` closing a ksh93 and mksh `$'\xXX'` escape before a following hex
+  digit, which those shells would otherwise read as one longer escape.
