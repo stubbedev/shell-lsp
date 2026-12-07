@@ -518,6 +518,28 @@ dist:
 CC := cc
 all: dist
 all: CC = $(CC) main.c
+-- prerequisite-append-extends-a-recursive-parent-value --
+dist: CC += README.md
+dist: ; @echo ${CC}
+all: dist
+all: CC = ${CC} \
+	main.c
+-- prerequisite-append-reaches-the-parent-value-through-a-global --
+dist: CC += README.md
+dist: ; @echo $(CC)
+all: dist
+all: CC = $(LIBS) main.c
+LIBS = -lm $(CC)
+-- prerequisite-append-extends-a-simple-parent-value --
+dist: CC += README.md
+dist: ; @echo $(CC)
+all: dist
+all: CC := $(CC) main.c
+-- prerequisite-append-extends-a-plain-parent-value --
+dist: CC += README.md
+dist: ; @echo $(CC)
+all: dist
+all: CC = gcc
 -- rule-targets-ignore-target-variables --
 P = $(P) x
 docs: OBJS = a.o

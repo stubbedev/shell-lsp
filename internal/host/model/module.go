@@ -432,6 +432,10 @@ func (m *Module) resolveIn(file int, r Ref, c context) []Target {
 	var scopes []Scope
 	switch {
 	case r.Base:
+		chain := c.scopes()
+		if at := slices.Index(chain, m.Files[file].Symbols[r.Owner].Scope); at >= 0 {
+			scopes = chain[at+1:]
+		}
 	case r.Scope != Global && len(m.members(file, r.Scope)) == 0:
 		scopes = append(scopes, r.Scope)
 		fallthrough
