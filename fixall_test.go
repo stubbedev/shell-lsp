@@ -73,6 +73,7 @@ func startFixAllClient(t *testing.T, dir string) *fixAllClient {
 	}()
 	t.Cleanup(func() {
 		_ = clientWriter.Close()
+		_ = clientReader.Close()
 		<-done
 	})
 	c := &fixAllClient{t: t, conn: jsonrpc.NewConn(clientReader, clientWriter)}
