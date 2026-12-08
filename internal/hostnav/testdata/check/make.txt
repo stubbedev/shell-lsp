@@ -540,6 +540,51 @@ dist: CC += README.md
 dist: ; @echo $(CC)
 all: dist
 all: CC = gcc
+-- rule-targets-from-an-unset-environment-variable-may-be-none --
+OBJS ?= $(notdir $(PREFIX))
+$(OBJS): %.o: %.c
+	@$(CC) $(CFLAGS) -o $@ $^
+CC += ${CC} \
+	main.c
+-- rule-targets-around-an-environment-variable-are-never-none --
+OBJS ?= $(notdir $(PREFIX)/a.o)
+$(OBJS): %.o: %.c
+	@$(CC) $(CFLAGS) -o $@ $^
+CC += ${CC} \
+	main.c
+a.c: ; @:
+-- rule-targets-counting-an-environment-variable-are-never-none --
+OBJS ?= $(words $(PREFIX))
+$(OBJS): ; @$(CC)
+CC += ${CC}
+-- rule-targets-from-an-unset-environment-variable-name-none --
+$(PREFIX): ; @$(CC)
+CC += ${CC}
+-- rule-targets-from-a-filtered-environment-variable-may-be-none --
+$(filter %.o,$(DESTDIR)): ; @$(CC)
+CC += ${CC}
+-- rule-targets-from-a-substituted-environment-variable-may-be-none --
+$(PREFIX:.c=.o): ; @$(CC)
+CC += ${CC}
+-- rule-targets-from-a-loop-over-an-environment-variable-may-be-none --
+$(foreach f,$(PREFIX),$(f).o): ; @$(CC)
+CC += ${CC}
+-- rule-targets-from-a-rule-header-joining-environment-variables-may-be-none --
+$(PREFIX) $(notdir $(DESTDIR)): ; @$(CC)
+CC += ${CC}
+-- rule-targets-from-a-rule-header-joining-a-fixed-word-are-never-none --
+$(notdir $(PREFIX)) a.o: ; @$(CC)
+CC += ${CC}
+-- rule-targets-from-a-rule-header-around-environment-variables-may-be-none --
+$(notdir $(PREFIX))$(notdir $(DESTDIR)): ; @$(CC)
+CC += ${CC}
+-- rule-targets-from-a-rule-header-around-a-fixed-word-are-never-none --
+$(notdir $(PREFIX))a.o: ; @$(CC)
+CC += ${CC}
+-- rule-targets-from-an-unset-environment-variable-override --
+DESTDIR ?= $(notdir $(PREFIX))
+$(DESTDIR): ; @$(CC)
+CC += ${CC}
 -- rule-targets-ignore-target-variables --
 P = $(P) x
 docs: OBJS = a.o

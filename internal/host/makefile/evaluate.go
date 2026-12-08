@@ -13,6 +13,7 @@ type value struct {
 	text     string
 	known    bool
 	existing bool
+	blank    bool
 	assumed  bool
 }
 
@@ -27,14 +28,16 @@ func (v value) mayExist() bool {
 	if v.known {
 		return existingPaths(v.text)
 	}
-	return v.existing
+	return v.existing || v.blank
 }
+
+func (v value) mayBeBlank() bool { return v.blank || v.known && blankText(v.text) }
 
 func join(a, b value) value {
 	if a.known && b.known {
 		return knownValue(a.text+" "+b.text).after(a, b)
 	}
-	return value{existing: a.mayExist() && b.mayExist()}
+	return value{existing: a.mayExist() && b.mayExist(), blank: a.mayBeBlank() && b.mayBeBlank()}
 }
 
 func fileWords(s string) []string {
@@ -148,7 +151,7 @@ func (p *reader) referenceValue(n Node, before int, expanding []expansion) value
 	v, defined, immediate := knownValue(""), false, false
 	switch {
 	case inherited:
-		v = value{existing: true}
+		v = value{existing: true, blank: true}
 	case known:
 		v, defined = knownValue(program), true
 	}
@@ -170,7 +173,8 @@ func (p *reader) referenceValue(n Node, before int, expanding []expansion) value
 		case a.Op == "?=" && slices.Contains(predefined, name):
 			return value{}
 		case a.Op == "?=" && inherited:
-			v, defined = value{existing: v.mayExist() && p.assignedValue(a, false, before, expanding).mayExist()}, true
+			assigned := p.assignedValue(a, false, before, expanding)
+			v, defined = value{existing: v.mayExist() && assigned.mayExist(), blank: assigned.mayBeBlank()}, true
 		case a.Op == "?=" && defined:
 		case a.Op == "+=" && (defined || inherited):
 			v, defined, inherited = join(v, p.assignedValue(a, immediate, before, expanding)), true, false
@@ -198,7 +202,7 @@ func (p *reader) substitutionValue(n Node, before int, expanding []expansion) va
 	case !from.known || !to.known || strings.ContainsRune(from.text, '\\') || strings.ContainsRune(to.text, '\\'):
 		return value{}
 	case !v.known:
-		return value{existing: v.existing}
+		return value{existing: v.existing, blank: v.blank}
 	}
 	return knownValue(substituted(v.text, from.text, to.text)).after(v, from, to)
 }
@@ -242,23 +246,24 @@ func (p *reader) assignedValue(a *Assignment, immediate bool, before int, expand
 
 func (p *reader) exprValue(e Expr, before int, expanding []expansion) value {
 	segments := []string{""}
-	assumed := false
+	assumed, existing, blank := false, true, true
 	for _, n := range e.Nodes {
 		v := p.nodeValue(n, before, expanding)
 		switch {
 		case v.known:
 			segments[len(segments)-1] += v.text
 			assumed = assumed || v.assumed
-		case !v.existing:
+		case !v.existing && !v.blank:
 			return value{}
 		default:
+			existing, blank = existing && v.existing, blank && v.blank
 			segments = append(segments, "")
 		}
 	}
 	if len(segments) == 1 {
 		return value{text: segments[0], known: true, assumed: assumed}
 	}
-	return value{existing: separated(segments)}
+	return value{existing: existing && separated(segments), blank: blank && blankText(strings.Join(segments, ""))}
 }
 
 func separated(segments []string) bool {
@@ -350,12 +355,19 @@ var textFunctions = map[string]textFunction{
 	}},
 }
 
+func (fn textFunction) onBlank(args []string) value {
+	if text, ok := fn.apply(args); ok && blankText(text) {
+		return value{blank: true}
+	}
+	return value{}
+}
+
 func foreachValue(list value) value {
 	switch {
 	case list.known && len(fileWords(list.text)) == 0:
 		return knownValue("").after(list)
-	case !list.known && list.existing:
-		return value{existing: true}
+	case !list.known && (list.existing || list.blank):
+		return value{existing: list.existing, blank: list.blank}
 	}
 	return value{}
 }
@@ -409,7 +421,9 @@ func (p *reader) callValue(n Node, before int, expanding []expansion) value {
 		case fn.directories && i == len(n.Args)-1:
 			return value{existing: true}
 		case fn.keeps && i == len(n.Args)-1:
-			return value{existing: v.existing}
+			return value{existing: v.existing, blank: v.blank}
+		case v.blank && i == len(n.Args)-1:
+			return fn.onBlank(args)
 		default:
 			return value{}
 		}

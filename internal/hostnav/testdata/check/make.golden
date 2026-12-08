@@ -361,6 +361,34 @@ accepted
 -- prerequisite-append-extends-a-plain-parent-value --
 accepted
 2:1 SL6017 warning `dist` creates no file of that name; list it in .PHONY so a file called `dist` cannot keep it from running
+-- rule-targets-from-an-unset-environment-variable-may-be-none --
+accepted
+-- rule-targets-around-an-environment-variable-are-never-none --
+rejected 4:1 Recursive variable 'CC' references itself (eventually)
+4:9 SL6007 error variable `CC` depends on itself
+-- rule-targets-counting-an-environment-variable-are-never-none --
+rejected 3:1 Recursive variable 'CC' references itself (eventually)
+3:9 SL6007 error variable `CC` depends on itself
+-- rule-targets-from-an-unset-environment-variable-name-none --
+accepted
+-- rule-targets-from-a-filtered-environment-variable-may-be-none --
+accepted
+-- rule-targets-from-a-substituted-environment-variable-may-be-none --
+accepted
+-- rule-targets-from-a-loop-over-an-environment-variable-may-be-none --
+accepted
+-- rule-targets-from-a-rule-header-joining-environment-variables-may-be-none --
+accepted
+-- rule-targets-from-a-rule-header-joining-a-fixed-word-are-never-none --
+rejected 2:1 Recursive variable 'CC' references itself (eventually)
+2:9 SL6007 error variable `CC` depends on itself
+-- rule-targets-from-a-rule-header-around-environment-variables-may-be-none --
+accepted
+-- rule-targets-from-a-rule-header-around-a-fixed-word-are-never-none --
+rejected 2:1 Recursive variable 'CC' references itself (eventually)
+2:9 SL6007 error variable `CC` depends on itself
+-- rule-targets-from-an-unset-environment-variable-override --
+accepted
 -- rule-targets-ignore-target-variables --
 accepted
 3:3 SL6006 info unknown variable `OBJS`
