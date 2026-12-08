@@ -428,12 +428,12 @@ func (m *Module) chains(file int, scope Scope) []string {
 	return out
 }
 
-func (m *Module) resolveIn(file int, r Ref, c context) []Target {
+func (m *Module) resolveIn(file, from int, r Ref, c context) []Target {
 	var scopes []Scope
 	switch {
 	case r.Base:
 		chain := c.scopes()
-		if at := slices.Index(chain, m.Files[file].Symbols[r.Owner].Scope); at >= 0 {
+		if at := slices.Index(chain, m.Files[file].Symbols[from].Scope); at >= 0 {
 			scopes = chain[at+1:]
 		}
 	case r.Scope != Global && len(m.members(file, r.Scope)) == 0:
@@ -489,7 +489,7 @@ func (m *Module) expansions() map[Target][]context {
 			}
 			for _, chain := range of {
 				c := context{at: at, chain: chain}
-				for _, t := range m.resolveIn(f, r, c) {
+				for _, t := range m.resolveIn(f, int(r.Owner), r, c) {
 					mark(t, c)
 				}
 			}
@@ -512,7 +512,7 @@ func (m *Module) expansions() map[Target][]context {
 			if ix.Refs[i].Inert {
 				continue
 			}
-			for _, next := range m.resolveIn(v.target.File, ix.Refs[i], v.c) {
+			for _, next := range m.resolveIn(v.target.File, v.target.Symbol, ix.Refs[i], v.c) {
 				mark(next, v.c)
 			}
 		}
@@ -735,7 +735,7 @@ func (m *Module) edges(n node, c context) []edge {
 		if r.Qualified() || r.Inert {
 			continue
 		}
-		for _, t := range m.resolveIn(n.file, r, c) {
+		for _, t := range m.resolveIn(n.file, n.symbol, r, c) {
 			if t.Module == m && (t.File != n.file || !ix.Branches.Exclusive(r.Span.Start, ix.Symbols[t.Symbol].Span.Start)) {
 				out = append(out, edge{node{t.File, t.Symbol}, r})
 			}

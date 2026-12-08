@@ -358,30 +358,31 @@ type Deferred struct {
 }
 
 type Index struct {
-	Symbols   []Symbol
-	Deferred  []Deferred
-	Refs      []Ref
-	Includes  []Include
-	Shells    []Shell
-	Holes     []Hole
-	Folds     []Fold
-	Tokens    []semantic.Token
-	Runnables []Runnable
-	Findings  []lint.Finding
-	Exports   []string
-	ExportAll bool
-	Broken    bool
-	Opaque    bool
-	Recipes   bool
-	Inherits  map[Scope][]Scope
-	Extends   map[Scope][]Scope
-	Members   map[Scope][]Scope
-	Paths     []PathRef
-	Phony     []string
-	Fileless  []int
-	Search    []SearchPath
-	Branches  Alternatives
-	Renames   Renames
+	Symbols     []Symbol
+	Deferred    []Deferred
+	Refs        []Ref
+	Includes    []Include
+	Shells      []Shell
+	Holes       []Hole
+	Folds       []Fold
+	Tokens      []semantic.Token
+	Runnables   []Runnable
+	Findings    []lint.Finding
+	Exports     []string
+	ExportAll   bool
+	Broken      bool
+	Opaque      bool
+	Recipes     bool
+	Inherits    map[Scope][]Scope
+	Extends     map[Scope][]Scope
+	Members     map[Scope][]Scope
+	SharesValue map[int]int
+	Paths       []PathRef
+	Phony       []string
+	Fileless    []int
+	Search      []SearchPath
+	Branches    Alternatives
+	Renames     Renames
 
 	foldsOf  func() []Fold
 	lookups  sync.Once
@@ -565,8 +566,12 @@ func (ix *Index) Binds(scope Scope, name string) bool {
 	return false
 }
 
-func (ix *Index) edgesOf(owner int) []int32 {
+func (ix *Index) edgesOf(symbol int) []int32 {
 	ix.tables()
+	owner := symbol
+	if shared, ok := ix.SharesValue[symbol]; ok {
+		owner = shared
+	}
 	return equalRun(ix.byOwner, func(item int32) int { return cmp.Compare(int(ix.Refs[item].Owner), owner) })
 }
 

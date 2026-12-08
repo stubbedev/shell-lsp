@@ -669,3 +669,21 @@ rejected 2:1 Recursive variable 'OBJS' references itself (eventually)
 -- variable-expanded-before-a-later-line-redefines-what-it-uses --
 rejected 1:1 Recursive variable 'SRCS' references itself (eventually)
 1:10 SL6007 error variable `SRCS` depends on itself
+-- append-to-several-targets-extends-each-parent-value --
+rejected 3:1 Recursive variable 'CC' references itself (eventually)
+2:13 SL6007 error variable `CC` depends on itself
+-- target-assignment-to-several-targets-expands-in-each-context --
+rejected 1:1 Recursive variable 'CC' references itself (eventually)
+1:13 SL6007 error variable `CC` is circular: `CC -> X -> CC`
+2:10 SL6007 error variable `X` is circular: `X -> CC -> X`
+-- target-assignment-to-several-targets-agrees-where-the-first-cycles --
+rejected 1:1 Recursive variable 'CC' references itself (eventually)
+1:13 SL6007 error variable `CC` is circular: `CC -> X -> CC`
+2:10 SL6007 error variable `X` is circular: `X -> CC -> X`
+-- target-assignment-to-several-targets-without-a-cycle --
+accepted
+-- target-assignment-to-several-targets-knows-a-variable-one-of-them-defines --
+accepted
+-- target-assignment-to-several-targets-reports-a-variable-none-of-them-defines --
+accepted
+1:13 SL6006 info unknown variable `X`

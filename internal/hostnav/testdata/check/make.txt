@@ -1028,3 +1028,29 @@ OBJS = $(SRCS)
 $(OBJS): ; @echo
 SRCS =
 CC := $(OBJS)
+-- append-to-several-targets-extends-each-parent-value --
+all: b
+all: CC = $(CC) main.c
+a b: CC += x
+a b: ; @echo $(CC)
+-- target-assignment-to-several-targets-expands-in-each-context --
+a b: CC = $(X)
+b: X = $(CC)
+a b: ; @echo $(CC)
+-- target-assignment-to-several-targets-agrees-where-the-first-cycles --
+a b: CC = $(X)
+a: X = $(CC)
+a b: ; @echo $(CC)
+-- target-assignment-to-several-targets-without-a-cycle --
+a b: CC = $(X) main.c
+b: X = gcc
+a: X = cc
+a b: ; @echo $(CC)
+-- target-assignment-to-several-targets-knows-a-variable-one-of-them-defines --
+a b: CC = $(X) main.c
+b: X = gcc
+a b: ; @echo $(CC)
+-- target-assignment-to-several-targets-reports-a-variable-none-of-them-defines --
+a b: CC = $(X) main.c
+c: X = gcc
+a b c: ; @echo $(CC)

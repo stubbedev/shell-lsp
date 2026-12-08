@@ -143,6 +143,7 @@ func (f *File) Index(shells map[*Rule]bool) *model.Index {
 	ix.Branches = f.alternatives()
 	ix.Inherits = map[model.Scope][]model.Scope{}
 	ix.Members = map[model.Scope][]model.Scope{}
+	ix.SharesValue = map[int]int{}
 	replacements := f.replacements()
 	in := &indexer{evaluator: f.evaluator(), overridden: f.overridden(replacements), usedPatterns: f.usedPatterns(), f: f, ix: ix, scopes: map[string]model.Scope{}, exports: f.exportState(), called: map[string]bool{}}
 	for _, a := range f.Assignments {
@@ -403,7 +404,9 @@ func (in *indexer) assignment(a *Assignment) {
 		})
 		if owner == model.NoSymbol {
 			owner = i
+			continue
 		}
+		in.ix.SharesValue[i] = owner
 	}
 	if value, ok := a.Value.Literal(in.f.Text); ok && owner != model.NoSymbol && !a.Define && a.Op != "+=" && a.Op != "!=" {
 		in.ix.Symbols[owner].Value, in.ix.Symbols[owner].Constant = strings.TrimSpace(value), true
@@ -418,7 +421,7 @@ func (in *indexer) assignment(a *Assignment) {
 		in.ix.Refs = append(in.ix.Refs, model.Ref{Name: a.Name.Text, Kind: model.KindVariable, Span: a.Name.Span, Scope: model.Global, Args: model.NoArgs, Owner: model.Narrow(owner), Edge: true, Soft: true, Base: true})
 	}
 	first := len(in.ix.Refs)
-	in.walk(a.Value, scopes[0], owner, edge, nil)
+	in.walk(a.Value, in.eachOf(scopes), owner, edge, nil)
 	if a.Swallowed {
 		for i := first; i < len(in.ix.Refs); i++ {
 			in.ix.Refs[i].Inert = true
