@@ -969,7 +969,7 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		p.w.WriteString("))")
 	case *ExtGlob:
 		p.w.WriteString(wp.Op.String())
-		p.writeLit(wp.Pattern.Value)
+		p.wordParts(wp.Pattern.Parts, true)
 		p.w.WriteByte(')')
 	case *ProcSubst:
 		p.w.WriteString(wp.Op.String())

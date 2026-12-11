@@ -247,6 +247,16 @@ func (p *Parser) nextKeepSpaces() {
 		default:
 			p.advanceLitZshSubscript(r)
 		}
+	case extGlobPattern:
+		switch {
+		case r == '`', r == '"', r == '$', r == '\'':
+			p.tok = p.regToken(r)
+		case r == ')' && p.extGlobDepth == 0:
+			p.rune()
+			p.tok = rightParen
+		default:
+			p.advanceLitExtGlob(r)
+		}
 	case hdocBody, hdocBodyTabs, hdocBodyBlanks:
 		switch r {
 		case '`', '$':
@@ -1493,6 +1503,28 @@ loop:
 			}
 			p.zshSubDepth--
 		case escNewl, '`', '$':
+			tok = _Lit
+			break loop
+		}
+	}
+	p.tok, p.val = tok, p.endLit()
+}
+
+func (p *Parser) advanceLitExtGlob(r rune) {
+	tok := _LitWord
+loop:
+	for p.newLit(r); r != runeEOF; r = p.rune() {
+		switch r {
+		case '\\': // escaped byte follows
+			p.rune()
+		case '(':
+			p.extGlobDepth++
+		case ')':
+			if p.extGlobDepth == 0 {
+				break loop
+			}
+			p.extGlobDepth--
+		case escNewl, '`', '"', '$', '\'':
 			tok = _Lit
 			break loop
 		}

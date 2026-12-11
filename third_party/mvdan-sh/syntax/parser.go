@@ -598,6 +598,10 @@ type Parser struct {
 	// as brackets nest and only a matching ']' ends it.
 	zshSubDepth int
 
+	// extGlobDepth counts the unclosed '(' within the current extended glob,
+	// as parentheses nest and only a matching ')' ends it.
+	extGlobDepth int
+
 	// zshBraceDepth counts the unmatched '{' within the current unquoted zsh word.
 	zshBraceDepth int
 	// zshRbrace is the position of a '}' split off the end of a zsh word
@@ -859,6 +863,10 @@ const (
 	// zshSubscript is a subscript with [LangZsh], lexed like a double-quoted
 	// string where brackets nest unless escaped; see [Assign.Index].
 	zshSubscript
+	// extGlobPattern is the pattern of an extended glob like @(a|$b),
+	// lexed as literal text where parentheses nest unless escaped,
+	// and which may contain quotes and expansions.
+	extGlobPattern
 	// paramExpSlice is a slice like ${a:i:j}, which is always arithmetic.
 	paramExpSlice
 	paramExpRepl
@@ -871,7 +879,7 @@ const (
 
 	allKeepSpaces = runeByRune | paramExpRepl | dblQuotes | hdocBody |
 		hdocBodyTabs | hdocBodyBlanks | paramExpExp | zshSubscript |
-		paramExpKey
+		extGlobPattern | paramExpKey
 	allRegTokens = noState | subCmd | subCmdBckquo | subCmdBraces |
 		hdocWord | switchCase | arrayElems | testExpr
 	allArithmExpr = arithmExpr | arithmExprLet | arithmExprCmd |
@@ -1640,27 +1648,13 @@ func (p *Parser) wordPart() WordPart {
 	case globQuest, globStar, globPlus, globAt, globExcl:
 		p.checkLang(p.pos, langBashLike|langKshLike, "extended globs")
 		eg := &ExtGlob{Op: GlobOperator(p.tok), OpPos: p.pos}
-		lparens := 1
-		r := p.r
-	globLoop:
-		for p.newLit(r); ; r = p.rune() {
-			switch r {
-			case runeEOF:
-				break globLoop
-			case '(':
-				lparens++
-			case ')':
-				if lparens--; lparens == 0 {
-					break globLoop
-				}
-			}
-		}
-		eg.Pattern = p.lit(posAddCol(eg.OpPos, 2), p.endLit())
-		p.rune()
+		old, oldDepth := p.preNested(extGlobPattern), p.extGlobDepth
+		p.extGlobDepth = 0
 		p.next()
-		if lparens != 0 {
-			p.matchingErr(eg.OpPos, token(eg.Op), rightParen)
-		}
+		eg.Pattern = &Word{Parts: p.wordParts(nil)}
+		p.extGlobDepth = oldDepth
+		p.postNested(old)
+		eg.Rparen = p.matched(eg.OpPos, token(eg.Op), rightParen)
 		return eg
 	default:
 		return nil

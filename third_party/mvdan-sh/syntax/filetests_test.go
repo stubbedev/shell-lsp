@@ -7310,11 +7310,11 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"echo ?(b)*(c)+(d)@(e)!(f)"},
 		langFile(call(litWord("echo"), word(
-			&ExtGlob{Op: GlobZeroOrOne, Pattern: lit("b")},
-			&ExtGlob{Op: GlobZeroOrMore, Pattern: lit("c")},
-			&ExtGlob{Op: GlobOneOrMore, Pattern: lit("d")},
-			&ExtGlob{Op: GlobOne, Pattern: lit("e")},
-			&ExtGlob{Op: GlobExcept, Pattern: lit("f")},
+			&ExtGlob{Op: GlobZeroOrOne, Pattern: litWord("b")},
+			&ExtGlob{Op: GlobZeroOrMore, Pattern: litWord("c")},
+			&ExtGlob{Op: GlobOneOrMore, Pattern: litWord("d")},
+			&ExtGlob{Op: GlobOne, Pattern: litWord("e")},
+			&ExtGlob{Op: GlobExcept, Pattern: litWord("f")},
 		)), LangBash|LangMirBSDKorn),
 		langFile(call(litWord("echo"), word(
 			lit("?"), lit("(b)"),
@@ -7328,7 +7328,7 @@ var fileTests = []fileTestCase{
 		[]string{"echo foo@(b*(c|d))bar"},
 		langFile(call(litWord("echo"), word(
 			lit("foo"),
-			&ExtGlob{Op: GlobOne, Pattern: lit("b*(c|d)")},
+			&ExtGlob{Op: GlobOne, Pattern: litWord("b*(c|d)")},
 			lit("bar"),
 		)), LangBash|LangMirBSDKorn),
 	),
@@ -7336,17 +7336,58 @@ var fileTests = []fileTestCase{
 		[]string{"echo $a@(b)$c?(d)$e*(f)$g+(h)$i!(j)$k"},
 		langFile(call(litWord("echo"), word(
 			litParamExp("a"),
-			&ExtGlob{Op: GlobOne, Pattern: lit("b")},
+			&ExtGlob{Op: GlobOne, Pattern: litWord("b")},
 			litParamExp("c"),
-			&ExtGlob{Op: GlobZeroOrOne, Pattern: lit("d")},
+			&ExtGlob{Op: GlobZeroOrOne, Pattern: litWord("d")},
 			litParamExp("e"),
-			&ExtGlob{Op: GlobZeroOrMore, Pattern: lit("f")},
+			&ExtGlob{Op: GlobZeroOrMore, Pattern: litWord("f")},
 			litParamExp("g"),
-			&ExtGlob{Op: GlobOneOrMore, Pattern: lit("h")},
+			&ExtGlob{Op: GlobOneOrMore, Pattern: litWord("h")},
 			litParamExp("i"),
-			&ExtGlob{Op: GlobExcept, Pattern: lit("j")},
+			&ExtGlob{Op: GlobExcept, Pattern: litWord("j")},
 			litParamExp("k"),
 		)), LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`echo @(${a}|$b|"c"|'d'|$(e)|f(g)$h)`},
+		langFile(call(litWord("echo"), word(
+			&ExtGlob{Op: GlobOne, Pattern: word(
+				&ParamExp{Param: lit("a")},
+				lit("|"),
+				litParamExp("b"),
+				lit("|"),
+				dblQuoted(lit("c")),
+				lit("|"),
+				sglQuoted("d"),
+				lit("|"),
+				cmdSubst(litStmt("e")),
+				lit("|f(g)"),
+				litParamExp("h"),
+			)},
+		)), LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`[[ $a == @(${b}) ]]`},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsMatch,
+			X:  word(litParamExp("a")),
+			Y: word(&ExtGlob{Op: GlobOne, Pattern: word(
+				&ParamExp{Param: lit("b")},
+			)}),
+		}}, LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`case a in !(x|$b)) ;; esac`},
+		langFile(&CaseClause{
+			Word: litWord("a"),
+			Items: []*CaseItem{{
+				Op: Break,
+				Patterns: []*Word{word(&ExtGlob{Op: GlobExcept, Pattern: word(
+					lit("x|"),
+					litParamExp("b"),
+				)})},
+			}},
+		}, LangBash|LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`"^$1[[:space:]]"`},

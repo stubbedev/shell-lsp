@@ -57,3 +57,16 @@ func TestSourcedFunctionReadsItsArgumentByName(t *testing.T) {
 		t.Errorf("with a function reading every variable by name = %v, want none", got)
 	}
 }
+
+func TestExtendedGlobPatternExpansionsAreReads(t *testing.T) {
+	t.Parallel()
+
+	src := "#!/bin/bash\n\nignore_this_type() { [[ $(lowercase \"$1\") == @(xml|rels|fntdata) ]] ;}\n\nIGNORE_TYPES_GLOB=\"xml|rels|fntdata\"\n\nignore_this_type2() { [[ $(lowercase \"$1\") == @(${IGNORE_TYPES_GLOB}) ]] ;}\n\nignore_this_type RELS && echo success\nignore_this_type2 RELS && echo success\n"
+	var got []string
+	for _, f := range Check(parser.Parse(src, dialect.Bash), nil, Options{}) {
+		got = append(got, f.Code.String()+" "+src[f.Span.Start:f.Span.End])
+	}
+	if len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}

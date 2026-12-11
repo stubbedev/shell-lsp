@@ -1285,23 +1285,24 @@ func (a *ArrayElem) End() Pos {
 	return posAddCol(refEnd(a.Index, a.Elems), len("="))
 }
 
-// TODO(v4): the expand package has to stringify ExtGlob again,
-// and we don't gain much from a WordPart node anyway;
-// make these opaque literals like we did for zsh glob qualifiers.
-
 // ExtGlob represents a Bash extended globbing expression. Note that these are
 // parsed independently of whether or not `shopt -s extglob` has been used,
 // as the parser runs statically and independently of any interpreter.
+//
+// Pattern holds everything between the parentheses, including any nested
+// parentheses and the '|' separators, as the parts of a word, so that
+// expansions like the $alts in @($alts|x) are parsed like in any other word.
 //
 // This node will only appear with [LangBash] and [LangMirBSDKorn].
 type ExtGlob struct {
 	OpPos   Pos
 	Op      GlobOperator
-	Pattern *Lit
+	Pattern *Word
+	Rparen  Pos
 }
 
 func (e *ExtGlob) Pos() Pos { return e.OpPos }
-func (e *ExtGlob) End() Pos { return posAddCol(e.Pattern.End(), 1) }
+func (e *ExtGlob) End() Pos { return posAddCol(e.Rparen, 1) }
 
 // ProcSubst represents a Bash process substitution.
 //

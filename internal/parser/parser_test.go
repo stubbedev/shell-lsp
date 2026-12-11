@@ -339,6 +339,40 @@ func TestPathValueSkipsShellsThatExited(t *testing.T) {
 	}
 }
 
+func TestExtendedGlobPatternsReferenceTheirExpansions(t *testing.T) {
+	t.Parallel()
+
+	for _, src := range []string{
+		"#!/bin/bash\n\nignore_this_type() { [[ $(lowercase \"$1\") == @(xml|rels|fntdata) ]] ;}\n\nIGNORE_TYPES_GLOB=\"xml|rels|fntdata\"\n\nignore_this_type2() { [[ $(lowercase \"$1\") == @(${IGNORE_TYPES_GLOB}) ]] ;}\n\nignore_this_type RELS && echo success\nignore_this_type2 RELS && echo success\n",
+		"[[ $x == ?($a) ]]\n",
+		"[[ $x != *(\"$a\") ]]\n",
+		"[[ $x == +(y|${a}) ]]\n",
+		"[[ $x == !(@($a)) ]]\n",
+		"case $x in @(y|$a)) ;; esac\n",
+		"echo @($a)\n",
+	} {
+		tree := Parse(src, dialect.Bash)
+		if len(tree.Errors) != 0 {
+			t.Errorf("%q: errors = %v, want none", src, messages(tree))
+		}
+		Walk(tree.File, func(n syntax.Node) bool {
+			if lit, ok := n.(*syntax.Lit); ok && tree.Unexpandable(lit) {
+				t.Errorf("%q: %s parsed as unexpandable text", src, lit.Value)
+			}
+			return true
+		})
+		var got []string
+		for _, r := range tree.References {
+			if r.Name == "IGNORE_TYPES_GLOB" || r.Name == "a" {
+				got = append(got, src[r.Span.Start:r.Span.End])
+			}
+		}
+		if len(got) != 1 {
+			t.Errorf("%q: references = %q, want one", src, got)
+		}
+	}
+}
+
 func TestArithmeticDefinitionsAndReferences(t *testing.T) {
 	t.Parallel()
 

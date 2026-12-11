@@ -916,7 +916,10 @@ func (e *expander) wordField(wps []syntax.WordPart, ql quoteLevel, assign bool) 
 			// Like how [expander.wordFields] deals with [syntax.ExtGlob],
 			// except that we allow these through even when [Config.ExtGlob]
 			// is false, as it only applies to pathname expansion.
-			field = append(field, fieldPart{val: wp.Op.String() + wp.Pattern.Value + ")"})
+			var err error
+			if field, err = e.appendExtGlob(field, wp); err != nil {
+				return nil, err
+			}
 		default:
 			panic(fmt.Sprintf("unhandled word part: %T", wp))
 		}
@@ -1150,12 +1153,12 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 			}
 			// We don't translate or interpret the pattern here in any way;
 			// that's done later when globbing takes place via [pattern.Regexp].
-			// Here, all we do is keep the extended globbing expression in string form.
-			//
-			// TODO(v4): perhaps the syntax parser should keep extended globbing expressions
-			// as plain literal strings, because a custom node is not particularly helpful.
-			// It's not like other globbing operators like `*` or `**` get their own nodes.
-			curField = append(curField, fieldPart{val: wp.Op.String() + wp.Pattern.Value + ")"})
+			// Here, all we do is expand the parts of the pattern, keeping the
+			// extended globbing expression in string form.
+			var err error
+			if curField, err = e.appendExtGlob(curField, wp); err != nil {
+				return nil, err
+			}
 		default:
 			panic(fmt.Sprintf("unhandled word part: %T", wp))
 		}
@@ -1167,6 +1170,27 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 		return nil, errTooManyFields
 	}
 	return fields, nil
+}
+
+// appendExtGlob appends the extended glob eg to field, with the expansions
+// within its pattern expanded but neither split nor tilde-expanded,
+// as the shell does.
+func (e *expander) appendExtGlob(field []fieldPart, eg *syntax.ExtGlob) ([]fieldPart, error) {
+	field = append(field, fieldPart{val: eg.Op.String()})
+	for _, wp := range eg.Pattern.Parts {
+		if lit, ok := wp.(*syntax.Lit); ok {
+			var rest string
+			field, rest = appendUnescaped(field, lit.Value)
+			field = append(field, fieldPart{val: rest})
+			continue
+		}
+		parts, err := e.wordField([]syntax.WordPart{wp}, quoteNone, false)
+		if err != nil {
+			return nil, err
+		}
+		field = append(field, parts...)
+	}
+	return append(field, fieldPart{val: ")"}), nil
 }
 
 // appendUnescaped appends the parts of an unquoted literal up to its last
