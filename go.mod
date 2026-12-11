@@ -1,8 +1,6 @@
 module github.com/stubbedev/shell-lsp
 
-go 1.27.3
-
-toolchain go1.27.4
+go 1.27.5
 
 ignore ./editors/vscode/node_modules
 
