@@ -10,10 +10,12 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/format"
 )
 
+const shellVariant = "shell_variant"
+
 type Settings struct {
-	Style   format.Style
-	Dialect *dialect.Dialect
-	Ignore  bool
+	Style  format.Style
+	Shell  *dialect.Shell
+	Ignore bool
 }
 
 type Resolution struct {
@@ -35,8 +37,8 @@ func Resolve(resolver *editorconfig.Resolver, path string, forced *dialect.Detec
 		return r, fmt.Errorf("%s settings for %s: %w", editorconfig.FileName, path, err)
 	}
 	r.Settings = settings
-	if forced == nil && settings.Dialect != nil {
-		r.Detection = dialect.Detection{Shell: dialect.ShellOf(*settings.Dialect, in), Source: dialect.SourceEditorConfig, Evidence: props["shell_variant"]}
+	if forced == nil && settings.Shell != nil {
+		r.Detection = dialect.Resolve(&dialect.Detection{Shell: *settings.Shell, Source: dialect.SourceEditorConfig, Evidence: props[shellVariant]}, in)
 	}
 	return r, nil
 }
@@ -77,12 +79,12 @@ func FromEditorConfig(props editorconfig.Properties) (Settings, error) {
 		return Settings{}, err
 	}
 	s.Style.Indent = indent
-	if value, ok := props["shell_variant"]; ok {
-		d, known := dialect.FromName(value)
+	if value, ok := props[shellVariant]; ok {
+		sh, known := dialect.ShellFromName(value)
 		if !known {
-			return Settings{}, fmt.Errorf("shell_variant = %s: want one of %s", value, strings.Join(dialect.Names(), ", "))
+			return Settings{}, fmt.Errorf("%s = %s: want one of %s", shellVariant, value, strings.Join(dialect.ShellNames(), ", "))
 		}
-		s.Dialect = &d
+		s.Shell = &sh
 	}
 	return s, nil
 }

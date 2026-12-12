@@ -24,7 +24,7 @@ func TestFromEditorConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if *p.Style.Indent != 4 || !*p.Style.BinaryNextLine || *p.Style.SwitchCaseIndent || !*p.Style.KeepPadding ||
-		p.Style.Minify != nil || *p.Dialect != dialect.Posix || !p.Ignore {
+		p.Style.Minify != nil || *p.Shell != dialect.Posix.Shell() || !p.Ignore {
 		t.Errorf("project settings = %+v", p)
 	}
 	for props, want := range map[string]uint{"tab|4": 0, "space|tab": 0, "|8": 8} {
@@ -65,6 +65,33 @@ func TestShellVariantRanksBelowTheForcedDialect(t *testing.T) {
 	}
 	if r, _ := Resolve(resolver, script, dialect.Forced(dialect.Ksh.Shell(), dialect.SourceOverride), in); r.Dialect != dialect.Ksh {
 		t.Errorf("dialect = %v; the forced dialect must win", r.Dialect)
+	}
+}
+
+func TestShellVariantKeepsTheFlavor(t *testing.T) {
+	t.Parallel()
+
+	resolver := editorconfig.NewResolver(os.ReadFile, time.Now, time.Second)
+	for _, tc := range []struct {
+		variant, name, text string
+		want                dialect.Shell
+	}{
+		{"mksh", "a.sh", "echo\n", dialect.FlavorMksh.Shell()},
+		{"bats", "a.sh", "echo\n", dialect.FlavorBats.Shell()},
+		{"ksh", "a.ksh", "#!/bin/mksh\necho\n", dialect.FlavorMksh.Shell()},
+		{"ksh93", "a.ksh", "#!/bin/mksh\necho\n", dialect.Ksh.Shell()},
+		{"bash", "a.bats", "@test x {\n}\n", dialect.FlavorBats.Shell()},
+		{"sh", "a.sh", "#!/usr/bin/env bats\n", dialect.Posix.Shell()},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, editorconfig.FileName), []byte("root = true\n[*]\nshell_variant = "+tc.variant+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		script := filepath.Join(dir, tc.name)
+		r, err := Resolve(resolver, script, nil, dialect.Input{URI: fileuri.FromPath(script), Text: tc.text})
+		if err != nil || r.Shell != tc.want || r.Source != dialect.SourceEditorConfig || r.Evidence != tc.variant {
+			t.Errorf("shell_variant = %s on %s %q: resolution = %+v, %v; want %s", tc.variant, tc.name, tc.text, r.Detection, err, tc.want.Name())
+		}
 	}
 }
 

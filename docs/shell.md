@@ -35,12 +35,14 @@ short and brace forms of loops and `if`, `foreach`, `repeat`,
 and ksh93's compound variables and types, `namespace` and dotted names. A
 ksh script is parsed as ksh93 unless its shebang, shell directive or file
 name says mksh, and a bash script as Bats when its shebang, shell directive
-or `.bats` extension says so. A shell forced by the `dialect` setting,
-`shell=` in `.shellcheckrc` or `check --shell` decides the dialect: `mksh` and
-`bats` force those flavors on any file, while `ksh` and `bash` still parse a
-file as mksh or Bats when the file itself says so, as ShellCheck does with
-`-s bash` on a `.bats` file. A forced `sh` or `zsh` never turns into a flavor
-of another shell.
+or `.bats` extension says so. A shell named by the `dialect` setting,
+`shell=` in `.shellcheckrc`, `shell_variant` in `.editorconfig`, a shell
+directive or `check --shell` decides the dialect: `mksh` and `bats` force
+those flavors on any file and `ksh93` forces ksh93 even on an mksh script,
+while `ksh` and `bash` still parse a file as mksh or Bats when the file itself
+says so, as ShellCheck does with `-s bash` on a `.bats` file. A forced `sh` or
+`zsh` never turns into a flavor of another shell. The VS Code shell picker
+offers every shell, `mksh` and `bats` included.
 
 ## Completion and hover
 

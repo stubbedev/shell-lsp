@@ -77,7 +77,7 @@ var specs = [...]spec{
 		features: Features{Local: true, SplitsUnquoted: true, GlobsUnquoted: true, DeclarationAssigns: true, QuotedRegexLiteral: true},
 	},
 	Ksh: {
-		name: "ksh", interpreters: []string{"ksh88", "ksh93", "mksh", "oksh"},
+		name: "ksh", interpreters: []string{"ksh88", ksh93Interpreter, mkshInterpreter, "oksh"},
 		family: kshFamily, language: syntax.LangKsh93,
 		features: Features{
 			Arrays: true, DoubleBracket: true, SplitsUnquoted: true, GlobsUnquoted: true, LastPipeInShell: true,
@@ -190,9 +190,7 @@ func Detect(override *Detection, in Input) Dialect {
 
 func Resolve(override *Detection, in Input) Detection {
 	found := decide(override, in)
-	if found.Flavor == FlavorNone {
-		found.Shell = ShellOf(found.Dialect, in)
-	}
+	found.Shell = found.refine(in)
 	return found
 }
 

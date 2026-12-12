@@ -100,6 +100,7 @@ func TestOverrideNilMeansDetect(t *testing.T) {
 func TestResolveReportsWhatDecided(t *testing.T) {
 	t.Parallel()
 
+	ksh93, _ := ShellFromName("ksh93")
 	for _, c := range []struct {
 		override *Detection
 		in       Input
@@ -135,6 +136,9 @@ func TestResolveReportsWhatDecided(t *testing.T) {
 		{nil, Input{Text: "#!/bin/mksh\n# shellcheck shell=ksh\necho\n"}, Detection{Shell: FlavorMksh.Shell(), Source: SourceDirective, Evidence: "ksh"}, false},
 		{nil, Input{URI: "file:///t/unit.bats", Text: "# shellcheck shell=sh\necho\n"}, Detection{Dialect: Posix, Source: SourceDirective, Evidence: "sh"}, false},
 		{Forced(FlavorBats.Shell(), SourceOverride), Input{URI: "file:///t/run.sh", Text: "echo\n"}, Detection{Shell: FlavorBats.Shell(), Source: SourceOverride, Evidence: "bats"}, false},
+		{Forced(ksh93, SourceOverride), Input{Text: "#!/bin/mksh\necho\n"}, Detection{Dialect: Ksh, Source: SourceOverride, Evidence: "ksh93"}, false},
+		{Forced(ksh93, SourceShellcheckrc), Input{URI: "file:///home/u/.mkshrc", Text: "echo\n"}, Detection{Dialect: Ksh, Source: SourceShellcheckrc, Evidence: "ksh93"}, false},
+		{nil, Input{Text: "#!/bin/mksh\n# shellcheck shell=ksh93\necho\n"}, Detection{Dialect: Ksh, Source: SourceDirective, Evidence: "ksh93"}, false},
 	} {
 		got := Resolve(c.override, c.in)
 		if got != c.want || got.Guessed() != c.guessed || got.Named() != (c.want.Source != SourceDefault) {
@@ -299,7 +303,7 @@ func TestShellFromNameKnowsEveryFlavor(t *testing.T) {
 	t.Parallel()
 
 	for name, want := range map[string]Shell{
-		"bash": Bash.Shell(), "posix": Posix.Shell(), " KSH ": Ksh.Shell(), "ksh93": Ksh.Shell(),
+		"bash": Bash.Shell(), "posix": Posix.Shell(), " KSH ": Ksh.Shell(), "ksh93": {Dialect: Ksh, plain: true}, " KSH93 ": {Dialect: Ksh, plain: true},
 		"mksh": FlavorMksh.Shell(), "bats": FlavorBats.Shell(), "MKSH": FlavorMksh.Shell(),
 	} {
 		if got, ok := ShellFromName(name); !ok || got != want {
@@ -314,6 +318,9 @@ func TestShellFromNameKnowsEveryFlavor(t *testing.T) {
 		if !ok || sh.Name() != name {
 			t.Errorf("ShellFromName(%q) = %+v named %q, want the shell of that name", name, sh, sh.Name())
 		}
+	}
+	if sh, _ := ShellFromName("ksh93"); sh.Name() != "ksh93" {
+		t.Errorf("ShellFromName(ksh93) is named %q, want ksh93", sh.Name())
 	}
 	if !slices.Contains(ShellNames(), "mksh") || !slices.Contains(ShellNames(), "bats") {
 		t.Errorf("ShellNames() = %v, want every flavor", ShellNames())

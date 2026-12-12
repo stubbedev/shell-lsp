@@ -17,7 +17,10 @@ const (
 	FlavorMksh
 )
 
-const mkshInterpreter = "mksh"
+const (
+	mkshInterpreter  = "mksh"
+	ksh93Interpreter = "ksh93"
+)
 
 type flavorSpec struct {
 	name     string
@@ -43,6 +46,7 @@ var flavors = [...]flavorSpec{
 type Shell struct {
 	Dialect Dialect
 	Flavor  Flavor
+	plain   bool
 }
 
 func (d Dialect) Shell() Shell { return Shell{Dialect: d} }
@@ -61,11 +65,24 @@ func ShellFromName(name string) (Shell, bool) {
 			return Flavor(f).Shell(), true
 		}
 	}
+	if normalized == ksh93Interpreter {
+		return Shell{Dialect: Ksh, plain: true}, true
+	}
 	d, ok := FromName(normalized)
 	if !ok {
 		return Shell{}, false
 	}
 	return d.Shell(), true
+}
+
+func (s Shell) refine(in Input) Shell {
+	switch {
+	case s.plain:
+		return s.Dialect.Shell()
+	case s.Flavor != FlavorNone:
+		return s
+	}
+	return ShellOf(s.Dialect, in)
 }
 
 func ShellNames() []string {
@@ -79,7 +96,10 @@ func ShellNames() []string {
 }
 
 func (s Shell) Name() string {
-	if s.Flavor == FlavorNone {
+	switch {
+	case s.plain:
+		return ksh93Interpreter
+	case s.Flavor == FlavorNone:
 		return s.Dialect.String()
 	}
 	return s.flavor().name
