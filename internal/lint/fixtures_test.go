@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,25 +26,63 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
-var (
-	update  = flag.Bool("update", false, "label unlabeled fixture cases with shellcheck's findings and rewrite docs/checks.md")
-	fixture = flag.String("fixture", "*/*.fixture", "glob, relative to testdata/fixtures, of the fixture files to load")
+const (
+	allFixtures      = "*/*.fixture"
+	caseHeader       = "### "
+	markBoth         = ">>> "
+	markOursOnly     = ">>+ "
+	markTheirsOnly   = ">>- "
+	markMasterMisses = ">^+ "
+	markMasterOnly   = ">^- "
+	noFindings       = "none"
+	reasonSep        = " -- "
+	oracleTimeout    = 20 * time.Second
 )
+
+var (
+	update  = flag.Bool("update", false, "label unlabeled fixture cases with shellcheck's findings and rewrite docs/checks.md and docs/divergences.md")
+	fixture = flag.String("fixture", allFixtures, "glob, relative to testdata/fixtures, of the fixture files to load")
+	master  = flag.Bool("master", false, "check the fixtures against ShellCheck master instead of the pinned ShellCheck: "+markMasterMisses+"and "+markMasterOnly+"marks apply, and "+markOursOnly+"and "+markTheirsOnly+"labels citing an unreleased upstream change count as master's behaviour")
+
+	fixtureMarks       = []string{markBoth, markOursOnly, markTheirsOnly, markMasterMisses, markMasterOnly}
+	unreleasedUpstream = regexp.MustCompile(`koalaman/shellcheck#[0-9]+, unreleased after `)
+)
+
+type side uint8
 
 const (
-	caseHeader     = "### "
-	markBoth       = ">>> "
-	markOursOnly   = ">>+ "
-	markTheirsOnly = ">>- "
-	noFindings     = "none"
-	reasonSep      = " -- "
-	oracleTimeout  = 20 * time.Second
+	sideOurs side = 1 << iota
+	sidePinned
+	sideMaster
 )
 
+func markReporters(mark, reason string) side {
+	cited := unreleasedUpstream.MatchString(reason)
+	switch mark {
+	case markBoth:
+		return sideOurs | sidePinned | sideMaster
+	case markOursOnly:
+		if cited {
+			return sideOurs | sideMaster
+		}
+		return sideOurs
+	case markTheirsOnly:
+		if cited {
+			return sidePinned
+		}
+		return sidePinned | sideMaster
+	case markMasterMisses:
+		return sideOurs | sidePinned
+	case markMasterOnly:
+		return sideMaster
+	}
+	panic("unknown fixture mark " + strconv.Quote(mark))
+}
+
 type expectation struct {
-	finding string
-	mark    string
-	reason  string
+	finding   string
+	reporters side
+	reason    string
 }
 
 type fixtureCase struct {
@@ -60,10 +99,10 @@ func (c fixtureCase) id() string {
 	return fmt.Sprintf("%s:%d %s", filepath.Base(c.file), c.line, c.name)
 }
 
-func (c fixtureCase) want(marks ...string) []string {
+func (c fixtureCase) want(by side) []string {
 	var out []string
 	for _, e := range c.expected {
-		if slices.Contains(marks, e.mark) {
+		if e.reporters&by != 0 {
 			out = append(out, e.finding)
 		}
 	}
@@ -73,7 +112,12 @@ func (c fixtureCase) want(marks ...string) []string {
 
 func loadFixtures(t *testing.T) []fixtureCase {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join("testdata", "fixtures", *fixture))
+	return loadFixtureGlob(t, *fixture)
+}
+
+func loadFixtureGlob(t *testing.T, glob string) []fixtureCase {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join("testdata", "fixtures", glob))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +161,7 @@ func parseFixtures(path, raw string) ([]fixtureCase, error) {
 			if strings.TrimSpace(line) != "" {
 				return nil, fmt.Errorf("%s:%d: text before the first %q header", path, i+1, caseHeader)
 			}
-		case strings.HasPrefix(line, markBoth), strings.HasPrefix(line, markOursOnly), strings.HasPrefix(line, markTheirsOnly):
+		case slices.ContainsFunc(fixtureMarks, func(mark string) bool { return strings.HasPrefix(line, mark) }):
 			for len(script) > 0 && strings.TrimSpace(script[len(script)-1]) == "" {
 				script = script[:len(script)-1]
 			}
@@ -125,13 +169,17 @@ func parseFixtures(path, raw string) ([]fixtureCase, error) {
 			current.labeled = true
 			finding, reason, _ := strings.Cut(body, reasonSep)
 			finding = strings.TrimSpace(finding)
-			if finding == noFindings {
+			switch {
+			case mark == markBoth && reason != "":
+				return nil, fmt.Errorf("%s:%d: an agreement takes no reason after %q", path, i+1, reasonSep)
+			case mark == markBoth && finding == noFindings:
 				continue
-			}
-			if mark != markBoth && reason == "" {
+			case mark != markBoth && reason == "":
 				return nil, fmt.Errorf("%s:%d: a divergence needs a reason after %q", path, i+1, reasonSep)
+			case finding == noFindings:
+				return nil, fmt.Errorf("%s:%d: %q needs a finding, not %q", path, i+1, mark, noFindings)
 			}
-			current.expected = append(current.expected, expectation{finding: finding, mark: mark, reason: reason})
+			current.expected = append(current.expected, expectation{finding: finding, reporters: markReporters(mark, reason), reason: reason})
 		default:
 			if current.labeled {
 				if strings.TrimSpace(line) == "" {
@@ -198,7 +246,7 @@ func TestFixtures(t *testing.T) {
 			continue
 		}
 		got := implemented(ours(c.script))
-		want := implemented(c.want(markBoth, markOursOnly))
+		want := implemented(c.want(sideOurs))
 		if !slices.Equal(got, want) {
 			t.Errorf("%s:\n%s\ngot  %v\nwant %v", c.id(), c.script, got, want)
 		}
@@ -208,6 +256,13 @@ func TestFixtures(t *testing.T) {
 func TestFixturesAgreeWithShellcheck(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs shellcheck for every fixture")
+	}
+	oracle := sidePinned
+	if *master {
+		if *update {
+			t.Fatal("-update labels cases with the pinned ShellCheck, so it cannot run with -master")
+		}
+		oracle = sideMaster
 	}
 	if _, err := shellcheckoracle.Require(t.Context()); err != nil {
 		referencetest.Unavailable(t, "the fixtures are labeled with the pinned ShellCheck: "+err.Error())
@@ -235,7 +290,7 @@ func TestFixturesAgreeWithShellcheck(t *testing.T) {
 			labels[c.file] = append(labels[c.file], i)
 			continue
 		}
-		if want := c.want(markBoth, markTheirsOnly); !slices.Equal(results[i], want) {
+		if want := c.want(oracle); !slices.Equal(results[i], want) {
 			t.Errorf("%s:\n%s\nshellcheck %v\nfixture    %v", c.id(), c.script, results[i], want)
 		}
 	}
@@ -319,4 +374,44 @@ func label(file string, cases []fixtureCase, results [][]string, indexes []int) 
 		return err
 	}
 	return os.Rename(tmp, file)
+}
+
+func TestFixtureMarksSayWhoReports(t *testing.T) {
+	t.Parallel()
+
+	cases, err := parseFixtures("marks.fixture", `### every mark
+x=1
+>>> SC1000 1:1
+>>+ SC1001 1:1 -- ours alone
+>>+ SC1002 1:1 -- master too (koalaman/shellcheck#1, unreleased after 0.1.0)
+>>- SC1003 1:1 -- both releases
+>>- SC1004 1:1 -- the release alone (koalaman/shellcheck#1, unreleased after 0.1.0)
+>^+ SC1005 1:1 -- not master
+>^- SC1006 1:1 -- master alone
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		by   side
+		want []string
+	}{
+		{sideOurs, []string{"SC1000 1:1", "SC1001 1:1", "SC1002 1:1", "SC1005 1:1"}},
+		{sidePinned, []string{"SC1000 1:1", "SC1003 1:1", "SC1004 1:1", "SC1005 1:1"}},
+		{sideMaster, []string{"SC1000 1:1", "SC1002 1:1", "SC1003 1:1", "SC1006 1:1"}},
+	} {
+		if got := cases[0].want(tt.by); !slices.Equal(got, tt.want) {
+			t.Errorf("want(%d) = %v, want %v", tt.by, got, tt.want)
+		}
+	}
+}
+
+func TestFixtureLabelsRejectMisplacedReasons(t *testing.T) {
+	t.Parallel()
+
+	for _, label := range []string{">>> SC1000 1:1 -- agreed", ">>+ SC1000 1:1", ">^- SC1000 1:1", ">^+ none -- nothing"} {
+		if _, err := parseFixtures("bad.fixture", "### case\nx=1\n"+label+"\n"); err == nil {
+			t.Errorf("parseFixtures accepted %q", label)
+		}
+	}
 }

@@ -140,6 +140,17 @@ writes `lintcheck compare` over the cached corpus to the run summary. It
 never fails the workflow: it shows which rows an unreleased ShellCheck change
 will move before the pin in nix/shellcheck.nix is raised.
 
+The fixture step runs `TestFixturesAgreeWithShellcheck -master`, so it lists
+only differences the fixtures do not already expect from master. A fixture
+label `>>> finding` is reported by shell-lsp and both ShellChecks, `>>+` by
+shell-lsp only and `>>-` by ShellCheck only. A `>>+` or `>>-` whose reason
+cites an unreleased upstream change as `koalaman/shellcheck#N, unreleased
+after VERSION` describes the pinned release alone: master is expected to agree
+with shell-lsp there. `>^-` marks a finding only master reports and `>^+` one
+master alone omits, for a deliberate divergence from a master change. Every
+label but `>>>` carries its reason after ` -- `, and those reasons make up
+[divergences.md](divergences.md).
+
 ## Parser conformance
 
 `lintcheck shells` parses every script with the dialect detected for it and

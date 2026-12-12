@@ -610,12 +610,14 @@ r=${r:-2}
 ### appending to a default of itself reads the old value
 level=1
 level="${level:-} more"
->>> none -- the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name and reports level=1
+>>> none
+>^- SC2034 1:1 -- the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name
 
 ### a default of itself after other text reads the old value
 level=1
 level=$HOME${level:-d}
->>> none -- the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name and reports level=1
+>>> none
+>^- SC2034 1:1 -- the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name
 
 ### an element defaulted from the array's own name is never read
 arr[1]=${arr:-x}

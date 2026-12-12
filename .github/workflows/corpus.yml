@@ -186,7 +186,7 @@ jobs:
           # shellcheck disable=SC2016
           nix develop --command bash -euo pipefail -c '
             export PATH="$RUNNER_TEMP/shellcheck-master/bin:$PATH" SHELLCHECK_VERSION="$SHELLCHECK_MASTER_VERSION"
-            go test -count=1 -run "^TestFixturesAgreeWithShellcheck$" ./internal/lint
+            go test -count=1 -run "^TestFixturesAgreeWithShellcheck$" ./internal/lint -master
           ' 2>&1 | tee "$RUNNER_TEMP/fixtures.txt"
       - name: Compare the corpus with ShellCheck master
         if: ${{ !cancelled() && env.SHELLCHECK_MASTER_VERSION != '' }}
