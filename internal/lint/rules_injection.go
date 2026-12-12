@@ -92,7 +92,7 @@ func analyzeUntrusted(tree *parser.Tree) *untrustedValues {
 }
 
 func (t *untrustedValues) collectValidations() {
-	parser.Walk(t.tree.File, func(n syntax.Node) bool {
+	t.tree.WalkExpanding(t.tree.File, func(n syntax.Node) bool {
 		var subject *syntax.Word
 		switch n := n.(type) {
 		case *syntax.BinaryTest:

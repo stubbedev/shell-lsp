@@ -12,3 +12,21 @@ echo "${"two words"}"
 echo ${@(a|b)}
 >>> SC2086 1:6
 >>> SC2301 1:8
+
+### extglob after the indirection prefix
+echo ${!(a|b)}
+echo $later
+>>> SC2086 1:6
+>>> SC2086 2:6
+>>> SC2154 2:6
+>>> SC2301 1:8
+
+### extglob after the indirection prefix, quoted
+echo "${!(a|b)}"
+>>> SC2301 1:9
+
+### an extglob after an operator applies the operator to the empty name
+echo ${+(a|b)} "${%(a)}"
+>>> SC2086 1:6
+>>+ SL2008 1:17 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 1:6 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it

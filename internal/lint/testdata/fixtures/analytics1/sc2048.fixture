@@ -48,3 +48,34 @@ echo ${#*}
 ### length of a star array is fine
 echo ${#files[*]}
 >>> SC2154 1:6
+
+### a double-quoted star inside the braces
+echo ${"*"}
+>>> SC2048 1:6
+>>> SC2086 1:6
+>>> SC2297 1:8
+
+### a double-quoted array name with a star subscript
+echo ${"x"[*]}
+>>> SC2048 1:6
+>>> SC2086 1:6
+>>> SC2154 1:6
+>>> SC2297 1:8
+
+### an alternative of a double-quoted star still joins
+echo ${"*":+x}
+>>> SC2048 1:6
+>>> SC2297 1:8
+
+### text after a double-quoted star is only split
+echo ${"*"}x
+>>> SC2086 1:6
+>>> SC2297 1:8
+
+### a star subscript after a prefix or a modifier does not join
+echo ${"!x"[*]} ${"x"#[*]}
+>>> SC2086 1:17
+>>> SC2086 1:6
+>>> SC2154 1:6
+>>> SC2297 1:19
+>>> SC2301 1:8

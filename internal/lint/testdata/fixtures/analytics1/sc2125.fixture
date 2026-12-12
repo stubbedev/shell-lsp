@@ -43,3 +43,18 @@ e=a[$s]b[c]
 echo "$e"
 >>> SC2125 1:3
 >>> SC2154 1:5
+
+### the subscript of an expansion bash rejects is no glob
+#!/bin/bash
+x=${p[i].f}
+echo "$x"
+>>> SC2154 2:3
+>>+ SL2008 2:3 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+
+### a glob after an expansion bash rejects is still a glob
+#!/bin/bash
+x=${"a"}*
+echo "$x"
+>>> SC2125 2:3
+>>> SC2154 2:3
+>>> SC2297 2:5

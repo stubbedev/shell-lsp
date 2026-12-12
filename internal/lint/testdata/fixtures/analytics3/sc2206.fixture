@@ -50,3 +50,14 @@ echo "${envs[@]}"
 entries=(*)
 echo "${entries[@]}"
 >>> none
+
+### a double-quoted name inside the braces of an array element
+x=(${"x"})
+echo "${x[@]}"
+>>> SC2206 1:4
+>>> SC2297 1:6
+
+### an alternative with a double-quoted name in an array element is fine
+x=(${"x":+y})
+echo "${x[@]}"
+>>> SC2297 1:6

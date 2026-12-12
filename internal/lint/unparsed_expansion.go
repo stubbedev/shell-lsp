@@ -2,6 +2,7 @@ package lint
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/parser"
@@ -34,9 +35,21 @@ func unparsedExpansionOf(tree *parser.Tree, lit *syntax.Lit) (unparsedExpansion,
 		return unparsedExpansion{braced: braced}, true
 	}
 	if word, ok := tree.ExpansionWord(lit); ok {
-		braced = oversimplified(word.Parts)
+		braced = oversimplified(tree, word.Parts)
 	}
 	return unparsedExpansion{braced: braced, name: bracedReference(braced)}, true
+}
+
+func (p *pass) unexpandable(part syntax.WordPart) bool {
+	lit, ok := part.(*syntax.Lit)
+	return ok && p.tree.Unexpandable(lit)
+}
+
+func (p *pass) expandableWord(w *syntax.Word) *syntax.Word {
+	if !slices.ContainsFunc(w.Parts, p.unexpandable) {
+		return w
+	}
+	return &syntax.Word{Parts: slices.DeleteFunc(slices.Clone(w.Parts), p.unexpandable)}
 }
 
 func (e unparsedExpansion) operator() string {
@@ -48,26 +61,52 @@ func (e unparsedExpansion) guarded() bool {
 	return op != "" && strings.IndexByte(guardingOperators, op[0]) >= 0
 }
 
+func (e unparsedExpansion) readsPositional() bool {
+	return !e.guarded() && positional(e.name)
+}
+
 func (e unparsedExpansion) assigns() bool {
 	return strings.HasPrefix(e.operator(), "=")
 }
 
-func (e unparsedExpansion) needsQuoting() bool {
-	counting := strings.HasPrefix(e.braced, "#")
-	array := e.name == "@" || !counting && strings.Contains(e.braced, "[@]")
-	return !counting && !array && !quotedAlternativeModifier.MatchString(bracedModifier(e.braced, e.name)) && !spacelessSpecials[e.name]
+func (e unparsedExpansion) counting() bool {
+	return strings.HasPrefix(e.braced, "#")
 }
 
-func oversimplified(parts []syntax.WordPart) string {
+func (e unparsedExpansion) alternative() bool {
+	return quotedAlternativeModifier.MatchString(bracedModifier(e.braced, e.name))
+}
+
+func (e unparsedExpansion) kind() expansionKind {
+	switch {
+	case e.counting():
+		return expandsScalar
+	case e.name == "@" || strings.Contains(e.braced, "[@]"):
+		return expandsElements
+	case strings.HasPrefix(e.braced, "*") || parser.IsName(e.name) && strings.HasPrefix(e.braced, e.name+"[*]"):
+		return expandsJoined
+	}
+	return expandsScalar
+}
+
+func (e unparsedExpansion) needsQuoting() bool {
+	return !e.counting() && e.kind() != expandsElements && !e.alternative() && !spacelessSpecials[e.name]
+}
+
+func oversimplified(tree *parser.Tree, parts []syntax.WordPart) string {
 	var out strings.Builder
 	for _, part := range parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
+			if tree.Unexpandable(part) {
+				out.WriteString(expansionStandIn)
+				continue
+			}
 			out.WriteString(part.Value)
 		case *syntax.SglQuoted:
 			out.WriteString(part.Value)
 		case *syntax.DblQuoted:
-			out.WriteString(oversimplified(part.Parts))
+			out.WriteString(oversimplified(tree, part.Parts))
 		case *syntax.ParamExp, *syntax.CmdSubst, *syntax.ArithmExp:
 			out.WriteString(expansionStandIn)
 		}

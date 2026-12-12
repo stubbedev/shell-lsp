@@ -76,14 +76,15 @@ func (p *pass) popsElsewhere() bool {
 }
 
 func (p *pass) callsCommand(root syntax.Node, name string) bool {
-	return parser.Any(root, func(n syntax.Node) bool {
-		call, ok := n.(*syntax.CallExpr)
-		if !ok {
-			return false
+	found := false
+	p.tree.WalkExpanding(root, func(n syntax.Node) bool {
+		if call, ok := n.(*syntax.CallExpr); ok {
+			command, ok := p.runs(call.Args)
+			found = found || ok && command.name == name
 		}
-		command, ok := p.runs(call.Args)
-		return ok && command.name == name
+		return !found
 	})
+	return found
 }
 
 var (

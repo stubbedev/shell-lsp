@@ -14,3 +14,13 @@
 ### tilde path against the same text quoted is fine
 [[ ~/bin == "~/bin" ]] && echo "same"
 >>> SC2088 1:14
+
+### an expansion bash rejects may hold any text
+#!/bin/bash
+[[ ${"a"} == 2 ]] || echo no
+[[ a${"b"} == 2 ]] || echo no
+>>> SC2154 2:4
+>>> SC2154 3:5
+>>> SC2193 3:12
+>>> SC2297 2:6
+>>> SC2297 3:7

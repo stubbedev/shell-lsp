@@ -22,3 +22,9 @@ echo $@
 ### quoted at array alone is fine
 echo "${files[@]}"
 >>> SC2154 1:7
+
+### quoted text before a double-quoted at sign
+echo "a"${"@"}
+>>> SC2068 1:9
+>>> SC2145 1:9
+>>> SC2297 1:11

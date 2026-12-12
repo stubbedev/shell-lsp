@@ -136,3 +136,27 @@ countdown() {
 }
 countdown
 >>> none
+
+### a double-quoted positional inside the braces reads the arguments
+f() { echo "${"1"}"; }
+f
+>>> SC2119 2:1
+>>> SC2120 1:1
+>>> SC2297 1:15
+
+### a double-quoted argument count inside the braces reads the arguments
+f() { echo "${"#"}"; }
+f
+>>> SC2119 2:1
+>>> SC2120 1:1
+>>> SC2297 1:15
+
+### a double-quoted name that only starts with a digit is no positional parameter
+f() { echo "${"1"x}"; }
+f
+>>> SC2297 1:15
+
+### a default guards a double-quoted positional
+f() { echo "${"1":-x}"; }
+f
+>>> SC2297 1:15

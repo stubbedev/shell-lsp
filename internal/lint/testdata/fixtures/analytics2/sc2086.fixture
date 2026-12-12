@@ -410,3 +410,13 @@ echo ${?(a|b)}
 ### a double-quoted extglob after the brace is not split
 echo "${@(a|b)}"
 >>> SC2301 1:9
+
+### unquoted expansions with text after the parameter
+x=1
+echo ${x"y"} ${!"x"} ${x b} ${#"x"}
+>>> SC2086 2:6
+>>> SC2154 2:6
+>>+ SL2008 2:14 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 2:22 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 2:29 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 2:6 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it

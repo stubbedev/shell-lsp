@@ -53,11 +53,10 @@ func checkUnquotedExpansion(p *pass, pe *syntax.ParamExp) {
 	if !ok {
 		return
 	}
-	text := p.spanText(span)
 	context := p.contextOf(pe)
 	if context == contextArrayElement {
 		if !pe.Length && !isAlternativeExpansion(pe) && !spacelessVariables[pe.Param.Value] {
-			p.report(2206, span, text+" is split into words and globbed when building this array; quote it, or split it deliberately with read -a or mapfile.")
+			p.reportArrayElementSplit(span)
 		}
 		return
 	}
@@ -67,13 +66,12 @@ func checkUnquotedExpansion(p *pass, pe *syntax.ParamExp) {
 	switch kindOf(pe) {
 	case expandsElements:
 		if p.firstArrayPart(pe) {
-			p.report(2068, span, "Quote this array expansion so each element stays one word: \""+text+"\".", p.quoteFix(span, Safe))
+			p.reportUnquotedElements(span, Safe)
 		}
 		return
 	case expandsJoined:
 		if p.soleWordPart(pe) {
-			p.report(2048, span, "Unquoted "+text+" joins the elements and splits them again; use \"$@\" or \"${array[@]}\" to keep them intact.",
-				reviewFix("Expand each element: \""+strings.Replace(text, "*", "@", 1)+"\"", textedit.Edit{Start: span.Start, End: span.End, NewText: `"` + strings.Replace(text, "*", "@", 1) + `"`}))
+			p.reportUnquotedJoined(span)
 		}
 	case expandsScalar:
 	}
@@ -90,17 +88,69 @@ func checkUnquotedExpansion(p *pass, pe *syntax.ParamExp) {
 	})
 }
 
+func (p *pass) reportArrayElementSplit(span parser.Span) {
+	p.report(2206, span, p.spanText(span)+" is split into words and globbed when building this array; quote it, or split it deliberately with read -a or mapfile.")
+}
+
+func (p *pass) reportUnquotedElements(span parser.Span, safety Safety) {
+	p.report(2068, span, "Quote this array expansion so each element stays one word: \""+p.spanText(span)+"\".", p.quoteFix(span, safety))
+}
+
+func (p *pass) reportUnquotedJoined(span parser.Span) {
+	text := p.spanText(span)
+	p.report(2048, span, "Unquoted "+text+" joins the elements and splits them again; use \"$@\" or \"${array[@]}\" to keep them intact.",
+		reviewFix("Expand each element: \""+strings.Replace(text, "*", "@", 1)+"\"", textedit.Edit{Start: span.Start, End: span.End, NewText: `"` + strings.Replace(text, "*", "@", 1) + `"`}))
+}
+
 func checkUnquotedUnparsedExpansion(p *pass, lit *syntax.Lit) {
 	if !p.tree.Features().SplitsUnquoted {
 		return
 	}
 	e, ok := unparsedExpansionOf(p.tree, lit)
-	if !ok || !e.needsQuoting() || p.contextOf(lit) != contextSplit || p.namesAssignment(lit) {
+	if !ok {
 		return
 	}
-	if span, ok := p.span(lit); ok {
-		p.withFlow(func(flow *flowResult) { p.reportUnquotedScalar(span, flow.unparsedExpansion(lit)) })
+	span, ok := p.span(lit)
+	if !ok {
+		return
 	}
+	context := p.contextOf(lit)
+	if context == contextArrayElement {
+		if !e.counting() && !e.alternative() && !spacelessVariables[e.name] {
+			p.reportArrayElementSplit(span)
+		}
+		return
+	}
+	if context == contextQuoted {
+		return
+	}
+	switch e.kind() {
+	case expandsElements:
+		if p.firstArrayPart(lit) {
+			p.reportUnquotedElements(span, Review)
+		}
+		return
+	case expandsJoined:
+		if p.soleWordPart(lit) {
+			p.reportUnquotedJoined(span)
+		}
+	case expandsScalar:
+	}
+	if !e.needsQuoting() || context != contextSplit || p.namesAssignment(lit) {
+		return
+	}
+	p.withFlow(func(flow *flowResult) { p.reportUnquotedScalar(span, flow.unparsedExpansion(lit)) })
+}
+
+func (p *pass) arrayPart(part syntax.WordPart) bool {
+	switch part := part.(type) {
+	case *syntax.ParamExp:
+		return isArrayExpansion(part)
+	case *syntax.Lit:
+		e, ok := unparsedExpansionOf(p.tree, part)
+		return ok && e.kind() == expandsElements && !e.alternative()
+	}
+	return false
 }
 
 func (p *pass) reportUnquotedScalar(span parser.Span, value space) {
@@ -112,14 +162,14 @@ func (p *pass) reportUnquotedScalar(span parser.Span, value space) {
 	p.report(2086, span, "Unquoted "+text+" is split on whitespace and expanded as a glob; double-quote it.", p.quoteFix(span, Review))
 }
 
-func (p *pass) firstArrayPart(pe *syntax.ParamExp) bool {
+func (p *pass) firstArrayPart(part syntax.WordPart) bool {
 	word, ok := p.parent().(*syntax.Word)
 	if !ok {
 		return false
 	}
-	for _, part := range word.Parts {
-		if other, ok := part.(*syntax.ParamExp); ok && kindOf(other) == expandsElements && !isAlternativeExpansion(other) {
-			return other == pe
+	for _, other := range word.Parts {
+		if p.arrayPart(other) {
+			return other == part
 		}
 	}
 	return false

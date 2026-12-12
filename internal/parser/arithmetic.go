@@ -9,8 +9,9 @@ import (
 )
 
 type NameRead struct {
-	Name string
-	Span Span
+	Name  string
+	Span  Span
+	Array string
 }
 
 var arithmeticStatusBuiltins = map[string]bool{"break": true, "continue": true, "exit": true, "return": true}
@@ -49,8 +50,8 @@ func arithmeticReads(text string, base int) ([]NameRead, bool) {
 		}
 		switch n := n.(type) {
 		case *syntax.Word:
-			if name, ok := ArithmeticRead(stack[len(stack)-1], n); ok {
-				reads = append(reads, NameRead{Name: name, Span: at(n.Pos(), name)})
+			if name, array, ok := ArithmeticWordRead(stack, n); ok {
+				reads = append(reads, NameRead{Name: name, Span: at(n.Pos(), name), Array: array})
 			}
 		case *syntax.ParamExp:
 			if n.Param != nil && IsName(n.Param.Value) && !AssignedElement(n, stack) {

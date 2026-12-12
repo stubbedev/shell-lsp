@@ -6,13 +6,13 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/shellparams"
 )
 
 type ParameterTraits uint8
 
 const (
 	PromptParameter ParameterTraits = 1 << iota
-	AssociativeParameter
 )
 
 type knownGroup struct {
@@ -119,15 +119,7 @@ var knownZsh = newKnownParameters([]numberedName{{prefix: "vcs_info_msg_", suffi
 		"PROMPT", "PROMPT2", "PROMPT3", "PROMPT4", "prompt", "RPROMPT", "RPS1", "RPROMPT2", "RPS2", "SPROMPT",
 		"PROMPT_EOL_MARK",
 	}},
-	{traits: AssociativeParameter, names: []string{
-		"registers", "compstate", "opt_args",
-		"options", "commands", "functions", "dis_functions", "functions_source", "dis_functions_source",
-		"builtins", "dis_builtins", "aliases", "dis_aliases", "galiases", "dis_galiases", "saliases",
-		"dis_saliases", "parameters", "modules", "history", "jobdirs", "jobtexts", "jobstates", "nameddirs",
-		"userdirs", "usergroups", "widgets", "terminfo", "termcap", "sysparams", "mapfile", "langinfo",
-		"color", "colour", "fg", "fg_bold", "fg_no_bold", "bg", "bg_bold", "bg_no_bold",
-		"hook_com", "backend_misc", "user_data",
-	}},
+	{names: slices.Collect(shellparams.Associative(dialect.Zsh))},
 })...)
 
 var knownKsh = newKnownParameters(nil, slices.Concat(knownShellGroups, []knownGroup{

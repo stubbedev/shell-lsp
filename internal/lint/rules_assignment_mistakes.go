@@ -113,7 +113,7 @@ func checkAssignedValue(p *pass, assign *syntax.Assign) {
 			return
 		}
 	}
-	if isLiteralGlob(assign.Value) || hasBraceExpansion(assign.Value) {
+	if value := p.expandableWord(assign.Value); len(value.Parts) > 0 && (isLiteralGlob(value) || hasBraceExpansion(value)) {
 		p.report(2125, span, "Globs and brace expansions are not expanded in assignments; use an array ( ) to collect the matches, or quote the value.")
 	}
 }
@@ -130,8 +130,8 @@ func checkMixedArrayArgument(p *pass, w *syntax.Word) {
 		return
 	}
 	for part := range unquotedParts(w) {
-		if pe, ok := part.(*syntax.ParamExp); ok && isArrayExpansion(pe) {
-			if span, ok := p.span(pe); ok {
+		if p.arrayPart(part) {
+			if span, ok := p.span(part); ok {
 				p.report(2145, span, "This argument joins text with an array, which attaches the text to the first and last element only; use $* to join, or pass the array as separate arguments.")
 			}
 			return

@@ -394,3 +394,35 @@ echo "$x"
 x=1
 echo "${"x"}"
 >>> SC2297 2:9
+
+### the names read by expansions with text after the parameter
+echo "${x"y"}" "${#"z"}" "${!"w"}"
+echo "${a[@](a|b)}" "${b c}" "${d[1]e}"
+>>> SC2154 1:17
+>>> SC2154 1:27
+>>> SC2154 1:7
+>>> SC2154 2:22
+>>> SC2154 2:31
+>>> SC2154 2:7
+>>+ SL2008 1:17 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 1:27 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 1:7 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 2:22 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 2:31 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 2:7 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+
+### an expansion with text after the parameter uses the variable
+a=(1 2)
+echo "${a[@](a|b)}"
+>>+ SL2008 2:7 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+
+### a quoted word after the parameter joins its name
+xy=1
+echo "${x"y"}"
+>>+ SL2008 2:7 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+
+### a quoted let reads the plain name in a subscript
+let 'a[i]=1'
+echo "${a[@]}"
+>>> SC2154 1:8
+>>> SC2219 1:1

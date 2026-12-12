@@ -37,7 +37,7 @@ func checkCaseClause(p *pass, c *syntax.CaseClause) {
 	if c.Word == nil {
 		return
 	}
-	if constantWord(c.Word) {
+	if constantWord(c.Word) && !slices.ContainsFunc(c.Word.Parts, p.unexpandable) {
 		if span, ok := p.span(c.Word); ok {
 			p.report(2194, span, "The case word is a constant, so the same branch is taken every time; did you mean to use a variable?")
 		}
@@ -68,10 +68,10 @@ func constantWord(w *syntax.Word) bool {
 }
 
 func (p *pass) checkImpossiblePatterns(c *syntax.CaseClause) {
-	word := globOf(c.Word)
+	word := p.globOf(c.Word)
 	for _, item := range c.Items {
 		for _, pattern := range item.Patterns {
-			if overlaps(word, globOf(pattern)) {
+			if overlaps(word, p.globOf(pattern)) {
 				continue
 			}
 			if span, ok := p.span(pattern); ok {
@@ -90,7 +90,7 @@ func (p *pass) checkShadowedPatterns(c *syntax.CaseClause) {
 	}
 	fuzzy := make([]globPattern, len(patterns))
 	for i, pattern := range patterns {
-		fuzzy[i] = globOf(pattern)
+		fuzzy[i] = p.globOf(pattern)
 	}
 	nextLiteral := map[string]int{}
 	for i, pattern := range slices.Backward(patterns) {
@@ -108,7 +108,7 @@ func (p *pass) checkShadowedPatterns(c *syntax.CaseClause) {
 		if _, literal := fuzzy[i].literal(); literal {
 			continue
 		}
-		exact, ok := exactGlob(pattern)
+		exact, ok := p.exactGlob(pattern)
 		if !ok {
 			continue
 		}
@@ -148,11 +148,15 @@ func (p *pass) reportShadowed(earlier, later *syntax.Word) {
 	p.report(2222, second, "This pattern never matches because the pattern on line "+strconv.Itoa(p.tree.SourceLine(first.Start))+" catches everything it would.")
 }
 
-func globOf(w *syntax.Word) globPattern {
+func (p *pass) globOf(w *syntax.Word) globPattern {
 	var out globPattern
 	for i, part := range w.Parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
+			if p.tree.Unexpandable(part) {
+				out = append(out, globToken{kind: globAny})
+				continue
+			}
 			value := part.Value
 			if i == 0 && strings.HasPrefix(value, "~") {
 				out = append(out, globToken{kind: globAny})
@@ -206,11 +210,11 @@ func appendGlobLiteral(out globPattern, s string, active bool) globPattern {
 	return out
 }
 
-func exactGlob(w *syntax.Word) (globPattern, bool) {
-	if !isExactGlob(w) {
+func (p *pass) exactGlob(w *syntax.Word) (globPattern, bool) {
+	if !isExactGlob(w) || slices.ContainsFunc(w.Parts, p.unexpandable) {
 		return nil, false
 	}
-	return globOf(w), true
+	return p.globOf(w), true
 }
 
 func isExactGlob(w *syntax.Word) bool {

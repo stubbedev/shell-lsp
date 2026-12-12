@@ -189,7 +189,7 @@ func (p *pass) collectUnparsedExpansion(lit *syntax.Lit) {
 func (p *pass) readNames(reads []parser.NameRead) {
 	for _, r := range reads {
 		if !p.shielded(r.Name) {
-			p.readAt(r.Name, r.Span, "")
+			p.readAt(r.Name, r.Span, r.Array)
 		}
 	}
 }
@@ -201,7 +201,7 @@ func (p *pass) readLiteralArithmetic(w *syntax.Word) {
 
 func (p *pass) collectWord(w *syntax.Word) {
 	if name, ok := parser.ArithmeticRead(p.parent(), w); ok && !p.shielded(name) {
-		p.read(name, w, p.subscriptOwner())
+		p.read(name, w, parser.SubscriptOwner(p.stack, w))
 	}
 }
 
@@ -213,8 +213,11 @@ func (p *pass) subscript(expr syntax.ArithmExpr, array string, dereferenced bool
 	if !ok {
 		return
 	}
-	p.variables.use(name)
-	if dereferenced && !p.shielded(name) {
+	if !dereferenced {
+		p.variables.use(name)
+		return
+	}
+	if !p.shielded(name) {
 		p.read(name, expr, array)
 	}
 }
@@ -245,29 +248,6 @@ func (p *pass) insideUnparsedExpansion() bool {
 		_, lit := n.(*syntax.Lit)
 		return lit
 	})
-}
-
-func (p *pass) subscriptOwner() string {
-	for i, n := range slices.Backward(p.stack) {
-		switch n := n.(type) {
-		case *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.ParenArithm, *syntax.CallArithm:
-			continue
-		case *syntax.ArrayElem:
-			if owner, ok := p.ancestor(len(p.stack) - i + 1).(*syntax.Assign); ok && owner.Name != nil {
-				return owner.Name.Value
-			}
-		case *syntax.Assign:
-			if n.Name != nil && n.Index != nil {
-				return n.Name.Value
-			}
-		case *syntax.ParamExp:
-			if n.Param != nil && n.Index != nil {
-				return n.Param.Value
-			}
-		}
-		return ""
-	}
-	return ""
 }
 
 func (p *pass) hoistedRedirect() (int, bool) {
@@ -407,15 +387,13 @@ func (p *pass) collectArithmetic(expr syntax.ArithmExpr, base int) {
 			stack = stack[:len(stack)-1]
 			return true
 		}
-		var parent syntax.Node
-		if len(stack) > 0 {
-			parent = stack[len(stack)-1]
-		}
 		switch n := n.(type) {
 		case *syntax.Word:
-			if name, ok := parser.ArithmeticRead(parent, n); ok {
-				p.variables.use(name)
-				p.readAt(name, at(n.Pos(), len(name)), "")
+			if name, array, ok := parser.ArithmeticWordRead(stack, n); ok {
+				if array == "" || !p.associativeArray(array) {
+					p.variables.use(name)
+				}
+				p.readAt(name, at(n.Pos(), len(name)), array)
 			}
 		case *syntax.ParamExp:
 			if n.Param != nil && parser.IsName(n.Param.Value) && !parser.AssignedElement(n, stack) {
@@ -655,19 +633,7 @@ func readValues(used map[string]bool, refs []parser.Reference) {
 }
 
 func (p *pass) associativeArray(name string) bool {
-	if p.tree.AttrsAnywhere(name).Has(parser.AttrAssoc) {
-		return true
-	}
-	return p.parameters.Is(name, shelldocs.AssociativeParameter) && !p.declares(name)
-}
-
-func (p *pass) declares(name string) bool {
-	for i := range p.tree.Definitions {
-		if def := &p.tree.Definitions[i]; def.Kind == parser.DefDeclare && def.Name == name {
-			return true
-		}
-	}
-	return false
+	return p.tree.Associative(name, p.tree.Dialect)
 }
 
 func (p *pass) definitionSite(def *parser.Definition) parser.Span {
@@ -694,7 +660,7 @@ func reportVariables(p *pass) {
 
 func (p *pass) runsUnseenCommand() bool {
 	found := false
-	parser.Walk(p.tree.File, func(n syntax.Node) bool {
+	p.tree.WalkExpanding(p.tree.File, func(n syntax.Node) bool {
 		if call, ok := n.(*syntax.CallExpr); ok && len(call.Args) == 1 && parser.SolePart(call.Args[0]) != nil {
 			found = found || p.tree.StandIn(parser.Offset(call.Args[0].Pos()))
 		}

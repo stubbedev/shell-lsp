@@ -730,3 +730,57 @@ i=1
 (( f[i] = 3 ))
 echo "${f[1]}"
 >>> none
+
+### a set and a capture tested only with -n and -z after a case that continues the loop
+declare -A seen=()
+while read -r sha; do seen["$sha"]=1; done < list
+while IFS=$'\t' read -r sha state; do
+  case "$state" in
+    failure) ;;
+    *) continue ;;
+  esac
+  [[ -n "${seen[$sha]:-}" ]] || continue
+  later="$(grep -xF "$sha" passed || [[ $? -eq 1 ]])"
+  if [[ -z "$later" ]]; then echo "$sha"; fi
+done < runs
+>>+ SC2034 2:23 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+>>+ SC2034 9:3 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### a key of a declared associative array is not read by an element assignment
+declare -A m
+k=1
+m[k]=1
+echo "${m[@]}"
+>>> SC2034 2:1
+
+### a key of a declared associative array is not read in arithmetic
+declare -A m
+k=1
+echo $(( m[k] ))
+>>> SC2034 2:1
+
+### a key of a compound associative assignment is not read
+declare -A m
+k=1
+m=([k]=1)
+echo "${m[@]}"
+>>> SC2034 2:1
+
+### an array declared associative after the element assignment
+k=1
+m[k]=1
+declare -A m
+echo "${m[@]}"
+>>> SC2034 1:1
+
+### a quoted let reads the plain name in an indexed subscript
+i=0
+let 'a[i]=1'
+echo "${a[@]}"
+>>> SC2219 2:1
+
+### a key in a parameter expansion of an associative array counts as a read
+declare -A m
+k=1
+echo "${m[k]}"
+>>> none

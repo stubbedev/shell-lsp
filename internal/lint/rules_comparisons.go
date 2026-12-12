@@ -2,6 +2,7 @@ package lint
 
 import (
 	"iter"
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
@@ -472,6 +473,10 @@ func isArrayExpansion(pe *syntax.ParamExp) bool {
 	return !pe.Length && kindOf(pe) == expandsElements && !isAlternativeExpansion(pe)
 }
 
+func (p *pass) constantOperand(w *syntax.Word, regex bool) bool {
+	return isConstantWord(w, regex) && !slices.ContainsFunc(w.Parts, p.unexpandable)
+}
+
 func isConstantWord(w *syntax.Word, regex bool) bool {
 	if !regex && isPattern(w) {
 		return false
@@ -521,11 +526,11 @@ func (p *pass) checkComparison(double bool, op testOp, x, y *syntax.Word) {
 	if (double && operator.kind == arithmeticTest) || operator.kind == fileComparisonTest {
 		return
 	}
-	if isConstantWord(x, false) && isConstantWord(y, operator.kind == regexTest) {
+	if p.constantOperand(x, false) && p.constantOperand(y, operator.kind == regexTest) {
 		p.report(2050, op.span, "Both sides of "+op.name+" are constant, so this test always has the same result; did you forget a $ on a variable?")
 		return
 	}
-	if operator.kind == equalityTest && !overlaps(globOf(x), globOf(y)) {
+	if operator.kind == equalityTest && !overlaps(p.globOf(x), p.globOf(y)) {
 		p.report(2193, op.span, "No string can match both sides of "+op.name+", so this comparison never succeeds.")
 	}
 }

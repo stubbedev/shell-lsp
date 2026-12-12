@@ -22,8 +22,8 @@ func TestDocumentedVariablesAreKnownParameters(t *testing.T) {
 func TestKnownParametersFollowTheDialect(t *testing.T) {
 	t.Parallel()
 
-	if !KnownParameters(dialect.Zsh.Shell()).Is("commands", AssociativeParameter) || KnownParameters(dialect.Bash.Shell()).Has("commands") {
-		t.Error("commands must be a zsh associative array and unknown to bash")
+	if !KnownParameters(dialect.Zsh.Shell()).Has("commands") || KnownParameters(dialect.Bash.Shell()).Has("commands") {
+		t.Error("commands must be known to zsh and unknown to bash")
 	}
 	if !KnownParameters(dialect.Zsh.Shell()).Has("vcs_info_msg_0_") || KnownParameters(dialect.Zsh.Shell()).Has("vcs_info_msg_x_") {
 		t.Error("numbered vcs_info messages must match digits only")

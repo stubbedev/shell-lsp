@@ -585,7 +585,7 @@ func checkFunctionArguments(p *pass) {
 	suppressed := sync.OnceValue(p.suppressions)
 	for _, fn := range p.tree.Functions {
 		uses := calls[fn.Name]
-		if latest[fn.Name].Decl != fn.Decl || len(uses) == 0 || !readsPositionals(fn.Decl) {
+		if latest[fn.Name].Decl != fn.Decl || len(uses) == 0 || !p.readsPositionals(fn.Decl) {
 			continue
 		}
 		if slices.ContainsFunc(uses, func(cmd parser.Command) bool { return len(cmd.Args) > 0 }) {
@@ -601,7 +601,7 @@ func checkFunctionArguments(p *pass) {
 	}
 }
 
-func readsPositionals(fn *syntax.FuncDecl) bool {
+func (p *pass) readsPositionals(fn *syntax.FuncDecl) bool {
 	if fn == nil || fn.Body == nil {
 		return false
 	}
@@ -612,6 +612,9 @@ func readsPositionals(fn *syntax.FuncDecl) bool {
 			return false
 		case *syntax.ParamExp:
 			reads = reads || readsPositional(n)
+		case *syntax.Lit:
+			e, ok := unparsedExpansionOf(p.tree, n)
+			reads = reads || ok && e.readsPositional()
 		case *syntax.CallExpr:
 			assigns = assigns || setsPositionals(n)
 		}
@@ -621,11 +624,12 @@ func readsPositionals(fn *syntax.FuncDecl) bool {
 }
 
 func readsPositional(pe *syntax.ParamExp) bool {
-	if pe.Param == nil || pe.Names != 0 || guarded(pe) || isAlternativeExpansion(pe) {
-		return false
-	}
-	kind, _ := parser.ParamKindOf(pe.Param.Value)
-	return kind == parser.ParamAll || kind == parser.ParamCount || kind == parser.ParamPositional
+	return pe.Param != nil && pe.Names == 0 && !guarded(pe) && !isAlternativeExpansion(pe) && positional(pe.Param.Value)
+}
+
+func positional(name string) bool {
+	kind, ok := parser.ParamKindOf(name)
+	return ok && (kind == parser.ParamAll || kind == parser.ParamCount || kind == parser.ParamPositional)
 }
 
 func setsPositionals(call *syntax.CallExpr) bool {

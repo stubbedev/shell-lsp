@@ -14,6 +14,7 @@ definition 13:4-13:13 "COMPREPLY" kind=0 attrs=000001 local=false within=1
 definition 18:3-18:12 "COMPREPLY" kind=0 attrs=000001 local=false within=1
 definition 20:3-20:12 "COMPREPLY" kind=0 attrs=000001 local=false within=1
 reference 4:9-4:19 "COMP_WORDS" within=1
+reference 4:20-4:30 "COMP_CWORD" within=1
 reference 5:10-5:20 "COMP_WORDS" within=1
 reference 5:21-5:31 "COMP_CWORD" within=1
 reference 7:9-7:13 "prev" within=1

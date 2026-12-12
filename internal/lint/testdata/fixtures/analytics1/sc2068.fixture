@@ -47,3 +47,62 @@ ls ${files[@]:+"${files[@]}"}
 ### plus alternative of dollar at is fine
 ls ${@+"$@"}
 >>> none
+
+### unquoted array expansions with text after the parameter
+a=(1 2)
+echo ${@"x"} ${@ x} ${a[@](a|b)}
+>>> SC2068 2:14
+>>> SC2068 2:21
+>>> SC2068 2:6
+>>+ SL2008 2:14 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 2:21 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 2:6 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+
+### a double-quoted at sign inside the braces still splits the elements
+echo ${"@"}
+>>> SC2068 1:6
+>>> SC2297 1:8
+
+### a double-quoted array name with an at subscript
+echo ${"x"[@]}
+>>> SC2068 1:6
+>>> SC2154 1:6
+>>> SC2297 1:8
+
+### a double-quoted extglob after the brace names the positional parameters
+echo ${"@(a)"}
+>>> SC2068 1:6
+>>> SC2301 1:8
+
+### a double-quoted at sign after literal text
+echo a${"@"}
+>>> SC2068 1:7
+>>> SC2145 1:7
+>>> SC2297 1:9
+
+### only the first array part of a word is reported
+echo ${"@"}$@
+>>> SC2068 1:6
+>>> SC2145 1:6
+>>> SC2297 1:8
+
+### a double-quoted at sign as a redirection target
+cat > ${"@"}
+>>> SC2068 1:7
+>>> SC2297 1:9
+
+### an alternative of a double-quoted at sign is fine
+echo ${"@":+x}
+>>> SC2297 1:8
+
+### an at subscript anywhere in an invalid expansion splits the elements
+echo ${"x"#[@]}
+>>> SC2068 1:6
+>>> SC2154 1:6
+>>> SC2297 1:8
+
+### an at subscript inside a nested invalid expansion does not
+echo ${(M)${(k)parameters[@]}:#prefix*}
+>>> SC2086 1:6
+>>> SC2296 1:13
+>>> SC2296 1:8

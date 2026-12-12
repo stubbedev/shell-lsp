@@ -32,7 +32,10 @@ var parameterSyntaxFamily = family{
 	finish: []func(*pass){checkUnparsedBracedExpansions},
 }
 
-const specialParameterChars = "*@#?-$!"
+const (
+	specialParameterChars = "*@#?-$!"
+	operatorChars         = "+%=/:"
+)
 
 func checkBracedExpansion(p *pass, n syntax.Node) {
 	if p.dialect == dialect.Zsh {
@@ -116,7 +119,7 @@ func (p *pass) reportBraced(dollar int) (int, bool) {
 		p.report(2082, parser.Span{Start: dollar, End: end}, "To expand a variable whose name is computed, use ${!name} or an associative array; "+p.text[dollar:end]+" nests expansions inside the name.")
 		return end, true
 	}
-	if len(body) == 0 {
+	if len(body) == 0 || strings.IndexByte(operatorChars, p.text[dollar+2]) >= 0 {
 		return end, false
 	}
 	first := body[0]

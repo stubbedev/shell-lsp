@@ -15,3 +15,11 @@ case "$(uname -s)" in
   Linux) echo "native build" ;;
 esac
 >>> none
+
+### an expansion bash rejects is not a constant case word
+#!/bin/bash
+case ${"a"} in
+  b) echo b ;;
+esac
+>>> SC2154 2:6
+>>> SC2297 2:8

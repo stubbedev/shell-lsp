@@ -8,6 +8,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/scan"
+	"github.com/stubbedev/shell-lsp/internal/shellparams"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
 )
@@ -261,7 +262,7 @@ func buildIndex(file *syntax.File, shell dialect.Shell, text string, closedAtEnd
 	slices.SortStableFunc(b.index.Keywords, func(x, y Keyword) int { return x.Span.Start - y.Span.Start })
 	slices.SortStableFunc(b.index.Comments, func(x, y Comment) int { return x.Span.Start - y.Span.Start })
 	b.index.buildLookups()
-	b.index.dropAssociativeKeys(b.keys)
+	b.index.dropAssociativeKeys(b.keys, shell.Dialect)
 	b.index.tighten()
 	return b.index, b.errs
 }
@@ -271,10 +272,16 @@ type subscriptKey struct {
 	array     string
 }
 
-func (ix *Index) dropAssociativeKeys(keys []subscriptKey) {
+func (ix *Index) dropAssociativeKeys(keys []subscriptKey, d dialect.Dialect) {
 	drop := map[int]bool{}
+	associative := map[string]bool{}
 	for _, k := range keys {
-		if ix.AttrsAnywhere(k.array).Has(AttrAssoc) {
+		is, known := associative[k.array]
+		if !known {
+			is = ix.Associative(k.array, d)
+			associative[k.array] = is
+		}
+		if is {
 			drop[k.reference] = true
 		}
 	}
@@ -288,6 +295,16 @@ func (ix *Index) dropAssociativeKeys(keys []subscriptKey) {
 		}
 	}
 	ix.References = kept
+}
+
+func (ix *Index) Associative(name string, d dialect.Dialect) bool {
+	name = name[strings.LastIndexByte(name, '.')+1:]
+	if ix.AttrsAnywhere(name).Has(AttrAssoc) {
+		return true
+	}
+	return shellparams.IsAssociative(d, name) && !slices.ContainsFunc(ix.Definitions, func(def Definition) bool {
+		return def.Kind == DefDeclare && def.Name == name
+	})
 }
 
 func (ix *Index) tighten() {
@@ -985,6 +1002,9 @@ func (b *builder) reference(name string, span Span, role ReadRole) {
 func (b *builder) namesRead(reads []NameRead) {
 	for _, r := range reads {
 		b.reference(r.Name, r.Span, ValueRead)
+		if r.Array != "" {
+			b.keys = append(b.keys, subscriptKey{reference: len(b.index.References) - 1, array: r.Array})
+		}
 	}
 }
 
@@ -994,56 +1014,70 @@ func (b *builder) literalArithmetic(w *syntax.Word) {
 }
 
 func (b *builder) arithmeticWord(w *syntax.Word) {
-	name, ok := ArithmeticRead(b.parent(), w)
-	if !ok {
-		name, ok = subscriptRead(b.parent(), w)
-	}
-	if !ok {
-		return
-	}
-	b.reference(name, b.span(w), ValueRead)
-	if array, keyed := subscriptOwner(b.stack, w); keyed {
-		b.keys = append(b.keys, subscriptKey{reference: len(b.index.References) - 1, array: array})
+	if name, array, ok := ArithmeticWordRead(b.stack, w); ok {
+		b.namesRead([]NameRead{{Name: name, Span: b.span(w), Array: array}})
 	}
 }
 
-func subscriptRead(parent syntax.Node, w *syntax.Word) (string, bool) {
-	pe, ok := parent.(*syntax.ParamExp)
-	if !ok {
-		return "", false
+func ArithmeticWordRead(ancestors []syntax.Node, w *syntax.Word) (name, array string, ok bool) {
+	if len(ancestors) == 0 {
+		return "", "", false
 	}
-	if pe.Index == w && bareElement(pe) || pe.Slice != nil && (pe.Slice.Offset == w || pe.Slice.Length == w) {
-		return ArithmeticName(w)
+	parent := ancestors[len(ancestors)-1]
+	name, ok = ArithmeticRead(parent, w)
+	if !ok {
+		name, ok = subscriptRead(parent, w)
+	}
+	if !ok {
+		return "", "", false
+	}
+	return name, SubscriptOwner(ancestors, w), true
+}
+
+func subscriptRead(parent syntax.Node, w *syntax.Word) (string, bool) {
+	switch n := parent.(type) {
+	case *syntax.ParamExp:
+		if n.Index == w && n.Param != nil || n.Slice != nil && (n.Slice.Offset == w || n.Slice.Length == w) {
+			return ArithmeticName(w)
+		}
+	case *syntax.Assign:
+		if n.Index == w {
+			return ArithmeticName(w)
+		}
+	case *syntax.ArrayElem:
+		if n.Index == w {
+			return ArithmeticName(w)
+		}
 	}
 	return "", false
 }
 
-func subscriptOwner(ancestors []syntax.Node, w *syntax.Word) (string, bool) {
+func SubscriptOwner(ancestors []syntax.Node, w *syntax.Word) string {
 	var child syntax.Node = w
 	for i, n := range slices.Backward(ancestors) {
 		switch n := n.(type) {
-		case *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.ParenArithm:
+		case *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.ParenArithm, *syntax.CallArithm:
 			child = n
 			continue
 		case *syntax.ParamExp:
 			if n.Param != nil && n.Index != nil && syntax.Node(n.Index) == child {
-				return n.Param.Value, true
+				return n.Param.Value
 			}
 		case *syntax.Assign:
 			if n.Name != nil && n.Index != nil && syntax.Node(n.Index) == child {
-				return n.Name.Value, true
+				return n.Name.Value
 			}
 		case *syntax.ArrayElem:
 			if n.Index == nil || syntax.Node(n.Index) != child || i < 2 {
-				return "", false
+				return ""
 			}
 			if owner, ok := ancestors[i-2].(*syntax.Assign); ok && owner.Name != nil {
-				return owner.Name.Value, true
+				return owner.Name.Value
 			}
 		}
-		return "", false
+		return ""
 	}
-	return "", false
+	return ""
 }
 
 func ArithmeticRead(parent syntax.Node, w *syntax.Word) (string, bool) {

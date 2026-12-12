@@ -40,3 +40,13 @@
 ### unquoted tilde against the quoted text is fine
 [[ ~/notes == '~/notes' ]] && echo "same"
 >>> SC2088 1:15
+
+### an expansion bash rejects is not a constant operand
+#!/bin/bash
+[[ ${bar.y} == 2 ]] || echo no
+[ ${"a"} = 2 ] || echo no
+>>> SC2086 3:3
+>>> SC2154 2:4
+>>> SC2154 3:3
+>>> SC2297 3:5
+>>+ SL2008 2:4 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
