@@ -11,7 +11,8 @@ const (
 	makeBase   = nativeBase + 6000
 	dockerBase = nativeBase + 7000
 	nixBase    = nativeBase + 8000
-	hostEnd    = nativeBase + 9000
+	hclBase    = nativeBase + 9000
+	hostEnd    = nativeBase + 10000
 )
 
 const (
@@ -133,6 +134,17 @@ const (
 	CodeNixMissingNixpkgsFollows
 )
 
+const (
+	CodeHCLSyntax Code = hclBase + 1 + iota
+	CodeHCLDuplicateAttribute
+	CodeHCLDuplicateBlock
+	CodeHCLUnknownVariable
+	CodeHCLUnknownTarget
+	CodeHCLUnknownFunction
+	CodeHCLFunctionArguments
+	CodeHCLCircular
+)
+
 func (c Code) Host() bool { return c > justBase && c < hostEnd }
 
 func (c Code) Just() bool { return c > justBase && c < makeBase }
@@ -141,7 +153,9 @@ func (c Code) Make() bool { return c > makeBase && c < dockerBase }
 
 func (c Code) Docker() bool { return c > dockerBase && c < nixBase }
 
-func (c Code) Nix() bool { return c > nixBase && c < hostEnd }
+func (c Code) Nix() bool { return c > nixBase && c < hclBase }
+
+func (c Code) HCL() bool { return c > hclBase && c < hostEnd }
 
 var hostFamily = family{
 	codes: map[Code]meta{
@@ -257,6 +271,15 @@ var hostFamily = family{
 		CodeNixUnusedFlakeInput:      {severity: SeverityInfo, tag: TagUnnecessary},
 		CodeNixFollowsMissingInput:   {severity: SeverityWarning},
 		CodeNixMissingNixpkgsFollows: {severity: SeverityInfo, optional: optionalMissingNixpkgsFollows},
+
+		CodeHCLSyntax:             {severity: SeverityError},
+		CodeHCLDuplicateAttribute: {severity: SeverityError},
+		CodeHCLDuplicateBlock:     {severity: SeverityWarning},
+		CodeHCLUnknownVariable:    {severity: SeverityError},
+		CodeHCLUnknownTarget:      {severity: SeverityError},
+		CodeHCLUnknownFunction:    {severity: SeverityError},
+		CodeHCLFunctionArguments:  {severity: SeverityError},
+		CodeHCLCircular:           {severity: SeverityError},
 	},
 }
 

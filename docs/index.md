@@ -49,7 +49,7 @@ features:
     linkText: Corpus checks
   - icon: 'SL'
     title: Every check is listed
-    details: The linter has 459 SC checks, 143 SL checks and 54 DL checks, each listed with its severity. The same binary lints and formats from the command line.
+    details: The linter has 459 SC checks, 155 SL checks and 54 DL checks, each listed with its severity. The same binary lints and formats from the command line.
     link: /checks/
     linkText: All checks
 

@@ -24,15 +24,19 @@ server for bash, zsh, POSIX sh, dash and ksh with dialect auto-detection.
   and the languages written in Nix strings: shell, Nix, justfiles, Makefiles and
   Dockerfiles. Generated `pkgs` attributes and option values need the
   `shellLsp.nix.evaluate` setting, which needs Nix.
+- HCL: syntax errors, repeated attributes and blocks, and a formatter that
+  matches `hclfmt`, in every `.hcl` file; in docker-bake files also
+  navigation, completion and hover for targets, variables and functions, and
+  unknown names and `inherits` cycles reported.
 
 The server starts for documents VS Code identifies as Shell Script
 (`.sh`, `.bash`, `.zsh`, `.ksh`, rc files and shebang detection), as
 Makefile or Dockerfile, or as `just` (which a justfile extension provides) or
-`nix`. This extension adds `.bats` files and `bats` shebangs, and declares the
-`nix` language for `.nix` files, so Nix files work with no other extension: the
-server's semantic tokens color them. A Nix extension may add a grammar of its own;
-its server, if it has one, is then a second server on the same files, so turn
-that off.
+`nix` or `hcl`. This extension adds `.bats` files and `bats` shebangs, and declares
+the `nix` language for `.nix` files and the `hcl` language for `.hcl` files, so
+those work with no other extension: the server's semantic tokens color them. A Nix
+or HCL extension may add a grammar of its own; its server, if it has one, is then
+a second server on the same files, so turn that off.
 
 ## The server binary
 

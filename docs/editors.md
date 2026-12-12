@@ -168,16 +168,20 @@ shell-lsp also lints the shell inside Makefile and justfile recipes,
 Dockerfile `RUN` instructions and Nix strings
 ([Shell in other files](hosts.md#shell-in-other-files)) when the editor
 sends it those files; it reads the language identifiers `makefile`, `make`,
-`just`, `dockerfile` and `nix`. For justfiles, Makefiles and Dockerfiles it is
+`just`, `dockerfile`, `nix` and `hcl`. For justfiles, Makefiles and Dockerfiles it is
 a complete language server of its own
 ([Justfiles, Makefiles and Dockerfiles natively](hosts.md#justfiles-makefiles-and-dockerfiles-natively)):
 attach it alone, without just-lsp, a make language server or a Dockerfile
 language server, so the file gets one set of diagnostics, symbols and
 formatting. The VS Code extension attaches to Makefiles and Dockerfiles on its
 own, and to justfiles when an extension gives them the `just` language; it declares
-the `nix` language for `.nix` files itself, with no other extension needed. Elsewhere, add the file types next to the shell ones. In
-Neovim, add `"make"`, `"just"`, `"dockerfile"` and `"nix"` to `filetypes` (or
-to the `FileType` pattern). For Nix files it follows imports, flakes, module
+the `nix` language for `.nix` files and the `hcl` language for `.hcl` files itself,
+with no other extension needed. Elsewhere, add the file types next to the shell ones. In
+Neovim, add `"make"`, `"just"`, `"dockerfile"`, `"nix"` and `"hcl"` to `filetypes` (or
+to the `FileType` pattern). For `.hcl` files it checks the syntax and formats like
+`hclfmt`, and docker-bake files get navigation, completion and checks of their
+targets, variables and functions ([rules](rules.md#hcl-files)); terraform-ls and
+other HCL servers on the same files answer twice. For Nix files it follows imports, flakes, module
 trees, overlays and the shell in strings across files without evaluating them
 ([Nix files](nix.md)). It replaces nixd and nil: do not run them on the
 same files, or the editor gets every answer twice. The setting `nix.evaluate`, off by default,
@@ -189,12 +193,12 @@ disk cache. It needs `nix` on `PATH`:
 ```lua
 vim.lsp.config("shell_lsp", {
   cmd = { "shell-lsp" },
-  filetypes = { "sh", "bash", "zsh", "ksh", "make", "just", "dockerfile", "nix" },
+  filetypes = { "sh", "bash", "zsh", "ksh", "make", "just", "dockerfile", "nix", "hcl" },
   root_markers = { ".git" },
 })
 ```
 
-In Helix, list shell-lsp for the `make`, `just`, `dockerfile` and `nix`
+In Helix, list shell-lsp for the `make`, `just`, `dockerfile`, `nix` and `hcl`
 languages:
 
 ```toml
@@ -213,7 +217,21 @@ language-servers = ["shell-lsp"]
 [[language]]
 name = "nix"
 language-servers = ["shell-lsp"]
+
+[[language]]
+name = "hcl"
+language-servers = ["shell-lsp"]
 ```
+
+Helix's `hcl` language also covers Terraform's `.tf` files. shell-lsp reads those
+as plain HCL, without Terraform's schema, and formats them like `hclfmt`, which
+leaves out the Terraform rewrites of `terraform fmt`; keep terraform-ls for them by
+listing shell-lsp after it, or not at all.
+
+In Zed, the override of `bash-language-server` above reaches shell files only.
+Zed starts a language server for HCL files only through an extension that names
+it, and none names shell-lsp yet, so `.hcl` files stay with the HCL extension's
+own server there.
 
 ## Commands and capabilities for client authors
 

@@ -11,10 +11,17 @@ is run.
 | justfiles | `just --fmt` | nothing |
 | Makefiles | spacing only, leaving what make reads unchanged | nothing |
 | Dockerfiles | not formatted | |
+| HCL | `hclfmt` of HCL 2.25.0, the layout `terraform fmt` builds on: two-space indents, one space around operators, aligned `=` and trailing comments | nothing |
 
 Shell inside a Nix string, a recipe or a `RUN` instruction is left as written.
 The justfile and Makefile rules are spelled out under
 [Formatting](hosts.md#justfiles-makefiles-and-dockerfiles-natively).
+An HCL file that does not parse is not formatted. `terraform fmt` also rewrites
+Terraform's own constructs, such as `"${var.x}"` to `var.x`; HCL files are left
+as `hclfmt` leaves them. The golden files in
+`internal/host/hcl/format/testdata` record what `hclfmt` prints for every case
+and for the files of `corpus/hcl`; `go test ./internal/host/hcl/format -update`
+rewrites them with an `hclfmt` on `PATH`.
 
 ## Shell scripts and range formatting
 

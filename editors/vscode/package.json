@@ -41,7 +41,8 @@
     "onLanguage:makefile",
     "onLanguage:just",
     "onLanguage:nix",
-    "onLanguage:dockerfile"
+    "onLanguage:dockerfile",
+    "onLanguage:hcl"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -68,6 +69,17 @@
           ".nix"
         ],
         "configuration": "./language-configuration-nix.json"
+      },
+      {
+        "id": "hcl",
+        "aliases": [
+          "HCL",
+          "hcl"
+        ],
+        "extensions": [
+          ".hcl"
+        ],
+        "configuration": "./language-configuration-hcl.json"
       }
     ],
     "commands": [
@@ -101,15 +113,15 @@
       "commandPalette": [
         {
           "command": "shellLsp.fixAll",
-          "when": "shellLsp.running && (editorLangId == shellscript || editorLangId == bats || editorLangId == makefile || editorLangId == just || editorLangId == nix || editorLangId == dockerfile)"
+          "when": "shellLsp.running && (editorLangId == shellscript || editorLangId == bats || editorLangId == makefile || editorLangId == just || editorLangId == nix || editorLangId == dockerfile || editorLangId == hcl)"
         },
         {
           "command": "shellLsp.runBats",
-          "when": "shellLsp.running && isWorkspaceTrusted && (editorLangId == shellscript || editorLangId == bats || editorLangId == makefile || editorLangId == just || editorLangId == nix || editorLangId == dockerfile)"
+          "when": "shellLsp.running && isWorkspaceTrusted && (editorLangId == shellscript || editorLangId == bats || editorLangId == makefile || editorLangId == just || editorLangId == nix || editorLangId == dockerfile || editorLangId == hcl)"
         },
         {
           "command": "shellLsp.chooseShell",
-          "when": "shellLsp.running && (editorLangId == shellscript || editorLangId == bats || editorLangId == makefile || editorLangId == just || editorLangId == nix || editorLangId == dockerfile)"
+          "when": "shellLsp.running && (editorLangId == shellscript || editorLangId == bats || editorLangId == makefile || editorLangId == just || editorLangId == nix || editorLangId == dockerfile || editorLangId == hcl)"
         }
       ]
     },

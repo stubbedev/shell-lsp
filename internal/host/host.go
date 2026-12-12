@@ -7,9 +7,12 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/bake/files"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
+	"github.com/stubbedev/shell-lsp/internal/host/hcl"
+	hclformat "github.com/stubbedev/shell-lsp/internal/host/hcl/format"
 	"github.com/stubbedev/shell-lsp/internal/host/justfile"
 	"github.com/stubbedev/shell-lsp/internal/host/makefile"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
@@ -27,6 +30,7 @@ const (
 	Just
 	Nix
 	Docker
+	HCL
 )
 
 func (l Language) String() string { return definitions[l].name }
@@ -118,6 +122,11 @@ func analyzeDocker(text string) analysis {
 	return analysis{projection: a.Map, detection: a.Detection, index: a.Index, expect: a.File.Expect, invocation: a.File.Invocation, enclosing: a.File.Enclosing, dockerfile: a.File}
 }
 
+func analyzeHCL(text string) analysis {
+	a := hcl.Analyze(text)
+	return analysis{projection: a.Map, detection: a.Detection, index: a.Index, expect: a.Document.Expect, invocation: a.Document.Invocation, enclosing: a.Document.Enclosing, format: func() (string, error) { return hclformat.Format(text) }}
+}
+
 func analyzeJust(text string) analysis {
 	a := justfile.Analyze(text)
 	return analysis{projection: a.Map, detection: a.Detection, index: a.Index, expect: a.File.Expect, invocation: a.File.Invocation, enclosing: a.File.Enclosing, format: func() (string, error) { return justfile.Format(a.File) }, together: func() []parser.Span { return justfile.ReindentedRecipes(a.File) }}
@@ -182,6 +191,19 @@ var definitions = [...]definition{
 		invocation: func(path, name string) []string {
 			return []string{"docker", "build", "--file", path, "--target", name, filepath.Dir(path)}
 		},
+	},
+	HCL: {
+		name:        "HCL file",
+		languageIDs: []string{"hcl"},
+		names:       files.HCL,
+		extensions:  []string{".hcl"},
+		analyze:     analyzeHCL,
+		builtins:    hcl.Builtins,
+		checks:      hcl.Checks,
+		validName:   hcl.ValidName,
+		fence:       "hcl",
+		formatter:   hclformat.Format,
+		recursion:   Recursion{Kind: model.KindTarget},
 	},
 }
 

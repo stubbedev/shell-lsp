@@ -64,6 +64,13 @@ describe("contributes.languages", () => {
     assert.ok(nix, "the manifest declares no nix language");
     assert.deepEqual(field(nix, ["extensions"]), [".nix"]);
   });
+
+  test("declare hcl for .hcl files, so docker-bake files need no other extension", () => {
+    const hcl = entries(["contributes", "languages"]).find((entry) => stringOf(entry, "id") === "hcl");
+    assert.ok(hcl, "the manifest declares no hcl language");
+    assert.deepEqual(field(hcl, ["extensions"]), [".hcl"]);
+    assert.equal(stringOf(hcl, "configuration"), "./language-configuration-hcl.json");
+  });
 });
 
 describe("contributes.commands", () => {

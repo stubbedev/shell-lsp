@@ -1,0 +1,417 @@
+-- case-0001 --
+a = 1
+-- case-0002 --
+a   = 1
+bbb = 2
+cc  = 3
+-- case-0003 --
+a = 1
+
+bbb = 2
+-- case-0004 --
+a = 1
+bbb = {
+  x  = 1
+  yy = 2
+}
+c = 3
+-- case-0005 --
+a   = 1 # one
+bbb = 2 # two
+
+cc = 3 // three
+-- case-0006 --
+# lead
+# indented
+x = 1
+-- case-0007 --
+target "app" {
+  context    = "."
+  dockerfile = "Dockerfile"
+}
+-- case-0008 --
+target "app" {}
+-- case-0009 --
+target "app" {}
+-- case-0010 --
+target "a" { context = "." }
+-- case-0011 --
+group "default" {
+  targets = ["a", "b"]
+}
+-- case-0012 --
+x = [
+  "a",
+  "b",
+]
+-- case-0013 --
+x = [1, 2, 3]
+-- case-0014 --
+x = { a = 1, b = 2 }
+-- case-0015 --
+x = {
+  a    = 1
+  "bb" = 2
+  ccc : 3
+}
+-- case-0016 --
+x = { a : 1 }
+-- case-0017 --
+x = f(1, 2)
+-- case-0018 --
+x = f(
+  1,
+  2,
+)
+-- case-0019 --
+x = f(a...)
+-- case-0020 --
+x = provider::ns::fn(1)
+-- case-0021 --
+x = a.b.c
+-- case-0022 --
+x = a.b
+-- case-0023 --
+x = a[0]
+-- case-0024 --
+x = a[0]
+-- case-0025 --
+x = a[*].b
+-- case-0026 --
+x = a.*.b
+-- case-0027 --
+x = a.0
+-- case-0028 --
+x = !a
+-- case-0029 --
+x = !a
+-- case-0030 --
+x = -1
+-- case-0031 --
+x = 1 - 1
+-- case-0032 --
+x = 1 - 1
+-- case-0033 --
+x = 1 - -1
+-- case-0034 --
+x = (-1)
+-- case-0035 --
+x = [-1, -2]
+-- case-0036 --
+x = a ? -1 : 1
+-- case-0037 --
+x = a && b || c
+-- case-0038 --
+x = a == b
+-- case-0039 --
+x = a <= b
+-- case-0040 --
+x = 1 + 2 * 3 / 4 % 5
+-- case-0041 --
+x = a ? b : c
+-- case-0042 --
+x = a ? b : c
+-- case-0043 --
+x = (a)
+-- case-0044 --
+x = (a + b)
+-- case-0045 --
+x = [for v in list : upper(v)]
+-- case-0046 --
+x = [for v in list : v if v != ""]
+-- case-0047 --
+x = { for k, v in map : k => v }
+-- case-0048 --
+x = { for k, v in map : k => v... }
+-- case-0049 --
+x = [for v in [1, 2] : v]
+-- case-0050 --
+x = "${a}"
+-- case-0051 --
+x = "${a}"
+-- case-0052 --
+x = "a-${b}-c"
+-- case-0053 --
+x = "${a}${b}"
+-- case-0054 --
+x = "${ { a = 1 } }"
+-- case-0055 --
+x = "%{if a}yes%{else}no%{endif}"
+-- case-0056 --
+x = "%{if a}yes%{endif}"
+-- case-0057 --
+x = "%{for v in list}${v},%{endfor}"
+-- case-0058 --
+x = "${~a~}"
+-- case-0059 --
+x = "$${literal} %%{literal}"
+-- case-0060 --
+x = "esc\"aped\n"
+-- case-0061 --
+x = <<EOT
+hello
+  world
+EOT
+-- case-0062 --
+x = <<-EOT
+    hello ${name}
+    EOT
+-- case-0063 --
+target "a" {
+  args = {
+    NOTE = <<-EOT
+  text
+  EOT
+  }
+}
+-- case-0064 --
+x = f(<<EOT
+body
+EOT
+)
+-- case-0065 --
+x = <<EOT
+  ${a}
+EOT
+-- case-0066 --
+a {
+  b {
+    c {
+      d = 1
+    }
+  }
+}
+-- case-0067 --
+a {
+  b = 1
+  c {
+    d = 2
+  }
+  e = 3
+}
+-- case-0068 --
+a {
+
+
+  b = 1
+
+
+}
+-- case-0069 --
+x = 1
+y = 2
+-- case-0070 --
+/* block */
+x = 1
+-- case-0071 --
+x = 1 /* inline */
+-- case-0072 --
+/*
+  multi
+    line
+*/
+x = 1
+-- case-0073 --
+x = [
+  1,  # one
+  22, # two
+]
+-- case-0074 --
+x = {
+  a  = 1 # c
+  bb = 2 # c
+}
+-- case-0075 --
+x = [
+  [1, 2],
+  [
+    3,
+  ],
+]
+-- case-0076 --
+x = f(g(
+  1
+))
+-- case-0077 --
+x = {
+  a = {
+    b = 1
+  }
+}
+-- case-0078 --
+x = [{
+  a = 1
+  }, {
+  b = 2
+}]
+-- case-0079 --
+variable "TAG" {
+  default = "latest"
+}
+variable "REGISTRY" {
+  default = "docker.io"
+}
+-- case-0080 --
+function "tag" {
+  params = [name, tag]
+  result = "${REGISTRY}/${name}:${tag}"
+}
+-- case-0081 --
+target "app" {
+  inherits  = ["base"]
+  tags      = [tag("app", TAG)]
+  platforms = ["linux/amd64", "linux/arm64"]
+}
+-- case-0082 --
+target "m" {
+  name = "m-${item}"
+  matrix = {
+    item = ["a", "b"]
+  }
+}
+-- case-0083 --
+x = a.b["c"].d
+-- case-0084 --
+x = ""
+-- case-0085 --
+x = []
+-- case-0086 --
+x = {}
+-- case-0087 --
+x = {}
+-- case-0088 --
+x = []
+-- case-0089 --
+x = f()
+-- case-0090 --
+x = true
+y = false
+z = null
+-- case-0091 --
+x = 1.5e3
+-- case-0092 --
+résumé = 1
+ab     = 2
+-- case-0093 --
+x  = "é"
+yy = 1
+-- case-0094 --
+a = 1
+# comment breaks
+bbb = 2
+-- case-0095 --
+a = 1
+b {}
+cccc = 2
+-- case-0096 --
+a = 1
+longer = [
+  1,
+]
+z = 2
+-- case-0097 --
+x = a == "b" ? c : d
+-- case-0098 --
+x = -a.b
+-- case-0099 --
+x = a - b
+-- case-0100 --
+x = a-b
+-- case-0101 --
+x = a - b
+-- case-0102 --
+x = f(-1)
+-- case-0103 --
+x = { a = -1 }
+-- case-0104 --
+x = a ? b : -c
+-- case-0105 --
+x = !(a && b)
+-- case-0106 --
+x = f([a, b]...)
+-- case-0107 --
+x = a[b][c]
+-- case-0108 --
+x = a()[0]
+-- case-0109 --
+x = a().b
+-- case-0110 --
+x = [1][0]
+-- case-0111 --
+x = "a" [0]
+-- case-0112 --
+x = { a = 1, b = 2 }
+-- case-0113 --
+x = { a = 1, }
+-- case-0114 --
+x = {
+  a  = 1,
+  bb = 2,
+}
+-- case-0115 --
+x = [
+  for v in list : v
+]
+-- case-0116 --
+x = {
+  for k, v in m :
+  k => v
+}
+-- case-0117 --
+block label1 "label2" {
+}
+-- case-0118 --
+x = 1
+
+
+
+y = 2
+-- case-0119 --
+x = 1
+-- case-0120 --
+
+
+x = 1
+-- case-0121 --
+x = <<EOT
+  ${a}
+  %{if b}c%{endif}
+EOT
+y = 2
+-- case-0122 --
+a  = 1 // c
+bb = 2
+-- case-0123 --
+a  = 1
+bb = 2 // c
+-- case-0124 --
+a {
+  # c1
+  x = 1
+  # c2
+}
+-- case-0125 --
+x = [
+  # comment
+  1,
+]
+-- case-0126 --
+x = f(a, # c
+b)
+-- case-0127 --
+x = "${a ? "b" : "c"}"
+-- case-0128 --
+x = "${f("a", 1)}"
+-- case-0129 --
+x = "${a[0]}"
+-- case-0130 --
+x = a /* c */ + b
+-- case-0131 --
+x = [1,
+2]
+-- case-0132 --
+x = f(1,
+2)
+-- case-0133 --
+x = f(1, f(2,
+3))

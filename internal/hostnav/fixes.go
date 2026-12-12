@@ -31,6 +31,9 @@ var unknownNames = map[lint.Code]model.Kind{
 	lint.CodeMakeUndefinedVariable: model.KindVariable,
 	lint.CodeMakeUnknownFunction:   model.KindFunction,
 	lint.CodeMakePhonyWithoutRule:  model.KindTarget,
+	lint.CodeHCLUnknownVariable:    model.KindVariable,
+	lint.CodeHCLUnknownTarget:      model.KindTarget,
+	lint.CodeHCLUnknownFunction:    model.KindFunction,
 }
 
 var stubbed = []lint.Code{lint.CodeJustUnknownRecipe, lint.CodeMakePhonyWithoutRule}

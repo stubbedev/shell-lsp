@@ -35,6 +35,7 @@
       devShells.fuzz = pkgs.mkShellNoCC { packages = fuzzReferences; };
 
       devShells.default = pkgs.mkShell {
+        env.HCLFMT_VERSION = "v${pkgs.hclfmt.version}";
         inputsFrom = [ self'.packages.default ];
 
         packages =
@@ -51,6 +52,7 @@
             hadolint # Reference oracle for the Hadolint-compatible Dockerfile checks
             yq-go # Reference YAML parser for the .hadolint.yaml reader
             nixfmt # Reference formatter for the Nix golden files
+            hclfmt # Reference formatter for the HCL golden files
             nixd # Reference server for `just nix-parity`
             nil # Reference server for `just nix-parity`
             statix # Reference linter for `just corpus-nix-lint`

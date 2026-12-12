@@ -20,6 +20,8 @@ func TestHostCodeRanges(t *testing.T) {
 		{CodeMakeUnusedVariable, true, false, true, "SL6014"},
 		{CodeNixUndefinedVariable, true, false, false, "SL8002"},
 		{CodeNixEmptyBinding, true, false, false, "SL8013"},
+		{CodeHCLSyntax, true, false, false, "SL9001"},
+		{CodeHCLCircular, true, false, false, "SL9008"},
 		{codeDownloadedScript, false, false, false, "SL1005"},
 		{2086, false, false, false, "SC2086"},
 	} {

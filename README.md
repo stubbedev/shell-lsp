@@ -6,7 +6,7 @@
 
 shell-lsp is a language server and command-line linter and formatter for shell
 scripts (bash, zsh, POSIX sh, dash and ksh) and for the files that embed shell:
-justfiles, Makefiles, Dockerfiles and Nix. It began as a shell server and grew
+justfiles, Makefiles, Dockerfiles and Nix, plus HCL with docker-bake files. It began as a shell server and grew
 to follow shell into those files, and then to understand each of them as a
 language of its own. A `.zsh` file and a `flake.nix` get the same depth.
 
@@ -258,22 +258,22 @@ and leaves the shell in a Nix string as it is, so the string keeps its value.
 Every LSP method, in both directions, is listed with its status in
 [docs/lsp-methods.md](docs/lsp-methods.md).
 
-| Feature | Shell | Nix | justfile | Makefile | Dockerfile |
-| --- | --- | --- | --- | --- | --- |
-| Checks | `SC`, `SL` | `SL8`, and `SC` in strings | `SL5`, and `SC` in recipes | `SL6`, and `SC` in recipes | `SL7`, `DL`, and `SC` in `RUN` |
-| Quick fixes | yes | yes | yes | yes | for the shell |
-| Completion, hover | yes | yes | yes | yes | yes |
-| Signature help | yes | yes | yes | yes | for the shell |
-| Definition, references, highlight, rename | yes | yes | yes | yes | yes |
-| Call hierarchy | yes | yes | yes | yes | no |
-| Outline, workspace symbols | yes | yes | yes | yes | yes |
-| Semantic tokens, folding, selection ranges | yes | yes | yes | yes | yes |
-| Inlay hints | yes | yes | yes | yes | no |
-| Document links | `source` paths | paths, URLs, flake inputs | `import`, `mod` | `include`, prerequisites | no |
-| Code lenses | references, Bats "Run" | references, `nix build`, `nix run`, `nix flake check` | references, "▶ Run" | references, "▶ Run" | references |
-| Formatting | shfmt's printer | nixfmt 1.5.0 | `just --fmt` | spacing only | no |
-| Refactorings | [yes](docs/shell.md#refactorings) | [yes](docs/nix.md#everything-else) | no | no | no |
-| Compared with | ShellCheck, bash-language-server | nixd, nil, nixfmt, statix, deadnix | just 1.58 | GNU Make 4.4 | BuildKit 0.34, Hadolint 2.14 |
+| Feature | Shell | Nix | justfile | Makefile | Dockerfile | HCL, docker-bake |
+| --- | --- | --- | --- | --- | --- | --- |
+| Checks | `SC`, `SL` | `SL8`, and `SC` in strings | `SL5`, and `SC` in recipes | `SL6`, and `SC` in recipes | `SL7`, `DL`, and `SC` in `RUN` | `SL9` |
+| Quick fixes | yes | yes | yes | yes | for the shell | unknown names |
+| Completion, hover | yes | yes | yes | yes | yes | docker-bake |
+| Signature help | yes | yes | yes | yes | for the shell | docker-bake |
+| Definition, references, highlight, rename | yes | yes | yes | yes | yes | docker-bake |
+| Call hierarchy | yes | yes | yes | yes | no | `inherits` |
+| Outline, workspace symbols | yes | yes | yes | yes | yes | yes |
+| Semantic tokens, folding, selection ranges | yes | yes | yes | yes | yes | yes |
+| Inlay hints | yes | yes | yes | yes | no | no |
+| Document links | `source` paths | paths, URLs, flake inputs | `import`, `mod` | `include`, prerequisites | no | no |
+| Code lenses | references, Bats "Run" | references, `nix build`, `nix run`, `nix flake check` | references, "▶ Run" | references, "▶ Run" | references | references |
+| Formatting | shfmt's printer | nixfmt 1.5.0 | `just --fmt` | spacing only | no | hclfmt 2.25.0 |
+| Refactorings | [yes](docs/shell.md#refactorings) | [yes](docs/nix.md#everything-else) | no | no | no | no |
+| Compared with | ShellCheck, bash-language-server | nixd, nil, nixfmt, statix, deadnix | just 1.58 | GNU Make 4.4 | BuildKit 0.34, Hadolint 2.14 | hclfmt 2.25.0 |
 
 | Inside a shell string | awk | sed | jq |
 | --- | --- | --- | --- |
@@ -283,7 +283,7 @@ Every LSP method, in both directions, is listed with its status in
 | Completion, signature help | yes | no | yes |
 | Variables bound on the command line | `-v`, `--assign` | no | `--arg`, `--argjson`, `--slurpfile`, `--rawfile` |
 
-The linter has 459 `SC` checks, 143 `SL` checks and 54 `DL` checks, each listed
+The linter has 459 `SC` checks, 155 `SL` checks and 54 `DL` checks, each listed
 with its severity in [docs/checks.md](docs/checks.md).
 
 ## Installation
@@ -310,7 +310,7 @@ types you want. **Neovim** 0.11 and later:
 ```lua
 vim.lsp.config("shell_lsp", {
   cmd = { "shell-lsp" },
-  filetypes = { "sh", "bash", "zsh", "ksh", "make", "just", "dockerfile", "nix" },
+  filetypes = { "sh", "bash", "zsh", "ksh", "make", "just", "dockerfile", "nix", "hcl" },
   root_markers = { ".git" },
 })
 vim.lsp.enable("shell_lsp")

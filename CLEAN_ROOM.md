@@ -20,6 +20,8 @@ do most of the work (see [How it was built](README.md#how-it-was-built)).
   is never read and nothing is copied.
 - [nixfmt](https://github.com/NixOS/nixfmt) (MPL-2.0): black box only. Its output
   is the reference for the Nix formatter.
+- [hclfmt](https://github.com/hashicorp/hcl) (MPL-2.0): black box only. Its
+  output is the reference for the HCL formatter; its source is never read.
 - [alejandra](https://github.com/kamadorueda/alejandra) (Unlicense): black box
   only, should it be compared with. Nothing here derives from it.
 - [nixd](https://github.com/nix-community/nixd) (LGPL-3.0-or-later) and

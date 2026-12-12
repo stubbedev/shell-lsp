@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- HCL: declares the `hcl` language for `.hcl` files, with comment toggling and
+  bracket pairs, and starts the server for it: syntax errors, repeated attributes
+  and blocks, formatting that matches `hclfmt`, and for docker-bake files symbols,
+  navigation, completion, hover and checks of unknown targets, variables and
+  functions and of `inherits` cycles.
 - Nix: a justfile, Makefile or Dockerfile written from Nix answers rename and hover
   as its own language, also when a string named `x.nix` writes it. Fixes that would
   together re-indent an indented string are withheld, and refactorings reach Nix

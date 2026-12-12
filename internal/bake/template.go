@@ -1,9 +1,6 @@
 package bake
 
-import (
-	"strings"
-	"unicode/utf8"
-)
+import "strings"
 
 type part struct {
 	Text     string
@@ -115,17 +112,4 @@ func (b *templateBuilder) build() template {
 	}
 	b.flush()
 	return template{Parts: b.parts}
-}
-
-func identifier(text string) bool {
-	r, size := utf8.DecodeRuneInString(text)
-	if !identStart(r) {
-		return false
-	}
-	for _, next := range text[size:] {
-		if !identPart(next) {
-			return false
-		}
-	}
-	return true
 }

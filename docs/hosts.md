@@ -16,7 +16,11 @@ is written back in the syntax of the file; a fix that cannot be written there,
 such as one that would need a new line in a Makefile recipe, is not offered.
 The shell cannot be switched with a `# shellcheck shell=` directive, because
 the file decides it. A `# shellcheck disable=` directive in the shell works as
-usual. Nix files, justfiles, Makefiles and Dockerfiles are also understood as
+usual. In `.hcl` files the shell is a heredoc or string that starts with a shebang
+naming a shell, the `inline` list of a `shell` or `remote-exec` provisioner, read as
+one script and run by its `inline_shebang` when it has one, and the `command` of a
+`local-exec` provisioner, run by its `interpreter` when that names a shell.
+Template sequences such as `${var.x}` stand in for one word, and `$${` reads as `${`. Nix files, justfiles, Makefiles and Dockerfiles are also understood as
 languages of their own
 ([Nix files](nix.md),
 [Justfiles, Makefiles and Dockerfiles natively](#justfiles-makefiles-and-dockerfiles-natively)).

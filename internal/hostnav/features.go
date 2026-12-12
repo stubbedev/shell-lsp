@@ -52,12 +52,14 @@ type Location struct {
 	Span parser.Span
 }
 
+func written(inc model.Include) bool { return inc.Span.End > inc.Span.Start }
+
 func (g *Group) includeAt(offset int) (resolvedInclude, bool) {
 	if g.builder != nil {
 		return g.projectIncludeAt(offset)
 	}
 	for _, r := range g.includes {
-		if r.include.Span.Touches(offset) {
+		if written(r.include) && r.include.Span.Touches(offset) {
 			return r, true
 		}
 	}
@@ -473,7 +475,7 @@ type Link struct {
 func (g *Group) Links() []Link {
 	var out []Link
 	for _, r := range g.includes {
-		if r.target != nil {
+		if r.target != nil && written(r.include) {
 			out = append(out, Link{Span: r.include.Span, Path: r.target.Path})
 		}
 	}
@@ -488,7 +490,7 @@ func (g *Group) Links() []Link {
 		}
 	}
 	for _, r := range ix.Refs {
-		if r.Kind != model.KindTarget || r.Owner < 0 || g.Module.Resolve(g.selfAt(), r).Found() {
+		if g.Language != host.Make || r.Kind != model.KindTarget || r.Owner < 0 || g.Module.Resolve(g.selfAt(), r).Found() {
 			continue
 		}
 		if path, ok := g.prerequisite(r.Name); ok {

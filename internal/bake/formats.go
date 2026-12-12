@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/host/hcl/syntax"
 	"github.com/stubbedev/shell-lsp/internal/yaml"
 )
 
@@ -76,29 +77,11 @@ func literalOf(text *string) *template {
 }
 
 func literalText(text string) template {
-	var b templateBuilder
-	for i := 0; i < len(text); i++ {
-		escaped, interpolates := templateMarker(text[i:])
-		switch {
-		case escaped != "":
-			b.text(escaped)
-			i += escapedTemplate - 1
-		case interpolates:
-			end := strings.IndexByte(text[i:], '}')
-			if end < 0 || !strings.HasPrefix(text[i:], interpolation) {
-				return unknown
-			}
-			name := strings.TrimSpace(text[i+len(interpolation) : i+end])
-			if !identifier(name) {
-				return unknown
-			}
-			b.reference(name)
-			i += end
-		default:
-			b.text(text[i : i+1])
-		}
+	t, errs := syntax.ParseTemplate(text)
+	if len(errs) > 0 {
+		return unknown
 	}
-	return b.build()
+	return templateOf(t)
 }
 
 func parseCompose(text string) ([]target, error) {

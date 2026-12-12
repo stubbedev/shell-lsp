@@ -2204,3 +2204,126 @@ or another comment in between ends it, and a one-line `let` under it is covered 
 Either comment kind works. A comment containing `statix: skip` or `statix skip` does the
 same for the checks from statix. statix itself reads no such comment, so this exists for
 files that want a single spelling across tools.
+
+## HCL files
+
+shell-lsp parses every `.hcl` file as HCL native syntax and reports syntax errors,
+attributes set twice and labelled blocks defined twice in any of them. A file whose
+top-level blocks are only `target`, `group`, `variable` and `function` blocks with one
+label each, and that has at least one `target` or `group`, is read as a docker-bake
+file, and the other checks below apply to it. They wait for a file that parses, and
+SL9004 and SL9005 also wait for every file bake reads with it by default, such as
+`docker-bake.override.hcl`, to be known and to parse, since a name may come from any
+of them. A compose or JSON bake file next to it is not read as HCL, so it keeps
+these two checks quiet.
+
+## SL9001
+
+**The HCL file does not parse.** A bracket, string, heredoc or template sequence is
+not closed, an attribute has no value, or a block is missing its braces.
+
+```hcl
+target "app" {
+  context =    # SL9001
+}
+```
+
+## SL9002
+
+**An attribute is set twice in the same block.** HCL refuses the file. Keys of
+an object such as `args = { ... }` are not attributes and are not compared.
+
+```hcl
+target "app" {
+  context = "."
+  context = "app"    # SL9002
+}
+```
+
+## SL9003
+
+**A block with the same type and labels is defined twice in the same body.** In a
+bake file the second `target`, `group` or `variable` block is merged into the first,
+which hides that the attributes of both apply; in other HCL files most schemas refuse
+it. Blocks without labels, such as `validation`, may repeat.
+
+```hcl
+target "app" {
+  context = "."
+}
+target "app" {    # SL9003
+  dockerfile = "app.Dockerfile"
+}
+```
+
+## SL9004
+
+**A bake file uses a variable it does not define.** The name is no `variable`
+block, no top-level attribute, no matrix variable of the target, no parameter of
+the function and no variable of an enclosing `for`, and bake does not set it, so
+bake refuses the file. Environment variables reach a bake file only through a
+`variable` block of the same name.
+
+```hcl
+variable "TAG" {
+  default = "latest"
+}
+target "app" {
+  tags = ["app:${TAGG}"]    # SL9004
+}
+```
+
+## SL9005
+
+**A bake file names a target it does not define.** An `inherits` entry, a group's
+`targets` entry, a `target:name` context or a `target.name` reference names no
+`target` or `group` block, so bake refuses the file.
+
+```hcl
+target "app" {
+  inherits = ["bsae"]    # SL9005
+}
+```
+
+## SL9006
+
+**A bake file calls a function that does not exist.** It is neither one of
+bake's built-in functions nor a `function` block of the file.
+
+```hcl
+target "app" {
+  tags = [uper("app")]    # SL9006
+}
+```
+
+## SL9007
+
+**A function of the bake file is called with the wrong number of arguments.**
+It takes one argument per name in `params`, and any number more when it has
+`variadic_params`.
+
+```hcl
+function "image" {
+  params = [name, tag]
+  result = "${name}:${tag}"
+}
+target "app" {
+  tags = [image("app")]    # SL9007
+}
+```
+
+## SL9008
+
+**Targets inherit from each other in a circle, or variables are defined in terms
+of each other.** An `inherits` or group `targets` chain that comes back to where it
+started, or a variable whose default depends on itself through other variables,
+leaves bake no order to evaluate them in.
+
+```hcl
+target "base" {
+  inherits = ["app"]     # SL9008
+}
+target "app" {
+  inherits = ["base"]    # SL9008
+}
+```

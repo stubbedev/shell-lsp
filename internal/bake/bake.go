@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/bake/files"
 )
 
 const (
@@ -23,18 +25,11 @@ const (
 	schemeSeparator   = "://"
 )
 
-var (
-	composeNames = []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"}
-	jsonNames    = []string{"docker-bake.json", "docker-bake.override.json"}
-	hclNames     = []string{"docker-bake.hcl", "docker-bake.override.hcl"}
-	defaultNames = slices.Concat(composeNames, jsonNames, hclNames)
-)
-
-var Patterns = slices.Concat(composeNames, jsonNames, []string{"*" + hclSuffix})
+var Patterns = slices.Concat(files.Compose, files.JSON, []string{"*" + hclSuffix})
 
 func IsName(path string) bool {
 	base := filepath.Base(path)
-	return slices.Contains(defaultNames, base) || strings.HasSuffix(base, hclSuffix)
+	return slices.Contains(files.Default, base) || strings.HasSuffix(base, hclSuffix)
 }
 
 type Value struct {
@@ -119,14 +114,14 @@ func parse(path string, data []byte) (file, error) {
 	var parsed file
 	var err error
 	switch {
-	case slices.Contains(composeNames, base):
+	case slices.Contains(files.Compose, base):
 		parsed.Targets, err = parseCompose(text)
 		if err != nil && !strings.Contains(text, composeContexts) {
 			return file{}, nil
 		}
-	case slices.Contains(jsonNames, base):
+	case slices.Contains(files.JSON, base):
 		parsed, err = parseJSON(text)
-	case slices.Contains(hclNames, base):
+	case slices.Contains(files.HCL, base):
 		parsed, err = parseHCL(text)
 	case strings.HasSuffix(base, hclSuffix):
 		if parsed, err = parseHCL(text); err != nil {
@@ -143,7 +138,7 @@ func parse(path string, data []byte) (file, error) {
 
 func projects(names []string) [][]string {
 	var defaults []string
-	for _, name := range defaultNames {
+	for _, name := range files.Default {
 		if slices.Contains(names, name) {
 			defaults = append(defaults, name)
 		}
@@ -153,7 +148,7 @@ func projects(names []string) [][]string {
 		out = append(out, defaults)
 	}
 	for _, name := range names {
-		if !slices.Contains(defaultNames, name) {
+		if !slices.Contains(files.Default, name) {
 			out = append(out, []string{name})
 		}
 	}
