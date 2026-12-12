@@ -352,66 +352,19 @@ func (p *pass) scanText(text string, at parser.Span) {
 }
 
 func (p *pass) collectQuotedLet(expr syntax.ArithmExpr) {
-	w, ok := expr.(*syntax.Word)
-	if !ok || len(w.Parts) != 1 {
-		return
-	}
-	var start syntax.Pos
-	switch part := w.Parts[0].(type) {
-	case *syntax.SglQuoted:
-		start = part.Left
-	case *syntax.DblQuoted:
-		start = part.Left
-	default:
-		return
-	}
-	text, ok := parser.Literal(w)
+	names, ok := parser.QuotedArithmetic(expr)
 	if !ok {
 		return
 	}
-	parsed, err := syntax.NewParser().Arithmetic(strings.NewReader(text))
-	if err != nil || parsed == nil {
-		return
-	}
-	p.collectArithmetic(parsed, parser.Offset(start)+1)
-}
-
-func (p *pass) collectArithmetic(expr syntax.ArithmExpr, base int) {
-	var stack []syntax.Node
-	at := func(pos syntax.Pos, length int) parser.Span {
-		start := base + parser.Offset(pos)
-		return parser.Span{Start: start, End: start + length}
-	}
-	parser.Walk(expr, func(n syntax.Node) bool {
-		if n == nil {
-			stack = stack[:len(stack)-1]
-			return true
+	for _, r := range names.Reads {
+		if r.Array == "" || !p.associativeArray(r.Array) {
+			p.variables.use(r.Name)
 		}
-		switch n := n.(type) {
-		case *syntax.Word:
-			if name, array, ok := parser.ArithmeticWordRead(stack, n); ok {
-				if array == "" || !p.associativeArray(array) {
-					p.variables.use(name)
-				}
-				p.readAt(name, at(n.Pos(), len(name)), array)
-			}
-		case *syntax.ParamExp:
-			if n.Param != nil && parser.IsName(n.Param.Value) && !parser.AssignedElement(n, stack) {
-				p.variables.use(n.Param.Value)
-				p.readAt(n.Param.Value, at(n.Pos(), len(n.Param.Value)), "")
-			}
-		case *syntax.BinaryArithm:
-			if name, ok := parser.ArithmeticTarget(n.X); ok && parser.IsArithmeticAssignment(n.Op) {
-				p.variables.sites = append(p.variables.sites, variableSite{name: name.Value, span: at(n.OpPos, len(n.Op.String()))})
-			}
-		case *syntax.UnaryArithm:
-			if name, ok := parser.ArithmeticTarget(n.X); ok && (n.Op == syntax.Inc || n.Op == syntax.Dec) {
-				p.variables.sites = append(p.variables.sites, variableSite{name: name.Value, span: at(n.OpPos, len(n.Op.String()))})
-			}
-		}
-		stack = append(stack, n)
-		return true
-	})
+		p.readAt(r.Name, r.Span, r.Array)
+	}
+	for _, a := range names.Assignments {
+		p.variables.sites = append(p.variables.sites, variableSite{name: a.Name, span: a.OpSpan})
+	}
 }
 
 func (p *pass) collectPrinted(d *syntax.DeclClause) {
@@ -659,14 +612,10 @@ func reportVariables(p *pass) {
 }
 
 func (p *pass) runsUnseenCommand() bool {
-	found := false
-	p.tree.WalkExpanding(p.tree.File, func(n syntax.Node) bool {
-		if call, ok := n.(*syntax.CallExpr); ok && len(call.Args) == 1 && parser.SolePart(call.Args[0]) != nil {
-			found = found || p.tree.StandIn(parser.Offset(call.Args[0].Pos()))
-		}
-		return !found
+	return p.tree.AnyExpanding(p.tree.File, func(n syntax.Node) bool {
+		call, ok := n.(*syntax.CallExpr)
+		return ok && len(call.Args) == 1 && parser.SolePart(call.Args[0]) != nil && p.tree.StandIn(parser.Offset(call.Args[0].Pos()))
 	})
-	return found
 }
 
 func (p *pass) reportUnused(f variableFacts) {

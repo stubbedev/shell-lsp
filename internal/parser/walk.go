@@ -230,8 +230,16 @@ func walkExpanding(node syntax.Node, f func(syntax.Node) bool, expansion func(*s
 }
 
 func Any(root syntax.Node, pred func(syntax.Node) bool) bool {
+	return anyIn(Walk, root, pred)
+}
+
+func (t *Tree) AnyExpanding(root syntax.Node, pred func(syntax.Node) bool) bool {
+	return anyIn(t.WalkExpanding, root, pred)
+}
+
+func anyIn(walk func(syntax.Node, func(syntax.Node) bool), root syntax.Node, pred func(syntax.Node) bool) bool {
 	found := false
-	Walk(root, func(n syntax.Node) bool {
+	walk(root, func(n syntax.Node) bool {
 		found = found || n != nil && pred(n)
 		return !found
 	})

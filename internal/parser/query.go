@@ -311,7 +311,7 @@ func (t *Tree) PairList(arr *syntax.ArrayExpr) bool {
 }
 
 func (t *Tree) LiteralKeys(name string) []string {
-	associative := t.associative(name)
+	associative := t.Associative(name, t.Dialect)
 	var keys []string
 	add := func(index syntax.ArithmExpr) {
 		w, ok := index.(*syntax.Word)
@@ -361,12 +361,6 @@ func (t *Tree) LiteralKeys(name string) []string {
 		return true
 	})
 	return keys
-}
-
-func (t *Tree) associative(name string) bool {
-	return slices.ContainsFunc(t.Definitions, func(d Definition) bool {
-		return d.Name == name && d.Attrs.Has(AttrAssoc)
-	})
 }
 
 func (t *Tree) DefinitionDoc(d Definition) string {

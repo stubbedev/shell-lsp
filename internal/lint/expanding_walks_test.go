@@ -23,6 +23,8 @@ func TestFileWideFactsReachInsideZshOnlyExpansions(t *testing.T) {
 		{"popd", "f() {\n\tpushd /tmp || return\n}\necho ${(f)\"$(popd || exit)\"}\nf\n", dialect.Bash, codeUnbalancedPush},
 		{"quoted carriage return", "echo ${(f)\"a\r\"}\n", dialect.Bash, 1017},
 		{"popd in the same function", "f() {\n\tpushd /tmp || return\n\techo ${(f)\"$(popd)\"}\n}\nf\n", dialect.Bash, codeUnbalancedPush},
+		{"temp file removal", "#!/bin/bash\nf=$(mktemp)\nsort \"$f\"\n: ${(f)\"$(rm -f \"$f\")\"}\n", dialect.Bash, codeLeakedTempFile},
+		{"exit trap", "#!/bin/bash\nf=$(mktemp)\nsort \"$f\"\n: ${(f)\"$(trap 'rm -f \"$f\"' EXIT)\"}\n", dialect.Bash, codeLeakedTempFile},
 		{"case validation", "name=$1\necho ${(f)\"$(case $name in a) ;; esac)\"}\neval \"echo hello $name\"\n", dialect.Bash, codeEvalInjection},
 	} {
 		for _, f := range Check(parser.Parse(tc.script, tc.shell), nil, Options{}) {

@@ -110,7 +110,7 @@ func (p *pass) tempFileVariable() (string, *syntax.Stmt, int, bool) {
 }
 
 func (p *pass) disposesOf(name string, creator *syntax.CallExpr) bool {
-	return parser.Any(p.tree.File, func(n syntax.Node) bool {
+	return p.tree.AnyExpanding(p.tree.File, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.CallExpr:
 			return n != creator && p.callDisposes(n, name)
@@ -220,7 +220,7 @@ func (p *pass) cleanupTrapFix(stmt *syntax.Stmt, depth int, name, remove string)
 }
 
 func (p *pass) trapsExit() bool {
-	return parser.Any(p.tree.File, func(n syntax.Node) bool {
+	return p.tree.AnyExpanding(p.tree.File, func(n syntax.Node) bool {
 		call, ok := n.(*syntax.CallExpr)
 		if !ok {
 			return false

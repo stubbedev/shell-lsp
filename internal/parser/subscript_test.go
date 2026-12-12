@@ -1,7 +1,9 @@
 package parser
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
@@ -53,5 +55,49 @@ func TestLiteralArithmeticReadsSubscripts(t *testing.T) {
 	want := []string{"a", "i", "commands"}
 	if got := referenceTexts(src, dialect.Zsh); !slices.Equal(got, want) {
 		t.Errorf("references = %q, want %q: a subscript in a literal arithmetic word is read, unless it keys a built-in associative parameter", got, want)
+	}
+}
+
+func TestQuotedLetIndexesItsNamesLikeUnquotedLet(t *testing.T) {
+	t.Parallel()
+
+	quoted := "let 'x=i+1' \"y+=a[j]\" 'n++'\n"
+	unquoted := "let x=i+1 y+=a[j] n++\n"
+	if got, want := referenceTexts(quoted, dialect.Bash), referenceTexts(unquoted, dialect.Bash); len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("references = %q, want %q as in %q", got, want, unquoted)
+	}
+	if got, want := definitionTexts(quoted), definitionTexts(unquoted); len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("definitions = %q, want %q as in %q", got, want, unquoted)
+	}
+}
+
+func definitionTexts(src string) []string {
+	var got []string
+	for _, d := range Parse(src, dialect.Bash).Definitions {
+		got = append(got, fmt.Sprintf("%s %s %v", src[d.NameSpan.Start:d.NameSpan.End], strings.Trim(src[d.Span.Start:d.Span.End], `'"`), d.Kind))
+	}
+	return got
+}
+
+func TestLiteralKeysOfBuiltinAssociativeParameters(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		src  string
+		d    dialect.Dialect
+		want []string
+	}{
+		{"aliases=(ll 'ls -l' la 'ls -a')\n", dialect.Zsh, []string{"ll", "la"}},
+		{"typeset -a aliases\naliases=(ll la)\n", dialect.Zsh, nil},
+		{"declare -A m\nm=(k v)\n", dialect.Bash, []string{"k"}},
+	}
+	for _, c := range cases {
+		name := "aliases"
+		if c.d == dialect.Bash {
+			name = "m"
+		}
+		if got := Parse(c.src, c.d).LiteralKeys(name); !slices.Equal(got, c.want) {
+			t.Errorf("%s %q: LiteralKeys(%s) = %q, want %q", c.d, c.src, name, got, c.want)
+		}
 	}
 }

@@ -499,6 +499,8 @@ func (b *builder) enter(node syntax.Node) {
 		b.namesRead(ZshReads(n))
 	case *syntax.RepeatClause:
 		b.literalArithmetic(n.Count)
+	case *syntax.LetClause:
+		b.quotedLet(n)
 	case *syntax.Word:
 		b.arithmeticWord(n)
 	case *syntax.BinaryArithm:
@@ -1182,6 +1184,26 @@ func (b *builder) arithmeticDefinition(target syntax.ArithmExpr, expr syntax.Ari
 		Within:   b.scope(),
 		Node:     expr,
 	})
+}
+
+func (b *builder) quotedLet(n *syntax.LetClause) {
+	for _, expr := range n.Exprs {
+		names, ok := QuotedArithmetic(expr)
+		if !ok {
+			continue
+		}
+		b.namesRead(names.Reads)
+		for _, a := range names.Assignments {
+			b.index.Definitions = append(b.index.Definitions, Definition{
+				Name:     a.Name,
+				NameSpan: a.NameSpan,
+				Span:     a.Span,
+				Kind:     DefArithmetic,
+				Within:   b.scope(),
+				Node:     a.Node,
+			})
+		}
+	}
 }
 
 func (b *builder) descriptorVariable(n *syntax.Redirect) {

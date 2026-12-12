@@ -18,6 +18,19 @@ var arithmeticStatusBuiltins = map[string]bool{"break": true, "continue": true, 
 
 func ArithmeticStatusBuiltin(name string) bool { return arithmeticStatusBuiltins[name] }
 
+type ArithmeticAssignment struct {
+	Name     string
+	NameSpan Span
+	OpSpan   Span
+	Span     Span
+	Node     syntax.ArithmExpr
+}
+
+type ArithmeticNames struct {
+	Reads       []NameRead
+	Assignments []ArithmeticAssignment
+}
+
 func LiteralArithmeticReads(w *syntax.Word) ([]NameRead, bool) {
 	if w == nil || len(w.Parts) != 1 {
 		return nil, false
@@ -29,18 +42,57 @@ func LiteralArithmeticReads(w *syntax.Word) ([]NameRead, bool) {
 	return arithmeticReads(lit.Value, offset(lit.Pos()))
 }
 
+func QuotedArithmetic(expr syntax.ArithmExpr) (ArithmeticNames, bool) {
+	w, ok := expr.(*syntax.Word)
+	if !ok || len(w.Parts) != 1 {
+		return ArithmeticNames{}, false
+	}
+	var left syntax.Pos
+	switch part := w.Parts[0].(type) {
+	case *syntax.SglQuoted:
+		left = part.Left
+	case *syntax.DblQuoted:
+		left = part.Left
+	default:
+		return ArithmeticNames{}, false
+	}
+	text, ok := Literal(w)
+	if !ok {
+		return ArithmeticNames{}, false
+	}
+	return arithmeticNames(text, offset(left)+1)
+}
+
 func arithmeticReads(text string, base int) ([]NameRead, bool) {
+	names, ok := arithmeticNames(text, base)
+	return names.Reads, ok
+}
+
+func arithmeticNames(text string, base int) (ArithmeticNames, bool) {
 	if IsDigits(text) {
-		return nil, true
+		return ArithmeticNames{}, true
 	}
 	expr, err := syntax.NewParser(syntax.Variant(syntax.LangZsh)).Arithmetic(strings.NewReader(text))
 	if err != nil || expr == nil {
-		return nil, false
+		return ArithmeticNames{}, false
 	}
-	var reads []NameRead
-	at := func(pos syntax.Pos, name string) Span {
+	var names ArithmeticNames
+	at := func(pos syntax.Pos, length int) Span {
 		start := base + offset(pos)
-		return Span{Start: start, End: start + len(name)}
+		return Span{Start: start, End: start + length}
+	}
+	assigned := func(target, node syntax.ArithmExpr, opPos syntax.Pos, op string) {
+		name, ok := ArithmeticTarget(target)
+		if !ok {
+			return
+		}
+		names.Assignments = append(names.Assignments, ArithmeticAssignment{
+			Name:     name.Value,
+			NameSpan: at(name.Pos(), len(name.Value)),
+			OpSpan:   at(opPos, len(op)),
+			Span:     Span{Start: base + offset(node.Pos()), End: base + offset(node.End())},
+			Node:     node,
+		})
 	}
 	stack := []syntax.Node{&syntax.ArithmExp{}}
 	Walk(expr, func(n syntax.Node) bool {
@@ -51,17 +103,25 @@ func arithmeticReads(text string, base int) ([]NameRead, bool) {
 		switch n := n.(type) {
 		case *syntax.Word:
 			if name, array, ok := ArithmeticWordRead(stack, n); ok {
-				reads = append(reads, NameRead{Name: name, Span: at(n.Pos(), name), Array: array})
+				names.Reads = append(names.Reads, NameRead{Name: name, Span: at(n.Pos(), len(name)), Array: array})
 			}
 		case *syntax.ParamExp:
 			if n.Param != nil && IsName(n.Param.Value) && !AssignedElement(n, stack) {
-				reads = append(reads, NameRead{Name: n.Param.Value, Span: at(n.Param.Pos(), n.Param.Value)})
+				names.Reads = append(names.Reads, NameRead{Name: n.Param.Value, Span: at(n.Param.Pos(), len(n.Param.Value))})
+			}
+		case *syntax.BinaryArithm:
+			if IsArithmeticAssignment(n.Op) {
+				assigned(n.X, n, n.OpPos, n.Op.String())
+			}
+		case *syntax.UnaryArithm:
+			if n.Op == syntax.Inc || n.Op == syntax.Dec {
+				assigned(n.X, n, n.OpPos, n.Op.String())
 			}
 		}
 		stack = append(stack, n)
 		return true
 	})
-	return reads, true
+	return names, true
 }
 
 func ArithmeticConstant(expr syntax.ArithmExpr) (int64, bool) {
