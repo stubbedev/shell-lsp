@@ -223,6 +223,7 @@ type builder struct {
 	lang        syntax.LangVariant
 	dialect     dialect.Dialect
 	features    dialect.Features
+	expansions  *syntax.Parser
 }
 
 func buildIndex(file *syntax.File, shell dialect.Shell, text string, closedAtEnd map[*syntax.Redirect]bool, previous *Tree) (Index, []Error) {
@@ -328,7 +329,24 @@ func (b *builder) visit(node syntax.Node) bool {
 		b.namespaces = append(b.namespaces, n.Name.Value)
 	}
 	b.stack = append(b.stack, node)
+	if lit, ok := node.(*syntax.Lit); ok {
+		b.unexpandable(lit)
+	}
 	return true
+}
+
+func (b *builder) unexpandable(lit *syntax.Lit) {
+	if !unexpandable(b.text, lit) {
+		return
+	}
+	if b.expansions == nil {
+		b.expansions = syntax.NewParser(syntax.Variant(b.lang))
+	}
+	syntax.StartAt(uint(Offset(lit.ValuePos))+uint(len("${")), lit.ValuePos.Line(), lit.ValuePos.Col()+uint(len("${")))(b.expansions)
+	inner := lit.Value[len("${") : len(lit.Value)-len("}")]
+	if word, err := b.expansions.ExpansionWord(strings.NewReader(inner)); err == nil && word != nil {
+		Walk(word, b.visit)
+	}
 }
 
 func (b *builder) withinText(node syntax.Node) bool {
@@ -483,17 +501,37 @@ func (b *builder) function(n *syntax.FuncDecl) {
 }
 
 func (b *builder) test(n *syntax.TestDecl) {
-	nameSpan := b.span(n.Description)
+	words := n.Description
+	nameSpan := Span{Start: b.span(words[0]).Start, End: b.span(words[len(words)-1]).End}
 	test := Test{NameSpan: nameSpan, Span: b.span(n)}
-	if name, literal := Literal(n.Description); literal {
+	if name, literal := b.literalName(words); literal {
 		test.Name, test.Segments = name, []string{name}
 	} else {
-		test.Name, test.Segments = b.text[nameSpan.Start:nameSpan.End], nameSegments(n.Description)
+		test.Name, test.Segments = b.text[nameSpan.Start:nameSpan.End], b.nameSegments(words)
 	}
 	b.index.Tests = append(b.index.Tests, test)
 }
 
-func nameSegments(w *syntax.Word) []string {
+func (b *builder) literalName(words []*syntax.Word) (string, bool) {
+	var name strings.Builder
+	for i, w := range words {
+		text, ok := Literal(w)
+		if !ok {
+			return "", false
+		}
+		if i > 0 {
+			name.WriteString(b.gap(words[i-1], w))
+		}
+		name.WriteString(text)
+	}
+	return name.String(), true
+}
+
+func (b *builder) gap(before, after *syntax.Word) string {
+	return b.text[b.span(before).End:b.span(after).Start]
+}
+
+func (b *builder) nameSegments(words []*syntax.Word) []string {
 	segments := []string{""}
 	var run []syntax.WordPart
 	flush := func(quoted bool) {
@@ -524,8 +562,13 @@ func nameSegments(w *syntax.Word) []string {
 			}
 		}
 	}
-	visit(w.Parts, false)
-	flush(false)
+	for i, w := range words {
+		if i > 0 {
+			segments[len(segments)-1] += b.gap(words[i-1], w)
+		}
+		visit(w.Parts, false)
+		flush(false)
+	}
 	return segments
 }
 

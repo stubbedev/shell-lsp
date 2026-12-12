@@ -696,3 +696,15 @@ pf=(a x)
 if [[ -n "${pf[(r)x]}" ]]; then echo found; fi
 >>> none
 >>+ SC2034 2:1 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable, whatever its subscript; 0.12.0 still counts the test
+
+### variable read inside a zsh flag expansion in bash
+compl=1
+x=${(f)"$(cat "$compl")"}
+echo "$x"
+>>> SC2296 2:5
+
+### zsh flag operand in bash is not a read
+name=1
+echo "${(f)name}"
+>>> SC2034 1:1
+>>> SC2296 2:9

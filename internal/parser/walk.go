@@ -193,7 +193,7 @@ func Walk(node syntax.Node, f func(syntax.Node) bool) {
 			Walk(x, f)
 		}
 	case *syntax.TestDecl:
-		Walk(n.Description, f)
+		walkWords(n.Description, f)
 		Walk(n.Body, f)
 	default:
 		panic(fmt.Sprintf("parser.Walk: unexpected node type %T", node))

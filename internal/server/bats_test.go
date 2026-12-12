@@ -121,6 +121,16 @@ func TestBatsCodeLenses(t *testing.T) {
 		t.Errorf("run lenses of a script holding a @test block = %v, want the file and the test", inScript)
 	}
 
+	c.notify("textDocument/didOpen", openParams("file:///w/words.bats", "#!/usr/bin/env bats\n@test adds two numbers {\n  :\n}\n"))
+	words := decodeResult[[]lsp.CodeLens](t, c.call("textDocument/codeLens", `{"textDocument": {"uri": "file:///w/words.bats"}}`))
+	var wordsArgs batsRunArgs
+	if len(words) < 2 || words[1].Command == nil || words[1].Command.Title != "▶ Run test" {
+		t.Fatalf("lenses of a multi-word test = %+v, want the file and the test", words)
+	}
+	if err := json.Unmarshal(words[1].Command.Arguments[0], &wordsArgs); err != nil || wordsArgs.Test == nil || *wordsArgs.Test != "adds two numbers" {
+		t.Errorf("run arguments of a multi-word test = %+v, %v; want the joined name", wordsArgs, err)
+	}
+
 	c.notify("textDocument/didOpen", openParams("file:///w/plain.sh", "#!/bin/bash\nsetup() { :; }\n"))
 	for _, lens := range decodeResult[[]lsp.CodeLens](t, c.call("textDocument/codeLens", `{"textDocument": {"uri": "file:///w/plain.sh"}}`)) {
 		if lens.Command != nil {

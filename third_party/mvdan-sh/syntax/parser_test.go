@@ -1448,16 +1448,6 @@ var errorCases = []errorCase{
 		"echo $((1=2))",
 		langErr("1:10: `=` must follow a name"),
 	),
-	errCase(
-		"echo $(($0=2))",
-		langErr("1:11: `=` must follow a name"),
-		flipConfirmAll,
-	),
-	errCase(
-		"echo $(($(a)=2))",
-		langErr("1:13: `=` must follow a name"),
-		flipConfirmAll,
-	),
 	// errCase(
 	// 	"echo $((1'2`))",
 	// 	// TODO: Take a look at this again, since this no longer fails
@@ -1823,10 +1813,6 @@ var errorCases = []errorCase{
 		langErr("1:6: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
 	),
 	errCase(
-		"let $0++",
-		langErr("1:7: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
-	),
-	errCase(
 		"let --(a)",
 		langErr("1:5: `--` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
 	),
@@ -2084,6 +2070,11 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"@test 'desc' :",
+		langErr("1:1: `@test \"desc\"` must be followed by `{`", langBatsTests),
+		flipConfirm(langBatsTests), // shells run @test as a command
+	),
+	errCase(
+		"@test a b\n{ body; }",
 		langErr("1:1: `@test \"desc\"` must be followed by `{`", langBatsTests),
 		flipConfirm(langBatsTests), // shells run @test as a command
 	),
@@ -2766,6 +2757,57 @@ func TestParseDocumentError(t *testing.T) {
 	p := NewParser()
 	_, err := p.Document(strings.NewReader(in))
 	want := "1:5: reached EOF without matching `$(` with `)`"
+	got := fmt.Sprintf("%v", err)
+	if got != want {
+		t.Fatalf("Expected %q as an error, but got %q", want, got)
+	}
+}
+
+var expansionWordTests = []struct {
+	in   string
+	want []WordPart
+}{
+	{
+		`(f)"$(cmd "$a")"`,
+		[]WordPart{
+			lit("(f)"),
+			dblQuoted(cmdSubst(stmt(call(litWord("cmd"), word(dblQuoted(litParamExp("a"))))))),
+		},
+	},
+	{
+		`(j:,:)${=a}x:-$b'$c'`,
+		[]WordPart{
+			lit("(j:,:)"),
+			lit("${=a}"),
+			lit("x:-"),
+			litParamExp("b"),
+			sglQuoted("$c"),
+		},
+	},
+}
+
+func TestParseExpansionWord(t *testing.T) {
+	t.Parallel()
+	p := NewParser()
+
+	for _, tc := range expansionWordTests {
+		t.Run("", func(t *testing.T) {
+			got, err := p.ExpansionWord(strings.NewReader(tc.in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			Walk(got, sanityChecker{tb: t, src: tc.in}.visit)
+			want := &Word{Parts: tc.want}
+			qt.Assert(t, qt.CmpEquals(got, want, cmpOpt))
+		})
+	}
+}
+
+func TestParseExpansionWordError(t *testing.T) {
+	t.Parallel()
+	p := NewParser()
+	_, err := p.ExpansionWord(strings.NewReader("{ a } b"))
+	want := "1:5: unexpected `}` after the expansion word"
 	got := fmt.Sprintf("%v", err)
 	if got != want {
 		t.Fatalf("Expected %q as an error, but got %q", want, got)

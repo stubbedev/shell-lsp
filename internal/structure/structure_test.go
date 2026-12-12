@@ -106,6 +106,9 @@ helper() { :; }
 @test "uses $SHARED" {
 	[ "$SHARED" = 1 ]
 }
+@test runs without quotes {
+	:
+}
 `
 
 func TestBatsSymbols(t *testing.T) {
@@ -122,6 +125,7 @@ adds numbers [test] kind=6
   sum [local variable] kind=2
 helper [function] kind=1
 "uses $SHARED" [test] kind=6
+runs without quotes [test] kind=6
 `
 	if sb.String() != want {
 		t.Errorf("symbols:\n%s\nwant:\n%s", sb.String(), want)

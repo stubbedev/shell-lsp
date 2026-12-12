@@ -88,6 +88,23 @@ set, as CI's nix job does after `go mod download "$(cat UPSTREAM)"`;
 - `@test` followed by a space parsed as a Bats test block in every language
   but zsh, as ShellCheck does, with a `{ }` group as its body; `@test()`
   stays a function, and the printer keeps a tab after a `@test` command so
-  that it does not turn into a test block.
+  that it does not turn into a test block. `TestDecl.Description` holds
+  every word up to the `{`, as Bats reads an unquoted name like
+  `@test a b c {`.
 - Blanks within the parentheses of a `=~` regex kept after an expansion, as in
   `[[ $x =~ (^$y ) ]]`.
+- In arithmetic, the shells expand words before evaluating the expression,
+  so an assignment or `++` and `--` apply to any word holding an expansion,
+  like `x$i` in `$(( x$i = 1 ))`, which only fails when running if it does
+  not expand to a name; a word starting with a digit stays an error.
+- Further subscripts in arithmetic, as in `$(( a[1][2] ))`, parsed into
+  `ParamExp.Elems` with bash and ksh93, as they are outside arithmetic; a
+  subscript after something other than a name, as in `$(( 1[2] ))`, is an
+  error, as it is in every shell.
+- A float like `.5` lexed as a number in zsh as it is in ksh93, and reported
+  as floating point arithmetic elsewhere rather than as a missing
+  expression.
+- `Parser.ExpansionWord`, which parses text as the word of `${name:-word}`,
+  so that the text of an expansion which bash, POSIX shells and mksh keep as
+  a literal, like `${(f)"$(cmd "$x")"}`, can be read for the expansions
+  within.

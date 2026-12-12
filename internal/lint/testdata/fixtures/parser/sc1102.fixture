@@ -28,3 +28,54 @@ echo "$((cmd) )"
 echo $( (cmd) )
 >>> SC2005 1:6
 >>> SC2046 1:6
+
+### name built at run time assigned in arithmetic
+foo=1
+echo $(( x$foo = 42 ))
+>>- SC1102 2:6 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+>>- SC2005 2:6 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+>>- SC2046 2:6 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+>>- SC2205 2:8 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+>>- SC2283 2:16 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+
+### name built at run time incremented in arithmetic
+foo=1
+echo $(( x$foo++ ))
+>>- SC1102 2:6 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+>>- SC2005 2:6 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+>>- SC2046 2:6 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+
+### expansion joined to a name in arithmetic
+x=1
+echo $(( f$x ))
+>>- SC1102 2:6 -- bash expands f$x to the name f1 before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+>>- SC2005 2:6 -- bash expands f$x to the name f1 before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+>>- SC2046 2:6 -- bash expands f$x to the name f1 before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+
+### base 64 number with its highest digit
+echo $(( 64#@ ))
+>>- SC1102 1:6 -- @ is the digit 62 in base 64, so bash evaluates 64#@ as arithmetic; ShellCheck reads a command substitution instead
+>>- SC2005 1:6 -- @ is the digit 62 in base 64, so bash evaluates 64#@ as arithmetic; ShellCheck reads a command substitution instead
+>>- SC2046 1:6 -- @ is the digit 62 in base 64, so bash evaluates 64#@ as arithmetic; ShellCheck reads a command substitution instead
+
+### assignment in the middle of a ternary
+echo $(( 1 ? a=1 : 42 ))
+echo "$a"
+>>- SC1102 1:6 -- bash evaluates an assignment as the middle operand of ?:, so this is arithmetic which assigns a; ShellCheck reads a command substitution instead
+>>- SC2005 1:6 -- bash evaluates an assignment as the middle operand of ?:, so this is arithmetic which assigns a; ShellCheck reads a command substitution instead
+>>- SC2035 1:12 -- bash evaluates an assignment as the middle operand of ?:, so this is arithmetic which assigns a; ShellCheck reads a command substitution instead
+>>- SC2046 1:6 -- bash evaluates an assignment as the middle operand of ?:, so this is arithmetic which assigns a; ShellCheck reads a command substitution instead
+>>- SC2154 2:7 -- bash evaluates an assignment as the middle operand of ?:, so this is arithmetic which assigns a; ShellCheck reads a command substitution instead
+
+### subscript on a number
+echo $(( 1[2] ))
+>>> SC1102 1:6
+>>> SC2005 1:6
+>>> SC2046 1:6
+>>> SC2211 1:10
+
+### name starting with a digit built at run time
+x=1
+echo $(( 1$x = 2 ))
+>>> none
+>>+ SC1072 2:14 -- 1$x always expands to a word starting with a digit, which bash refuses to assign to (attempted assignment to non-variable), so the parser reports it

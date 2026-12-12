@@ -706,6 +706,13 @@ time ( make; make install; )
 }
 >>> none
 
+### bats name of several unquoted words
+#!/usr/bin/env bats
+@test adds two numbers {
+  sum=$((1 + 2))
+}
+>>> SC2034 3:3
+
 ### rejected: bats brace on the next line
 #!/usr/bin/env bats
 @test 'brace below'

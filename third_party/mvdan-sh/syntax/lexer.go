@@ -475,7 +475,10 @@ skipSpace:
 		p.spaced = true
 		p.tok = p.regToken(r)
 	case p.quote&allArithmExpr != 0 && r == '.' && p.lang.in(LangKsh93) && paramNameStartRune(p.peek()):
-		// A ksh93 vname like .sh.value, rather than a float like .5.
+		// A ksh93 vname like .sh.value, or a float like .5.
+		p.advanceLitOther(r)
+	case p.quote&allArithmExpr != 0 && r == '.' && p.lang.in(LangZsh) && asciiDigit(p.peek()):
+		// A zsh float like .5.
 		p.advanceLitOther(r)
 	case p.quote&allArithmExpr != 0 && arithmOps(r):
 		p.tok = p.arithmToken(r)

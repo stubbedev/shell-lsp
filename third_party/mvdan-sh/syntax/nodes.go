@@ -874,7 +874,7 @@ func (p *ParamExp) End() Pos {
 	}
 	// In short mode, we can only end in either an index or a simple name.
 	if p.Index != nil {
-		return posAddCol(p.Index.End(), 1)
+		return refEnd(p.Index, p.Elems)
 	}
 	return p.Param.End()
 }
@@ -1376,8 +1376,11 @@ func (b *BraceExp) End() Pos { return posAddCol(b.Rbrace, 1) }
 
 // TestDecl represents the declaration of a Bats test function.
 type TestDecl struct {
-	Position    Pos
-	Description *Word
+	Position Pos
+	// Description holds the words of the test's name, every word up to the
+	// `{` opening the body, as Bats reads a name like `@test a b c {`.
+	// It holds at least one word.
+	Description []*Word
 	Body        *Stmt
 }
 

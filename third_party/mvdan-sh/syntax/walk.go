@@ -204,7 +204,7 @@ func Walk(node Node, f func(Node) bool) {
 	case *LetClause:
 		walkList(node.Exprs, f)
 	case *TestDecl:
-		Walk(node.Description, f)
+		walkList(node.Description, f)
 		Walk(node.Body, f)
 	default:
 		panic(fmt.Sprintf("syntax.Walk: unexpected node type %T", node))

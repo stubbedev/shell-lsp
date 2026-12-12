@@ -544,6 +544,25 @@ func (p *Parser) Arithmetic(r io.Reader) (ArithmExpr, error) {
 	return expr, p.err
 }
 
+// ExpansionWord parses a single word as if it were the word of an expansion
+// like ${name:-word}, within the ${ and } tokens: quotes and expansions apply,
+// and every other rune is literal text. This is how the text of an expansion
+// which [LangBash], [LangPOSIX] and [LangMirBSDKorn] parse as a literal, like
+// ${(f)"$(cmd)"}, reads, without its ${ and }.
+func (p *Parser) ExpansionWord(r io.Reader) (*Word, error) {
+	p.reset()
+	p.f = &File{}
+	p.src = r
+	p.rune()
+	p.quote = paramExpExp
+	p.next()
+	w := p.getWord()
+	if p.err == nil && p.tok != _EOF {
+		p.curErr("unexpected %#q after the expansion word", p.tok)
+	}
+	return w, p.err
+}
+
 // Parser holds the internal state of the parsing mechanism of a
 // program.
 type Parser struct {
@@ -4172,7 +4191,14 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
 func (p *Parser) testDecl(s *Stmt) {
 	td := &TestDecl{Position: p.pos}
 	p.next()
-	if td.Description = p.getWord(); td.Description == nil {
+	for p.tok != _LitWord || p.val != "{" {
+		w := p.getWord()
+		if w == nil {
+			break
+		}
+		td.Description = append(td.Description, w)
+	}
+	if len(td.Description) == 0 {
 		p.followErr(td.Position, "@test", noQuote("a description word"))
 	}
 	if p.tok != _LitWord || p.val != "{" {

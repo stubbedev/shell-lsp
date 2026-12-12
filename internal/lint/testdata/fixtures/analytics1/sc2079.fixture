@@ -13,3 +13,16 @@ weights[0.5]=light
 declare -A weights
 weights[0.5]=light
 >>> SC2034 2:1
+
+### decimal without an integer part in bash arithmetic
+#!/bin/bash
+half=$(( 1 + .5 ))
+echo "$half"
+>>> none
+>>+ SC1072 2:14 -- bash rejects .5 like 0.5 when it evaluates the expression (operand expected), so the parser reports floating point arithmetic; ShellCheck accepts it
+
+### decimal without an integer part in ksh arithmetic
+#!/bin/ksh
+half=$(( 1 + .5 ))
+echo "$half"
+>>> none

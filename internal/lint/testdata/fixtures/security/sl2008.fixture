@@ -13,5 +13,4 @@ x=1
 echo "${$x}"
 echo "${:-word}"
 >>> SC2082 3:7
->>+ SC2034 2:1 -- ${$x} never reads x: bash stops with "bad substitution" before expanding anything
 >>+ SC2296 4:9 -- shellcheck accepts ${:-word}, which bash rejects with "bad substitution"

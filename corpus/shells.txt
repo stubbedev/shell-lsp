@@ -110,6 +110,7 @@ posix-extension dash shell-rejects oils/spec/arith.test.sh#30
 runtime-check bash parser-rejects oils/spec/arith.test.sh#44
 runtime-check zsh parser-rejects oils/spec/arith.test.sh#44
 runtime-check mksh parser-rejects oils/spec/arith.test.sh#44
+runtime-check zsh parser-rejects oils/spec/arith.test.sh#45
 runtime-check zsh parser-rejects oils/spec/arith.test.sh#46
 runtime-check zsh parser-rejects oils/spec/arith.test.sh#51
 posix-extension dash shell-rejects oils/spec/arith.test.sh#52
@@ -118,16 +119,6 @@ runtime-check zsh parser-rejects oils/spec/arith.test.sh#54
 posix-extension dash shell-rejects oils/spec/arith.test.sh#55
 posix-extension dash shell-rejects oils/spec/arith.test.sh#56
 posix-extension dash shell-rejects oils/spec/arith.test.sh#57
-runtime-check bash parser-rejects oils/spec/arith.test.sh#58
-runtime-check dash parser-rejects oils/spec/arith.test.sh#58
-runtime-check zsh parser-rejects oils/spec/arith.test.sh#58
-runtime-check mksh parser-rejects oils/spec/arith.test.sh#58
-runtime-check zsh parser-rejects oils/spec/arith.test.sh#59
-runtime-check bash parser-rejects oils/spec/arith.test.sh#60
-runtime-check dash parser-rejects oils/spec/arith.test.sh#60
-runtime-check zsh parser-rejects oils/spec/arith.test.sh#60
-runtime-check mksh parser-rejects oils/spec/arith.test.sh#60
-runtime-check zsh parser-rejects oils/spec/arith.test.sh#61
 stricter-by-design bash parser-rejects oils/spec/array-assign.test.sh#10
 stricter-by-design mksh parser-rejects oils/spec/array-assign.test.sh#10
 stricter-by-design busybox parser-rejects oils/spec/array-assign.test.sh#10
@@ -166,10 +157,6 @@ posix-extension busybox shell-rejects oils/spec/ble-features.test.sh#8
 posix-extension dash shell-rejects oils/spec/ble-features.test.sh#9
 other-dialect zsh parser-rejects oils/spec/ble-features.test.sh#9
 posix-extension busybox shell-rejects oils/spec/ble-features.test.sh#9
-runtime-check bash parser-rejects oils/spec/ble-idioms.test.sh#10
-runtime-check zsh parser-rejects oils/spec/ble-idioms.test.sh#10
-runtime-check mksh parser-rejects oils/spec/ble-idioms.test.sh#10
-runtime-check busybox parser-rejects oils/spec/ble-idioms.test.sh#10
 other-dialect zsh parser-rejects oils/spec/ble-idioms.test.sh#11
 other-dialect mksh parser-rejects oils/spec/ble-idioms.test.sh#11
 posix-extension busybox shell-rejects oils/spec/ble-idioms.test.sh#11
@@ -182,10 +169,6 @@ posix-extension busybox shell-rejects oils/spec/ble-idioms.test.sh#21
 posix-extension busybox shell-rejects oils/spec/ble-idioms.test.sh#25
 parser-gap mksh shell-rejects oils/spec/ble-idioms.test.sh#26
 posix-extension busybox shell-rejects oils/spec/ble-idioms.test.sh#26
-runtime-check bash parser-rejects oils/spec/ble-idioms.test.sh#8
-runtime-check zsh parser-rejects oils/spec/ble-idioms.test.sh#8
-runtime-check mksh parser-rejects oils/spec/ble-idioms.test.sh#8
-runtime-check busybox parser-rejects oils/spec/ble-idioms.test.sh#8
 runtime-check bash parser-rejects oils/spec/blog1.test.sh#2
 runtime-check dash parser-rejects oils/spec/blog1.test.sh#2
 runtime-check mksh parser-rejects oils/spec/blog1.test.sh#2

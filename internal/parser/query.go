@@ -220,11 +220,15 @@ func (t *Tree) PathAt(offset int) []Located {
 func (t *Tree) Text() string { return t.text }
 
 func (t *Tree) Unexpandable(l *syntax.Lit) bool {
+	return unexpandable(t.text, l)
+}
+
+func unexpandable(text string, l *syntax.Lit) bool {
 	if !strings.HasPrefix(l.Value, "${") || !strings.HasSuffix(l.Value, "}") {
 		return false
 	}
 	start, end := Offset(l.ValuePos), Offset(l.ValueEnd)
-	return start <= end && end <= len(t.text) && t.text[start:end] == l.Value
+	return start <= end && end <= len(text) && text[start:end] == l.Value
 }
 
 func (t *Tree) Line(offset int) int {

@@ -4384,6 +4384,82 @@ var fileTests = []fileTestCase{
 		}), LangBash|LangMirBSDKorn|LangKsh93),
 	),
 	fileTest(
+		[]string{"$((x$foo = 42))", "$(( x$foo = 42 ))"},
+		langFile(arithmExp(&BinaryArithm{
+			Op: Assgn,
+			X:  word(lit("x"), litParamExp("foo")),
+			Y:  litWord("42"),
+		}), langResolvedVariants),
+	),
+	fileTest(
+		[]string{"((x$foo++))", "(( x$foo++ ))"},
+		langFile(arithmCmd(&UnaryArithm{
+			Op:   Inc,
+			Post: true,
+			X:    word(lit("x"), litParamExp("foo")),
+		}), langResolvedVariants&^LangPOSIX),
+	),
+	fileTest(
+		[]string{"$(($0 = 2))", "$(($0=2))"},
+		langFile(arithmExp(&BinaryArithm{
+			Op: Assgn,
+			X:  word(litParamExp("0")),
+			Y:  litWord("2"),
+		}), langResolvedVariants),
+	),
+	fileTest(
+		[]string{"$(($(a) = 2))", "$(($(a)=2))"},
+		langFile(arithmExp(&BinaryArithm{
+			Op: Assgn,
+			X:  word(cmdSubst(litStmt("a"))),
+			Y:  litWord("2"),
+		}), langResolvedVariants),
+	),
+	fileTest(
+		[]string{"let $0++"},
+		langFile(letClause(&UnaryArithm{
+			Op:   Inc,
+			Post: true,
+			X:    word(litParamExp("0")),
+		}), LangBash|LangMirBSDKorn|LangKsh93|LangZsh),
+	),
+	fileTest(
+		[]string{"$((1$x = 2))"},
+		langErr2("1:8: `=` must follow a name", langResolvedVariants),
+		flipConfirm2(langResolvedVariants), // shells only reject the name when running
+	),
+	fileTest(
+		[]string{"$((a[1][2]))", "$(( a[1][2] ))"},
+		langFile(arithmExp(word(&ParamExp{
+			Short: true,
+			Param: lit("a"),
+			Index: litWord("1"),
+			Elems: []RefElem{{Index: litWord("2")}},
+		})), LangBash|LangKsh93),
+	),
+	fileTest(
+		[]string{"$((1[2]))"},
+		langFile(word(cmdSubst(stmt(subshell(litStmt("1[2]"))))), LangBash|LangMirBSDKorn|LangKsh93),
+		printsAs("$( (1[2]) )"),
+		langErr2("1:5: `[` must follow a name like a[i]", LangPOSIX|LangZsh),
+		flipConfirm2(LangPOSIX|LangZsh), // shells only reject the subscript when running
+	),
+	fileTest(
+		[]string{"$((.5))"},
+		langFile(arithmExp(litWord(".5")), LangZsh|LangKsh93),
+	),
+	fileTest(
+		[]string{"$((1 + .5))"},
+		langFile(arithmExp(&BinaryArithm{Op: Add, X: litWord("1"), Y: litWord(".5")}), LangZsh|LangKsh93),
+		langErr2("1:8: floating point arithmetic is a zsh/ksh93 feature; tried parsing as LANG", LangBash|LangPOSIX|LangMirBSDKorn),
+		flipConfirm2(LangBash|LangPOSIX|LangMirBSDKorn), // shells only reject the number when running
+	),
+	fileTest(
+		[]string{"$((.5))"},
+		langErr2("1:4: floating point arithmetic is a zsh/ksh93 feature; tried parsing as LANG", LangBash|LangPOSIX|LangMirBSDKorn),
+		flipConfirm2(LangBash|LangPOSIX|LangMirBSDKorn), // shells only reject the number when running
+	),
+	fileTest(
 		[]string{"echo ${foo[1 2]}"},
 		langFile(call(litWord("echo"), word(&ParamExp{
 			Param: lit("foo"),
@@ -7660,7 +7736,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"@test \"desc\" { body; }"},
 		langFile(&TestDecl{
-			Description: word(dblQuoted(lit("desc"))),
+			Description: []*Word{word(dblQuoted(lit("desc")))},
 			Body:        stmt(block(litStmt("body"))),
 		}, langBatsTests),
 		flipConfirm2(langBatsTests), // shells run @test as a command, then fail on }
@@ -7668,7 +7744,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"@test 'desc' {\n\tmultiple\n\tstatements\n}"},
 		langFile(&TestDecl{
-			Description: word(sglQuoted("desc")),
+			Description: []*Word{word(sglQuoted("desc"))},
 			Body:        stmt(block(litStmts("multiple", "statements")...)),
 		}, langBatsTests),
 		flipConfirm2(langBatsTests), // shells run @test as a command, then fail on }
@@ -7678,12 +7754,28 @@ var fileTests = []fileTestCase{
 		langFile(&IfClause{
 			Cond: litStmts("a"),
 			Then: []*Stmt{stmt(&TestDecl{
-				Description: word(sglQuoted("desc")),
+				Description: []*Word{word(sglQuoted("desc"))},
 				Body: &Stmt{
 					Cmd:    block(litStmt("body")),
 					Redirs: []*Redirect{{Op: RdrOut, Word: litWord("out")}},
 				},
 			})},
+		}, langBatsTests),
+		flipConfirm2(langBatsTests), // shells run @test as a command, then fail on }
+	),
+	fileTest(
+		[]string{"@test a b c {\n\tbody\n}"},
+		langFile(&TestDecl{
+			Description: litWords("a", "b", "c"),
+			Body:        stmt(block(litStmt("body"))),
+		}, langBatsTests),
+		flipConfirm2(langBatsTests), // shells run @test as a command, then fail on }
+	),
+	fileTest(
+		[]string{"@test x$y 'z' { body; }"},
+		langFile(&TestDecl{
+			Description: []*Word{word(lit("x"), litParamExp("y")), word(sglQuoted("z"))},
+			Body:        stmt(block(litStmt("body"))),
 		}, langBatsTests),
 		flipConfirm2(langBatsTests), // shells run @test as a command, then fail on }
 	),

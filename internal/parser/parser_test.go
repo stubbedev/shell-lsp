@@ -44,6 +44,32 @@ func TestUnexpandableExpansionsParseAsTheirText(t *testing.T) {
 	}
 }
 
+func TestUnexpandableExpansionsIndexTheWordsInside(t *testing.T) {
+	t.Parallel()
+
+	src := "#!/bin/sh\necho ${(f)\"$(_z --complete \"$compl\")\"} \"${(j:,:)${list}}${(f)'$quoted'}${(j: :)${=name}}\"\n"
+	for _, d := range []dialect.Dialect{dialect.Bash, dialect.Posix, dialect.Dash} {
+		tree := Parse(src, d)
+		if len(tree.Errors) != 0 {
+			t.Errorf("%s: errors = %v, want none", d, messages(tree))
+		}
+		var got []string
+		for _, r := range tree.References {
+			got = append(got, src[r.Span.Start:r.Span.End])
+		}
+		if want := []string{"compl", "list"}; !slices.Equal(got, want) {
+			t.Errorf("%s: references = %q, want %q", d, got, want)
+		}
+		var commands []string
+		for _, c := range tree.Commands {
+			commands = append(commands, c.Name)
+		}
+		if !slices.Contains(commands, "_z") {
+			t.Errorf("%s: commands = %q, want _z among them", d, commands)
+		}
+	}
+}
+
 func TestValidScriptHasNoErrors(t *testing.T) {
 	t.Parallel()
 
@@ -474,6 +500,23 @@ func TestBatsTestsAreIndexed(t *testing.T) {
 	mixed := Parse("#!/usr/bin/env bats\n"+`@test 'it'\''s '"${kind} \"x\""-$(date)-end { :; }`+"\n", dialect.Bash).Tests[0]
 	if !slices.Equal(mixed.Segments, []string{"it's ", ` "x"-`, "-end"}) {
 		t.Errorf("segments = %q", mixed.Segments)
+	}
+}
+
+func TestBatsTestNamesSpanEveryWordUpToTheBrace(t *testing.T) {
+	t.Parallel()
+
+	src := "#!/usr/bin/env bats\n@test adds   two 'numbers' {\n  :\n}\n@test x$y z {\n  :\n}\n"
+	tree := Parse(src, dialect.Bash)
+	if len(tree.Errors) != 0 || len(tree.Tests) != 2 {
+		t.Fatalf("errors %v, tests %+v: want two tests and no errors", messages(tree), tree.Tests)
+	}
+	literal, expanded := tree.Tests[0], tree.Tests[1]
+	if literal.Name != "adds   two numbers" || !literal.Literal() || src[literal.NameSpan.Start:literal.NameSpan.End] != "adds   two 'numbers'" {
+		t.Errorf("multi-word test = %+v, want the words joined by the blanks between them", literal)
+	}
+	if expanded.Name != "x$y z" || expanded.Literal() || !slices.Equal(expanded.Segments, []string{"x", " z"}) {
+		t.Errorf("multi-word test with an expansion = %+v, want its source text and the literal segments around the expansion", expanded)
 	}
 }
 

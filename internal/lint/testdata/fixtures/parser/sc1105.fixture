@@ -21,3 +21,10 @@ f
 ### subshells with a space between them
 ( (cmd) )
 >>> none
+
+### arithmetic command assigning a name built at run time
+foo=1
+(( x$foo = 42 ))
+>>- SC1105 2:1 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+>>- SC2205 2:2 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+>>- SC2283 2:10 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead

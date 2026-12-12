@@ -225,6 +225,14 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 		p.curErr("%#q must follow a name like a[i]", p.tok)
 	case colon:
 		p.curErr("ternary operator missing %#q before %#q", quest, colon)
+	case period:
+		if !asciiDigit(p.r) {
+			return nil
+		}
+		// A float like .5, which only zsh and ksh93 support, lexes as a
+		// literal there; see [Parser.next].
+		p.checkLang(p.pos, LangZsh|LangKsh93, "floating point arithmetic")
+		return nil
 	case _LitWord:
 		l := p.getLit()
 		if p.tok == leftParen && !p.spaced && ValidName(l.Value) {
@@ -235,8 +243,16 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 			x = p.wordOne(l)
 			break
 		}
+		if !p.validVarName(l.Value) {
+			p.curErr("%#q must follow a name like a[i]", p.tok)
+		}
 		pe := &ParamExp{Short: true, Param: l}
 		pe.Index = p.eitherIndex()
+		// Bash, like ksh93, accepts further subscripts as in a[i][j] when
+		// parsing, and rejects or misreads them only when running.
+		for p.tok == leftBrack && !p.spaced && p.lang.in(LangKsh93|langBashLike) {
+			pe.Elems = append(pe.Elems, RefElem{Index: p.eitherIndex()})
+		}
 		x = p.wordOne(pe)
 	case bckQuote:
 		if p.quote == arithmExprLet && p.openBquotes > 0 {
@@ -383,17 +399,50 @@ func (p *Parser) arithmExprBinary(compact bool, nextOp func(bool) ArithmExpr, op
 
 func (p *Parser) isArithName(left ArithmExpr) bool {
 	w, ok := left.(*Word)
-	if !ok || len(w.Parts) != 1 {
+	if !ok || len(w.Parts) == 0 {
 		return false
 	}
-	switch wp := w.Parts[0].(type) {
-	case *Lit:
-		return p.validVarName(wp.Value)
-	case *ParamExp:
-		return wp.nakedIndex()
-	default:
-		return false
+	if len(w.Parts) == 1 {
+		switch wp := w.Parts[0].(type) {
+		case *Lit:
+			return p.validVarName(wp.Value)
+		case *ParamExp:
+			if wp.nakedIndex() {
+				return true
+			}
+		}
 	}
+	return runtimeName(w)
+}
+
+// runtimeName reports whether w holds an expansion and may expand to a name,
+// like x$i in $(( x$i = 1 )) or $ref in $(( $ref++ )), as the shells expand
+// the words of an arithmetic expression before evaluating it.
+func runtimeName(w *Word) bool {
+	expands := false
+	for i, part := range w.Parts {
+		switch part := part.(type) {
+		case *Lit:
+			if part.Value == "" || (i == 0 && asciiDigit(part.Value[0])) {
+				return false
+			}
+			for j := range len(part.Value) {
+				if !paramNameRune(part.Value[j]) {
+					return false
+				}
+			}
+		case *ParamExp:
+			if part.nakedIndex() {
+				return false
+			}
+			expands = true
+		case *CmdSubst, *ArithmExp:
+			expands = true
+		default:
+			return false
+		}
+	}
+	return expands
 }
 
 func (p *Parser) followArithm(ftok token, fpos Pos) ArithmExpr {

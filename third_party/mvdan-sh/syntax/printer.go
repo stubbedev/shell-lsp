@@ -1053,6 +1053,7 @@ func (p *Printer) paramExp(pe *ParamExp) {
 	if pe.nakedIndex() { // arr[x]
 		p.writeLit(pe.Param.Value)
 		p.wroteIndex(pe.Index)
+		p.refElems(pe.Elems)
 		return
 	}
 	p.w.WriteByte('$')
@@ -1978,8 +1979,10 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.letArithm = saved
 	case *TestDecl:
 		p.spacedString("@test", cmd.Pos())
-		p.space()
-		p.word(cmd.Description)
+		for _, w := range cmd.Description {
+			p.space()
+			p.word(w)
+		}
 		p.space()
 		p.stmt(cmd.Body)
 	default:
