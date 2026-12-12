@@ -25,4 +25,4 @@ xargs -l1 -i echo {}
 
 ### xargs -i after a long option
 xargs --null -i echo {}
->>+ SC2267 1:14 -- --null is GNU xargs' long spelling of -0; shellcheck 0.11 does not know long options and gives up on the options
+>>+ SC2267 1:14 -- --null is GNU xargs' long spelling of -0; shellcheck does not know long options and gives up on the options

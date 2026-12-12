@@ -11,7 +11,7 @@ echo $"Welcome back"
 ### ansi-c quoted bare word is accepted in dash
 #!/bin/dash
 $'clear'
->>> SC3003 2:1
+>>> none
 
 ### ansi-c quoted bare word is accepted in busybox
 #!/bin/busybox sh

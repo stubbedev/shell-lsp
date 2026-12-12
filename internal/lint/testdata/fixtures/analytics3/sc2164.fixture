@@ -167,10 +167,60 @@ cd /
 ls
 >>> none
 
-### function body cd is still reported by shellcheck 0.11.0
+### cd as the last command of a function passes its status to the caller
 #!/bin/bash
 goto_logs() {
   cd /var/log
 }
 goto_logs
->>> SC2164 3:3
+>>> none
+
+### cd followed by a bare return
+goto_logs() { cd /var/log; return; }
+goto_logs
+>>> none
+
+### cd followed by a bare exit
+goto_logs() { cd /var/log; exit; }
+goto_logs
+>>> none
+
+### cd followed by return of its status
+goto_logs() { cd /var/log; return $?; }
+goto_logs
+>>> none
+
+### cd followed by return of its quoted status
+goto_logs() { cd /var/log; return "$?"; }
+goto_logs
+>>- SC2164 1:15 -- return "$?" passes on cd's status just as return $? does; shellcheck only recognises the unquoted spelling
+
+### cd followed by return 0 discards its status
+goto_logs() { cd /var/log; return 0; }
+goto_logs
+>>> SC2164 1:15
+
+### cd followed by a redirected return
+goto_logs() { cd /var/log; return > /dev/null; }
+goto_logs
+>>> SC2164 1:15
+
+### cd followed by another command in a function
+goto_logs() { cd /var/log; ls; }
+goto_logs
+>>> SC2164 1:15
+
+### cd inside an if that ends a function
+goto_logs() { if [ -d /var/log ]; then cd /var/log; fi; }
+goto_logs
+>>> none
+
+### cd ending a subshell function body
+goto_logs() ( cd /var/log )
+goto_logs
+>>> SC2164 1:15
+
+### cd ending a brace group that is not a function body
+{ cd /var/log; }
+ls
+>>> SC2164 1:3

@@ -22,7 +22,7 @@ swap() { pushd; }
 balanced src
 isolated src
 swap
->>> SC2164 10:10
+>>> none
 
 ### an enter function paired with a leave function
 #!/bin/bash

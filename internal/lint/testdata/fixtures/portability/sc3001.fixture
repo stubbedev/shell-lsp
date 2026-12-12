@@ -16,4 +16,4 @@ done < <(ls /etc)
 #!/bin/busybox sh
 # shellcheck shell=busybox
 pwd | tee >(gzip > cwd.gz)
->>- SC3001 3:11 -- busybox 1.37 sh runs both input and output process substitution
+>>> none

@@ -41,3 +41,17 @@ echo $LINENO
 #!/bin/dash
 echo $_
 >>> SC2086 2:6
+
+### newer bash variables in sh
+#!/bin/sh
+echo "$SRANDOM" "$HISTCMD" "$BASH_MONOSECONDS" "${COMP_WORDS}" "$COPROC"
+>>> SC3028 2:18
+>>> SC3028 2:29
+>>> SC3028 2:49
+>>> SC3028 2:65
+>>> SC3028 2:7
+
+### BASH used to detect bash in sh is fine
+#!/bin/sh
+if [ -n "${BASH-}" ]; then echo bash; fi
+>>> none

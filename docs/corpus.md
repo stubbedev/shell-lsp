@@ -19,11 +19,14 @@ fails when the result changes.
 | `just corpus-baseline` | Rewrite the four baselines from the current code |
 
 All of them run `cmd/lintcheck` and need the tools from `nix develop`:
-ShellCheck 0.11.0, bash, dash, zsh, ksh, mksh, BusyBox, just, GNU Make,
+ShellCheck, bash, dash, zsh, ksh, mksh, BusyBox, just, GNU Make,
 bubblewrap, Hadolint 2.14.0 and `dockerfile-oracle`, a small program in
 [tools/dockerfile-oracle](../tools/dockerfile-oracle) that runs BuildKit's
 Dockerfile parser and build checks offline, at the
-versions `flake.lock` pins.
+versions `flake.lock` pins. ShellCheck is the exception: its version is
+pinned once, in [nix/shellcheck.nix](../nix/shellcheck.nix), and the dev
+shell exports it as `SHELLCHECK_VERSION`. Both the corpus comparison and
+the fixture labels refuse to run against any other ShellCheck.
 
 ## The corpus
 
@@ -78,13 +81,15 @@ commit the manifest with the baselines.
 ## ShellCheck parity
 
 `lintcheck shellcheck` lints every script that ShellCheck supports (bash,
-sh, dash, ksh and BusyBox) and runs ShellCheck 0.11.0 on it with the same
+sh, dash, ksh and BusyBox) and runs the pinned ShellCheck on it with the same
 shell, in parallel and largest script first. A finding agrees when both
 report the same code at the same line and column; findings with codes the
 linter does not implement are ignored. [corpus/shellcheck.md](../corpus/shellcheck.md)
 records, for every implemented code, how many findings agree, how many only
 the linter reports and how many only ShellCheck reports, with the number of
-scripts compared and the scripts ShellCheck crashes on.
+scripts compared, the scripts ShellCheck crashes on and the ShellCheck
+version it was compared with; a baseline recorded with another version fails
+until `just corpus-baseline` rewrites it.
 
 The check fails when any number changes. A regression, fewer agreements or
 more disagreements for a code, prints examples of the current mismatches

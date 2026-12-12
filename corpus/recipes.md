@@ -4,7 +4,7 @@ Written by `just corpus-baseline` from the justfiles and Makefiles of the reposi
 [repos.txt](repos.txt); see [docs/corpus.md](../docs/corpus.md). Positions and codes only, one
 finding a line. CI fails when anything here changes.
 
-169 files checked, 454 findings.
+169 files checked, 449 findings.
 
 | Code | Findings |
 | --- | ---: |
@@ -16,7 +16,7 @@ finding a line. CI fails when anything here changes.
 | SC2009 | 6 |
 | SC2011 | 1 |
 | SC2015 | 6 |
-| SC2016 | 17 |
+| SC2016 | 16 |
 | SC2028 | 3 |
 | SC2034 | 6 |
 | SC2035 | 69 |
@@ -42,7 +42,6 @@ finding a line. CI fails when anything here changes.
 | SC2254 | 5 |
 | SC2268 | 2 |
 | SC2336 | 2 |
-| SC3003 | 4 |
 | SC3009 | 1 |
 | SC3037 | 1 |
 | SL2016 | 1 |
@@ -277,10 +276,6 @@ ruby/defs/gmake.mk:579:5 SC2016
 ruby/defs/gmake.mk:580:5 SC2016
 ruby/defs/gmake.mk:582:5 SC2016
 ruby/defs/gmake.mk:583:5 SC2016
-ruby/defs/gmake.mk:605:10 SC3003
-ruby/defs/gmake.mk:605:31 SC3003
-ruby/defs/gmake.mk:605:60 SC3003
-ruby/defs/gmake.mk:605:88 SC3003
 u-boot/Makefile:364:34 SC2086
 u-boot/Makefile:634:33 SC2166
 u-boot/Makefile:635:33 SC2166
@@ -297,7 +292,6 @@ u-boot/Makefile:2521:10 SC2006
 u-boot/Makefile:2613:3 SC2038
 u-boot/Makefile:2629:3 SC2038
 u-boot/Makefile:2660:6 SC2038
-u-boot/Makefile:2662:10 SC2016
 u-boot/Makefile:2664:8 SC2164
 u-boot/Makefile:2665:67 SC2086
 u-boot/Makefile:2667:68 SC2086

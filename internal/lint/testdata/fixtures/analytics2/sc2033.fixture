@@ -38,10 +38,11 @@ exec -c doas maintain
 >>> SC2032 1:1
 >>> SC2033 2:14
 
-### function given to timeout is not reported by shellcheck 0.11
+### function given to timeout
 probe() { curl -sf http://localhost/health; }
 timeout -p 10 probe
->>> none
+>>> SC2032 1:1
+>>> SC2033 2:15
 
 ### find with a type filter but no exec
 alias f='ls -l'
@@ -73,3 +74,10 @@ ssh web1 echo greet
 install() { cp app /usr/local/bin; }
 sudo apt-get install curl
 >>> none
+
+### function given to timeout after a valued option
+probe() { curl -sf http://localhost/health; }
+timeout -s KILL 10 probe
+>>> none
+>>+ SC2032 1:1 -- -s takes KILL as its value, so the duration is 10 and the command is probe; shellcheck skips only the flag words and takes 10 for the command
+>>+ SC2033 2:20 -- -s takes KILL as its value, so the duration is 10 and the command is probe; shellcheck skips only the flag words and takes 10 for the command

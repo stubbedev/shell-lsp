@@ -53,7 +53,7 @@ func previousArgument(call *syntax.CallExpr, w *syntax.Word) (*syntax.Word, bool
 
 func checkLeadingGlobArguments(p *pass, call *syntax.CallExpr) {
 	command, ok := p.resolved(call)
-	if !ok || command.name == "[" || outputCommands[path.Base(command.name)] {
+	if !ok || command.name == "[" || outputCommands[path.Base(command.name)] || p.optionsAt(call).Noglob {
 		return
 	}
 	for _, arg := range command.args {

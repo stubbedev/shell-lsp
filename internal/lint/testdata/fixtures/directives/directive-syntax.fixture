@@ -17,8 +17,7 @@ backup() {
     cp -r $1 /var/backups/
 }
 backup "$HOME"
->>> none
->>+ SC2336 4:8 -- shellcheck 0.11.0 predates this check; POSIX leaves cp -r implementation-defined, so -R is the portable spelling
+>>> SC2336 4:8
 
 ### keyword in other letter case is just a comment
 #!/bin/sh

@@ -743,7 +743,7 @@ func (p *pass) runsUnseenCommand() bool {
 func (p *pass) reportUnused(f variableFacts) {
 	names := make([]string, 0, len(f.last))
 	for name := range f.last {
-		if !f.used[name] && !strings.HasPrefix(name, "_") && !p.parameters.Has(name) && !p.hostReads(f.last[name], name) {
+		if !f.used[name] && !strings.HasPrefix(name, "_") && !p.parameters.Has(name) && !p.hostReads(f.last[name], name) && !p.shellOptions().At(f.last[name].Start).Allexport {
 			names = append(names, name)
 		}
 	}

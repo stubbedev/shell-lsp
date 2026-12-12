@@ -1,50 +1,50 @@
-### quiet grep after a pipe with long-form pipefail is not flagged by shellcheck 0.11
+### quiet grep after a pipe with long-form pipefail
 set -o pipefail
 cat server.log | grep -q ERROR
->>+ SC2337 2:18 -- SC2337 is newer than shellcheck 0.11, which has no early-exit grep check
+>>> SC2337 2:18
 
-### long quiet option after a pipe is not flagged by shellcheck 0.11
+### long quiet option after a pipe
 set -o pipefail
 cat server.log | grep --quiet ERROR
->>+ SC2337 2:18 -- SC2337 is newer than shellcheck 0.11, which has no early-exit grep check
+>>> SC2337 2:18
 
-### iq cluster after a pipe is not flagged by shellcheck 0.11
+### iq cluster after a pipe
 set -o pipefail
 cat server.log | grep -iq error
->>+ SC2337 2:18 -- SC2337 is newer than shellcheck 0.11, which has no early-exit grep check
+>>> SC2337 2:18
 
-### quiet grep at the end of a three-stage pipeline is not flagged by shellcheck 0.11
+### quiet grep at the end of a three-stage pipeline
 set -o pipefail
 journalctl -u nginx | tail -n 100 | grep -q 'upstream timed out'
->>+ SC2337 2:37 -- SC2337 is newer than shellcheck 0.11, which has no early-exit grep check
+>>> SC2337 2:37
 
-### pipefail from an euo cluster is not flagged by shellcheck 0.11
+### pipefail from an euo cluster
 set -euo pipefail
 ps aux | grep -q '[s]shd'
 >>> SC2009 2:1
->>+ SC2337 2:10 -- SC2337 is newer than shellcheck 0.11, which has no early-exit grep check
+>>> SC2337 2:10
 
-### max-count grep in the middle of a pipeline is not flagged by shellcheck 0.11
+### max-count grep in the middle of a pipeline
 set -o pipefail
 dmesg | grep -m 1 usb | cut -c1-40
->>+ SC2337 2:9 -- SC2337 is newer than shellcheck 0.11, which has no early-exit grep check
+>>+ SC2337 2:9 -- grep -m stops reading early, so under pipefail the writer upstream can fail with SIGPIPE whether or not set -e is on; shellcheck reports -m and -L only under set -e or in a condition
 
-### files-without-match grep in the middle of a pipeline is not flagged by shellcheck 0.11
+### files-without-match grep in the middle of a pipeline
 set -o pipefail
 find . -name '*.go' | grep -L TODO | sort
->>+ SC2337 2:23 -- SC2337 is newer than shellcheck 0.11, which has no early-exit grep check
+>>+ SC2337 2:23 -- grep -L stops reading early, so under pipefail the writer upstream can fail with SIGPIPE whether or not set -e is on; shellcheck reports -m and -L only under set -e or in a condition
 
-### egrep with -q after a pipe is not flagged by shellcheck 0.11
+### egrep with -q after a pipe
 set -o pipefail
 cat server.log | egrep -q 'ERROR|FATAL'
 >>> SC2196 2:18
->>+ SC2337 2:18 -- SC2337 is newer than shellcheck 0.11, which has no early-exit grep check
+>>> SC2337 2:18
 
-### fgrep with -q after a pipe is not flagged by shellcheck 0.11
+### fgrep with -q after a pipe
 set -o pipefail
 cat server.log | fgrep -q '[warn]'
 >>> SC2197 2:18
->>+ SC2337 2:18 -- SC2337 is newer than shellcheck 0.11, which has no early-exit grep check
+>>> SC2337 2:18
 
 ### no pipefail anywhere
 cat server.log | grep -q ERROR
@@ -97,7 +97,7 @@ cat server.log | grep -- -q
 ### long silent option is not counted
 set -o pipefail
 cat server.log | grep --silent ERROR
->>+ SC2337 2:18 -- --silent is the same as --quiet; 0.11 has no early-exit grep check and the newer one misses this spelling
+>>+ SC2337 2:18 -- --silent is the same as --quiet; shellcheck only knows the -q and --quiet spellings
 
 ### quiet grep after a pipe with only errexit set
 set -o errexit

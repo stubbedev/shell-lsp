@@ -30,4 +30,4 @@ ps aux > ps
 
 ### redirect to a file named true
 echo ok > true
->>+ SC2238 1:11 -- true is a POSIX utility; shellcheck 0.11's list of common commands leaves it out
+>>+ SC2238 1:11 -- true is a POSIX utility; shellcheck's list of common commands leaves it out

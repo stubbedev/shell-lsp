@@ -3,10 +3,10 @@
 set -o emacs
 >>> SC3040 2:8
 
-### pipefail is still reported in sh
+### pipefail is fine in sh, which POSIX.1-2024 specifies
 #!/bin/sh
 set -o pipefail
->>> SC3040 2:8
+>>> none
 
 ### emacs editing mode is supported in dash
 #!/bin/dash

@@ -2,13 +2,13 @@
 sudo echo 3 > /proc/sys/vm/drop_caches
 >>> SC2024 1:13
 
-### doas stdin redirection is not flagged by shellcheck 0.11
+### doas stdin redirection
 doas mysql inventory < /root/schema.sql
->>+ SC2024 1:22 -- doas has the same problem as sudo; shellcheck 0.11 only knows sudo (newer releases add doas and run0)
+>>> SC2024 1:22
 
-### run0 append redirection is not flagged by shellcheck 0.11
+### run0 append redirection
 run0 echo "nameserver 1.1.1.1" >> /etc/resolv.conf
->>+ SC2024 1:32 -- run0 has the same problem as sudo; shellcheck 0.11 only knows sudo (newer releases add doas and run0)
+>>> SC2024 1:32
 
 ### sudo does not cover the combined output redirection
 sudo apt-get update &> /var/log/apt-refresh.log

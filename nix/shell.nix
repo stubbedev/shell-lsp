@@ -8,6 +8,8 @@
       ...
     }:
     let
+      shellcheck = pkgs.callPackage ./shellcheck.nix { };
+
       # The reference oracles the fuzz targets compare against live; the
       # fuzz workflow runs them from devShells.fuzz.
       fuzzReferences = [
@@ -36,6 +38,7 @@
 
       devShells.default = pkgs.mkShell {
         env.HCLFMT_VERSION = "v${pkgs.hclfmt.version}";
+        env.SHELLCHECK_VERSION = shellcheck.version;
         inputsFrom = [ self'.packages.default ];
 
         packages =

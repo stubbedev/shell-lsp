@@ -74,14 +74,15 @@ REPORT
 !#/bin/sh
 # shellcheck disable=SC1084
 echo "$1"
->>> SC1084 1:1
+>>> none
+>>+ SC1084 1:1 -- !#/bin/sh is a command, so the directive after it comes after the first command and only covers echo; shellcheck 0.12 takes the !# line for a malformed shebang and lets the directive cover the whole file
 
 ### misplaced shebang is not suppressed by a file-wide directive
 
 #!/bin/sh
 # shellcheck disable=SC1128
 echo "$1"
->>- SC1128 2:1 -- this linter honours a file-wide disable for every finding, including the shebang checks shellcheck runs before reading directives
+>>> none
 
 ### byte order mark suppressed by a file-wide directive
 ﻿#!/bin/sh

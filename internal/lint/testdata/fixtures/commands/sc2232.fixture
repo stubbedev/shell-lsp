@@ -2,9 +2,9 @@
 sudo cd /root
 >>> SC2232 1:1
 
-### run0 export is not flagged by shellcheck 0.11
+### run0 export
 run0 export PATH=/opt/tools/bin
->>+ SC2232 1:1 -- run0 cannot run builtins either; shellcheck 0.11 only knows sudo (newer releases add doas and run0)
+>>> SC2232 1:1
 
 ### sudo running ls
 sudo ls /root
@@ -32,7 +32,7 @@ sudo export PATH=/opt/tools/bin
 
 ### sudo with a working directory still cannot change directory
 sudo -D /srv cd app
->>+ SC2232 1:1 -- sudo -D takes a directory (sudo(8)); shellcheck 0.11 does not know -D and gives up on the options
+>>+ SC2232 1:1 -- sudo -D takes a directory (sudo(8)); shellcheck does not know -D and gives up on the options
 
 ### sudo -s runs the command through the target user's shell
 sudo -s cd /root
@@ -44,7 +44,7 @@ sudo -i export PATH=/opt/tools/bin
 
 ### doas as another user cannot export
 doas -u www export PATH=/opt/tools/bin
->>+ SC2232 1:1 -- doas runs programs, so export cannot run; shellcheck 0.11 only knows sudo (newer releases add doas and run0)
+>>> SC2232 1:1
 
 ### doas -C only checks the configuration and runs nothing
 doas -C /etc/doas.conf export PATH=/opt/tools/bin

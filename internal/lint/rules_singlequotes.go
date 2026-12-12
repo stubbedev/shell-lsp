@@ -23,9 +23,11 @@ var singleQuotesFamily = family{
 var (
 	literalArguments = setOf(
 		"trap", "sh", "bash", "ksh", "zsh", "ssh", "eval", "xprop", "alias", "sudo", "doas", "run0", "docker",
-		"podman", "oc", "dpkg-query", "jq", "rename", "rg", "unset", "git filter-branch", "mumps -run %XCMD",
+		"podman", "oc", "dpkg-query", "jq", "yq", "rename", "rg", "unset", "git filter-branch", "mumps -run %XCMD",
 		"mumps -run LOOP%XCMD",
 	)
+	shellInterpreters       = setOf(dialect.Interpreters()...)
+	shellOptionsWithName    = setOf("-o", "+o", "-O", "+O")
 	dialectLiteralArguments = map[dialect.Dialect]map[string]bool{
 		dialect.Zsh: setOf(
 			"zstyle", "zmv", "zcp", "zln", "bindkey", "sched", "emulate",
@@ -44,7 +46,7 @@ func checkSingleQuotedExpansion(p *pass, sq *syntax.SglQuoted) {
 		return
 	}
 	name := p.quotingCommand()
-	if literalArguments[name] || dialectLiteralArguments[p.dialect][name] || strings.HasSuffix(name, "awk") || strings.HasPrefix(name, "perl") {
+	if literalArguments[name] || dialectLiteralArguments[p.dialect][name] || strings.HasSuffix(name, "awk") || strings.HasPrefix(name, "perl") || p.shellScriptArgument() {
 		return
 	}
 	readByCommand := func(syntax.Node) bool { return false }
@@ -59,6 +61,47 @@ func checkSingleQuotedExpansion(p *pass, sq *syntax.SglQuoted) {
 	}
 }
 
+func (p *pass) shellScriptArgument() bool {
+	call, ok := nearestCommand(p.stack).(*syntax.CallExpr)
+	word, isWord := p.parent().(*syntax.Word)
+	if !ok || !isWord {
+		return false
+	}
+	i := slices.Index(call.Args, word)
+	if i < 0 {
+		return false
+	}
+	before := make([]string, i)
+	for j, w := range call.Args[:i] {
+		before[j], _ = parser.Literal(w)
+	}
+	for start := range before {
+		if shellInterpreters[path.Base(before[start])] && endsWithScriptFlag(before[start+1:]) {
+			return true
+		}
+	}
+	return false
+}
+
+func endsWithScriptFlag(options []string) bool {
+	switch {
+	case len(options) == 1:
+		return scriptFlag(options[0])
+	case len(options) > 1 && shellOptionsWithName[options[0]]:
+		return endsWithScriptFlag(options[2:])
+	case len(options) > 1 && (strings.HasPrefix(options[0], "-") || strings.HasPrefix(options[0], "+")):
+		return endsWithScriptFlag(options[1:])
+	}
+	return false
+}
+
+func scriptFlag(option string) bool {
+	letters, ok := strings.CutPrefix(option, "-")
+	return ok && strings.ContainsRune(letters, 'c') && !strings.ContainsFunc(letters, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
+	})
+}
+
 func (p *pass) sedLastLineAddress(sq *syntax.SglQuoted) func(syntax.Node) bool {
 	word, ok := p.parent().(*syntax.Word)
 	if !ok {
@@ -68,8 +111,13 @@ func (p *pass) sedLastLineAddress(sq *syntax.SglQuoted) func(syntax.Node) bool {
 	before, _ := parser.Text(&syntax.Word{Parts: preceding}, sedExpansionPlaceholder)
 	addresses := sed.LastLineAddresses(before + sq.Value)
 	return func(n syntax.Node) bool {
-		pe, ok := n.(*syntax.ParamExp)
-		return ok && pe.Short && slices.Contains(addresses, len(before)+parser.Offset(pe.Dollar))
+		switch n := n.(type) {
+		case *syntax.ParamExp:
+			return slices.Contains(addresses, len(before)+parser.Offset(n.Dollar))
+		case *syntax.CmdSubst:
+			return n.TempFile && slices.Contains(addresses, len(before)+parser.Offset(n.Left))
+		}
+		return false
 	}
 }
 
@@ -170,7 +218,7 @@ func (p *pass) quotingCommand() string {
 
 func execActionName(args []*syntax.Word) string {
 	for i, a := range args[:max(len(args)-1, 0)] {
-		if !findTerminatedActions[a.Lit()] {
+		if !findExecActions[a.Lit()] {
 			continue
 		}
 		if name, ok := parser.Literal(args[i+1]); ok {

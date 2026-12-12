@@ -170,13 +170,13 @@ time $(time false)
 # shellcheck enable=check-extra-masked-returns
 set -o errexit
 false | true
->>+ SC2312 3:1 -- shellcheck assumes any set -o may enable pipefail; only pipefail stops a pipeline from masking its earlier stages
+>>> SC2312 3:1
 
 ### pipeline masked in posix mode
 # shellcheck enable=check-extra-masked-returns
 set -o posix
 false | true
->>+ SC2312 3:1 -- shellcheck assumes any set -o may enable pipefail; only pipefail stops a pipeline from masking its earlier stages
+>>> SC2312 3:1
 
 ### pipeline not masked with pipefail
 # shellcheck enable=check-extra-masked-returns

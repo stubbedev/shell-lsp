@@ -13,7 +13,7 @@ find . -execdir cat {} | grep needle +
 
 ### ok action without a terminator
 find /srv -name core -ok rm {}
->>> none
+>>> SC2067 1:29
 
 ### plus terminator is fine
 find . -name '*.sh' -exec chmod 755 {} +
@@ -26,3 +26,7 @@ find . -name '*.md' -execdir bash -c 'test -s "$1" && echo "$1"' _ {} \;
 ### quoted semicolon is fine
 find . -name '*.log' -exec gzip {} ';'
 >>> none
+
+### okdir action without a terminator
+find /srv -name core -okdir rm {}
+>>> SC2067 1:32

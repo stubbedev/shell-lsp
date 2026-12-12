@@ -1,26 +1,21 @@
-### tab built with an ansi-c string in sh
+### tab built with an ansi-c string in sh, which POSIX.1-2024 specifies
 #!/bin/sh
 sep=$'\t'
 printf '%s\n' "a${sep}b"
->>> SC3003 2:5
+>>> none
 
 ### ansi-c strings in arguments, patterns and tests in sh
 #!/bin/sh
 echo $'one' pre$'two'post
 case $1 in $'a') echo a ;; esac
 [ "$1" = $'\n' ] && echo newline
->>> SC3003 2:16
->>> SC3003 2:6
->>> SC3003 3:12
->>> SC3003 4:10
+>>> none
 
 ### ansi-c string inside a parameter default in sh
 #!/bin/sh
 echo "${1:-$'none'}"
 echo ${2:-$'none'}
 >>> SC2086 3:6
->>> SC3003 2:12
->>> SC3003 3:11
 
 ### ansi-c string inside command substitutions in dash
 #!/bin/dash
@@ -28,8 +23,6 @@ x=$(printf '%s' $'a')
 y=`printf '%s' $'b'`
 echo "$x$y"
 >>> SC2006 3:3
->>> SC3003 2:17
->>> SC3003 3:16
 
 ### dollar quote inside double quotes is literal text
 #!/bin/sh

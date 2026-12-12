@@ -27,6 +27,8 @@ var featureProbes = map[string]featureProbe{
 	"QuotedRegexLiteral":           {script: `[[ ab =~ "a." ]]`, holdsOnFailure: true},
 	"SubscriptsRunCode":            {script: `x='a[$(: > ran)0]'; : $(( x )); [ -e ran ]`},
 	"ClearsErrexitInSubstitutions": {script: `set -e; f() { false; echo reached; }; v=$(f); [ "$v" = reached ]`},
+	"NegativeStatus":               {script: `f() { return -1; }; f; [ "$?" != 0 ]`},
+	"WrapsReturnStatus":            {script: `f() { return 257; }; f; [ "$?" = 1 ]`},
 }
 
 type featureRunner struct {

@@ -19,7 +19,6 @@ var portabilityReferences = map[dialect.Dialect]referencetest.Shell{
 var portabilityProbes = map[Code][]string{
 	3001: {`[ "$(cat <(echo x))" = x ]`, `echo x > >(cat)`},
 	3002: {`case ab in @(ab)) ;; *) false ;; esac`},
-	3003: {`v=$'a\x41'; [ "$v" = aA ]`},
 	3004: {`[ $"x" = x ]`},
 	3005: {`for ((i = 0; i < 1; i++)); do :; done`},
 	3006: {`(( 1 ))`},
@@ -81,6 +80,7 @@ var portabilityProbes = map[Code][]string{
 	3065: {`: > f; [ -k f ]; [ $? = 1 ]`},
 	3066: {`: > f; [ -G f ]`},
 	3067: {`: > f; [ -O f ]`},
+	3426: {`(exit 257); [ "$?" = 1 ]`},
 }
 
 var undecidedPortability = map[Code]string{

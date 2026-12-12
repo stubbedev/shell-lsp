@@ -14,7 +14,6 @@ import (
 var portableExpansionsFamily = family{
 	codes: map[Code]meta{
 		3002: {shells: strictShells, summary: "Extended globs are undefined in POSIX sh."},
-		3003: {shells: posixOrDash, summary: "ANSI-C quoted $'...' strings are undefined in POSIX sh and dash before 0.5.13."},
 		3004: {shells: strictShells, summary: "Locale-translated $\"...\" strings are undefined in POSIX sh."},
 		3007: {shells: strictShells, summary: "$[...] arithmetic is undefined in POSIX sh."},
 		3018: {shells: posixOrDash, summary: "The ++ and -- operators are undefined in POSIX sh and dash."},
@@ -31,17 +30,18 @@ var portableExpansionsFamily = family{
 		3059: {shells: strictShells, summary: "Case modification in parameter expansion is undefined in POSIX sh."},
 		3060: {shells: posixOrDash, summary: "Pattern substitution ${var/pattern/replacement} is undefined in POSIX sh and dash."},
 	},
-	nodes: []nodeRule{onNodes(checkPortableExpansions, &syntax.ExtGlob{}, &syntax.SglQuoted{}, &syntax.DblQuoted{}, &syntax.ArithmExp{}, &syntax.UnaryArithm{}, &syntax.BinaryArithm{}, &syntax.Word{}, &syntax.ParamExp{})},
+	nodes: []nodeRule{onNodes(checkPortableExpansions, &syntax.ExtGlob{}, &syntax.DblQuoted{}, &syntax.ArithmExp{}, &syntax.UnaryArithm{}, &syntax.BinaryArithm{}, &syntax.Word{}, &syntax.ParamExp{})},
 }
 
 var (
-	dynamicBashVariables = setOf("RANDOM", "SECONDS")
+	dynamicBashVariables = setOf("BASH_MONOSECONDS", "EPOCHREALTIME", "EPOCHSECONDS", "RANDOM", "SECONDS", "SRANDOM")
 	busyboxBashVariables = setOf("RANDOM", "HOSTNAME", "SHLVL", "EPOCHREALTIME", "EPOCHSECONDS", "FUNCNAME")
 	staticBashVariables  = setOf(
 		"OSTYPE", "MACHTYPE", "HOSTTYPE", "HOSTNAME", "DIRSTACK", "EUID", "UID", "SHLVL", "PIPESTATUS", "SHELLOPTS", "_",
 		"BASHOPTS", "BASHPID", "BASH_ALIASES", "BASH_ARGC", "BASH_ARGV", "BASH_ARGV0", "BASH_CMDS", "BASH_COMMAND",
-		"BASH_EXECUTION_STRING", "BASH_LINENO", "BASH_REMATCH", "BASH_SOURCE", "BASH_SUBSHELL", "BASH_VERSINFO",
-		"EPOCHREALTIME", "EPOCHSECONDS", "FUNCNAME", "GROUPS", "MAPFILE",
+		"BASH_EXECUTION_STRING", "BASH_LINENO", "BASH_LOADABLES_PATH", "BASH_REMATCH", "BASH_SOURCE", "BASH_SUBSHELL",
+		"BASH_VERSINFO", "COMP_CWORD", "COMP_KEY", "COMP_LINE", "COMP_POINT", "COMP_TYPE", "COMP_WORDBREAKS", "COMP_WORDS",
+		"COPROC", "FUNCNAME", "GROUPS", "HISTCMD", "MAPFILE",
 	)
 )
 
@@ -52,10 +52,6 @@ func checkPortableExpansions(p *pass, n syntax.Node) {
 	switch n := n.(type) {
 	case *syntax.ExtGlob:
 		p.nonPortableNode(portabilityIssue{code: 3002, feature: "The extended glob " + n.Op.String() + "...)"}, n)
-	case *syntax.SglQuoted:
-		if n.Dollar {
-			p.nonPortableNode(portabilityIssue{code: 3003, feature: "The ANSI-C quoted string $'...'", alternative: "printf to produce the special characters", dashSince: dashRelease0513}, n)
-		}
 	case *syntax.DblQuoted:
 		if n.Dollar {
 			p.nonPortableNode(portabilityIssue{code: 3004, feature: `The locale-translated string $"..."`, alternative: `a plain "..." string`}, n)

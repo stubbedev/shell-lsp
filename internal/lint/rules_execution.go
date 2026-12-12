@@ -117,6 +117,10 @@ func runnerOperand(runner string, args []*syntax.Word) *syntax.Word {
 		if i+1 < len(args) {
 			return args[i+1]
 		}
+	case runner == "timeout":
+		if operands := parseOptions(runner, args).Operands; len(operands) > 1 {
+			return operands[1]
+		}
 	case runner == "find":
 		for i, a := range args {
 			if findExecActions[a.Lit()] && i+1 < len(args) {

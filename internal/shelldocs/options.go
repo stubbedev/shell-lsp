@@ -54,7 +54,7 @@ var shellOptions = []shellOption{
 	{name: "vi", shells: every, doc: "Use vi-style line editing.", letters: []optionLetter{{letter: 'V', shells: dashOnly}}, editing: true},
 	{name: "emacs", shells: dialect.SetOf(dialect.Bash, dialect.Zsh, dialect.Dash, dialect.Ksh).Shells(), doc: "Use emacs-style line editing.", letters: []optionLetter{{letter: 'E', shells: dashOnly}}, editing: true},
 	{name: "nolog", shells: dialect.SetOf(dialect.Posix, dialect.Bash, dialect.Zsh, dialect.Dash, dialect.Ksh).Shells(), doc: "Do not enter function definitions into the command history; most shells accept it and ignore it."},
-	{name: "pipefail", shells: notPosix, doc: "Make a pipeline fail when any of its commands fails, not only the last.", dashSince: "0.5.13"},
+	{name: "pipefail", shells: every, doc: "Make a pipeline fail when any of its commands fails, not only the last.", dashSince: "0.5.13"},
 	{name: "posix", shells: bashKsh, doc: "Make the shell behave as a POSIX shell where the default differs."},
 	{name: "errtrace", shells: bashBusybox, doc: "Let functions, command substitutions and subshells inherit the `ERR` trap.", letters: []optionLetter{{letter: 'E', shells: bashBusybox}}},
 	{name: "functrace", shells: bashOnly | ksh93, doc: "Let functions inherit the `DEBUG` and `RETURN` traps.", letters: []optionLetter{{letter: 'T', shells: bashOnly}}},

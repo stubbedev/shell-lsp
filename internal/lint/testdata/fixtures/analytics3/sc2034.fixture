@@ -321,12 +321,55 @@ cleanup() { rm -f /tmp/lock; }
 typeset -fx cleanup
 >>> none
 
-### set -o allexport does not suppress the warning in shellcheck 0.11.0
+### set -o allexport exports every assignment
 set -o allexport
 db_host=localhost
 db_port=5432
+>>> none
+
+### set -a exports every assignment
+set -a
+db_host=localhost
+>>> none
+
+### set -a after the assignment also suppresses the warning
+db_host=localhost
+set -a
+>>> none
+
+### set -a inside a cluster of flags
+set -eua
+db_host=localhost
+>>> none
+
+### allexport from the shebang
+#!/bin/bash -a
+db_host=localhost
+>>> none
+
+### allexport set inside a function
+load() { set -a; }
+load
+db_host=localhost
+>>> none
+
+### set +a alone does not export
+set +a
+db_host=localhost
 >>> SC2034 2:1
->>> SC2034 3:1
+
+### set -a around a source still exports what follows
+set -a
+. ./defaults.env
+set +a
+db_host=localhost
+>>> SC1091 2:3
+
+### allexport in a subshell does not export the parent's assignment
+(set -a)
+db_host=localhost
+>>> none
+>>+ SC2034 2:1 -- set -a only exports what its own shell assigns afterwards, and here it runs in a subshell; shellcheck turns SC2034 off when set -a appears anywhere in the script
 
 ### well-known variables are exempt
 IFS=:

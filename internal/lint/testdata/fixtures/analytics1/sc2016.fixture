@@ -136,11 +136,11 @@ exec -c -a jqtool jq '$ENV.HOME' config.json
 ### brace glued to the append command leaves an unclosed brace
 sed -e '${a\
 trailer' -e '}' notes.txt
->>- SC2016 1:8 -- the line continuation joins ${a and trailer into a ${ without its }, which double quotes would reject rather than expand
+>>> none
 
-### brace glued to the print command is still reported
+### brace glued to the print command opens a group on the last line
 sed -n '${p}' notes.txt
->>> SC2016 1:8
+>>> none
 
 ### escaped dollar stays literal in double quotes too
 grep '\$HOME' notes.txt
@@ -183,10 +183,42 @@ sed '$1' notes.txt
 >>> SC2016 1:5
 >>+ SL3002 1:7 -- shell-lsp native check; sed reads the address $ and then the unknown command 1
 
-### braced sed group on the last line is reported
+### braced sed group on the last line is fine
 sed '${s/a/b/}' notes.txt
->>> SC2016 1:5
+>>> none
 
 ### backticks around words that are no command
 echo 'testMirrors `do something bad`'
 >>- SC2016 1:6 -- `do something bad` does not parse as a command, so double quotes would be a syntax error rather than a substitution
+
+### braced sed group with a space on the last line is fine
+sed -n '${ p; }' notes.txt
+>>> none
+
+### braced sed group spanning expressions is fine
+sed -n -e '/0$/h; 42,${' -e G -e '}' notes.txt
+>>> none
+
+### single-quoted script for a shell run by another command is fine
+runc exec ctr sh -c 'echo $HOME'
+>>> none
+
+### single-quoted script after shell options is fine
+nsenter -t 1 -m /bin/bash -eu -o pipefail -c 'echo $HOME'
+>>> none
+
+### clustered -c flag after -- is fine
+kubectl exec pod -- sh -euc 'echo $HOME'
+>>> none
+
+### second argument after the shell script is reported
+runc exec ctr sh -c 'echo $HOME' 'echo $HOME'
+>>> SC2016 1:34
+
+### shell flag other than -c is reported
+runc exec ctr sh -x 'echo $HOME'
+>>> SC2016 1:21
+
+### yq variable binding is fine
+yq '.a as $x | $x' config.yaml
+>>> none

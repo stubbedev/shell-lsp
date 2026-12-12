@@ -56,14 +56,14 @@ var specs = [...]spec{
 		features: Features{
 			Arrays: true, DoubleBracket: true, Local: true, SplitsUnquoted: true, GlobsUnquoted: true,
 			DeclarationAssigns: true, AssociativePairs: true, QuotedRegexLiteral: true, SubscriptsRunCode: true,
-			ClearsErrexitInSubstitutions: true,
+			ClearsErrexitInSubstitutions: true, NegativeStatus: true, WrapsReturnStatus: true,
 		},
 	},
 	Zsh: {
 		name: "zsh", family: zshFamily, language: syntax.LangZsh,
 		features: Features{
 			Arrays: true, DoubleBracket: true, Local: true, LastPipeInShell: true, DeclarationAssigns: true,
-			ArithmeticStatus: true, AssignsPositionals: true, AssociativePairs: true,
+			ArithmeticStatus: true, AssignsPositionals: true, AssociativePairs: true, NegativeStatus: true,
 		},
 	},
 	Posix: {
@@ -81,7 +81,7 @@ var specs = [...]spec{
 		family: kshFamily, language: syntax.LangKsh93,
 		features: Features{
 			Arrays: true, DoubleBracket: true, SplitsUnquoted: true, GlobsUnquoted: true, LastPipeInShell: true,
-			DeclarationAssigns: true,
+			DeclarationAssigns: true, NegativeStatus: true,
 		},
 	},
 	Busybox: {
@@ -89,7 +89,7 @@ var specs = [...]spec{
 		family: posixFamily, width: 2, language: syntax.LangBash,
 		features: Features{
 			DoubleBracket: true, Local: true, SplitsUnquoted: true, GlobsUnquoted: true, DeclarationAssigns: true,
-			ClearsErrexitInSubstitutions: true,
+			ClearsErrexitInSubstitutions: true, WrapsReturnStatus: true,
 		},
 	},
 }
@@ -164,6 +164,8 @@ type Features struct {
 	QuotedRegexLiteral           bool
 	SubscriptsRunCode            bool
 	ClearsErrexitInSubstitutions bool
+	NegativeStatus               bool
+	WrapsReturnStatus            bool
 }
 
 // Input is everything detection may look at for one document.

@@ -144,7 +144,7 @@ marks the checks the `minimal` profile keeps; see [Profiles](linting.md#profiles
 | <a name="sc2064"></a>[SC2064](https://www.shellcheck.net/wiki/SC2064) | warning |  | yes | An expansion in a trap handler is expanded when the trap is set, not when it fires. |
 | <a name="sc2065"></a>[SC2065](https://www.shellcheck.net/wiki/SC2065) | warning |  | yes | \> or \< inside test is a file redirection, not a comparison. |
 | <a name="sc2066"></a>[SC2066](https://www.shellcheck.net/wiki/SC2066) | error |  | yes | Double quotes make a loop list a single item, so the loop runs once. |
-| <a name="sc2067"></a>[SC2067](https://www.shellcheck.net/wiki/SC2067) | error |  | yes | A find -exec action has no separate ; or + argument to end it. |
+| <a name="sc2067"></a>[SC2067](https://www.shellcheck.net/wiki/SC2067) | error |  | yes | A find -exec or -ok action has no separate ; or + argument to end it. |
 | <a name="sc2068"></a>[SC2068](https://www.shellcheck.net/wiki/SC2068) | error |  | yes | An unquoted array expansion splits its elements again. |
 | <a name="sc2069"></a>[SC2069](https://www.shellcheck.net/wiki/SC2069) | warning |  | yes | 2\>&1 placed before a file redirection still points stderr at the old target. |
 | <a name="sc2070"></a>[SC2070](https://www.shellcheck.net/wiki/SC2070) | error |  | yes | -n with an unquoted operand inside \[ \] is true even when the value is empty. |
@@ -217,8 +217,8 @@ marks the checks the `minimal` profile keeps; see [Profiles](linting.md#profiles
 | <a name="sc2147"></a>[SC2147](https://www.shellcheck.net/wiki/SC2147) | warning |  | yes | A quoted ~ in PATH is not expanded. |
 | <a name="sc2148"></a>[SC2148](https://www.shellcheck.net/wiki/SC2148) | error |  | yes | Nothing names the shell the script targets. |
 | <a name="sc2150"></a>[SC2150](https://www.shellcheck.net/wiki/SC2150) | warning |  | yes | find -exec runs a program directly, not a shell command line. |
-| <a name="sc2151"></a>[SC2151](https://www.shellcheck.net/wiki/SC2151) | error |  | yes | return or exit is given more than one status. |
-| <a name="sc2152"></a>[SC2152](https://www.shellcheck.net/wiki/SC2152) | error |  | yes | return or exit is given a status that is not an integer from 0 to 255. |
+| <a name="sc2151"></a>[SC2151](https://www.shellcheck.net/wiki/SC2151) | error |  | yes | return is given more than one status. |
+| <a name="sc2152"></a>[SC2152](https://www.shellcheck.net/wiki/SC2152) | error |  | yes | return is given a status that is not an integer. |
 | <a name="sc2153"></a>[SC2153](https://www.shellcheck.net/wiki/SC2153) | info |  | yes | A variable is never assigned, but one with a similar name is. |
 | <a name="sc2154"></a>[SC2154](https://www.shellcheck.net/wiki/SC2154) | warning |  | yes | A variable is read but never assigned in this script. |
 | <a name="sc2155"></a>[SC2155](https://www.shellcheck.net/wiki/SC2155) | warning |  | yes | Declaring and assigning in one command masks the status of the command substitution. |
@@ -306,7 +306,7 @@ marks the checks the `minimal` profile keeps; see [Profiles](linting.md#profiles
 | <a name="sc2239"></a>[SC2239](https://www.shellcheck.net/wiki/SC2239) | error |  | yes | The shebang interpreter is not an absolute path. |
 | <a name="sc2240"></a>[SC2240](https://www.shellcheck.net/wiki/SC2240) | warning |  | yes | Arguments after the file given to . are not passed to it in sh. |
 | <a name="sc2241"></a>[SC2241](https://www.shellcheck.net/wiki/SC2241) | error |  | yes | exit is given more than one status. |
-| <a name="sc2242"></a>[SC2242](https://www.shellcheck.net/wiki/SC2242) | error |  | yes | exit is given a status that is not an integer from 0 to 255. |
+| <a name="sc2242"></a>[SC2242](https://www.shellcheck.net/wiki/SC2242) | error |  | yes | exit is given a status that is not an integer. |
 | <a name="sc2243"></a>[SC2243](https://www.shellcheck.net/wiki/SC2243) | style | `avoid-nullary-conditions` |  | A test of a command substitution relies on the implicit non-empty check. |
 | <a name="sc2244"></a>[SC2244](https://www.shellcheck.net/wiki/SC2244) | style | `avoid-nullary-conditions` |  | A test of a string relies on the implicit non-empty check instead of -n. |
 | <a name="sc2245"></a>[SC2245](https://www.shellcheck.net/wiki/SC2245) | warning |  | yes | ksh applies a file test operator only to the first match of a glob. |
@@ -403,9 +403,11 @@ marks the checks the `minimal` profile keeps; see [Profiles](linting.md#profiles
 | <a name="sc2336"></a>[SC2336](https://www.shellcheck.net/wiki/SC2336) | warning |  | yes | cp -r is implementation-defined for special files. |
 | <a name="sc2337"></a>[SC2337](https://www.shellcheck.net/wiki/SC2337) | warning |  | yes | A command that may exit before reading all its input can make the writer upstream fail with SIGPIPE under pipefail. |
 | <a name="sc2338"></a>[SC2338](https://www.shellcheck.net/wiki/SC2338) | style | `require-double-equals` |  | = is used for string comparison in a bash test where == is preferred. |
+| <a name="sc2339"></a>[SC2339](https://www.shellcheck.net/wiki/SC2339) | error |  | yes | dash and busybox sh reject a negative status for return or exit. |
+| <a name="sc2340"></a>[SC2340](https://www.shellcheck.net/wiki/SC2340) | warning |  | yes | An exit status outside 0 to 255 wraps around to another status. |
+| <a name="sc2341"></a>[SC2341](https://www.shellcheck.net/wiki/SC2341) | warning |  | yes | A return status outside 0 to 255 wraps around to another status. |
 | <a name="sc3001"></a>[SC3001](https://www.shellcheck.net/wiki/SC3001) | warning |  | yes | Process substitution is undefined in POSIX sh and dash. |
 | <a name="sc3002"></a>[SC3002](https://www.shellcheck.net/wiki/SC3002) | warning |  | yes | Extended globs are undefined in POSIX sh. |
-| <a name="sc3003"></a>[SC3003](https://www.shellcheck.net/wiki/SC3003) | warning |  | yes | ANSI-C quoted $'...' strings are undefined in POSIX sh and dash before 0.5.13. |
 | <a name="sc3004"></a>[SC3004](https://www.shellcheck.net/wiki/SC3004) | warning |  | yes | Locale-translated $"..." strings are undefined in POSIX sh. |
 | <a name="sc3005"></a>[SC3005](https://www.shellcheck.net/wiki/SC3005) | warning |  | yes | C-style for ((...)) loops are undefined in POSIX sh. |
 | <a name="sc3006"></a>[SC3006](https://www.shellcheck.net/wiki/SC3006) | warning |  | yes | The arithmetic command ((...)) is undefined in POSIX sh. |
@@ -468,6 +470,7 @@ marks the checks the `minimal` profile keeps; see [Profiles](linting.md#profiles
 | <a name="sc3065"></a>[SC3065](https://www.shellcheck.net/wiki/SC3065) | warning |  | yes | test -k is undefined in POSIX sh. |
 | <a name="sc3066"></a>[SC3066](https://www.shellcheck.net/wiki/SC3066) | warning |  | yes | test -G is undefined in POSIX sh. |
 | <a name="sc3067"></a>[SC3067](https://www.shellcheck.net/wiki/SC3067) | warning |  | yes | test -O is undefined in POSIX sh. |
+| <a name="sc3426"></a>[SC3426](https://www.shellcheck.net/wiki/SC3426) | warning |  | yes | A return or exit status outside 0 to 255 is undefined in POSIX sh. |
 | <a name="sl1001"></a>[SL1001](https://github.com/stubbedev/shell-lsp/blob/main/docs/rules.md#sl1001) | warning |  | yes | eval runs untrusted data as code. |
 | <a name="sl1002"></a>[SL1002](https://github.com/stubbedev/shell-lsp/blob/main/docs/rules.md#sl1002) | warning |  | yes | A shell -c script is built from untrusted data. |
 | <a name="sl1003"></a>[SL1003](https://github.com/stubbedev/shell-lsp/blob/main/docs/rules.md#sl1003) | warning | `arithmetic-injection` | yes | Untrusted data is evaluated as arithmetic. |

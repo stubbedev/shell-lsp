@@ -61,7 +61,10 @@ func checkArrayUse(p *pass) {
 	if p.dialect == dialect.Zsh {
 		return
 	}
-	arrays := setOf(shellArrays...)
+	arrays := map[string]bool{}
+	if p.dialect == dialect.Bash {
+		arrays = setOf(shellArrays...)
+	}
 	if p.bats {
 		arrays["lines"] = true
 	}

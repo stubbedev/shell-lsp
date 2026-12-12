@@ -177,19 +177,16 @@ echo "$src" "$dst"
 echo "$EDITOR"
 >>> none
 
-### read into underscore in a subshell is still reported by shellcheck 0.11
+### read into underscore in a subshell is not a lost change
 ( read -r first _ third <<< "a b c" )
 echo "$_"
->>> SC2030 1:17
->>> SC2031 2:7
 >>> SC2034 1:11
 >>> SC2034 1:19
 
-### assigning underscore in a subshell is still reported by shellcheck 0.11
+### assigning underscore in a subshell is not a lost change
 ( _=placeholder )
 echo "$_"
->>> SC2030 1:3
->>> SC2031 2:7
+>>> none
 
 ### IFS changed in a subshell is never reported
 ( IFS=: )

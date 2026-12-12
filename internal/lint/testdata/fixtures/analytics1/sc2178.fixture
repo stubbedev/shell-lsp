@@ -10,8 +10,20 @@ slot=3
 echo "$slot"
 >>> none
 
-### PIPESTATUS assigned in sh is still treated as an array
+### PIPESTATUS assigned in sh is an ordinary variable
 #!/bin/sh
+PIPESTATUS=0
+echo "$PIPESTATUS"
+>>> none
+
+### PIPESTATUS assigned in ksh is an ordinary variable
+#!/bin/ksh
+PIPESTATUS=0
+echo "$PIPESTATUS"
+>>> none
+
+### PIPESTATUS assigned in bash is a builtin array
+#!/bin/bash
 PIPESTATUS=0
 echo "$PIPESTATUS"
 >>> SC2128 3:7

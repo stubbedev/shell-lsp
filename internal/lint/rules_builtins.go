@@ -1,10 +1,12 @@
 package lint
 
 import (
+	"fmt"
+	"math/big"
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
@@ -16,24 +18,28 @@ var builtinFamily = family{
 		2121: {severity: SeverityWarning, summary: "set does not assign variables."},
 		2139: {severity: SeverityWarning, summary: "An expansion in an alias body is expanded when the alias is defined, not when it is used."},
 		2142: {severity: SeverityError, summary: "Aliases cannot take positional parameters."},
-		2151: {severity: SeverityError, summary: "return or exit is given more than one status."},
-		2152: {severity: SeverityError, summary: "return or exit is given a status that is not an integer from 0 to 255."},
+		2151: {severity: SeverityError, summary: "return is given more than one status."},
+		2152: {severity: SeverityError, summary: "return is given a status that is not an integer."},
 		2172: {severity: SeverityWarning, summary: "Signal numbers differ between systems."},
 		2173: {severity: SeverityError, summary: "SIGKILL and SIGSTOP cannot be trapped."},
 		2184: {severity: SeverityWarning, summary: "An unquoted argument to unset may have its index brackets expanded as a glob."},
 		2229: {severity: SeverityWarning, summary: "read $name reads into the variable named by the value, not the variable itself."},
 		2240: {severity: SeverityWarning, summary: "Arguments after the file given to . are not passed to it in sh."},
 		2241: {severity: SeverityError, summary: "exit is given more than one status."},
-		2242: {severity: SeverityError, summary: "exit is given a status that is not an integer from 0 to 255."},
+		2242: {severity: SeverityError, summary: "exit is given a status that is not an integer."},
 		2293: {severity: SeverityStyle, summary: "eval is given ${array[@]@Q}, although it joins its arguments with spaces anyway."},
 		2294: {severity: SeverityWarning, summary: "eval joins array elements into one string and re-splits it, losing their boundaries."},
 		2313: {severity: SeverityWarning, summary: "An unquoted array index in a read target may be expanded as a glob."},
+		2339: {severity: SeverityError, summary: "dash and busybox sh reject a negative status for return or exit."},
+		2340: {severity: SeverityWarning, summary: "An exit status outside 0 to 255 wraps around to another status."},
+		2341: {severity: SeverityWarning, summary: "A return status outside 0 to 255 wraps around to another status."},
+		3426: {shells: posixOnly, summary: "A return or exit status outside 0 to 255 is undefined in POSIX sh."},
 	},
 	commands: []commandRule{
 		{match: matchExact, names: []string{"trap"}, check: checkTrapHandler},
 		{match: matchExact, names: []string{"trap"}, check: checkTrapSignalNumbers},
-		{match: matchExact, names: []string{"return"}, check: checkStatusArgument(2151, 2152)},
-		{match: matchExact, names: []string{"exit"}, check: checkStatusArgument(2241, 2242)},
+		{match: matchExact, names: []string{"return"}, check: checkStatusArgument(statusBuiltin{tooMany: 2151, notInteger: 2152})},
+		{match: matchExact, names: []string{"exit"}, check: checkStatusArgument(statusBuiltin{tooMany: 2241, notInteger: 2242, exits: true})},
 		{match: matchExact, names: []string{"set"}, check: checkSetAssignment},
 		{match: matchExact, names: []string{"alias"}, check: checkAliasBody},
 		{match: matchExact, names: []string{"eval"}, check: checkEvalArrays},
@@ -107,35 +113,63 @@ func checkTrapSignalNumbers(p *pass, c command) {
 	}
 }
 
-const maxStatus = 255
+const statusModulus = 256
 
-func checkStatusArgument(tooMany, outOfRange Code) func(p *pass, c command) {
+type statusBuiltin struct {
+	tooMany, notInteger Code
+	exits               bool
+}
+
+type statusValue struct {
+	integer, negative, outOfRange bool
+	wrapped                       string
+}
+
+func checkStatusArgument(b statusBuiltin) func(p *pass, c command) {
 	return func(p *pass, c command) {
 		switch len(c.args) {
 		case 0:
 			return
 		case 1:
 		default:
-			p.reportNode(tooMany, c.args[0], c.name+" takes at most one status; use echo or printf to output other values.")
+			p.reportNode(b.tooMany, c.args[0], c.name+" takes at most one status; use echo or printf to output other values.")
 			return
 		}
-		if !p.validStatus(c.args[0]) {
-			p.reportNode(outOfRange, c.args[0], c.name+" only takes an integer status from 0 to 255; use echo or printf to output other values.")
+		arg := c.args[0]
+		v, arithmetic := p.status(arg)
+		features := p.tree.Features()
+		switch {
+		case arithmetic:
+		case !v.integer:
+			p.reportNode(b.notInteger, arg, c.name+" only takes an integer status; use echo or printf to output other values.")
+		case !v.outOfRange:
+		case p.dialect == dialect.Posix:
+			p.nonPortableNode(portabilityIssue{code: 3426, feature: "A status outside 0 to 255", alternative: "a status from 0 to 255"}, arg)
+		case v.negative && !features.NegativeStatus:
+			p.reportNode(2339, arg, shellLabel(p.dialect)+" rejects a negative status for "+c.name+" with an error; use a status from 0 to 255.")
+		case b.exits:
+			p.reportNode(2340, arg, "An exit status wraps around to 0 to 255, so this exits with "+v.wrapped+"; use a status from 0 to 255.")
+		case features.WrapsReturnStatus:
+			p.reportNode(2341, arg, "This shell wraps a return status around to 0 to 255, so this returns "+v.wrapped+"; use a status from 0 to 255.")
 		}
 	}
 }
 
-func (p *pass) validStatus(w *syntax.Word) bool {
-	status, _ := parser.Text(w, "0")
-	if !parser.IsDigits(status) {
+func (p *pass) status(w *syntax.Word) (statusValue, bool) {
+	text, _ := parser.Text(w, "0")
+	digits, negative := strings.CutPrefix(text, "-")
+	if !parser.IsDigits(digits) {
 		_, arithmetic := parser.LiteralArithmeticReads(w)
-		return arithmetic && p.tree.Features().ArithmeticStatus
+		return statusValue{}, arithmetic && p.tree.Features().ArithmeticStatus
 	}
-	if len(status) > 5 {
-		return false
+	v := statusValue{integer: true, negative: negative}
+	n, ok := new(big.Int).SetString(text, 10)
+	if !ok {
+		panic(fmt.Sprintf("lint: %q is an optionally signed run of digits but not an integer", text))
 	}
-	n, err := strconv.Atoi(status)
-	return err == nil && n <= maxStatus
+	v.outOfRange = negative || n.Cmp(big.NewInt(statusModulus)) >= 0
+	v.wrapped = new(big.Int).Mod(n, big.NewInt(statusModulus)).String()
+	return v, false
 }
 
 func checkSetAssignment(p *pass, c command) {

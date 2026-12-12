@@ -13,7 +13,7 @@ var findFamily = family{
 	codes: map[Code]meta{
 		2014: {severity: SeverityInfo, bug: true, summary: "An expansion in a find -exec command runs once before find starts, not once per file."},
 		2061: {severity: SeverityWarning, summary: "An unquoted find pattern may be expanded by the shell before find sees it."},
-		2067: {severity: SeverityError, summary: "A find -exec action has no separate ; or + argument to end it."},
+		2067: {severity: SeverityError, summary: "A find -exec or -ok action has no separate ; or + argument to end it."},
 		2146: {severity: SeverityWarning, summary: "A find action only applies to the last -o branch."},
 		2150: {severity: SeverityWarning, summary: "find -exec runs a program directly, not a shell command line."},
 		2156: {severity: SeverityWarning, summary: "find's {} is injected into the text of an inline script."},
@@ -36,7 +36,6 @@ var (
 	findNamePredicates    = setOf("-name", "-iname", "-regex", "-iregex", "-wholename", "-iwholename")
 	findActions           = setOf("-exec", "-execdir", "-ok", "-okdir", "-delete", "-print", "-print0", "-printf", "-fprint", "-fprint0", "-fprintf", "-fls", "-ls")
 	findExecActions       = setOf("-exec", "-execdir", "-ok", "-okdir")
-	findTerminatedActions = setOf("-exec", "-execdir")
 	findExecTerminators   = setOf(";", "+")
 	findOr                = setOf("-o", "-or")
 )
@@ -137,12 +136,12 @@ func checkFindExecArguments(p *pass, c command) {
 		switch {
 		case literalIn(arg, findExecTerminators):
 			inAction = false
-		case literalIn(arg, findTerminatedActions):
+		case literalIn(arg, findExecActions):
 			inAction = true
 		}
 	}
 	if inAction && len(c.args) > 0 {
-		p.reportNode(2067, c.args[len(c.args)-1], "This find -exec has no separate ; or + argument; the shell consumed it as a command separator. End the action with \\; or +.")
+		p.reportNode(2067, c.args[len(c.args)-1], "This find action has no separate ; or + argument; the shell consumed it as a command separator. End the action with \\; or +.")
 	}
 }
 

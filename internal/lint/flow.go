@@ -572,7 +572,7 @@ func (in *interpreter) loseWrites(kind subshellKind, s *state) {
 }
 
 func (in *interpreter) noteWrite(name string, site parser.Span) {
-	if top := len(in.subshells) - 1; top >= 0 && name != "IFS" {
+	if top := len(in.subshells) - 1; top >= 0 && name != "IFS" && name != "_" {
 		in.subshells[top] = append(in.subshells[top], subshellWrite{name: name, site: site})
 	}
 }

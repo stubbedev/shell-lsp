@@ -1,7 +1,7 @@
 ### ksh script uses pipe-stderr operator
 #!/bin/ksh
 make all |& tee build.log
->>> SC2118 2:10
+>>+ SC2118 2:10 -- ksh starts make as a coprocess here and runs tee on its own, so nothing is piped; shellcheck 0.12 learned to parse |& as the ksh coprocess operator and dropped this warning with it
 
 ### bash script uses pipe-stderr operator
 #!/bin/bash

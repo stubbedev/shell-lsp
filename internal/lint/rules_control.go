@@ -229,7 +229,7 @@ func checkUncheckedDirectoryChange(p *pass, call *syntax.CallExpr) {
 		return
 	}
 	stmt, ok := p.parent().(*syntax.Stmt)
-	if !ok || p.optionsAt(stmt).Errexit || p.inCondition(stmt) || p.inSourcedFragment(stmt) && p.nothingFollows(stmt) {
+	if !ok || p.optionsAt(stmt).Errexit || p.inCondition(stmt) || p.inSourcedFragment(stmt) && p.nothingFollows(stmt) || p.functionReturnsItsStatus() {
 		return
 	}
 	if name != "cd" && parseOptions(name, args).Has("-n") {
@@ -243,6 +243,46 @@ func checkUncheckedDirectoryChange(p *pass, call *syntax.CallExpr) {
 	if span, ok := p.span(call); ok {
 		p.report(2164, span, "If "+name+" fails, the following commands run in the wrong directory; add || exit (or || return in a function).", p.leaveOnFailure(stmt)...)
 	}
+}
+
+func (p *pass) functionReturnsItsStatus() bool {
+	for depth := 0; p.ancestor(depth+3) != nil; depth++ {
+		decl, ok := p.ancestor(depth + 3).(*syntax.FuncDecl)
+		if !ok || p.ancestor(depth+2) != syntax.Node(decl.Body) {
+			continue
+		}
+		body, ok := p.ancestor(depth + 1).(*syntax.Block)
+		if !ok {
+			continue
+		}
+		child, _ := p.ancestor(depth).(*syntax.Stmt)
+		i := slices.Index(body.Stmts, child)
+		switch {
+		case i < 0:
+			return false
+		case i == len(body.Stmts)-1:
+			return true
+		case i == len(body.Stmts)-2:
+			return passesStatusOn(body.Stmts[i+1])
+		}
+		return false
+	}
+	return false
+}
+
+func passesStatusOn(stmt *syntax.Stmt) bool {
+	call, ok := stmt.Cmd.(*syntax.CallExpr)
+	if !ok || stmt.Negated || stmt.Background || stmt.Coprocess || stmt.Disown || len(stmt.Redirs) > 0 || len(call.Assigns) > 0 || len(call.Args) == 0 || len(call.Args) > 2 {
+		return false
+	}
+	if name, ok := parser.Literal(call.Args[0]); !ok || name != "return" && name != "exit" {
+		return false
+	}
+	if len(call.Args) == 1 {
+		return true
+	}
+	pe, ok := parser.SolePart(call.Args[1]).(*syntax.ParamExp)
+	return ok && pe.Short && pe.Param.Value == "?"
 }
 
 func (p *pass) nothingFollows(stmt *syntax.Stmt) bool {

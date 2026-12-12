@@ -16,4 +16,4 @@ find . -name '*.txt' -exec sh -o errexit -c 'echo {}' \;
 
 ### zsh script behind sudo
 find . -name '*.txt' -exec sudo zsh -c 'echo {}' \;
->>+ SC2156 1:40 -- sudo runs zsh, which pastes the file name into its script all the same; shellcheck 0.11 looks only for sh, bash, dash or ksh right after -exec
+>>+ SC2156 1:40 -- sudo runs zsh, which pastes the file name into its script all the same; shellcheck looks only for sh, bash, dash or ksh right after -exec

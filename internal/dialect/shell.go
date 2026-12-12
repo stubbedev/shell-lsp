@@ -30,7 +30,8 @@ var flavors = [...]flavorSpec{
 		of: Ksh, language: syntax.LangMirBSDKorn,
 		features: Features{
 			Arrays: true, DoubleBracket: true, Local: true, SplitsUnquoted: true, GlobsUnquoted: true,
-			DeclarationAssigns: true, QuotedRegexLiteral: true, SubscriptsRunCode: true,
+			DeclarationAssigns: true, QuotedRegexLiteral: true, SubscriptsRunCode: true, NegativeStatus: true,
+			WrapsReturnStatus: true,
 		},
 		detect: Input.mksh,
 	},

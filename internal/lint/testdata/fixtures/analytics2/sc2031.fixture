@@ -171,18 +171,15 @@ echo "$left" "$right"
 echo "$PAGER"
 >>> none
 
-### underscore read in a subshell is still reported by shellcheck 0.11
+### underscore read in a subshell is not a lost change
 ( read -r key _ <<< "k v" )
 echo "$_"
->>> SC2030 1:15
->>> SC2031 2:7
 >>> SC2034 1:11
 
-### underscore assigned in a subshell is still reported by shellcheck 0.11
+### underscore assigned in a subshell is not a lost change
 ( _=ignored )
 echo "$_"
->>> SC2030 1:3
->>> SC2031 2:7
+>>> none
 
 ### IFS read after subshell change is never reported
 ( IFS=, )

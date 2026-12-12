@@ -139,7 +139,7 @@ hash -r
 ### hash verbose in dash is not supported
 #!/bin/dash
 hash -v
->>+ SC3045 2:6 -- dash 0.5.13 rejects hash -v with "Illegal option -v"; shellcheck 0.11 allows it
+>>+ SC3045 2:6 -- dash 0.5.13 rejects hash -v with "Illegal option -v"; shellcheck allows it
 
 ### type path lookup in busybox is fine
 #!/bin/busybox sh
@@ -153,22 +153,27 @@ type -p gzip
 read -p Continue? -r answer
 >>> SC2034 3:22
 
-### ulimit resource flags are undefined in sh
+### ulimit resource flags are fine in sh, which POSIX.1-2024 specifies
 #!/bin/sh
 ulimit -n 1024
+>>> none
+
+### ulimit memory lock flag is undefined in sh
+#!/bin/sh
+ulimit -l 64
 >>> SC3045 2:8
 
 ### ulimit pipe size is not in busybox
 #!/bin/busybox sh
 # shellcheck shell=busybox
 ulimit -p 8
->>+ SC3045 3:8 -- busybox 1.37 ulimit rejects -p ("invalid option"); shellcheck 0.11 does not check busybox ulimit flags
+>>+ SC3045 3:8 -- busybox 1.37 ulimit rejects -p ("invalid option"); shellcheck checks busybox ulimit flags against dash's list, which has -p
 
 ### ulimit nice limit in busybox is fine
 #!/bin/busybox sh
 # shellcheck shell=busybox
 ulimit -e 0
->>> none
+>>- SC3045 3:8 -- busybox 1.37 ulimit accepts -e; shellcheck checks busybox ulimit flags against dash's list, which lacks it
 
 ### read timeout in busybox is fine
 #!/bin/busybox sh

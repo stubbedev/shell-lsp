@@ -22,12 +22,33 @@ echo "files:" *.txt
 printf '%s\n' *.csv
 >>> none
 
-### set -f noglob does not suppress the warning in shellcheck 0.11.0
+### set -f turns globbing off
 set -f
+rm *.bak
+>>> none
+
+### set -o noglob turns globbing off
+set -o noglob
+cp *.conf /etc/app/
+>>> none
+
+### set -f after the command also suppresses the warning
+rm *.bak
+set -f
+>>> none
+
+### set +f alone keeps globbing on
+set +f
 rm *.bak
 >>> SC2035 2:4
 
-### set -o noglob does not suppress the warning in shellcheck 0.11.0
-set -o noglob
-cp *.conf /etc/app/
->>> SC2035 2:4
+### noglob from the shebang
+#!/bin/sh -f
+rm *.bak
+>>> none
+
+### noglob in a subshell leaves the parent globbing
+(set -f)
+rm *.bak
+>>> none
+>>+ SC2035 2:4 -- set -f only stops globbing in its own shell, and here it runs in a subshell; shellcheck turns SC2035 off when set -f appears anywhere in the script

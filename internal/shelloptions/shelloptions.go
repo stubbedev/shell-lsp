@@ -11,6 +11,7 @@ import (
 )
 
 type Options struct {
+	Allexport      bool
 	Errexit        bool
 	Pipefail       bool
 	InheritErrexit bool
@@ -25,6 +26,7 @@ type Options struct {
 	GlobStar       bool
 	NoCaseMatch    bool
 	NoCaseGlob     bool
+	Noglob         bool
 	NullGlob       bool
 	FailGlob       bool
 	NoPatsubAmp    bool
@@ -361,6 +363,8 @@ func (o *Options) apply(change optionChange) {
 		return
 	}
 	switch change.name {
+	case "allexport":
+		o.Allexport = true
 	case "errexit":
 		o.Errexit = true
 	case "pipefail":
@@ -389,6 +393,8 @@ func (o *Options) apply(change optionChange) {
 		o.NoCaseMatch = true
 	case "nocaseglob":
 		o.NoCaseGlob = true
+	case "noglob":
+		o.Noglob = true
 	case "nullglob":
 		o.NullGlob = true
 	case "failglob":
