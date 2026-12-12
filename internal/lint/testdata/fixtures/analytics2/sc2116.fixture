@@ -50,3 +50,18 @@ printf '%s\n' "$kernel"
 blank=$(echo)
 printf '[%s]\n' "$blank"
 >>> none
+
+### a useless echo inside a zsh flag expansion in sh
+#!/bin/sh
+compl=1
+y=${(f)$(echo "$compl")}
+echo "$y"
+>>> SC2116 3:8
+>>> SC2296 3:5
+
+### an echo of a command substitution inside a zsh flag expansion in bash
+#!/bin/bash
+echo "${(f)"$(echo $(date))"}"
+>>> SC2005 2:20
+>>> SC2046 2:20
+>>> SC2296 2:9

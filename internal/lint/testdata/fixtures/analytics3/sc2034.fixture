@@ -708,3 +708,30 @@ name=1
 echo "${(f)name}"
 >>> SC2034 1:1
 >>> SC2296 2:9
+
+### an arithmetic assignment to an array element assigns the array without reading it
+a=(1); echo $(( a[1] = 3 ))
+>>> SC2034 1:22
+
+### an arithmetic assignment to an element of an unset array
+(( d[1] = 3 ))
+>>> SC2034 1:9
+
+### a quoted let assignment to an array element
+let 'e[1]=3'
+>>> SC2034 1:10
+>>> SC2219 1:1
+
+### a compound arithmetic assignment to an element reads the array
+b=(1); (( b[1] += 3 ))
+>>> none
+
+### an increment of an element reads the array
+c=(1); (( c[1]++ ))
+>>> none
+
+### an element assigned in arithmetic and read later
+i=1
+(( f[i] = 3 ))
+echo "${f[1]}"
+>>> none

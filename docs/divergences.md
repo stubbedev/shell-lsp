@@ -422,7 +422,6 @@ the finding in the case's script. The differences of the command line are in
 
 ## SC2006
 
-- mvdan rejects a command substitution as the name inside ${}; reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [expansion applied to backticks](../internal/lint/testdata/fixtures/analytics2/sc2300.fixture#L5) (1:9)
 - an acute accent is a literal character to the shell; SC1077 reports the likely typo instead of treating it as a backtick. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [acute accents around an escaped quote](../internal/lint/testdata/fixtures/parser/sc1077.fixture#L1) (1:7)
 
 ## SC2009
@@ -536,7 +535,6 @@ the finding in the case's script. The differences of the command line are in
 
 ## SC2086
 
-- mvdan rejects a quoted name inside ${}; reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [double-quoted single digit inside braces](../internal/lint/testdata/fixtures/analytics2/sc2297.fixture#L7) (1:6), [double quotes with a space fall to SC2301](../internal/lint/testdata/fixtures/analytics2/sc2297.fixture#L12) (1:6)
 - mvdan rejects an extglob as the name inside ${}; reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [extglob as first part](../internal/lint/testdata/fixtures/analytics2/sc2301.fixture#L11) (1:6)
 - mvdan requires = after name\[...\] in command position; reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [bracket range split by an expansion](../internal/lint/testdata/fixtures/analytics4/sc2211.fixture#L14) (1:5)
 - shellcheck abandons the script at its parse error; this linter parses it and keeps checking. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [word without an equals sign breaks the parse](../internal/lint/testdata/fixtures/directives/directive-syntax.fixture#L89) (3:6), [keyword followed by more letters breaks the parse](../internal/lint/testdata/fixtures/directives/directive-syntax.fixture#L97) (3:6), [SC prefix without digits is a syntax error](../internal/lint/testdata/fixtures/directives/directive-syntax.fixture#L105) (3:6), [range missing its second code is a syntax error](../internal/lint/testdata/fixtures/directives/directive-syntax.fixture#L114) (3:6), [directive before elif](../internal/lint/testdata/fixtures/directives/misplaced.fixture#L1) (6:17), [plus inside a single bracket test](../internal/lint/testdata/fixtures/parser/sc1076.fixture#L1) (1:6), [slash inside a test](../internal/lint/testdata/fixtures/parser/sc1076.fixture#L16) (1:3), [percent inside a test](../internal/lint/testdata/fixtures/parser/sc1076.fixture#L23) (1:3), [minus followed by a space inside a test](../internal/lint/testdata/fixtures/parser/sc1076.fixture#L30) (1:3), [directive just before an elif branch](../internal/lint/testdata/fixtures/parser/sc1123.fixture#L1) (5:8)

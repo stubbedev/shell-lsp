@@ -204,6 +204,31 @@ func Walk(node syntax.Node, f func(syntax.Node) bool) {
 	}
 }
 
+func (t *Tree) WalkExpanding(node syntax.Node, f func(syntax.Node) bool) {
+	walkExpanding(node, f, func(lit *syntax.Lit) *syntax.Word { return t.expansionWords[lit] })
+}
+
+func (t *Tree) ExpansionWord(lit *syntax.Lit) (*syntax.Word, bool) {
+	word, ok := t.expansionWords[lit]
+	return word, ok
+}
+
+func walkExpanding(node syntax.Node, f func(syntax.Node) bool, expansion func(*syntax.Lit) *syntax.Word) {
+	var visit func(syntax.Node) bool
+	visit = func(n syntax.Node) bool {
+		if !f(n) {
+			return false
+		}
+		if lit, ok := n.(*syntax.Lit); ok {
+			if word := expansion(lit); word != nil {
+				Walk(word, visit)
+			}
+		}
+		return true
+	}
+	Walk(node, visit)
+}
+
 func Any(root syntax.Node, pred func(syntax.Node) bool) bool {
 	found := false
 	Walk(root, func(n syntax.Node) bool {

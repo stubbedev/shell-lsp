@@ -53,7 +53,7 @@ func arithmeticReads(text string, base int) ([]NameRead, bool) {
 				reads = append(reads, NameRead{Name: name, Span: at(n.Pos(), name)})
 			}
 		case *syntax.ParamExp:
-			if n.Param != nil && IsName(n.Param.Value) {
+			if n.Param != nil && IsName(n.Param.Value) && !AssignedElement(n, stack) {
 				reads = append(reads, NameRead{Name: n.Param.Value, Span: at(n.Param.Pos(), n.Param.Value)})
 			}
 		}

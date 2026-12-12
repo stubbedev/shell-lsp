@@ -375,3 +375,24 @@ helper() {
 echo $*
 >>> SC2048 1:6
 >>> SC2086 1:6
+
+### an unquoted zsh flag expansion in bash is still an unquoted expansion
+#!/bin/bash
+compl=1
+echo ${(f)"$(cat "$compl")"}
+>>> SC2086 3:6
+>>> SC2296 3:8
+
+### a quoted zsh flag expansion in bash
+#!/bin/bash
+compl=1
+echo "${(f)"$(cat "$compl")"}"
+>>> SC2296 3:9
+
+### a clean variable in a command substitution inside a zsh flag expansion
+#!/bin/bash
+compl=1
+y=${(f)$(echo $compl)}
+echo "$y"
+>>> SC2116 3:8
+>>> SC2296 3:5

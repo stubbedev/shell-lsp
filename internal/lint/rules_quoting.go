@@ -23,6 +23,7 @@ var quotingFamily = family{
 	},
 	nodes: []nodeRule{
 		onNode(checkUnquotedExpansion),
+		onNode(checkUnquotedUnparsedExpansion),
 		onNode(checkUnquotedSubstitution),
 	},
 }
@@ -81,15 +82,34 @@ func checkUnquotedExpansion(p *pass, pe *syntax.ParamExp) {
 	}
 	defaultAssignment := assignsParameter(pe) && p.isArgumentOf(":")
 	p.withFlow(func(flow *flowResult) {
-		switch {
-		case flow.expansion(pe).clean():
-			p.report(2248, span, text+" holds no spaces or globs today, but quoting it keeps it safe if that changes: \""+text+"\".", p.quoteFix(span, Safe))
-		case defaultAssignment:
+		if defaultAssignment && !flow.expansion(pe).clean() {
 			p.report(2223, span, "This default assignment is expanded unquoted, so its value is globbed on every run; quote it.", p.quoteFix(span, Safe))
-		default:
-			p.report(2086, span, "Unquoted "+text+" is split on whitespace and expanded as a glob; double-quote it.", p.quoteFix(span, Review))
+			return
 		}
+		p.reportUnquotedScalar(span, flow.expansion(pe))
 	})
+}
+
+func checkUnquotedUnparsedExpansion(p *pass, lit *syntax.Lit) {
+	if !p.tree.Features().SplitsUnquoted {
+		return
+	}
+	e, ok := unparsedExpansionOf(p.tree, lit)
+	if !ok || !e.needsQuoting() || p.contextOf(lit) != contextSplit || p.namesAssignment(lit) {
+		return
+	}
+	if span, ok := p.span(lit); ok {
+		p.withFlow(func(flow *flowResult) { p.reportUnquotedScalar(span, flow.unparsedExpansion(lit)) })
+	}
+}
+
+func (p *pass) reportUnquotedScalar(span parser.Span, value space) {
+	text := p.spanText(span)
+	if value.clean() {
+		p.report(2248, span, text+" holds no spaces or globs today, but quoting it keeps it safe if that changes: \""+text+"\".", p.quoteFix(span, Safe))
+		return
+	}
+	p.report(2086, span, "Unquoted "+text+" is split on whitespace and expanded as a glob; double-quote it.", p.quoteFix(span, Review))
 }
 
 func (p *pass) firstArrayPart(pe *syntax.ParamExp) bool {
@@ -110,9 +130,9 @@ func (p *pass) soleWordPart(part syntax.WordPart) bool {
 	return ok && len(word.Parts) == 1 && word.Parts[0] == part
 }
 
-func (p *pass) namesAssignment(pe *syntax.ParamExp) bool {
+func (p *pass) namesAssignment(part syntax.WordPart) bool {
 	word, ok := p.parent().(*syntax.Word)
-	if !ok || len(word.Parts) < 2 || word.Parts[0] != pe {
+	if !ok || len(word.Parts) < 2 || word.Parts[0] != part {
 		return false
 	}
 	if call, ok := p.ancestor(1).(*syntax.CallExpr); !ok || call.Args[0] != word {

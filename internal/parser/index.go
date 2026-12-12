@@ -92,6 +92,20 @@ type Definition struct {
 	Node     syntax.Node
 }
 
+func (d *Definition) AssignsElement() bool {
+	switch n := d.Node.(type) {
+	case *syntax.Assign:
+		return n.Index != nil
+	case *syntax.BinaryArithm:
+		_, element := ArithmeticElement(n.X)
+		return element
+	case *syntax.UnaryArithm:
+		_, element := ArithmeticElement(n.X)
+		return element
+	}
+	return false
+}
+
 type Reference struct {
 	Name   string
 	Span   Span
@@ -194,6 +208,8 @@ type Index struct {
 	Tests       []Test
 	Statements  int
 
+	expansionWords map[*syntax.Lit]*syntax.Word
+
 	definitionsByBinding map[binding][]int
 	attrsByBinding       map[binding]Attr
 	attrsByName          map[string]Attr
@@ -240,7 +256,7 @@ func buildIndex(file *syntax.File, shell dialect.Shell, text string, closedAtEnd
 	b.index.Scopes = append(b.index.Scopes, Scope{Span: Span{Start: 0, End: len(text)}, Parent: FileScope})
 	b.index.Shells = append(b.index.Shells, Shell{Span: Span{Start: 0, End: len(text)}, Parent: FileShell})
 	b.shells = []shellOpening{{id: FileShell}}
-	Walk(file, b.visit)
+	walkExpanding(file, b.visit, b.expansionWord)
 	slices.SortStableFunc(b.index.Keywords, func(x, y Keyword) int { return x.Span.Start - y.Span.Start })
 	slices.SortStableFunc(b.index.Comments, func(x, y Comment) int { return x.Span.Start - y.Span.Start })
 	b.index.tighten()
@@ -329,24 +345,27 @@ func (b *builder) visit(node syntax.Node) bool {
 		b.namespaces = append(b.namespaces, n.Name.Value)
 	}
 	b.stack = append(b.stack, node)
-	if lit, ok := node.(*syntax.Lit); ok {
-		b.unexpandable(lit)
-	}
 	return true
 }
 
-func (b *builder) unexpandable(lit *syntax.Lit) {
+func (b *builder) expansionWord(lit *syntax.Lit) *syntax.Word {
 	if !unexpandable(b.text, lit) {
-		return
+		return nil
 	}
 	if b.expansions == nil {
 		b.expansions = syntax.NewParser(syntax.Variant(b.lang))
 	}
 	syntax.StartAt(uint(Offset(lit.ValuePos))+uint(len("${")), lit.ValuePos.Line(), lit.ValuePos.Col()+uint(len("${")))(b.expansions)
 	inner := lit.Value[len("${") : len(lit.Value)-len("}")]
-	if word, err := b.expansions.ExpansionWord(strings.NewReader(inner)); err == nil && word != nil {
-		Walk(word, b.visit)
+	word, err := b.expansions.ExpansionWord(strings.NewReader(inner))
+	if err != nil || word == nil {
+		return nil
 	}
+	if b.index.expansionWords == nil {
+		b.index.expansionWords = map[*syntax.Lit]*syntax.Word{}
+	}
+	b.index.expansionWords[lit] = word
+	return word
 }
 
 func (b *builder) withinText(node syntax.Node) bool {
@@ -922,7 +941,7 @@ func (b *builder) paramExp(n *syntax.ParamExp) {
 		return
 	}
 	name, _, _ := strings.Cut(n.Param.Value, ".")
-	if !IsName(name) {
+	if !IsName(name) || AssignedElement(n, b.stack) {
 		return
 	}
 	b.referenceStart(n.Param, name, ParamReadRole(n, b.stack))
@@ -976,15 +995,51 @@ func IsArithmetic(node syntax.Node) bool {
 }
 
 func ArithmeticName(expr syntax.ArithmExpr) (string, bool) {
-	w, ok := expr.(*syntax.Word)
-	if !ok || len(w.Parts) != 1 {
-		return "", false
-	}
-	lit, ok := w.Parts[0].(*syntax.Lit)
-	if !ok || !IsName(lit.Value) {
+	lit, ok := arithmeticNameLit(expr)
+	if !ok {
 		return "", false
 	}
 	return lit.Value, true
+}
+
+func arithmeticNameLit(expr syntax.ArithmExpr) (*syntax.Lit, bool) {
+	w, ok := expr.(*syntax.Word)
+	if !ok || len(w.Parts) != 1 {
+		return nil, false
+	}
+	lit, ok := w.Parts[0].(*syntax.Lit)
+	return lit, ok && IsName(lit.Value)
+}
+
+func ArithmeticElement(expr syntax.ArithmExpr) (*syntax.ParamExp, bool) {
+	w, ok := expr.(*syntax.Word)
+	if !ok || len(w.Parts) != 1 {
+		return nil, false
+	}
+	pe, ok := w.Parts[0].(*syntax.ParamExp)
+	if !ok || !pe.Short || pe.Index == nil || pe.Dollar.IsValid() || pe.Param == nil || !IsName(pe.Param.Value) {
+		return nil, false
+	}
+	return pe, true
+}
+
+func ArithmeticTarget(expr syntax.ArithmExpr) (*syntax.Lit, bool) {
+	if pe, ok := ArithmeticElement(expr); ok {
+		return pe.Param, true
+	}
+	return arithmeticNameLit(expr)
+}
+
+func AssignedElement(pe *syntax.ParamExp, ancestors []syntax.Node) bool {
+	if len(ancestors) < 2 {
+		return false
+	}
+	bin, ok := ancestors[len(ancestors)-2].(*syntax.BinaryArithm)
+	if !ok || bin.Op != syntax.Assgn {
+		return false
+	}
+	element, ok := ArithmeticElement(bin.X)
+	return ok && element == pe
 }
 
 func IsArithmeticAssignment(op syntax.BinAritOperator) bool {
@@ -1004,13 +1059,13 @@ func (b *builder) arithmeticAssign(n *syntax.BinaryArithm) {
 }
 
 func (b *builder) arithmeticDefinition(target syntax.ArithmExpr, expr syntax.ArithmExpr) {
-	name, ok := ArithmeticName(target)
+	name, ok := ArithmeticTarget(target)
 	if !ok {
 		return
 	}
 	b.index.Definitions = append(b.index.Definitions, Definition{
-		Name:     name,
-		NameSpan: b.span(target),
+		Name:     name.Value,
+		NameSpan: b.span(name),
 		Span:     b.span(expr),
 		Kind:     DefArithmetic,
 		Within:   b.scope(),

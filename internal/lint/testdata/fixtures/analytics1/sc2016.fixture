@@ -222,3 +222,10 @@ runc exec ctr sh -x 'echo $HOME'
 ### yq variable binding is fine
 yq '.a as $x | $x' config.yaml
 >>> none
+
+### single quotes inside a zsh flag expansion in bash
+#!/bin/bash
+echo "${(f)"$(echo '$HOME')"}"
+>>> SC2016 2:20
+>>> SC2116 2:13
+>>> SC2296 2:9

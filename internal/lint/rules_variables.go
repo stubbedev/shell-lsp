@@ -211,11 +211,21 @@ func (p *pass) readAt(name string, span parser.Span, array string) {
 }
 
 func (p *pass) record(r variableRead) {
+	if p.insideUnparsedExpansion() {
+		return
+	}
 	r.exit = r.span.End
 	if start, ok := p.hoistedRedirect(); ok {
 		r.exit = start
 	}
 	p.variables.reads = append(p.variables.reads, r)
+}
+
+func (p *pass) insideUnparsedExpansion() bool {
+	return slices.ContainsFunc(p.stack, func(n syntax.Node) bool {
+		_, lit := n.(*syntax.Lit)
+		return lit
+	})
 }
 
 func (p *pass) subscriptOwner() string {
@@ -389,17 +399,17 @@ func (p *pass) collectArithmetic(expr syntax.ArithmExpr, base int) {
 				p.readAt(name, at(n.Pos(), len(name)), "")
 			}
 		case *syntax.ParamExp:
-			if n.Param != nil && parser.IsName(n.Param.Value) {
+			if n.Param != nil && parser.IsName(n.Param.Value) && !parser.AssignedElement(n, stack) {
 				p.variables.use(n.Param.Value)
 				p.readAt(n.Param.Value, at(n.Pos(), len(n.Param.Value)), "")
 			}
 		case *syntax.BinaryArithm:
-			if name, ok := parser.ArithmeticName(n.X); ok && parser.IsArithmeticAssignment(n.Op) {
-				p.variables.sites = append(p.variables.sites, variableSite{name: name, span: at(n.OpPos, len(n.Op.String()))})
+			if name, ok := parser.ArithmeticTarget(n.X); ok && parser.IsArithmeticAssignment(n.Op) {
+				p.variables.sites = append(p.variables.sites, variableSite{name: name.Value, span: at(n.OpPos, len(n.Op.String()))})
 			}
 		case *syntax.UnaryArithm:
-			if name, ok := parser.ArithmeticName(n.X); ok && (n.Op == syntax.Inc || n.Op == syntax.Dec) {
-				p.variables.sites = append(p.variables.sites, variableSite{name: name, span: at(n.OpPos, len(n.Op.String()))})
+			if name, ok := parser.ArithmeticTarget(n.X); ok && (n.Op == syntax.Inc || n.Op == syntax.Dec) {
+				p.variables.sites = append(p.variables.sites, variableSite{name: name.Value, span: at(n.OpPos, len(n.Op.String()))})
 			}
 		}
 		stack = append(stack, n)

@@ -70,6 +70,35 @@ func TestUnexpandableExpansionsIndexTheWordsInside(t *testing.T) {
 	}
 }
 
+func TestWalkExpandingVisitsTheWordsInsideUnexpandableExpansions(t *testing.T) {
+	t.Parallel()
+
+	src := "echo ${(f)\"$(cat \"$compl\")\"}\n"
+	tree := Parse(src, dialect.Bash)
+	var lit *syntax.Lit
+	var substitutions int
+	tree.WalkExpanding(tree.File, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.Lit:
+			if tree.Unexpandable(n) {
+				lit = n
+			}
+		case *syntax.CmdSubst:
+			substitutions++
+		}
+		return true
+	})
+	if lit == nil || substitutions != 1 {
+		t.Fatalf("unexpandable literal %v, %d command substitutions: want the literal and the substitution inside it", lit, substitutions)
+	}
+	if word, ok := tree.ExpansionWord(lit); !ok || !Any(word, func(n syntax.Node) bool { _, ok := n.(*syntax.CmdSubst); return ok }) {
+		t.Errorf("ExpansionWord(%q) = %v, %t, want the parsed word holding the substitution", lit.Value, word, ok)
+	}
+	if Any(tree.File, func(n syntax.Node) bool { _, ok := n.(*syntax.CmdSubst); return ok }) {
+		t.Error("Walk reached the substitution inside the literal, want only WalkExpanding to")
+	}
+}
+
 func TestValidScriptHasNoErrors(t *testing.T) {
 	t.Parallel()
 
@@ -420,7 +449,7 @@ func TestExtendedGlobPatternsReferenceTheirExpansions(t *testing.T) {
 func TestArithmeticDefinitionsAndReferences(t *testing.T) {
 	t.Parallel()
 
-	tree := Parse("(( a = b + 1 ))\n(( c += 1 ))\n(( d++ ))\n", dialect.Bash)
+	tree := Parse("(( a = b + 1 ))\n(( c += 1 ))\n(( d++ ))\n(( e[i] = 1 ))\n(( f[1] += 1 ))\n(( g[1]-- ))\n", dialect.Bash)
 	defs := map[string]bool{}
 	for _, d := range tree.Definitions {
 		defs[d.Name] = true
@@ -429,15 +458,17 @@ func TestArithmeticDefinitionsAndReferences(t *testing.T) {
 	for _, r := range tree.References {
 		refs[r.Name] = true
 	}
-	for _, name := range []string{"a", "c", "d"} {
+	for _, name := range []string{"a", "c", "d", "e", "f", "g"} {
 		if !defs[name] {
 			t.Errorf("missing arithmetic definition of %s", name)
 		}
 	}
-	if refs["a"] {
-		t.Error("plain assignment target recorded as a read")
+	for _, name := range []string{"a", "e"} {
+		if refs[name] {
+			t.Errorf("plain assignment target %s recorded as a read", name)
+		}
 	}
-	for _, name := range []string{"b", "c", "d"} {
+	for _, name := range []string{"b", "c", "d", "f", "g"} {
 		if !refs[name] {
 			t.Errorf("missing arithmetic reference to %s", name)
 		}
@@ -517,6 +548,19 @@ func TestBatsTestNamesSpanEveryWordUpToTheBrace(t *testing.T) {
 	}
 	if expanded.Name != "x$y z" || expanded.Literal() || !slices.Equal(expanded.Segments, []string{"x", " z"}) {
 		t.Errorf("multi-word test with an expansion = %+v, want its source text and the literal segments around the expansion", expanded)
+	}
+}
+
+func TestBatsTestBodyStartsAtTheLastBraceOnTheLine(t *testing.T) {
+	t.Parallel()
+
+	src := "#!/usr/bin/env bats\n@test a { b {\n  :\n}\n"
+	tree := Parse(src, dialect.Bash)
+	if len(tree.Errors) != 0 || len(tree.Tests) != 1 {
+		t.Fatalf("errors %v, tests %+v: want one test and no errors", messages(tree), tree.Tests)
+	}
+	if got := tree.Tests[0].Name; got != "a { b" {
+		t.Errorf("test name = %q, want %q, the text before the last { as bats reads it", got, "a { b")
 	}
 }
 

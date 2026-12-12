@@ -70,3 +70,11 @@ pandoc $flags report.md
 >>> SC2086 3:8
 >>> SC2089 2:7
 >>> SC2090 3:8
+
+### quotes inside a zsh flag expansion in bash are not stored in the value
+#!/bin/bash
+compl=1
+x=${(f)"$(cat "$compl")"}
+echo $x
+>>> SC2086 4:6
+>>> SC2296 3:5

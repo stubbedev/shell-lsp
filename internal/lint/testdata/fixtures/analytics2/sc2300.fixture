@@ -4,5 +4,5 @@ echo "${$(whoami)//a/b}"
 
 ### expansion applied to backticks
 echo "${`uname`%x}"
->>- SC2006 1:9 -- mvdan rejects a command substitution as the name inside ${}; reported as a syntax error instead
+>>> SC2006 1:9
 >>> SC2300 1:9

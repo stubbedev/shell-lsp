@@ -81,7 +81,7 @@ func newPass(tree *parser.Tree, imports []parser.Import, opts Options) *pass {
 
 func (p *pass) run() {
 	flow := p.startFlow()
-	parser.Walk(p.tree.File, func(n syntax.Node) bool {
+	p.tree.WalkExpanding(p.tree.File, func(n syntax.Node) bool {
 		if n == nil {
 			p.stack = p.stack[:len(p.stack)-1]
 			return true

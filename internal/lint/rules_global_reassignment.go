@@ -87,9 +87,12 @@ func overwritesGlobal(def *parser.Definition) bool {
 }
 
 func updatesItself(def *parser.Definition) bool {
+	if def.AssignsElement() {
+		return true
+	}
 	switch n := def.Node.(type) {
 	case *syntax.Assign:
-		return n.Append || n.Index != nil || n.Value != nil && readsVariable(n.Value, def.Name) || n.Array != nil && readsVariable(n.Array, def.Name)
+		return n.Append || n.Value != nil && readsVariable(n.Value, def.Name) || n.Array != nil && readsVariable(n.Array, def.Name)
 	case *syntax.UnaryArithm:
 		return true
 	case *syntax.BinaryArithm:

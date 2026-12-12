@@ -72,7 +72,7 @@ func (p *pass) quoteOrigin(w *syntax.Word) (parser.Span, bool) {
 	for _, part := range w.Parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
-			if hasLiteralQuotes(parser.UnescapeLit(part.Value, false)) {
+			if !p.tree.Unexpandable(part) && hasLiteralQuotes(parser.UnescapeLit(part.Value, false)) {
 				return p.span(part)
 			}
 		case *syntax.SglQuoted:

@@ -314,6 +314,7 @@ func setOf(names ...string) map[string]bool {
 
 type flowResult struct {
 	expansions map[*syntax.ParamExp]space
+	unparsed   map[*syntax.Lit]space
 	reached    map[*syntax.Stmt]bool
 	called     map[*syntax.FuncDecl]bool
 	lostReads  map[syntax.Node]lostWrite
@@ -325,6 +326,16 @@ func (r *flowResult) expansion(pe *syntax.ParamExp) space {
 		return spaceDirty
 	}
 	if s, ok := r.expansions[pe]; ok {
+		return s
+	}
+	return spaceDirty
+}
+
+func (r *flowResult) unparsedExpansion(lit *syntax.Lit) space {
+	if r == nil {
+		return spaceDirty
+	}
+	if s, ok := r.unparsed[lit]; ok {
 		return s
 	}
 	return spaceDirty
@@ -392,7 +403,7 @@ func analyzeFlow(tree *parser.Tree, imports []parser.Import, bats bool, sourced 
 		dialect:    tree.Dialect,
 		writes:     indexWrites(tree),
 		imported:   importedGlobals(imports),
-		result:     &flowResult{expansions: map[*syntax.ParamExp]space{}, reached: make(map[*syntax.Stmt]bool, tree.Statements), called: map[*syntax.FuncDecl]bool{}, lostReads: map[syntax.Node]lostWrite{}, flowFacts: newFlowFacts()},
+		result:     &flowResult{expansions: map[*syntax.ParamExp]space{}, unparsed: map[*syntax.Lit]space{}, reached: make(map[*syntax.Stmt]bool, tree.Statements), called: map[*syntax.FuncDecl]bool{}, lostReads: map[syntax.Node]lostWrite{}, flowFacts: newFlowFacts()},
 		summaries:  map[*syntax.FuncDecl]*summary{},
 		computing:  map[*syntax.FuncDecl]bool{},
 		staticFunc: map[string]*syntax.FuncDecl{},
@@ -713,7 +724,7 @@ type evaluation struct {
 func (in *interpreter) evaluate(node syntax.Node, s *state) *state {
 	saved := in.eval
 	in.eval = evaluation{s: s, base: len(in.walk), deferredBase: len(in.deferred)}
-	parser.Walk(node, in.visitor)
+	in.tree.WalkExpanding(node, in.visitor)
 	s = in.eval.s
 	in.walk, in.deferred = in.walk[:in.eval.base], in.deferred[:in.eval.deferredBase]
 	in.eval = saved
@@ -754,6 +765,8 @@ func (in *interpreter) visit(n syntax.Node) bool {
 	case *syntax.ProcSubst:
 		in.subshell(subshellProcess, func(sub *state) *state { return in.stmts(n.Stmts, sub) }, e.s)
 		return false
+	case *syntax.Lit:
+		in.recordUnparsedExpansion(n, e.s)
 	case *syntax.ParamExp:
 		in.recordExpansion(n, e.s)
 		in.recordStatusRead(n, e.s)
@@ -787,6 +800,17 @@ func (in *interpreter) recordExpansion(pe *syntax.ParamExp, s *state) {
 	in.result.expansions[pe] = got
 	in.recordIntegerRead(pe, s)
 	in.recordReadonlyRead(pe, s)
+}
+
+func (in *interpreter) recordUnparsedExpansion(lit *syntax.Lit, s *state) {
+	if !in.record || s.symbolic {
+		return
+	}
+	e, ok := unparsedExpansionOf(in.tree, lit)
+	if !ok {
+		return
+	}
+	in.result.unparsed[lit] |= in.variable(e.name, s)
 }
 
 func (in *interpreter) recordRead(name string, read syntax.Node, s *state) {
@@ -849,6 +873,10 @@ func (in *interpreter) write(def *parser.Definition, s *state) {
 	}
 	switch def.Kind {
 	case parser.DefArithmetic, parser.DefDescriptor:
+		if def.AssignsElement() {
+			in.assignVar(def, s, value{space: spaceDirty, integer: s.get(def.Name).integer})
+			return
+		}
 		in.assignVar(def, s, value{space: spaceClean, integer: s.get(def.Name).integer, holdsInteger: integerYes})
 		return
 	case parser.DefBuiltin:
