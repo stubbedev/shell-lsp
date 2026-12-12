@@ -98,6 +98,13 @@ the next regression cannot hide behind it. `just lintcheck PATH...`
 (`lintcheck compare`) prints the same comparison with examples for any
 directory, which helps when working on one code.
 
+Once a week, and on demand from the Actions tab, the `upstream` job of
+[corpus.yml](../.github/workflows/corpus.yml) builds ShellCheck from the
+master branch of koalaman/shellcheck, checks the fixtures against it and
+writes `lintcheck compare` over the cached corpus to the run summary. It
+never fails the workflow: it shows which rows an unreleased ShellCheck change
+will move before the pin in nix/shellcheck.nix is raised.
+
 ## Parser conformance
 
 `lintcheck shells` parses every script with the dialect detected for it and

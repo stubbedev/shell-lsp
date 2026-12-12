@@ -4,12 +4,15 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: corpus-${{ github.event.pull_request.number || github.ref }}
+  group: corpus-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -43,6 +46,7 @@ jobs:
 
   shellcheck:
     needs: fetch
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -63,6 +67,7 @@ jobs:
 
   shells:
     needs: fetch
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -83,6 +88,7 @@ jobs:
 
   hosts:
     needs: fetch
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -105,6 +111,7 @@ jobs:
 
   recipes:
     needs: fetch
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -122,3 +129,85 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go run ./cmd/lintcheck recipes
+
+  upstream:
+    needs: fetch
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CORPUS_PATH }}
+          key: ${{ needs.fetch.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: stubbedev/xilo@v2
+        with:
+          url: https://xilos.dev
+          cache: stubbedev/main
+      - name: Build ShellCheck from upstream master
+        env:
+          SHELLCHECK_AT_REV: |
+            { rev }:
+            let
+              pkgs = (builtins.getFlake (toString ./.)).inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+              hl = pkgs.haskell.lib.compose;
+            in
+            hl.justStaticExecutables (hl.dontCheck (hl.doJailbreak (hl.overrideSrc {
+              version = rev;
+              src = builtins.fetchTarball "https://github.com/koalaman/shellcheck/archive/${rev}.tar.gz";
+            } pkgs.haskellPackages.ShellCheck)))
+        run: |
+          rev="$(git ls-remote https://github.com/koalaman/shellcheck refs/heads/master | cut -f1)"
+          if [[ ! "$rev" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "git ls-remote returned no master commit for koalaman/shellcheck: '$rev'" >&2
+            exit 1
+          fi
+          nix build --impure --out-link "$RUNNER_TEMP/shellcheck-master" --argstr rev "$rev" --expr "$SHELLCHECK_AT_REV"
+          version="$("$RUNNER_TEMP/shellcheck-master/bin/shellcheck" --version | sed -n 's/^version: //p')"
+          if [[ -z "$version" ]]; then
+            echo "the ShellCheck built from $rev printed no version" >&2
+            exit 1
+          fi
+          {
+            echo "SHELLCHECK_MASTER_REV=$rev"
+            echo "SHELLCHECK_MASTER_VERSION=$version"
+          } >>"$GITHUB_ENV"
+      - name: Compare the fixtures with ShellCheck master
+        run: |
+          # shellcheck disable=SC2016
+          nix develop --command bash -euo pipefail -c '
+            export PATH="$RUNNER_TEMP/shellcheck-master/bin:$PATH" SHELLCHECK_VERSION="$SHELLCHECK_MASTER_VERSION"
+            go test -count=1 -run "^TestFixturesAgreeWithShellcheck$" ./internal/lint
+          ' 2>&1 | tee "$RUNNER_TEMP/fixtures.txt"
+      - name: Compare the corpus with ShellCheck master
+        if: ${{ !cancelled() && env.SHELLCHECK_MASTER_VERSION != '' }}
+        run: |
+          # shellcheck disable=SC2016
+          nix develop --command bash -euo pipefail -c '
+            export PATH="$RUNNER_TEMP/shellcheck-master/bin:$PATH" SHELLCHECK_VERSION="$SHELLCHECK_MASTER_VERSION"
+            go run ./cmd/lintcheck compare -examples 0 "${CORPUS_PATH/#\~/$HOME}"
+          ' >"$RUNNER_TEMP/corpus.md"
+          {
+            echo "## ShellCheck master $SHELLCHECK_MASTER_REV (version $SHELLCHECK_MASTER_VERSION)"
+            echo
+            echo "Compared with the pinned corpus; this job does not gate, so read it against corpus/shellcheck.md."
+            echo
+            echo "### Fixtures"
+            echo
+            echo '```'
+            tail -n 200 "$RUNNER_TEMP/fixtures.txt"
+            echo '```'
+            echo
+            echo "### Corpus"
+            echo
+            cat "$RUNNER_TEMP/corpus.md"
+          } >>"$GITHUB_STEP_SUMMARY"
