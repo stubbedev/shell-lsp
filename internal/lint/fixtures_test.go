@@ -7,10 +7,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/fixturelabel"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/referencetest"
 	"github.com/stubbedev/shell-lsp/internal/shellcheckoracle"
@@ -27,171 +26,36 @@ import (
 )
 
 const (
-	allFixtures      = "*/*.fixture"
-	caseHeader       = "### "
-	markBoth         = ">>> "
-	markOursOnly     = ">>+ "
-	markTheirsOnly   = ">>- "
-	markMasterMisses = ">^+ "
-	markMasterOnly   = ">^- "
-	noFindings       = "none"
-	reasonSep        = " -- "
-	oracleTimeout    = 20 * time.Second
+	allFixtures   = "*/*.fixture"
+	oracleTimeout = 20 * time.Second
 )
 
 var (
 	update  = flag.Bool("update", false, "label unlabeled fixture cases with shellcheck's findings and rewrite docs/checks.md and docs/divergences.md")
 	fixture = flag.String("fixture", allFixtures, "glob, relative to testdata/fixtures, of the fixture files to load")
-	master  = flag.Bool("master", false, "check the fixtures against ShellCheck master instead of the pinned ShellCheck: "+markMasterMisses+"and "+markMasterOnly+"marks apply, and "+markOursOnly+"and "+markTheirsOnly+"labels citing an unreleased upstream change count as master's behaviour")
-
-	fixtureMarks       = []string{markBoth, markOursOnly, markTheirsOnly, markMasterMisses, markMasterOnly}
-	unreleasedUpstream = regexp.MustCompile(`koalaman/shellcheck#[0-9]+, unreleased after `)
+	master  = flag.Bool("master", false, "check the fixtures against ShellCheck master instead of the pinned ShellCheck: "+fixturelabel.MasterMisses+"and "+fixturelabel.MasterOnly+"marks apply, and "+fixturelabel.OursOnly+"and "+fixturelabel.TheirsOnly+"labels citing an unreleased upstream change count as master's behaviour")
 )
 
-type side uint8
-
-const (
-	sideOurs side = 1 << iota
-	sidePinned
-	sideMaster
-)
-
-func markReporters(mark, reason string) side {
-	cited := unreleasedUpstream.MatchString(reason)
-	switch mark {
-	case markBoth:
-		return sideOurs | sidePinned | sideMaster
-	case markOursOnly:
-		if cited {
-			return sideOurs | sideMaster
-		}
-		return sideOurs
-	case markTheirsOnly:
-		if cited {
-			return sidePinned
-		}
-		return sidePinned | sideMaster
-	case markMasterMisses:
-		return sideOurs | sidePinned
-	case markMasterOnly:
-		return sideMaster
-	}
-	panic("unknown fixture mark " + strconv.Quote(mark))
-}
-
-type expectation struct {
-	finding   string
-	reporters side
-	reason    string
-}
-
-type fixtureCase struct {
-	file     string
-	line     int
-	name     string
-	script   string
-	expected []expectation
-	labeled  bool
-	end      int
-}
-
-func (c fixtureCase) id() string {
-	return fmt.Sprintf("%s:%d %s", filepath.Base(c.file), c.line, c.name)
-}
-
-func (c fixtureCase) want(by side) []string {
-	var out []string
-	for _, e := range c.expected {
-		if e.reporters&by != 0 {
-			out = append(out, e.finding)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-func loadFixtures(t *testing.T) []fixtureCase {
+func loadFixtures(t *testing.T) []fixturelabel.Case {
 	t.Helper()
 	return loadFixtureGlob(t, *fixture)
 }
 
-func loadFixtureGlob(t *testing.T, glob string) []fixtureCase {
+func loadFixtureGlob(t *testing.T, glob string) []fixturelabel.Case {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join("testdata", "fixtures", glob))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []fixtureCase
+	var out []fixturelabel.Case
 	for _, path := range paths {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cases, err := parseFixtures(path, string(raw))
+		cases, err := fixturelabel.ShellCheck.ParseFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, cases...)
 	}
 	return out
-}
-
-func parseFixtures(path, raw string) ([]fixtureCase, error) {
-	var out []fixtureCase
-	var current *fixtureCase
-	var script []string
-	flush := func() {
-		if current == nil {
-			return
-		}
-		for len(script) > 0 && strings.TrimSpace(script[len(script)-1]) == "" {
-			script = script[:len(script)-1]
-		}
-		current.script = strings.Join(script, "\n") + "\n"
-		current.end = current.line + len(script)
-		out = append(out, *current)
-		current, script = nil, nil
-	}
-	for i, line := range strings.Split(strings.TrimSuffix(raw, "\n"), "\n") {
-		switch {
-		case strings.HasPrefix(line, caseHeader):
-			flush()
-			current = &fixtureCase{file: path, line: i + 1, name: strings.TrimPrefix(line, caseHeader)}
-		case current == nil:
-			if strings.TrimSpace(line) != "" {
-				return nil, fmt.Errorf("%s:%d: text before the first %q header", path, i+1, caseHeader)
-			}
-		case slices.ContainsFunc(fixtureMarks, func(mark string) bool { return strings.HasPrefix(line, mark) }):
-			for len(script) > 0 && strings.TrimSpace(script[len(script)-1]) == "" {
-				script = script[:len(script)-1]
-			}
-			mark, body := line[:len(markBoth)], line[len(markBoth):]
-			current.labeled = true
-			finding, reason, _ := strings.Cut(body, reasonSep)
-			finding = strings.TrimSpace(finding)
-			switch {
-			case mark == markBoth && reason != "":
-				return nil, fmt.Errorf("%s:%d: an agreement takes no reason after %q", path, i+1, reasonSep)
-			case mark == markBoth && finding == noFindings:
-				continue
-			case mark != markBoth && reason == "":
-				return nil, fmt.Errorf("%s:%d: a divergence needs a reason after %q", path, i+1, reasonSep)
-			case finding == noFindings:
-				return nil, fmt.Errorf("%s:%d: %q needs a finding, not %q", path, i+1, mark, noFindings)
-			}
-			current.expected = append(current.expected, expectation{finding: finding, reporters: markReporters(mark, reason), reason: reason})
-		default:
-			if current.labeled {
-				if strings.TrimSpace(line) == "" {
-					continue
-				}
-				return nil, fmt.Errorf("%s:%d: script text after expectations in case %q", path, i+1, current.name)
-			}
-			script = append(script, line)
-		}
-	}
-	flush()
-	return out, nil
 }
 
 func fixtureDialect(script string) (dialect.Dialect, DialectSource) {
@@ -241,14 +105,14 @@ func TestFixtures(t *testing.T) {
 	t.Parallel()
 
 	for _, c := range loadFixtures(t) {
-		if !c.labeled {
-			t.Errorf("%s: unlabeled; run go test ./internal/lint -run Shellcheck -update", c.id())
+		if !c.Labeled {
+			t.Errorf("%s: unlabeled; run go test ./internal/lint -run Shellcheck -update", c.ID())
 			continue
 		}
-		got := implemented(ours(c.script))
-		want := implemented(c.want(sideOurs))
+		got := implemented(ours(c.Script))
+		want := implemented(c.Want(fixturelabel.Ours))
 		if !slices.Equal(got, want) {
-			t.Errorf("%s:\n%s\ngot  %v\nwant %v", c.id(), c.script, got, want)
+			t.Errorf("%s:\n%s\ngot  %v\nwant %v", c.ID(), c.Script, got, want)
 		}
 	}
 }
@@ -257,12 +121,12 @@ func TestFixturesAgreeWithShellcheck(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs shellcheck for every fixture")
 	}
-	oracle := sidePinned
+	oracle := fixturelabel.Pinned
 	if *master {
 		if *update {
 			t.Fatal("-update labels cases with the pinned ShellCheck, so it cannot run with -master")
 		}
-		oracle = sideMaster
+		oracle = fixturelabel.Master
 	}
 	if _, err := shellcheckoracle.Require(t.Context()); err != nil {
 		referencetest.Unavailable(t, "the fixtures are labeled with the pinned ShellCheck: "+err.Error())
@@ -276,22 +140,22 @@ func TestFixturesAgreeWithShellcheck(t *testing.T) {
 		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			results[i], errs[i] = theirs(t.Context(), c.script)
+			results[i], errs[i] = theirs(t.Context(), c.Script)
 		})
 	}
 	wg.Wait()
-	labels := map[string][]int{}
+	labels := map[string][]fixturelabel.Labels{}
 	for i, c := range cases {
 		if errs[i] != nil {
-			t.Errorf("%s: %v", c.id(), errs[i])
+			t.Errorf("%s: %v", c.ID(), errs[i])
 			continue
 		}
-		if !c.labeled {
-			labels[c.file] = append(labels[c.file], i)
+		if !c.Labeled {
+			labels[c.File] = append(labels[c.File], fixturelabel.Labels{Case: c, Lines: shellcheckLabels(results[i])})
 			continue
 		}
-		if want := c.want(oracle); !slices.Equal(results[i], want) {
-			t.Errorf("%s:\n%s\nshellcheck %v\nfixture    %v", c.id(), c.script, results[i], want)
+		if want := c.Want(oracle); !slices.Equal(results[i], want) {
+			t.Errorf("%s:\n%s\nshellcheck %v\nfixture    %v", c.ID(), c.Script, results[i], want)
 		}
 	}
 	if len(labels) == 0 {
@@ -301,8 +165,8 @@ func TestFixturesAgreeWithShellcheck(t *testing.T) {
 		t.Errorf("%d fixture files have unlabeled cases; rerun with -update", len(labels))
 		return
 	}
-	for file, indexes := range labels {
-		if err := label(file, cases, results, indexes); err != nil {
+	for file, l := range labels {
+		if err := fixturelabel.Label(file, l); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -342,76 +206,13 @@ func theirs(ctx context.Context, script string) ([]string, error) {
 	return slices.Compact(out), nil
 }
 
-func label(file string, cases []fixtureCase, results [][]string, indexes []int) error {
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		return err
+func shellcheckLabels(findings []string) []string {
+	if len(findings) == 0 {
+		return []string{fixturelabel.Both + fixturelabel.None}
 	}
-	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
-	insertAfter := map[int][]string{}
-	for _, i := range indexes {
-		c := cases[i]
-		labels := []string{markBoth + noFindings}
-		if len(results[i]) > 0 {
-			labels = labels[:0]
-			for _, f := range results[i] {
-				labels = append(labels, markBoth+f)
-			}
-		}
-		insertAfter[c.end] = labels
+	out := make([]string, 0, len(findings))
+	for _, f := range findings {
+		out = append(out, fixturelabel.Both+f)
 	}
-	var out strings.Builder
-	for i, line := range lines {
-		out.WriteString(line)
-		out.WriteByte('\n')
-		for _, l := range insertAfter[i+1] {
-			out.WriteString(l)
-			out.WriteByte('\n')
-		}
-	}
-	tmp := file + ".tmp"
-	if err := os.WriteFile(tmp, []byte(out.String()), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, file)
-}
-
-func TestFixtureMarksSayWhoReports(t *testing.T) {
-	t.Parallel()
-
-	cases, err := parseFixtures("marks.fixture", `### every mark
-x=1
->>> SC1000 1:1
->>+ SC1001 1:1 -- ours alone
->>+ SC1002 1:1 -- master too (koalaman/shellcheck#1, unreleased after 0.1.0)
->>- SC1003 1:1 -- both releases
->>- SC1004 1:1 -- the release alone (koalaman/shellcheck#1, unreleased after 0.1.0)
->^+ SC1005 1:1 -- not master
->^- SC1006 1:1 -- master alone
-`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tt := range []struct {
-		by   side
-		want []string
-	}{
-		{sideOurs, []string{"SC1000 1:1", "SC1001 1:1", "SC1002 1:1", "SC1005 1:1"}},
-		{sidePinned, []string{"SC1000 1:1", "SC1003 1:1", "SC1004 1:1", "SC1005 1:1"}},
-		{sideMaster, []string{"SC1000 1:1", "SC1002 1:1", "SC1003 1:1", "SC1006 1:1"}},
-	} {
-		if got := cases[0].want(tt.by); !slices.Equal(got, tt.want) {
-			t.Errorf("want(%d) = %v, want %v", tt.by, got, tt.want)
-		}
-	}
-}
-
-func TestFixtureLabelsRejectMisplacedReasons(t *testing.T) {
-	t.Parallel()
-
-	for _, label := range []string{">>> SC1000 1:1 -- agreed", ">>+ SC1000 1:1", ">^- SC1000 1:1", ">^+ none -- nothing"} {
-		if _, err := parseFixtures("bad.fixture", "### case\nx=1\n"+label+"\n"); err == nil {
-			t.Errorf("parseFixtures accepted %q", label)
-		}
-	}
+	return out
 }

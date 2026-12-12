@@ -7,84 +7,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/shell-lsp/internal/fixturelabel"
 	"github.com/stubbedev/shell-lsp/internal/hadolint"
 	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
 	"github.com/stubbedev/shell-lsp/internal/host/oracle"
 )
 
-const (
-	hadolintCase    = "### "
-	hadolintBoth    = ">>> "
-	hadolintOurs    = ">>+ "
-	hadolintTheirs  = ">>- "
-	hadolintNone    = "none"
-	hadolintReason  = " -- "
-	hadolintConfigs = ".hadolint.yaml"
-)
+const hadolintConfigs = ".hadolint.yaml"
 
-type hadolintExpectation struct {
-	mark    string
-	finding string
-	reason  string
-}
-
-type hadolintFixture struct {
-	name     string
-	text     string
-	expected []hadolintExpectation
-}
-
-func (c hadolintFixture) want(marks ...string) []string {
-	out := []string{}
-	for _, e := range c.expected {
-		if slices.Contains(marks, e.mark) && e.finding != hadolintNone {
-			out = append(out, e.finding)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-func parseHadolintFixtures(t *testing.T, path string) []hadolintFixture {
+func parseHadolintFixtures(t *testing.T, path string) []fixturelabel.Case {
 	t.Helper()
-	raw, err := os.ReadFile(path)
+	cases, err := fixturelabel.Hadolint.ParseFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []hadolintFixture
-	for number, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
-		if name, ok := strings.CutPrefix(line, hadolintCase); ok {
-			out = append(out, hadolintFixture{name: name})
-			continue
-		}
-		if len(out) == 0 {
-			t.Fatalf("%s:%d: text before the first %q case", path, number+1, hadolintCase)
-		}
-		c := &out[len(out)-1]
-		mark := ""
-		for _, m := range []string{hadolintBoth, hadolintOurs, hadolintTheirs} {
-			if strings.HasPrefix(line, m) {
-				mark = m
-			}
-		}
-		if mark == "" {
-			if len(c.expected) > 0 {
-				t.Fatalf("%s:%d: Dockerfile text after the expectations of %q", path, number+1, c.name)
-			}
-			c.text += line + "\n"
-			continue
-		}
-		finding, reason, _ := strings.Cut(strings.TrimPrefix(line, mark), hadolintReason)
-		c.expected = append(c.expected, hadolintExpectation{mark: mark, finding: finding, reason: reason})
-	}
-	seen := map[string]bool{}
-	for _, c := range out {
-		if seen[c.name] {
-			t.Fatalf("%s: case %q appears twice", path, c.name)
-		}
-		seen[c.name] = true
-	}
-	return out
+	return cases
 }
 
 func hadolintFixtureFiles(t testing.TB) []string {
@@ -160,18 +97,13 @@ func TestHadolintFixtures(t *testing.T) {
 	for _, path := range hadolintFixtureFiles(t) {
 		cfg, _ := fixtureConfig(t, path)
 		for _, c := range parseHadolintFixtures(t, path) {
-			t.Run(filepath.Base(path)+"/"+c.name, func(t *testing.T) {
+			t.Run(filepath.Base(path)+"/"+c.Name, func(t *testing.T) {
 				t.Parallel()
-				if len(c.expected) == 0 {
+				if !c.Labeled {
 					t.Fatalf("the case has no expectations; label it with go test ./internal/hostnav -run TestHadolintFixtures -update")
 				}
-				for _, e := range c.expected {
-					if e.mark != hadolintBoth && strings.TrimSpace(e.reason) == "" {
-						t.Errorf("%q differs from Hadolint without a reason; add one after %q", strings.TrimSpace(e.mark)+" "+e.finding, hadolintReason)
-					}
-				}
-				if got, want := ourHadolintFindings(t, c.text, cfg), c.want(hadolintBoth, hadolintOurs); !slices.Equal(got, want) {
-					t.Errorf("findings\n got %q\nwant %q\nin:\n%s", got, want, c.text)
+				if got, want := ourHadolintFindings(t, c.Script, cfg), c.Want(fixturelabel.Ours); !slices.Equal(got, want) {
+					t.Errorf("findings\n got %q\nwant %q\nin:\n%s", got, want, c.Script)
 				}
 			})
 		}
@@ -185,10 +117,10 @@ func TestHadolintFixturesAgreeWithHadolint(t *testing.T) {
 	for _, path := range hadolintFixtureFiles(t) {
 		_, config := fixtureConfig(t, path)
 		for _, c := range parseHadolintFixtures(t, path) {
-			t.Run(filepath.Base(path)+"/"+c.name, func(t *testing.T) {
+			t.Run(filepath.Base(path)+"/"+c.Name, func(t *testing.T) {
 				t.Parallel()
-				if got, want := theirHadolintFindings(t, c.text, config), c.want(hadolintBoth, hadolintTheirs); !slices.Equal(got, want) {
-					t.Errorf("Hadolint reports\n %q\nbut the fixture records\n %q\nin:\n%s", got, want, c.text)
+				if got, want := theirHadolintFindings(t, c.Script, config), c.Want(fixturelabel.Pinned); !slices.Equal(got, want) {
+					t.Errorf("Hadolint reports\n %q\nbut the fixture records\n %q\nin:\n%s", got, want, c.Script)
 				}
 			})
 		}
@@ -198,38 +130,36 @@ func TestHadolintFixturesAgreeWithHadolint(t *testing.T) {
 func labelHadolintFixtures(t *testing.T, path string) {
 	t.Helper()
 	cfg, config := fixtureConfig(t, path)
-	cases := parseHadolintFixtures(t, path)
-	var sb strings.Builder
-	for _, c := range cases {
-		sb.WriteString(hadolintCase + c.name + "\n" + c.text)
-		if len(c.expected) > 0 {
-			for _, e := range c.expected {
-				line := e.mark + e.finding
-				if e.reason != "" {
-					line += hadolintReason + e.reason
-				}
-				sb.WriteString(line + "\n")
-			}
+	var labels []fixturelabel.Labels
+	for _, c := range parseHadolintFixtures(t, path) {
+		if c.Labeled {
 			continue
 		}
-		theirs, ours := theirHadolintFindings(t, c.text, config), ourHadolintFindings(t, c.text, cfg)
-		if len(theirs) == 0 && len(ours) == 0 {
-			sb.WriteString(hadolintBoth + hadolintNone + "\n")
-		}
-		for _, f := range slices.Sorted(slices.Values(slices.Compact(slices.Sorted(slices.Values(slices.Concat(theirs, ours)))))) {
-			mark := hadolintBoth
-			switch {
-			case !slices.Contains(ours, f):
-				mark = hadolintTheirs
-			case !slices.Contains(theirs, f):
-				mark = hadolintOurs
-			}
-			sb.WriteString(mark + f + "\n")
-		}
+		theirs, ours := theirHadolintFindings(t, c.Script, config), ourHadolintFindings(t, c.Script, cfg)
+		labels = append(labels, fixturelabel.Labels{Case: c, Lines: hadolintLabels(ours, theirs)})
 	}
-	if err := os.WriteFile(path, []byte(sb.String()), 0o600); err != nil {
+	if err := fixturelabel.Label(path, labels); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func hadolintLabels(ours, theirs []string) []string {
+	findings := slices.Compact(slices.Sorted(slices.Values(slices.Concat(theirs, ours))))
+	if len(findings) == 0 {
+		return []string{fixturelabel.Both + fixturelabel.None}
+	}
+	out := make([]string, 0, len(findings))
+	for _, f := range findings {
+		mark := fixturelabel.Both
+		switch {
+		case !slices.Contains(ours, f):
+			mark = fixturelabel.TheirsOnly
+		case !slices.Contains(theirs, f):
+			mark = fixturelabel.OursOnly
+		}
+		out = append(out, mark+f)
+	}
+	return out
 }
 
 const fuzzConfig = "label-schema:\n  a: url\n  b: semver\nstrict-labels: true\ntrustedRegistries: [docker.io]\noverride:\n  info: [DL1001, DL3057]\n"
@@ -264,13 +194,12 @@ func FuzzHadolintRulesOnRealisticDockerfiles(f *testing.F) {
 
 func FuzzHadolintRules(f *testing.F) {
 	for _, path := range hadolintFixtureFiles(f) {
-		raw, err := os.ReadFile(path)
+		cases, err := fixturelabel.Hadolint.ParseFile(path)
 		if err != nil {
 			f.Fatal(err)
 		}
-		for section := range strings.SplitSeq(string(raw), "\n"+hadolintCase) {
-			_, text, _ := strings.Cut(section, "\n")
-			f.Add(text)
+		for _, c := range cases {
+			f.Add(c.Script)
 		}
 	}
 	f.Fuzz(func(t *testing.T, text string) {

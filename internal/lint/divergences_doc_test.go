@@ -7,21 +7,23 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stubbedev/shell-lsp/internal/fixturelabel"
 )
 
-var sideNames = []struct {
-	side side
-	name string
+var reporterNames = []struct {
+	reporters fixturelabel.Reporters
+	name      string
 }{
-	{sideOurs, "shell-lsp"},
-	{sidePinned, "the pinned ShellCheck"},
-	{sideMaster, "ShellCheck master"},
+	{fixturelabel.Ours, "shell-lsp"},
+	{fixturelabel.Pinned, "the pinned ShellCheck"},
+	{fixturelabel.Master, "ShellCheck master"},
 }
 
-func (s side) phrase() string {
+func phrase(r fixturelabel.Reporters) string {
 	var by, notBy []string
-	for _, n := range sideNames {
-		if s&n.side != 0 {
+	for _, n := range reporterNames {
+		if r&n.reporters != 0 {
 			by = append(by, n.name)
 		} else {
 			notBy = append(notBy, n.name)
@@ -31,31 +33,31 @@ func (s side) phrase() string {
 }
 
 type divergenceCase struct {
-	c         fixtureCase
+	c         fixturelabel.Case
 	positions []string
 }
 
 type divergenceGroup struct {
-	reporters side
+	reporters fixturelabel.Reporters
 	reason    string
 	cases     []*divergenceCase
 }
 
-func divergenceGroups(cases []fixtureCase) map[string][]*divergenceGroup {
+func divergenceGroups(cases []fixturelabel.Case) map[string][]*divergenceGroup {
 	out := map[string][]*divergenceGroup{}
 	for _, c := range cases {
-		for _, e := range c.expected {
-			if e.reason == "" {
+		for _, e := range c.Expected {
+			if e.Reason == "" {
 				continue
 			}
-			code, pos, _ := strings.Cut(e.finding, " ")
-			i := slices.IndexFunc(out[code], func(g *divergenceGroup) bool { return g.reporters == e.reporters && g.reason == e.reason })
+			code, pos, _ := strings.Cut(e.Finding, " ")
+			i := slices.IndexFunc(out[code], func(g *divergenceGroup) bool { return g.reporters == e.Reporters && g.reason == e.Reason })
 			if i < 0 {
 				i = len(out[code])
-				out[code] = append(out[code], &divergenceGroup{reporters: e.reporters, reason: e.reason})
+				out[code] = append(out[code], &divergenceGroup{reporters: e.Reporters, reason: e.Reason})
 			}
 			g := out[code][i]
-			if n := len(g.cases); n > 0 && g.cases[n-1].c.id() == c.id() {
+			if n := len(g.cases); n > 0 && g.cases[n-1].c.ID() == c.ID() {
 				g.cases[n-1].positions = append(g.cases[n-1].positions, pos)
 				continue
 			}
@@ -65,7 +67,7 @@ func divergenceGroups(cases []fixtureCase) map[string][]*divergenceGroup {
 	return out
 }
 
-func renderDivergences(cases []fixtureCase) string {
+func renderDivergences(cases []fixturelabel.Case) string {
 	var sb strings.Builder
 	sb.WriteString(`# Differences from ShellCheck
 
@@ -108,9 +110,9 @@ the finding in the case's script. The differences of the command line are in
 		for _, g := range groups[code] {
 			links := make([]string, 0, len(g.cases))
 			for _, dc := range g.cases {
-				links = append(links, fmt.Sprintf("[%s](%s#L%d) (%s)", markdownCell.Replace(dc.c.name), fixtureLink(dc.c.file), dc.c.line, strings.Join(dc.positions, ", ")))
+				links = append(links, fmt.Sprintf("[%s](%s#L%d) (%s)", markdownCell.Replace(dc.c.Name), fixtureLink(dc.c.File), dc.c.Line, strings.Join(dc.positions, ", ")))
 			}
-			fmt.Fprintf(&sb, "- %s. %s: %s\n", markdownCell.Replace(g.reason), g.reporters.phrase(), strings.Join(links, ", "))
+			fmt.Fprintf(&sb, "- %s. %s: %s\n", markdownCell.Replace(g.reason), phrase(g.reporters), strings.Join(links, ", "))
 		}
 	}
 	return sb.String()
