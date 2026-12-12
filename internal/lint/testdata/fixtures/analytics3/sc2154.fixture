@@ -242,6 +242,30 @@ if [ -n "$feature" ]; then echo "$feature"; fi
 if [ -z "${profile}" ]; then echo "no profile"; fi
 >>> none
 
+### test builtin -z on a braced operand
+if test -z "${profile}"; then echo "no profile"; fi
+>>- SC2154 1:13 -- test runs the same builtin as [ without the closing bracket, so its -z, -n and bare operand checks mark the variable as tested just as [ does
+
+### test builtin -n on a plain operand
+if test -n "$feature"; then echo "$feature"; fi
+>>- SC2154 1:13 -- test runs the same builtin as [ without the closing bracket, so its -z, -n and bare operand checks mark the variable as tested just as [ does
+
+### test builtin on a bare operand
+test "$token" && echo "token set"
+>>- SC2154 1:7 -- test runs the same builtin as [ without the closing bracket, so its -z, -n and bare operand checks mark the variable as tested just as [ does
+
+### test builtin by path with -z
+/usr/bin/test -z "$stage" && echo "no stage"
+>>- SC2154 1:19 -- test runs the same builtin as [ without the closing bracket, so its -z, -n and bare operand checks mark the variable as tested just as [ does
+
+### single-bracket -v on a name
+if [ -v release ]; then echo "$release"; fi
+>>> none
+
+### test builtin -v on a name
+if test -v release; then echo "$release"; fi
+>>- SC2154 1:32 -- test runs the same builtin as [ without the closing bracket, so -v declares the name checked just as [ -v does
+
 ### single-bracket -n with colon-dash default
 if [ -n "${region:-}" ]; then echo "$region"; fi
 >>> none

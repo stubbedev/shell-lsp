@@ -535,7 +535,7 @@ func (p *pass) collectCall(call *syntax.CallExpr) {
 			}
 		}
 	}
-	if t, ok := testCommandOf(call); ok && t.style == singleBracket && !p.redirectInside(call) {
+	if t, ok := testCommandOf(call); ok && !p.redirectInside(call) {
 		p.collectTest(t)
 	}
 }
