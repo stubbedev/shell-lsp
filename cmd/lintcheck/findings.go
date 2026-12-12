@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/corpus"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/lint"
@@ -50,14 +49,14 @@ type mismatch struct {
 }
 
 type tally struct {
-	agree, oursOnly, theirsOnly int
+	agree, oursOnly, theirsOnly, oursUnparsed int
 }
 
 type comparison struct {
-	compared, skipped int
-	crashed           []string
-	tallies           map[lint.Code]tally
-	mismatches        []mismatch
+	compared, unparsed, skipped int
+	crashed                     []string
+	tallies                     map[lint.Code]tally
+	mismatches                  []mismatch
 }
 
 type outcome uint8
@@ -65,8 +64,11 @@ type outcome uint8
 const (
 	unsupported outcome = iota
 	checked
+	unparsed
 	crashed
 )
+
+var shellcheckParseFailure = lint.CodesOf(1009, 1072, 1073)
 
 type checkResult struct {
 	outcome      outcome
@@ -89,63 +91,73 @@ func shellcheckShell(d dialect.Dialect) (string, bool) {
 	return "", false
 }
 
-func largestFirst(scripts []corpus.Script) []int {
-	order := make([]int, len(scripts))
+func largestFirst(units []unit) []int {
+	order := make([]int, len(units))
 	for i := range order {
 		order[i] = i
 	}
-	slices.SortStableFunc(order, func(a, b int) int { return len(scripts[b].Text) - len(scripts[a].Text) })
+	slices.SortStableFunc(order, func(a, b int) int { return len(units[b].text) - len(units[a].text) })
 	return order
 }
 
-func compareWithShellcheck(ctx context.Context, listing corpus.Listing) (comparison, error) {
+func compareWithShellcheck(ctx context.Context, listing unitListing) (comparison, error) {
 	implemented := implementedCodes()
 	known := map[lint.Code]bool{}
 	for _, code := range implemented {
 		known[code] = true
 	}
-	results := make([]checkResult, len(listing.Scripts))
-	order := largestFirst(listing.Scripts)
+	results := make([]checkResult, len(listing.units))
+	order := largestFirst(listing.units)
 	parallel.For(referenceWorkers(), len(order), func(n int) {
 		i := order[n]
-		results[i] = check(ctx, listing.Scripts[i])
+		results[i] = check(ctx, listing.units[i])
 	})
-	c := comparison{skipped: listing.Skipped, tallies: map[lint.Code]tally{}}
+	c := comparison{skipped: listing.skipped, tallies: map[lint.Code]tally{}}
 	for _, code := range implemented {
 		c.tallies[code] = tally{}
 	}
 	var errs []error
 	for i, r := range results {
-		s := listing.Scripts[i]
+		u := listing.units[i]
 		switch r.outcome {
 		case unsupported:
 		case crashed:
-			c.crashed = append(c.crashed, s.Path)
+			c.crashed = append(c.crashed, u.name())
+		case unparsed:
+			c.unparsed++
+			c.addUnparsed(keep(r.ours, known))
 		case checked:
 			c.compared++
-			c.add(s, keep(r.ours, known), keep(r.theirs, known))
+			c.add(u, keep(r.ours, known), keep(r.theirs, known))
 		}
 		if r.err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", s.Path, r.err))
+			errs = append(errs, fmt.Errorf("%s: %w", u.name(), r.err))
 		}
 	}
 	slices.SortFunc(c.mismatches, cmpMismatch)
 	return c, errors.Join(errs...)
 }
 
-func check(ctx context.Context, s corpus.Script) checkResult {
-	shell, ok := shellcheckShell(s.Dialect)
+func check(ctx context.Context, u unit) checkResult {
+	shell, ok := shellcheckShell(u.shell.Dialect)
 	if !ok {
 		return checkResult{outcome: unsupported}
 	}
-	theirs, err := shellcheck(ctx, shell, s.Text)
+	theirs, err := shellcheck(ctx, shell, u.text)
 	if errors.Is(err, errShellcheckCrashed) {
 		return checkResult{outcome: crashed}
 	}
 	if err != nil {
 		return checkResult{err: err}
 	}
-	return checkResult{outcome: checked, ours: ours(s), theirs: theirs}
+	return checkResult{outcome: parseOutcome(theirs), ours: ours(u), theirs: theirs}
+}
+
+func parseOutcome(theirs []finding) outcome {
+	if slices.ContainsFunc(theirs, func(f finding) bool { return shellcheckParseFailure.Has(f.code) }) {
+		return unparsed
+	}
+	return checked
 }
 
 func cmpMismatch(a, b mismatch) int {
@@ -164,14 +176,22 @@ func cmpMismatch(a, b mismatch) int {
 	return a.col - b.col
 }
 
-func (c *comparison) add(s corpus.Script, ours, theirs map[finding]bool) {
-	lines := strings.Split(s.Text, "\n")
+func (c *comparison) addUnparsed(ours map[finding]bool) {
+	for f := range ours {
+		t := c.tallies[f.code]
+		t.oursUnparsed++
+		c.tallies[f.code] = t
+	}
+}
+
+func (c *comparison) add(u unit, ours, theirs map[finding]bool) {
+	lines := strings.Split(u.text, "\n")
 	record := func(sd side, f finding) {
 		source := ""
 		if f.line >= 1 && f.line <= len(lines) {
 			source = strings.TrimSpace(lines[f.line-1])
 		}
-		c.mismatches = append(c.mismatches, mismatch{side: sd, path: s.Path, finding: f, source: source})
+		c.mismatches = append(c.mismatches, mismatch{side: sd, path: u.name(), finding: f, source: source})
 	}
 	for f := range ours {
 		t := c.tallies[f.code]
@@ -204,11 +224,15 @@ func keep(findings []finding, known map[lint.Code]bool) map[finding]bool {
 	return out
 }
 
-func ours(s corpus.Script) []finding {
-	tree := parser.Parse(s.Text, s.Dialect)
-	at := docstore.NewDocument("", "", 0, s.Text).Positions(docstore.EncodingUTF32)
+func ours(u unit) []finding {
+	tree := parser.Parse(u.text, u.shell.Dialect)
+	at := docstore.NewDocument("", "", 0, u.text).Positions(docstore.EncodingUTF32)
+	source := lint.DialectDetected
+	if u.forced() {
+		source = lint.DialectForced
+	}
 	var out []finding
-	for _, f := range lint.Check(tree, nil, lint.Options{DialectSource: lint.DialectDetected}) {
+	for _, f := range lint.Check(tree, nil, lint.Options{DialectSource: source}) {
 		p := at.Position(f.Span.Start)
 		out = append(out, finding{code: f.Code, line: int(p.Line) + 1, col: int(p.Character) + 1})
 	}

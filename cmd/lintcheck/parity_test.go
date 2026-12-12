@@ -2,6 +2,7 @@ package main
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -9,16 +10,17 @@ import (
 )
 
 const (
-	oracleLine  = oracleOpen + "1.2.3" + oracleClose + "\n"
-	summaryLine = "7 scripts compared, 1 skipped as not UTF-8 or with CRLF line endings.\n"
+	oracleLine   = oracleOpen + "1.2.3" + oracleClose + "\n"
+	summaryLine  = "7 scripts compared, 1 skipped as not UTF-8 or with CRLF line endings.\n"
+	unparsedLine = "4" + unparsedClose + "\n"
 )
 
 func sampleParity() parity {
 	tallies := map[lint.Code]tally{}
 	for i, code := range implementedCodes() {
-		tallies[code] = tally{agree: i, oursOnly: i % 3, theirsOnly: i % 5}
+		tallies[code] = tally{agree: i, oursOnly: i % 3, theirsOnly: i % 5, oursUnparsed: i % 7}
 	}
-	return parity{oracle: "1.2.3", compared: 42, skipped: 2, crashed: []string{"a/b.sh", "c/d.sh"}, tallies: tallies}
+	return parity{oracle: "1.2.3", compared: 42, unparsed: 3, skipped: 2, crashed: []string{"a/b.sh", "c/d.sh"}, tallies: tallies}
 }
 
 func TestParityBaselineRoundTrips(t *testing.T) {
@@ -64,20 +66,36 @@ func TestDiffParityTellsRegressionsFromImprovements(t *testing.T) {
 	if problems := diffParity(want, got); len(problems) != 1 || problems[0].regressed {
 		t.Errorf("a change in the scripts ShellCheck crashes on gave %+v", problems)
 	}
+	got = sampleParity()
+	got.unparsed++
+	if problems := diffParity(want, got); len(problems) != 1 || problems[0].regressed {
+		t.Errorf("a change in the scripts ShellCheck cannot parse gave %+v", problems)
+	}
+	got = sampleParity()
+	got.tallies = maps.Clone(want.tallies)
+	u := got.tallies[worse]
+	u.oursUnparsed++
+	got.tallies[worse] = u
+	if problems := diffParity(want, got); len(problems) != 1 || problems[0].regressed || !strings.Contains(problems[0].message, "cannot parse") {
+		t.Errorf("more findings in scripts ShellCheck cannot parse gave %+v", problems)
+	}
 }
 
 func TestParseParityNeedsTheSummary(t *testing.T) {
 	t.Parallel()
 
-	if _, err := parseParity(oracleLine + "| SC2086 | 1 | 2 | 3 |\n"); err == nil {
+	if _, err := parseParity(oracleLine + unparsedLine + "| SC2086 | 1 | 2 | 3 | 4 |\n"); err == nil {
 		t.Error("a baseline without its summary line parsed")
+	}
+	if _, err := parseParity(oracleLine + summaryLine + "| SC2086 | 1 | 2 | 3 | 4 |\n"); err == nil {
+		t.Error("a baseline without the count of scripts ShellCheck cannot parse parsed")
 	}
 }
 
 func TestParseParityNeedsTheOracle(t *testing.T) {
 	t.Parallel()
 
-	if _, err := parseParity(summaryLine + "| SC2086 | 1 | 2 | 3 |\n"); err == nil {
+	if _, err := parseParity(summaryLine + unparsedLine + "| SC2086 | 1 | 2 | 3 | 4 |\n"); err == nil {
 		t.Error("a baseline without the ShellCheck version it was compared with parsed")
 	}
 	for _, line := range []string{
@@ -104,8 +122,8 @@ func TestDiffParityFlagsANewOracle(t *testing.T) {
 func TestParseParityReadsOnlyItsOwnLines(t *testing.T) {
 	t.Parallel()
 
-	const summary = oracleLine + summaryLine
-	p, err := parseParity("# title\n" + summary + "prose with | a bar and 3 scripts compared\n- `a b.sh`\n" + parityHeader + "\n" + parityDelimiter + "\n| SC2086 | 1 | 02 | 3 |\n")
+	const summary = oracleLine + summaryLine + unparsedLine
+	p, err := parseParity("# title\n" + summary + "prose with | a bar and 3 scripts compared\n- `a b.sh`\n" + parityHeader + "\n" + parityDelimiter + "\n| SC2086 | 1 | 02 | 3 | 4 |\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +131,7 @@ func TestParseParityReadsOnlyItsOwnLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.oracle != "1.2.3" || p.compared != 7 || p.skipped != 1 || len(p.crashed) != 1 || p.crashed[0] != "a b.sh" || len(p.tallies) != 1 || p.tallies[code] != (tally{agree: 1, oursOnly: 2, theirsOnly: 3}) {
+	if p.oracle != "1.2.3" || p.compared != 7 || p.unparsed != 4 || p.skipped != 1 || len(p.crashed) != 1 || p.crashed[0] != "a b.sh" || len(p.tallies) != 1 || p.tallies[code] != (tally{agree: 1, oursOnly: 2, theirsOnly: 3, oursUnparsed: 4}) {
 		t.Fatalf("parity = %+v", p)
 	}
 	for _, line := range []string{
@@ -131,21 +149,91 @@ func TestParseParityReadsOnlyItsOwnLines(t *testing.T) {
 		"- `a.sh",
 		"- ``",
 		"- `a`b`",
-		"| SC2086 | 1 | 2 |",
-		"| SC2086 | 1 | 2 | 3 | 4 |",
-		"| SC2086 | 1 | 2 | x |",
-		"| SC2086 | 1 | 2 | -3 |",
-		"| sc2086 | 1 | 2 | 3 |",
-		"| SC02086 | 1 | 2 | 3 |",
-		"| SC2086 | 1 | 2 | 3 |  ",
-		"|SC2086 | 1 | 2 | 3 |",
-		"| SC2086 | 1 | 2 | 99999999999999999999 |",
-		"| SC2086 | 1 | 2 | 3 |\n| SC2086 | 1 | 2 | 3 |",
+		"| SC2086 | 1 | 2 | 3 |",
+		"| SC2086 | 1 | 2 | 3 | 4 | 5 |",
+		"| SC2086 | 1 | 2 | x | 4 |",
+		"| SC2086 | 1 | 2 | -3 | 4 |",
+		"| sc2086 | 1 | 2 | 3 | 4 |",
+		"| SC02086 | 1 | 2 | 3 | 4 |",
+		"| SC2086 | 1 | 2 | 3 | 4 |  ",
+		"|SC2086 | 1 | 2 | 3 | 4 |",
+		"| SC2086 | 1 | 2 | 3 | 99999999999999999999 |",
+		"| SC2086 | 1 | 2 | 3 | 4 |\n| SC2086 | 1 | 2 | 3 | 4 |",
 	} {
 		if _, err := parseParity(summary + listing + "\n"); err == nil {
 			t.Errorf("parseParity accepted %q", listing)
 		} else if !strings.HasPrefix(err.Error(), "line ") {
 			t.Errorf("parseParity(%q) = %v, want the line named", listing, err)
+		}
+	}
+}
+
+func TestParseFailuresMarkTheScriptUnparsed(t *testing.T) {
+	t.Parallel()
+
+	if got := parseOutcome([]finding{{code: 2086, line: 1, col: 1}, {code: 1083, line: 2, col: 1}}); got != checked {
+		t.Errorf("findings without a parse failure gave outcome %d", got)
+	}
+	for _, code := range []lint.Code{1009, 1072, 1073} {
+		if got := parseOutcome([]finding{{code: 2086, line: 1, col: 1}, {code: code, line: 2, col: 1}}); got != unparsed {
+			t.Errorf("SC%d gave outcome %d, want unparsed", code, got)
+		}
+	}
+}
+
+func TestUnparsedScriptsCountOnlyInTheirOwnColumn(t *testing.T) {
+	t.Parallel()
+
+	code := implementedCodes()[0]
+	c := comparison{tallies: map[lint.Code]tally{}}
+	c.addUnparsed(map[finding]bool{{code: code, line: 1, col: 1}: true, {code: code, line: 2, col: 1}: true})
+	if got := c.tallies[code]; got != (tally{oursUnparsed: 2}) {
+		t.Errorf("tally = %+v, want only the two findings in the unparsed column", got)
+	}
+	if len(c.mismatches) != 0 {
+		t.Errorf("an unparsed script recorded mismatches %+v", c.mismatches)
+	}
+}
+
+func TestMismatchesOfListsOneCodeWithAPerSideLimit(t *testing.T) {
+	t.Parallel()
+
+	codes := implementedCodes()
+	a, b := codes[0], codes[1]
+	ms := []mismatch{
+		{side: oursOnly, path: "x.sh", code: b, line: 1, col: 1},
+		{side: oursOnly, path: "x.sh", code: a, line: 2, col: 1},
+		{side: oursOnly, path: "x.sh", code: b, line: 3, col: 1},
+		{side: theirsOnly, path: "y.sh", code: b, line: 4, col: 1},
+	}
+	slices.SortFunc(ms, cmpMismatch)
+	of := mismatchesOf(ms, b)
+	if len(of) != 3 || slices.ContainsFunc(of, func(m mismatch) bool { return m.code != b }) {
+		t.Fatalf("mismatchesOf = %+v, want the three of %s", of, b)
+	}
+	if got := mismatchesOf(ms, codes[2]); len(got) != 0 {
+		t.Errorf("a code without mismatches gave %+v", got)
+	}
+	var out strings.Builder
+	printMismatches(&out, of, 1)
+	if got := out.String(); got != "  + x.sh:1:1  \n  - y.sh:4:1  \n" {
+		t.Errorf("printMismatches printed %q", got)
+	}
+}
+
+func TestExplainedCodeNeedsAnImplementedCode(t *testing.T) {
+	t.Parallel()
+
+	if code, err := explainedCode(""); err != nil || code != nil {
+		t.Errorf("no -explain gave %v, %v", code, err)
+	}
+	want := implementedCodes()[0]
+	if code, err := explainedCode(want.String()); err != nil || code == nil || *code != want {
+		t.Errorf("-explain %s gave %v, %v", want, code, err)
+	}
+	for _, flag := range []string{"SC9999", "2086x", "SC1072"} {
+		if _, err := explainedCode(flag); err == nil {
+			t.Errorf("-explain %s was accepted", flag)
 		}
 	}
 }

@@ -86,21 +86,43 @@ shell, in parallel and largest script first. ShellCheck reads the script on
 standard input with `--shell` set to the dialect shell-lsp detected, so the
 two never disagree about the shell: a script without a shebang that
 ShellCheck would lint as bash from its file name (it treats `.sh` as no
-evidence and falls back to bash) is compared as the sh shell-lsp detects. A finding agrees when both
+evidence and falls back to bash) is compared as the sh shell-lsp detects.
+Every case of the Oils spec tests is compared too, once for each shell its
+file lists in `compare_shells` that ShellCheck supports (`mksh` as ksh,
+`ash` as BusyBox), split into cases exactly as for the parser conformance
+check below; such a case is named `FILE#N@SHELL` and its lines count from
+the case's first line of code. A finding agrees when both
 report the same code at the same line and column; findings with codes the
-linter does not implement are ignored. [corpus/shellcheck.md](../corpus/shellcheck.md)
-records, for every implemented code, how many findings agree, how many only
-the linter reports and how many only ShellCheck reports, with the number of
-scripts compared, the scripts ShellCheck crashes on and the ShellCheck
-version it was compared with; a baseline recorded with another version fails
-until `just corpus-baseline` rewrites it.
+linter does not implement are ignored.
+
+A script ShellCheck stops at a parse error in, for the shell it was given,
+is not compared: ShellCheck then reports only the error (SC1072), the
+construct it was reading (SC1073, SC1009) and the parse problems found
+before it, and none of its other checks, so every finding of ours in it
+would count as ours only. Those scripts are counted on their own line, and
+their findings of ours in the Ours in unparsed column, which a ksh or zsh
+file detected as sh by its `.sh` extension, or an Oils case that tests a
+syntax error on purpose, fills instead of Ours only.
+
+[corpus/shellcheck.md](../corpus/shellcheck.md) records, for every
+implemented code, how many findings agree, how many only the linter reports,
+how many only ShellCheck reports and how many of ours are in scripts
+ShellCheck cannot parse, with the number of scripts compared and not parsed,
+the scripts ShellCheck crashes on and the ShellCheck version it was compared
+with; a baseline recorded with another version fails until
+`just corpus-baseline` rewrites it.
 
 The check fails when any number changes. A regression, fewer agreements or
 more disagreements for a code, prints examples of the current mismatches
 for that code; an improvement asks for the baseline to be refreshed, so that
-the next regression cannot hide behind it. `just lintcheck PATH...`
-(`lintcheck compare`) prints the same comparison with examples for any
-directory, which helps when working on one code.
+the next regression cannot hide behind it. `lintcheck shellcheck -explain
+SC2086` prints every disagreeing finding of one code, `+` for ours only and
+`-` for ShellCheck only, with its script, line and column, which explains a
+row that moved. `lintcheck compare` prints the same comparison with
+examples and precision and recall: without paths over the fetched corpus,
+counting the same scripts and cases as `lintcheck shellcheck`, and with
+`just lintcheck PATH...` over any directory, every script in it counted
+whole, which helps when working on one code.
 
 Once a week, and on demand from the Actions tab, the `upstream` job of
 [corpus.yml](../.github/workflows/corpus.yml) builds ShellCheck from the

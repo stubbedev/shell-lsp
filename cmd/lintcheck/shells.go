@@ -142,10 +142,11 @@ func runShells(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	items, err := parseItems(repos, c.Cache)
+	listing, err := corpusUnits(repos, c.Cache)
 	if err != nil {
 		return err
 	}
+	items := parseItems(listing.units)
 	got, err := differences(ctx, items)
 	if err != nil {
 		return err
@@ -188,29 +189,14 @@ func readShellsBaseline(file string, missingOK bool) (shellsBaseline, error) {
 	return b, nil
 }
 
-func parseItems(repos []corpus.Repo, cache string) ([]parseItem, error) {
-	listing, err := corpus.Scripts(repos, cache)
-	if err != nil {
-		return nil, err
-	}
-	cases, err := corpus.SpecCases(repos, cache)
-	if err != nil {
-		return nil, err
-	}
-	var items []parseItem
-	for _, s := range listing.Scripts {
-		if shell, ok := realShellFor(s.Shell); ok {
-			items = append(items, parseItem{id: s.Path, text: s.Text, shell: shell, ours: s.Shell})
+func parseItems(units []unit) []parseItem {
+	items := make([]parseItem, 0, len(units))
+	for _, u := range units {
+		if shell, ok := realShellFor(u.shell); ok {
+			items = append(items, parseItem{id: u.id, text: u.text, shell: shell, ours: u.shell})
 		}
 	}
-	for _, c := range cases {
-		for _, name := range c.Shells {
-			if shell, ok := oilsShell(name); ok {
-				items = append(items, parseItem{id: c.ID(), text: c.Code, shell: shell, ours: realShells[shell].ours})
-			}
-		}
-	}
-	return items, nil
+	return items
 }
 
 func differences(ctx context.Context, items []parseItem) ([]difference, error) {

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 
 	"github.com/stubbedev/shell-lsp/internal/corpus"
@@ -14,15 +16,14 @@ import (
 
 func runCompare(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("compare", flag.ContinueOnError)
+	var corpusSource corpus.Source
+	registerCorpus(fs, &corpusSource)
 	examples := fs.Int("examples", 5, "mismatches to print per code and side")
 	only := fs.String("code", "", "only report this code, e.g. SC2086")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	if fs.NArg() == 0 {
-		return errUsage
-	}
-	listing, err := corpus.ScriptsUnder(fs.Args())
+	listing, err := compareUnits(corpusSource, fs.Args())
 	if err != nil {
 		return err
 	}
@@ -34,33 +35,55 @@ func runCompare(ctx context.Context, args []string) error {
 	return nil
 }
 
+func compareUnits(s corpus.Source, paths []string) (unitListing, error) {
+	if len(paths) > 0 {
+		listing, err := corpus.ScriptsUnder(paths)
+		return scriptUnits(listing), err
+	}
+	repos, err := s.Fetched()
+	if err != nil {
+		return unitListing{}, err
+	}
+	return corpusUnits(repos, s.Cache)
+}
+
 func report(w io.Writer, c comparison, examples int, only string) {
 	implemented := implementedCodes()
 	selected := func(code lint.Code) bool { return only == "" || code.String() == only }
-	fmt.Fprintf(w, "%d files analyzed, %d skipped, %d crashed shellcheck\n\n", c.compared, c.skipped, len(c.crashed))
-	fmt.Fprintln(w, "| Code | Agree | Ours only | Shellcheck only | Precision | Recall |")
-	fmt.Fprintln(w, "| --- | --- | --- | --- | --- | --- |")
+	fmt.Fprintf(w, "%d files analyzed, %d unparsed by shellcheck, %d skipped, %d crashed shellcheck\n\n", c.compared, c.unparsed, c.skipped, len(c.crashed))
+	fmt.Fprintln(w, "| Code | Agree | Ours only | Shellcheck only | Ours in unparsed | Precision | Recall |")
+	fmt.Fprintln(w, "| --- | --- | --- | --- | --- | --- | --- |")
 	for _, code := range implemented {
 		if !selected(code) {
 			continue
 		}
 		t := c.tallies[code]
-		fmt.Fprintf(w, "| %s | %d | %d | %d | %s | %s |\n", code, t.agree, t.oursOnly, t.theirsOnly, ratio(t.agree, t.agree+t.oursOnly), ratio(t.agree, t.agree+t.theirsOnly))
+		fmt.Fprintf(w, "| %s | %d | %d | %d | %d | %s | %s |\n", code, t.agree, t.oursOnly, t.theirsOnly, t.oursUnparsed, ratio(t.agree, t.agree+t.oursOnly), ratio(t.agree, t.agree+t.theirsOnly))
 	}
-	var current lint.Code
+	for _, code := range implemented {
+		of := mismatchesOf(c.mismatches, code)
+		if !selected(code) || len(of) == 0 || examples <= 0 {
+			continue
+		}
+		fmt.Fprintf(w, "\n%s\n", code)
+		printMismatches(w, of, examples)
+	}
+}
+
+func mismatchesOf(sorted []mismatch, code lint.Code) []mismatch {
+	start, _ := slices.BinarySearchFunc(sorted, code, func(m mismatch, c lint.Code) int { return cmp.Compare(m.code, c) })
+	end := start
+	for end < len(sorted) && sorted[end].code == code {
+		end++
+	}
+	return sorted[start:end]
+}
+
+func printMismatches(w io.Writer, of []mismatch, perSide int) {
 	shown := map[side]int{}
-	for _, m := range c.mismatches {
-		if !selected(m.code) {
+	for _, m := range of {
+		if shown[m.side] >= perSide {
 			continue
-		}
-		if m.code != current {
-			current, shown = m.code, map[side]int{}
-		}
-		if shown[m.side] >= examples {
-			continue
-		}
-		if shown[oursOnly]+shown[theirsOnly] == 0 {
-			fmt.Fprintf(w, "\n%s\n", m.code)
 		}
 		shown[m.side]++
 		fmt.Fprintln(w, m)
