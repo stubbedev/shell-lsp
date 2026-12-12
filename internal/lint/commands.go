@@ -240,6 +240,10 @@ func isGlob(w *syntax.Word) bool { return scanGlob(w, true) }
 
 func hasBracketGlob(w *syntax.Word) bool { return scanGlob(w, false) }
 
+func isLiteralGlob(w *syntax.Word) bool {
+	return parser.HasLiteralGlob(w.Parts[:parser.GlobQualifiers(w, true)])
+}
+
 func qualifiedGlob(w *syntax.Word, bare bool) bool {
 	return parser.GlobQualifiers(w, bare) < len(w.Parts)
 }

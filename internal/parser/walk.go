@@ -153,6 +153,9 @@ func Walk(node syntax.Node, f func(syntax.Node) bool) {
 	case *syntax.TestClause:
 		Walk(n.X, f)
 	case *syntax.DeclClause:
+		for _, a := range n.Assigns {
+			Walk(a, f)
+		}
 		if n.Variant != nil {
 			Walk(n.Variant, f)
 		}

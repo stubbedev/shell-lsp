@@ -67,23 +67,45 @@ func HasGlob(parts []syntax.WordPart, wildcards bool) bool {
 		case *syntax.ExtGlob:
 			return wildcards
 		case *syntax.Lit:
-			for i := 0; i < len(p.Value); i++ {
-				switch p.Value[i] {
-				case '\\':
-					i++
-				case '*', '?':
-					if wildcards {
-						return true
-					}
-				case '[':
-					sawOpen = true
-				case ']':
-					if sawOpen {
-						return true
-					}
-				}
+			var found bool
+			if found, sawOpen = literalGlob(p.Value, wildcards, sawOpen); found {
+				return true
 			}
 		}
 	}
 	return false
+}
+
+func HasLiteralGlob(parts []syntax.WordPart) bool {
+	for _, part := range parts {
+		switch p := part.(type) {
+		case *syntax.ExtGlob:
+			return true
+		case *syntax.Lit:
+			if found, _ := literalGlob(p.Value, true, false); found {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func literalGlob(value string, wildcards, sawOpen bool) (found, open bool) {
+	for i := 0; i < len(value); i++ {
+		switch value[i] {
+		case '\\':
+			i++
+		case '*', '?':
+			if wildcards {
+				return true, sawOpen
+			}
+		case '[':
+			sawOpen = true
+		case ']':
+			if sawOpen {
+				return true, sawOpen
+			}
+		}
+	}
+	return false, sawOpen
 }

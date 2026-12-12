@@ -20,6 +20,7 @@ var assignmentMistakesFamily = family{
 	},
 	nodes: []nodeRule{
 		onNode(checkAssignmentCommand),
+		onNode(checkDeclarationPrefix),
 		onNode(checkAssignedValue),
 		onNode(checkMixedArrayArgument),
 	},
@@ -46,13 +47,27 @@ func checkAssignmentCommand(p *pass, call *syntax.CallExpr) {
 			return
 		}
 	}
-	if assign.Value != nil && len(assign.Value.Parts) == 1 {
-		if lit, ok := assign.Value.Parts[0].(*syntax.Lit); ok && namesUtility(lit.Value) {
-			p.report(2209, span, "To assign the output of "+lit.Value+", use "+assign.Name.Value+"=$("+lit.Value+"); quote it if the string itself is intended.")
-		}
-	}
+	p.checkUtilityValue(assign, span)
 	if len(call.Args) == 0 {
 		p.checkStringArithmetic(assign)
+	}
+}
+
+func checkDeclarationPrefix(p *pass, decl *syntax.DeclClause) {
+	if len(decl.Assigns) != 1 {
+		return
+	}
+	if span, ok := p.span(decl); ok {
+		p.checkUtilityValue(decl.Assigns[0], span)
+	}
+}
+
+func (p *pass) checkUtilityValue(assign *syntax.Assign, span parser.Span) {
+	if assign.Value == nil || len(assign.Value.Parts) != 1 {
+		return
+	}
+	if lit, ok := assign.Value.Parts[0].(*syntax.Lit); ok && namesUtility(lit.Value) {
+		p.report(2209, span, "To assign the output of "+lit.Value+", use "+assign.Name.Value+"=$("+lit.Value+"); quote it if the string itself is intended.")
 	}
 }
 
@@ -98,7 +113,7 @@ func checkAssignedValue(p *pass, assign *syntax.Assign) {
 			return
 		}
 	}
-	if isPattern(assign.Value) {
+	if isLiteralGlob(assign.Value) || hasBraceExpansion(assign.Value) {
 		p.report(2125, span, "Globs and brace expansions are not expanded in assignments; use an array ( ) to collect the matches, or quote the value.")
 	}
 }

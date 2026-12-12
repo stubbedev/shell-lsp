@@ -51,3 +51,19 @@ mode=  | cat
 stamp=  
 echo "$stamp"
 >>> SC1017 1:9
+
+### space after equals before a declaration builtin
+f() {
+  tmp1= local x=x
+  echo "$x"
+}
+f
+>>> SC1007 2:8
+
+### IFS with a space before a declaration builtin is exempt
+f() {
+  IFS= local line
+  echo "$line"
+}
+f
+>>> none

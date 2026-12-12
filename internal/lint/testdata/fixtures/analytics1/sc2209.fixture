@@ -28,3 +28,23 @@ echo "$user"
 enabled=true
 echo "$enabled"
 >>> none
+
+### command name prefix before a declaration builtin
+f() {
+  E=env local v=var
+  echo "$v"
+}
+f
+>>> SC2209 2:3
+
+### command name prefix before a bare declaration builtin
+E=pwd export
+>>> SC2209 1:1
+
+### command name among two prefixes before a declaration builtin is fine
+f() {
+  A=1 E=env local v=var
+  echo "$v"
+}
+f
+>>> none
