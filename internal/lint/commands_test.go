@@ -58,10 +58,20 @@ func TestIsGlob(t *testing.T) {
 		"ls a[$i]\n":                    true,
 		"ls plain\n":                    false,
 		"shopt -s extglob\nls @(a|b)\n": true,
+		"ls ${(M)x*}\n":                 false,
+		"ls ${\"a[1]\"}\n":              false,
+		"ls ${(M)x}*\n":                 true,
 	} {
-		all := calls(t, src)
-		last := all[len(all)-1]
-		if got := isGlob(last.Args[len(last.Args)-1]); got != want {
+		tree := parser.Parse(src, dialect.Bash)
+		var last *syntax.CallExpr
+		parser.Walk(tree.File, func(n syntax.Node) bool {
+			if c, ok := n.(*syntax.CallExpr); ok {
+				last = c
+			}
+			return true
+		})
+		p := newPass(tree, nil, Options{})
+		if got := p.isGlob(last.Args[len(last.Args)-1]); got != want {
 			t.Errorf("isGlob(%q) = %t, want %t", src, got, want)
 		}
 	}

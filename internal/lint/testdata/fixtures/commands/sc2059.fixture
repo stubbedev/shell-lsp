@@ -62,3 +62,15 @@ show() {
 }
 show "$@"
 >>> SC2059 5:9
+
+### an invalid expansion bash rejects in the format is an expansion
+#!/bin/bash
+printf ${"x"}
+printf "a${"y"}b"
+>>> SC2059 2:8
+>>> SC2059 3:8
+>>> SC2086 2:8
+>>> SC2154 2:8
+>>> SC2154 3:10
+>>> SC2297 2:10
+>>> SC2297 3:12

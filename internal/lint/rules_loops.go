@@ -116,7 +116,7 @@ func (p *pass) checkSingleLoopItem(item *syntax.Word) bool {
 	}
 	switch part := part.(type) {
 	case *syntax.DblQuoted:
-		if (expandsSplittably(part.Parts) || strings.Contains(literalText(item), "*")) && !mayExpandToSeveralWords(item) {
+		if (p.expandsSplittably(part.Parts) || strings.Contains(literalText(item), "*")) && !p.mayExpandToSeveralWords(item) {
 			p.report(2066, span, "Double quotes make this list a single item, so the loop runs exactly once; drop the quotes or iterate over an array.")
 			return true
 		}
@@ -131,18 +131,22 @@ func (p *pass) checkSingleLoopItem(item *syntax.Word) bool {
 			return true
 		}
 	}
-	if mayExpandToSeveralWords(item) || expandsSplittably(item.Parts) {
+	if p.mayExpandToSeveralWords(item) || p.expandsSplittably(item.Parts) {
 		return false
 	}
 	p.report(2043, span, "This loop has a single constant item, so it runs exactly once; did you mean to expand a variable or a glob?")
 	return true
 }
 
-func expandsSplittably(parts []syntax.WordPart) bool {
+func (p *pass) expandsSplittably(parts []syntax.WordPart) bool {
 	for _, part := range parts {
-		switch part.(type) {
+		switch part := part.(type) {
 		case *syntax.ParamExp, *syntax.CmdSubst:
 			return true
+		case *syntax.Lit:
+			if p.tree.Unexpandable(part) {
+				return true
+			}
 		}
 	}
 	return false

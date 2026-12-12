@@ -6,3 +6,9 @@ tr [a-f] [A-F] < checksum.txt
 ### bracket range for ls is not a tr argument
 ls [a-f]
 >>> none
+
+### an invalid expansion bash rejects is not a glob set
+#!/bin/bash
+tr ${(M)x[ab]} y
+>>> SC2086 2:4
+>>> SC2296 2:6

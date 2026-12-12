@@ -60,7 +60,7 @@ func checkGrepPattern(p *pass, c command) {
 	if !ok {
 		return
 	}
-	if isGlob(pattern) {
+	if p.isGlob(pattern) {
 		p.reportNode(2062, pattern, "Quote this grep pattern so the shell does not expand it as a glob first.")
 	}
 	if c.options().Has("-F", "--fixed-strings", "-o", "--only-matching", "--include", "--exclude", "--exclude-dir") {

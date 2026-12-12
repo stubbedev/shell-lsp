@@ -22,3 +22,14 @@
 ### two adjacent substitutions are fine
 [ "$(cat a.txt)$(cat b.txt)" ] && echo "content"
 >>> none
+
+### an invalid expansion bash rejects is not literal text
+#!/bin/bash
+[ ${"x"} ]
+[ -n "${"y"}" ]
+[ -z "a${"z"}" ]
+>>> SC2086 2:3
+>>> SC2157 4:7
+>>> SC2297 2:5
+>>> SC2297 3:9
+>>> SC2297 4:10

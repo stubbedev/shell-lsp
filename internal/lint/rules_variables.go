@@ -507,7 +507,7 @@ func leadingLiteral(w *syntax.Word) string {
 }
 
 func (p *pass) checkedOperand(w *syntax.Word) {
-	checkedParams(w, func(pe *syntax.ParamExp) { p.variables.assign(pe.Param.Value) })
+	p.checkedNames(w, p.variables.assign)
 }
 
 func (p *pass) comparedName(w *syntax.Word) {

@@ -56,7 +56,7 @@ func checkUnknownTransformation(p *pass, pe *syntax.ParamExp) {
 
 func checkLoopGlob(p *pass, iter *syntax.WordIter) {
 	for _, w := range iter.Items {
-		if !isGlob(w) {
+		if !p.isGlob(w) {
 			continue
 		}
 		for _, part := range w.Parts {
@@ -65,7 +65,7 @@ func checkLoopGlob(p *pass, iter *syntax.WordIter) {
 			case *syntax.ParamExp:
 				split, globbed = p.implicitlySplit(part), p.implicitlyGlobbed(part)
 			case *syntax.CmdSubst:
-				split, globbed = true, p.substitutionGlobbed(part)
+				split, globbed = true, p.globSubstituted(part)
 			}
 			if split || globbed {
 				if span, ok := p.span(part); ok {
@@ -132,7 +132,7 @@ func checkRemovalPattern(p *pass, pe *syntax.ParamExp) {
 				p.reportLiteralPattern(part)
 			}
 		case *syntax.CmdSubst:
-			if !part.TempFile && !part.ReplyVar && p.substitutionGlobbed(part) {
+			if !part.TempFile && !part.ReplyVar && p.globSubstituted(part) {
 				p.reportLiteralPattern(part)
 			}
 		}

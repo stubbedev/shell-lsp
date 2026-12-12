@@ -7,3 +7,9 @@ read arr[val]
 read 'arr[val]'
 >>> SC2162 1:1
 >>+ SC2034 1:6 -- read 'arr[val]' assigns an element of arr, which is never read
+
+### an invalid expansion bash rejects is not an index glob
+#!/bin/bash
+read -r ${(M)x[1]}
+>>> SC2086 2:9
+>>> SC2296 2:11

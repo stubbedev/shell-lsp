@@ -222,7 +222,7 @@ func (p *pass) reportSubscriptInPairList(elem *syntax.ArrayElem) {
 }
 
 func (p *pass) checkPairCount(arr *syntax.ArrayExpr) {
-	if len(arr.Elems)%2 == 0 || slices.ContainsFunc(arr.Elems, uncountedPairElement) {
+	if len(arr.Elems)%2 == 0 || slices.ContainsFunc(arr.Elems, p.uncountedPairElement) {
 		return
 	}
 	last := arr.Elems[len(arr.Elems)-1]
@@ -237,8 +237,8 @@ func (p *pass) checkPairCount(arr *syntax.ArrayExpr) {
 	p.report(codeOddPairList, span, "This key value list has an odd number of elements, so bash gives this last key an empty value; add its value, or write '' if empty is intended.")
 }
 
-func uncountedPairElement(elem *syntax.ArrayElem) bool {
-	return elem.Index != nil || elem.Value == nil || canWordSplit(elem.Value)
+func (p *pass) uncountedPairElement(elem *syntax.ArrayElem) bool {
+	return elem.Index != nil || elem.Value == nil || p.canWordSplit(elem.Value)
 }
 
 func (p *pass) checkIndexedElement(elem *syntax.ArrayElem) {

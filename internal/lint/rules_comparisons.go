@@ -2,7 +2,6 @@ package lint
 
 import (
 	"iter"
-	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
@@ -257,7 +256,7 @@ func (p *pass) checkNullaryTest(w *syntax.Word) {
 	if lit, ok := parser.Literal(w); ok && isUnaryTestOperator(lit) {
 		return
 	}
-	if isConstantWord(w, false) {
+	if p.isConstantWord(w, false) {
 		text, _ := parser.Literal(w)
 		switch code := constantTestCodes[text]; code {
 		case 2158, 2159:
@@ -330,6 +329,9 @@ func (p *pass) firstLiteralText(w *syntax.Word) (parser.Span, bool) {
 	for _, part := range w.Parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
+			if p.tree.Unexpandable(part) {
+				continue
+			}
 			if runs := literalRuns(part.Value); len(runs) > 0 {
 				return p.within(part, runs[0])
 			}
@@ -339,7 +341,7 @@ func (p *pass) firstLiteralText(w *syntax.Word) (parser.Span, bool) {
 			}
 		case *syntax.DblQuoted:
 			for _, inner := range part.Parts {
-				if lit, ok := inner.(*syntax.Lit); ok && lit.Value != "" {
+				if lit, ok := inner.(*syntax.Lit); ok && lit.Value != "" && !p.tree.Unexpandable(lit) {
 					return p.span(lit)
 				}
 			}
@@ -427,7 +429,7 @@ func unquotedParts(w *syntax.Word) iter.Seq[syntax.WordPart] {
 }
 
 func (p *pass) checkUnaryTest(double bool, op testOp, w *syntax.Word) {
-	if !double && op.name == "-n" && willSplit(w) && !hasArrayExpansion(w) {
+	if !double && op.name == "-n" && p.willSplit(w) && !hasArrayExpansion(w) {
 		if span, ok := p.span(w); ok {
 			p.report(2070, span, "-n with an unquoted operand inside [ ] is true even when the value is empty; quote the operand or use [[ ]].", p.soleExpansionQuoteFix(w, span)...)
 		}
@@ -446,18 +448,22 @@ func (p *pass) checkUnaryTest(double bool, op testOp, w *syntax.Word) {
 	p.report(2157, at, "The operand of -z contains literal text, so it is never empty and the test is always false.")
 }
 
-func willSplit(w *syntax.Word) bool {
+func (p *pass) willSplit(w *syntax.Word) bool {
 	for _, part := range w.Parts {
 		switch part := part.(type) {
 		case *syntax.ParamExp, *syntax.CmdSubst, *syntax.BraceExp, *syntax.ExtGlob:
 			return true
+		case *syntax.Lit:
+			if p.tree.Unexpandable(part) {
+				return true
+			}
 		case *syntax.DblQuoted:
 			if hasArrayExpansion(&syntax.Word{Parts: part.Parts}) {
 				return true
 			}
 		}
 	}
-	return isGlob(w)
+	return p.isGlob(w)
 }
 
 func hasArrayExpansion(w *syntax.Word) bool {
@@ -473,24 +479,20 @@ func isArrayExpansion(pe *syntax.ParamExp) bool {
 	return !pe.Length && kindOf(pe) == expandsElements && !isAlternativeExpansion(pe)
 }
 
-func (p *pass) constantOperand(w *syntax.Word, regex bool) bool {
-	return isConstantWord(w, regex) && !slices.ContainsFunc(w.Parts, p.unexpandable)
-}
-
-func isConstantWord(w *syntax.Word, regex bool) bool {
+func (p *pass) isConstantWord(w *syntax.Word, regex bool) bool {
 	if !regex && isPattern(w) {
 		return false
 	}
 	for i, part := range w.Parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
-			if i == 0 && strings.HasPrefix(part.Value, "~") {
+			if i == 0 && strings.HasPrefix(part.Value, "~") || p.tree.Unexpandable(part) {
 				return false
 			}
 		case *syntax.SglQuoted:
 		case *syntax.DblQuoted:
 			for _, inner := range part.Parts {
-				if _, ok := inner.(*syntax.Lit); !ok {
+				if lit, ok := inner.(*syntax.Lit); !ok || p.tree.Unexpandable(lit) {
 					return false
 				}
 			}
@@ -526,7 +528,7 @@ func (p *pass) checkComparison(double bool, op testOp, x, y *syntax.Word) {
 	if (double && operator.kind == arithmeticTest) || operator.kind == fileComparisonTest {
 		return
 	}
-	if p.constantOperand(x, false) && p.constantOperand(y, operator.kind == regexTest) {
+	if p.isConstantWord(x, false) && p.isConstantWord(y, operator.kind == regexTest) {
 		p.report(2050, op.span, "Both sides of "+op.name+" are constant, so this test always has the same result; did you forget a $ on a variable?")
 		return
 	}
@@ -742,4 +744,4 @@ func (p *pass) insideDoubleBracket(offset int) bool {
 	return strings.LastIndex(line, "[[") > strings.LastIndex(line, "]]")
 }
 
-func isPattern(w *syntax.Word) bool { return isGlob(w) || hasBraceExpansion(w) }
+func isPattern(w *syntax.Word) bool { return scanGlob(w, true) || hasBraceExpansion(w) }

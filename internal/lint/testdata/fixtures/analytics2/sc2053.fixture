@@ -34,3 +34,15 @@ branch=$(git rev-parse --abbrev-ref HEAD)
 [[ $line =~ $pattern ]] && echo matched
 >>> SC2154 1:13
 >>> SC2154 1:4
+
+### an unquoted invalid expansion bash rejects is matched as a glob
+#!/bin/bash
+[[ "$a" != ${"x"} || "$a" != ${"y"} ]]
+>>> SC2053 2:12
+>>> SC2053 2:30
+>>> SC2055 2:19
+>>> SC2154 2:12
+>>> SC2154 2:30
+>>> SC2154 2:5
+>>> SC2297 2:14
+>>> SC2297 2:32

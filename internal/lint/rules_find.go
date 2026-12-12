@@ -43,7 +43,7 @@ var (
 func checkFindPatterns(p *pass, c command) {
 	for i := 0; i+1 < len(c.args); i++ {
 		predicate, ok := parser.Literal(c.args[i])
-		if ok && findPatternPredicates[predicate] && isGlob(c.args[i+1]) {
+		if ok && findPatternPredicates[predicate] && p.isGlob(c.args[i+1]) {
 			p.reportNode(2061, c.args[i+1], "Quote the pattern after "+predicate+" so the shell does not expand it before find sees it.")
 		}
 	}

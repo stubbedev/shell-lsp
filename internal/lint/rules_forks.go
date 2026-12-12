@@ -144,7 +144,7 @@ func (p *pass) forkingCommand(cs *syntax.CmdSubst, c command) {
 		p.suggest(codeShellDoesIt, cs, "$(pwd) starts a subshell to print the working directory, which the shell already keeps in $PWD.", "$PWD")
 	case c.isBase("cat") && len(c.args) == 1 && substitutionShells.Has(p.dialect):
 		file := c.args[0]
-		if lit, ok := parser.Literal(file); ok && strings.HasPrefix(lit, "-") || mayExpandToSeveralWords(file) {
+		if lit, ok := parser.Literal(file); ok && strings.HasPrefix(lit, "-") || p.mayExpandToSeveralWords(file) {
 			return
 		}
 		span, ok := p.span(file)

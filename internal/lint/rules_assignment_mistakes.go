@@ -42,7 +42,7 @@ func checkAssignmentCommand(p *pass, call *syntax.CallExpr) {
 		if op, ok := parser.Literal(first); ok && arithmeticWords[op] {
 			p.reportNode(2099, first, "Arithmetic needs $(( )): write "+assign.Name.Value+"=$(( ... "+op+" ... )) instead of separate words.")
 		}
-		if isGlob(first) || startsWithUnquotedDash(first) {
+		if p.isGlob(first) || startsWithUnquotedDash(first) {
 			p.report(2037, span, "To assign a command's output, use "+assign.Name.Value+"=$(command ...); as written the value is a prefix assignment for the next word.")
 			return
 		}

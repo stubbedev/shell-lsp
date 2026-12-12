@@ -210,7 +210,7 @@ func checkAliasBody(p *pass, c command) {
 		if !ok {
 			continue
 		}
-		if part := firstExpandingPart(arg); part != nil {
+		if part := p.firstExpandingPart(arg); part != nil {
 			p.reportNode(2139, part, "This expands when the alias is defined, not when it is used; single-quote the alias body to expand it later.")
 		}
 		if p.aliasReadsPositionals(body) {
@@ -247,27 +247,31 @@ func namesPositionals(n syntax.Node) bool {
 	return kind == parser.ParamPositional || kind == parser.ParamAll
 }
 
-func firstExpandingPart(w *syntax.Word) syntax.Node {
+func (p *pass) firstExpandingPart(w *syntax.Word) syntax.Node {
 	for _, part := range w.Parts {
 		if dq, ok := part.(*syntax.DblQuoted); ok {
-			if i := slices.IndexFunc(dq.Parts, isExpansion); i >= 0 {
+			if i := slices.IndexFunc(dq.Parts, p.expands); i >= 0 {
 				return dq.Parts[i]
 			}
 			continue
 		}
-		if isExpandingPart(part) {
+		if p.isExpandingPart(part) {
 			return part
 		}
 	}
 	return nil
 }
 
-func isExpandingPart(part syntax.WordPart) bool {
-	if lit, ok := part.(*syntax.Lit); ok {
+func (p *pass) isExpandingPart(part syntax.WordPart) bool {
+	if lit, ok := part.(*syntax.Lit); ok && !p.tree.Unexpandable(lit) {
 		w := &syntax.Word{Parts: []syntax.WordPart{lit}}
-		return isGlob(w) || hasBraceExpansion(w)
+		return p.isGlob(w) || hasBraceExpansion(w)
 	}
-	return isExpansion(part)
+	return p.expands(part)
+}
+
+func (p *pass) expands(part syntax.WordPart) bool {
+	return isExpansion(part) || p.unexpandable(part)
 }
 
 func isExpansion(part syntax.WordPart) bool {
@@ -306,7 +310,7 @@ func checkEvalArray(p *pass, part syntax.WordPart) {
 
 func checkUnsetIndex(p *pass, c command) {
 	for _, arg := range c.args {
-		if isGlob(arg) {
+		if p.isGlob(arg) {
 			p.reportNode(2184, arg, "Quote this argument to unset so the shell does not expand the index brackets as a glob.")
 		}
 	}
@@ -314,7 +318,7 @@ func checkUnsetIndex(p *pass, c command) {
 
 func checkReadTargets(p *pass, c command) {
 	for _, arg := range c.args {
-		if hasBracketGlob(arg) {
+		if p.hasBracketGlob(arg) {
 			p.reportNode(2313, arg, "Quote the array index in this read target so the shell does not expand the brackets as a glob.")
 		}
 	}

@@ -182,7 +182,7 @@ func (p *pass) conditionAssignments(cmd syntax.Command) {
 	p.testOperands(t, func(o testOperand) {
 		switch {
 		case o.checksEmptiness():
-			checkedParams(o.word, func(pe *syntax.ParamExp) { p.implicitAssignments[pe.Param.Value] = true })
+			p.checkedNames(o.word, func(name string) { p.implicitAssignments[name] = true })
 		case o.shape == shapeUnary && o.op == "-v":
 			if name := leadingName(leadingLiteral(o.word)); name != "" {
 				p.implicitAssignments[name] = true

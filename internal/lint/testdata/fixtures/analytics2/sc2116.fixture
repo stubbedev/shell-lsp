@@ -65,3 +65,12 @@ echo "${(f)"$(echo $(date))"}"
 >>> SC2005 2:20
 >>> SC2046 2:20
 >>> SC2296 2:9
+
+### an invalid expansion bash rejects is not a glob
+#!/bin/bash
+echo $(echo ${(M)x*})
+>>> SC2005 2:6
+>>> SC2046 2:6
+>>> SC2086 2:13
+>>> SC2116 2:6
+>>> SC2296 2:15

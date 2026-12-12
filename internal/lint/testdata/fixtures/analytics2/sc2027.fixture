@@ -16,3 +16,14 @@ echo "Today is "`date +%A`" again"
 ### arithmetic expansion in trapped position is not this code
 echo "Total "$((2 + 3))" items"
 >>> none
+
+### an invalid expansion bash rejects between double quotes is unquoted
+#!/bin/bash
+echo "a"${"x"}"b" "c"${(M)y*}"d"
+>>> SC2027 2:22
+>>> SC2027 2:9
+>>> SC2086 2:22
+>>> SC2086 2:9
+>>> SC2154 2:9
+>>> SC2296 2:24
+>>> SC2297 2:11

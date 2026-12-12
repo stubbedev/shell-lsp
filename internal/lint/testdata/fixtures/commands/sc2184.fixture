@@ -21,3 +21,11 @@ unset hosts
 ### reversed brackets are not a range
 unset hosts][
 >>> none
+
+### an invalid expansion bash rejects is not an index glob
+#!/bin/bash
+unset ${(M)foo[x]} ${(M)bar*}
+>>> SC2086 2:20
+>>> SC2086 2:7
+>>> SC2296 2:22
+>>> SC2296 2:9

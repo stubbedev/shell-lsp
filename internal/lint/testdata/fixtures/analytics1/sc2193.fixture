@@ -24,3 +24,9 @@
 >>> SC2193 3:12
 >>> SC2297 2:6
 >>> SC2297 3:7
+
+### a quoted invalid expansion bash rejects matches anything
+#!/bin/bash
+[ "${"x"}" = a ] || echo no
+>>> SC2154 2:4
+>>> SC2297 2:6

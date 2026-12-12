@@ -45,6 +45,15 @@ func (p *pass) unexpandable(part syntax.WordPart) bool {
 	return ok && p.tree.Unexpandable(lit)
 }
 
+func (p *pass) holdsUnexpandable(parts []syntax.WordPart) bool {
+	return slices.ContainsFunc(parts, func(part syntax.WordPart) bool {
+		if dq, ok := part.(*syntax.DblQuoted); ok {
+			return p.holdsUnexpandable(dq.Parts)
+		}
+		return p.unexpandable(part)
+	})
+}
+
 func (p *pass) expandableWord(w *syntax.Word) *syntax.Word {
 	if !slices.ContainsFunc(w.Parts, p.unexpandable) {
 		return w

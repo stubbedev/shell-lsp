@@ -147,16 +147,20 @@ func argumentIs(opt getopt.Option[*syntax.Word], values ...string) bool {
 	return ok && slices.Contains(values, value)
 }
 
-func mayExpandToSeveralWords(w *syntax.Word) bool {
-	if isGlob(w) || qualifiedGlob(w, true) || hasBraceExpansion(w) {
+func (p *pass) mayExpandToSeveralWords(w *syntax.Word) bool {
+	if p.isGlob(w) || qualifiedGlob(w, true) || hasBraceExpansion(w) {
 		return true
 	}
 	for _, part := range w.Parts {
-		switch p := part.(type) {
+		switch part := part.(type) {
 		case *syntax.ParamExp:
 			return true
+		case *syntax.Lit:
+			if p.tree.Unexpandable(part) {
+				return true
+			}
 		case *syntax.DblQuoted:
-			if slices.ContainsFunc(p.Parts, isSeveralWordsInQuotes) {
+			if slices.ContainsFunc(part.Parts, p.isSeveralWordsInQuotes) {
 				return true
 			}
 		}
@@ -164,9 +168,15 @@ func mayExpandToSeveralWords(w *syntax.Word) bool {
 	return false
 }
 
-func isSeveralWordsInQuotes(part syntax.WordPart) bool {
-	pe, ok := part.(*syntax.ParamExp)
-	return ok && (kindOf(pe) == expandsElements || pe.Excl || keepsElementsApart(pe))
+func (p *pass) isSeveralWordsInQuotes(part syntax.WordPart) bool {
+	switch part := part.(type) {
+	case *syntax.ParamExp:
+		return kindOf(part) == expandsElements || part.Excl || keepsElementsApart(part)
+	case *syntax.Lit:
+		e, ok := unparsedExpansionOf(p.tree, part)
+		return ok && e.kind() == expandsElements
+	}
+	return false
 }
 
 func keepsElementsApart(pe *syntax.ParamExp) bool {
@@ -236,9 +246,9 @@ func (p *pass) runs(words []*syntax.Word) (resolvedCommand, bool) {
 	return command, ok && command.literal
 }
 
-func isGlob(w *syntax.Word) bool { return scanGlob(w, true) }
+func (p *pass) isGlob(w *syntax.Word) bool { return scanGlob(p.expandableWord(w), true) }
 
-func hasBracketGlob(w *syntax.Word) bool { return scanGlob(w, false) }
+func (p *pass) hasBracketGlob(w *syntax.Word) bool { return scanGlob(p.expandableWord(w), false) }
 
 func isLiteralGlob(w *syntax.Word) bool {
 	return parser.HasLiteralGlob(w.Parts[:parser.GlobQualifiers(w, true)])

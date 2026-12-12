@@ -48,3 +48,9 @@ grep -e -verbose bar*
 ### pattern after separate regex option and glob file
 grep --regex -verbose bar*
 >>> none
+
+### an invalid expansion bash rejects is not a glob pattern
+#!/bin/bash
+grep ${(M)x*} file
+>>> SC2086 2:6
+>>> SC2296 2:8

@@ -37,7 +37,7 @@ func checkCaseClause(p *pass, c *syntax.CaseClause) {
 	if c.Word == nil {
 		return
 	}
-	if constantWord(c.Word) && !slices.ContainsFunc(c.Word.Parts, p.unexpandable) {
+	if p.isConstantWord(c.Word, true) {
 		if span, ok := p.span(c.Word); ok {
 			p.report(2194, span, "The case word is a constant, so the same branch is taken every time; did you mean to use a variable?")
 		}
@@ -45,26 +45,6 @@ func checkCaseClause(p *pass, c *syntax.CaseClause) {
 		p.checkImpossiblePatterns(c)
 	}
 	p.checkShadowedPatterns(c)
-}
-
-func constantWord(w *syntax.Word) bool {
-	if first, ok := w.Parts[0].(*syntax.Lit); ok && strings.HasPrefix(first.Value, "~") {
-		return false
-	}
-	for _, part := range w.Parts {
-		switch part := part.(type) {
-		case *syntax.Lit, *syntax.SglQuoted:
-		case *syntax.DblQuoted:
-			for _, inner := range part.Parts {
-				if _, ok := inner.(*syntax.Lit); !ok {
-					return false
-				}
-			}
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 func (p *pass) checkImpossiblePatterns(c *syntax.CaseClause) {
@@ -171,7 +151,7 @@ func (p *pass) globOf(w *syntax.Word) globPattern {
 			out = appendGlobLiteral(out, part.Value, false)
 		case *syntax.DblQuoted:
 			for _, inner := range part.Parts {
-				if lit, ok := inner.(*syntax.Lit); ok {
+				if lit, ok := inner.(*syntax.Lit); ok && !p.tree.Unexpandable(lit) {
 					out = appendGlobLiteral(out, lit.Value, false)
 					continue
 				}

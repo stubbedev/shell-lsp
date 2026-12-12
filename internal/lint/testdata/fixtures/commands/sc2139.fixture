@@ -9,3 +9,15 @@ alias -p
 ### single-quoted body with a brace range
 alias countdown='echo {10..1}'
 >>> none
+
+### an invalid expansion bash rejects expands when the alias is defined
+#!/bin/bash
+alias x=a${"y"}
+alias z="a${"w"}"
+>>> SC2086 2:10
+>>> SC2139 2:10
+>>> SC2139 3:11
+>>> SC2154 2:10
+>>> SC2154 3:11
+>>> SC2297 2:12
+>>> SC2297 3:13

@@ -141,9 +141,9 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2046 | 1030 | 0 | 30 | 50 |
 | SC2048 | 222 | 0 | 0 | 9 |
 | SC2049 | 0 | 0 | 1 | 0 |
-| SC2050 | 113 | 4 | 2 | 134 |
+| SC2050 | 113 | 2 | 2 | 129 |
 | SC2051 | 0 | 0 | 0 | 0 |
-| SC2053 | 205 | 0 | 0 | 79 |
+| SC2053 | 205 | 0 | 0 | 85 |
 | SC2054 | 1 | 6 | 0 | 0 |
 | SC2055 | 0 | 0 | 0 | 0 |
 | SC2056 | 0 | 0 | 0 | 0 |
@@ -168,7 +168,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2075 | 0 | 0 | 0 | 0 |
 | SC2076 | 24 | 0 | 0 | 0 |
 | SC2077 | 2 | 0 | 0 | 0 |
-| SC2078 | 46 | 3 | 0 | 17 |
+| SC2078 | 46 | 3 | 0 | 12 |
 | SC2079 | 2 | 0 | 1 | 2 |
 | SC2080 | 6 | 0 | 0 | 0 |
 | SC2081 | 0 | 0 | 0 | 0 |
@@ -224,7 +224,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2141 | 16 | 0 | 0 | 1 |
 | SC2142 | 0 | 0 | 2 | 0 |
 | SC2143 | 17 | 0 | 0 | 1 |
-| SC2144 | 12 | 0 | 0 | 3 |
+| SC2144 | 12 | 0 | 0 | 2 |
 | SC2145 | 329 | 2 | 73 | 4 |
 | SC2146 | 0 | 0 | 0 | 0 |
 | SC2147 | 0 | 0 | 0 | 0 |
@@ -236,7 +236,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2154 | 3597 | 23 | 125 | 9 |
 | SC2155 | 1825 | 0 | 11 | 41 |
 | SC2156 | 0 | 0 | 0 | 0 |
-| SC2157 | 25 | 0 | 3 | 39 |
+| SC2157 | 25 | 0 | 3 | 37 |
 | SC2158 | 0 | 0 | 0 | 0 |
 | SC2159 | 0 | 0 | 0 | 0 |
 | SC2160 | 0 | 0 | 0 | 0 |
@@ -262,7 +262,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2181 | 523 | 0 | 0 | 25 |
 | SC2182 | 4 | 8 | 0 | 0 |
 | SC2183 | 27 | 0 | 0 | 4 |
-| SC2184 | 39 | 5 | 0 | 9 |
+| SC2184 | 39 | 0 | 0 | 9 |
 | SC2185 | 2 | 0 | 0 | 0 |
 | SC2186 | 0 | 0 | 0 | 0 |
 | SC2187 | 0 | 0 | 0 | 0 |
@@ -281,7 +281,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2200 | 0 | 0 | 0 | 0 |
 | SC2201 | 2 | 0 | 0 | 0 |
 | SC2202 | 0 | 0 | 0 | 0 |
-| SC2203 | 2 | 8 | 0 | 32 |
+| SC2203 | 2 | 8 | 0 | 4 |
 | SC2204 | 0 | 0 | 0 | 0 |
 | SC2205 | 9 | 0 | 3 | 3 |
 | SC2206 | 177 | 2 | 0 | 30 |
@@ -289,7 +289,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2208 | 0 | 0 | 0 | 0 |
 | SC2209 | 56 | 0 | 0 | 3 |
 | SC2210 | 0 | 4 | 4 | 0 |
-| SC2211 | 13 | 0 | 1 | 52 |
+| SC2211 | 13 | 0 | 1 | 51 |
 | SC2212 | 3 | 0 | 4 | 0 |
 | SC2213 | 1 | 0 | 0 | 2 |
 | SC2214 | 6 | 0 | 0 | 2 |
@@ -365,7 +365,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2285 | 3 | 0 | 0 | 0 |
 | SC2286 | 3 | 0 | 0 | 0 |
 | SC2287 | 0 | 0 | 0 | 0 |
-| SC2288 | 1 | 3 | 0 | 47 |
+| SC2288 | 1 | 2 | 0 | 46 |
 | SC2289 | 0 | 0 | 0 | 1 |
 | SC2290 | 0 | 0 | 2 | 0 |
 | SC2291 | 4 | 0 | 0 | 0 |
@@ -446,7 +446,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC3028 | 87 | 0 | 2 | 87 |
 | SC3029 | 3 | 0 | 0 | 24 |
 | SC3030 | 565 | 0 | 71 | 202 |
-| SC3031 | 8 | 0 | 0 | 5 |
+| SC3031 | 8 | 0 | 0 | 1 |
 | SC3032 | 0 | 0 | 0 | 0 |
 | SC3033 | 63 | 2 | 2 | 95 |
 | SC3034 | 26 | 0 | 0 | 77 |

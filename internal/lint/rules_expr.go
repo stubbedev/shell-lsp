@@ -85,17 +85,17 @@ func checkExprShape(p *pass, c command) {
 		switch {
 		case isUnquotedLiteral(args[1], "*"):
 			p.reportNode(2304, args[1], "The shell expands this * as a glob; escape it as \\* for expr multiplication.")
-		case isUnquotedLiteral(args[1], ":") && isGlob(args[2]):
+		case isUnquotedLiteral(args[1], ":") && p.isGlob(args[2]):
 			p.reportNode(2305, args[2], "Quote this expr regex so the shell does not expand it as a glob.")
 		}
-	case len(args) == 1 && !canWordSplit(args[0]):
+	case len(args) == 1 && !p.canWordSplit(args[0]):
 		p.reportNode(2307, args[0], "expr sees a single argument and just prints it; separate operators and operands with spaces, and escape > < | as needed.")
 		return
-	case len(args) == 2 && !parser.LiteralIs(args[0], "length") && !slices.ContainsFunc(args, canWordSplit):
+	case len(args) == 2 && !parser.LiteralIs(args[0], "length") && !slices.ContainsFunc(args, p.canWordSplit):
 		p.reportNode(2307, c.call, "expr sees only two arguments, which is not a valid expression; separate operators and operands with spaces, and escape > < | as needed.")
 	default:
 		for _, arg := range args[1:] {
-			if isGlob(arg) {
+			if p.isGlob(arg) {
 				p.reportNode(2306, arg, "Escape or quote glob characters in expr arguments so the shell passes them through unchanged.")
 			}
 		}
@@ -121,8 +121,8 @@ func isUnquotedLiteral(w *syntax.Word, text string) bool {
 	return ok && lit.Value == text
 }
 
-func canWordSplit(w *syntax.Word) bool {
-	return mayExpandToSeveralWords(w) || slices.ContainsFunc(w.Parts, func(part syntax.WordPart) bool {
+func (p *pass) canWordSplit(w *syntax.Word) bool {
+	return p.mayExpandToSeveralWords(w) || slices.ContainsFunc(w.Parts, func(part syntax.WordPart) bool {
 		_, ok := part.(*syntax.CmdSubst)
 		return ok
 	})

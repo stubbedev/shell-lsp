@@ -22,7 +22,7 @@ var trFamily = family{
 
 func checkTr(p *pass, c command) {
 	for _, arg := range c.args {
-		if isGlob(arg) {
+		if p.isGlob(arg) {
 			p.reportNode(2060, arg, "Quote this tr set; unquoted, the shell may expand it as a glob before tr sees it.")
 			continue
 		}

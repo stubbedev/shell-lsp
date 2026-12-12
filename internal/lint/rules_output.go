@@ -166,7 +166,7 @@ func checkPrintfArguments(p *pass, c command) {
 		return
 	}
 	text, literal := parser.Text(call.format, "_")
-	if !literal {
+	if !literal || p.holdsUnexpandable(call.format.Parts) {
 		if !strings.Contains(text, "%") && !p.constantWord(call.format) {
 			var fixes []Fix
 			if span, ok := p.span(call.format); ok && len(call.data) == 0 {
@@ -183,7 +183,7 @@ func checkPrintfArguments(p *pass, c command) {
 		}
 		return
 	}
-	if slices.ContainsFunc(call.data, mayExpandToSeveralWords) || argumentsFit(conversions, len(call.data)) {
+	if slices.ContainsFunc(call.data, p.mayExpandToSeveralWords) || argumentsFit(conversions, len(call.data)) {
 		return
 	}
 	p.reportNode(2183, call.format, fmt.Sprintf("This printf format expects %s but is given %s.",
@@ -198,7 +198,11 @@ func (p *pass) constantWord(w *syntax.Word) bool {
 func (p *pass) constantParts(parts []syntax.WordPart, scope parser.ScopeID, seen map[string]bool) bool {
 	for _, part := range parts {
 		switch part := part.(type) {
-		case *syntax.Lit, *syntax.SglQuoted:
+		case *syntax.Lit:
+			if p.tree.Unexpandable(part) {
+				return false
+			}
+		case *syntax.SglQuoted:
 		case *syntax.DblQuoted:
 			if !p.constantParts(part.Parts, scope, seen) {
 				return false

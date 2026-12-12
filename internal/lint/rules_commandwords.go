@@ -53,7 +53,7 @@ func checkCommandWords(p *pass, call *syntax.CallExpr) {
 		return
 	}
 	name := call.Args[0]
-	if isGlob(name) && !isNegatedSubshell(name) {
+	if p.isGlob(name) && !isNegatedSubshell(name) {
 		p.reportNode(2211, name, "The command name "+p.nodeText(name)+" is a glob, so the command run depends on which files exist; quote it or fix the name.")
 	}
 	if lit, ok := name.Parts[0].(*syntax.Lit); ok && len(call.Assigns) == 0 && strings.HasPrefix(lit.Value, "-") && !p.timed() {
@@ -322,7 +322,7 @@ var suspiciousEndings = map[byte]string{
 }
 
 func (p *pass) checkNameShape(name *syntax.Word) {
-	shape := literalShape(name)
+	shape := p.literalShape(name)
 	if shape == "" {
 		p.reportNode(2286, name, "The command name is an empty string; this is usually an empty variable or a stray pair of quotes.")
 		return
@@ -353,14 +353,20 @@ func keywordGluedToComment(shape string) bool {
 	return glued && reservedWords[stem]
 }
 
-func literalShape(w *syntax.Word) string {
+const expansionShape = "x"
+
+func (p *pass) literalShape(w *syntax.Word) string {
 	var sb strings.Builder
 	for _, part := range w.Parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
+			if p.tree.Unexpandable(part) {
+				sb.WriteString(expansionShape)
+				continue
+			}
 			unquotedShape(&sb, part.Value)
 		default:
-			text, _ := parser.Text(&syntax.Word{Parts: []syntax.WordPart{part}}, "x")
+			text, _ := parser.Text(&syntax.Word{Parts: []syntax.WordPart{part}}, expansionShape)
 			sb.WriteString(text)
 		}
 	}

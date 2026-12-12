@@ -75,7 +75,11 @@ func checkUnquotedBetweenDouble(p *pass, word *syntax.Word, before, part, after 
 			p.reportTrapped(part)
 		}
 	case *syntax.Lit:
-		if part.Value == "=" || part.Value == ":" || part.Value == "/" || isExpandingPart(part) ||
+		if p.tree.Unexpandable(part) {
+			p.reportTrapped(part)
+			return
+		}
+		if part.Value == "=" || part.Value == ":" || part.Value == "/" || p.isExpandingPart(part) ||
 			(isSoleExpansion(before) && isSoleExpansion(after)) || p.insideExpansionOrRegex(word) {
 			return
 		}
@@ -221,21 +225,11 @@ func braceDepth(depth int, lit string, topLevelComma func()) int {
 
 func checkCasePatterns(p *pass, item *syntax.CaseItem) {
 	for _, pattern := range item.Patterns {
-		if isGlob(pattern) || !hasUnquotedExpansion(pattern) {
+		if p.isGlob(pattern) || !p.expandsSplittably(pattern.Parts) {
 			continue
 		}
 		if span, ok := p.span(pattern); ok {
 			p.report(2254, span, "The unquoted expansion in case pattern "+p.spanText(span)+" is matched as a glob; quote it to match its value literally.", p.soleExpansionQuoteFix(pattern, span)...)
 		}
 	}
-}
-
-func hasUnquotedExpansion(w *syntax.Word) bool {
-	for _, part := range w.Parts {
-		switch part.(type) {
-		case *syntax.ParamExp, *syntax.CmdSubst:
-			return true
-		}
-	}
-	return false
 }

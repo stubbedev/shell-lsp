@@ -239,7 +239,7 @@ func checkEchoSubstitution(p *pass, cs *syntax.CmdSubst) {
 	args := call.Args[1:]
 	var first strings.Builder
 	flattenLiteral(&first, args[0].Parts)
-	if strings.HasPrefix(first.String(), "-") || slices.ContainsFunc(args, expandsToMany) {
+	if strings.HasPrefix(first.String(), "-") || slices.ContainsFunc(args, p.expandsToMany) {
 		return
 	}
 	if len(args) == 1 && soleCommandOutput(args[0]) {
@@ -250,6 +250,6 @@ func checkEchoSubstitution(p *pass, cs *syntax.CmdSubst) {
 	}
 }
 
-func expandsToMany(w *syntax.Word) bool {
-	return isGlob(w) || hasBraceExpansion(w)
+func (p *pass) expandsToMany(w *syntax.Word) bool {
+	return p.isGlob(w) || hasBraceExpansion(w)
 }

@@ -56,7 +56,7 @@ func checkPortableRedirection(p *pass, r *syntax.Redirect) {
 		p.nonPortable(portabilityIssue{code: 3025, feature: "The network pseudo-device " + device}, span)
 		return
 	}
-	if isGlob(r.Word) {
+	if p.isGlob(r.Word) {
 		p.nonPortable(portabilityIssue{code: 3031, feature: "Redirecting to or from a glob"}, span)
 	}
 }

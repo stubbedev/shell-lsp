@@ -33,3 +33,10 @@ case "$1" in
   "$expected") echo same ;;
 esac
 >>> SC2154 2:4
+
+### an invalid expansion bash rejects in a case pattern is an unquoted expansion
+#!/bin/bash
+case a in ${(M)x*}) :;; esac
+>>> SC2194 2:6
+>>> SC2254 2:11
+>>> SC2296 2:13

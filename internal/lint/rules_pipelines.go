@@ -177,7 +177,7 @@ func (p *pass) checkUselessCat(stages []stage) {
 		return
 	}
 	file := first.call.Args[1]
-	if mayExpandToSeveralWords(file) || strings.HasPrefix(roughText(file), "-") {
+	if p.mayExpandToSeveralWords(file) || strings.HasPrefix(roughText(file), "-") {
 		return
 	}
 	p.reportNode(2002, file, "Useless cat: pass the file to the next command directly, or redirect it with < file.", p.redirectInsteadOfCat(first, stages[1], file)...)

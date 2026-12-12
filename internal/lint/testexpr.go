@@ -299,21 +299,28 @@ func (o testOperand) checksEmptiness() bool {
 	return o.shape == shapeNullary || o.shape == shapeUnary && (o.op == "-n" || o.op == "-z")
 }
 
-func checkedParams(w *syntax.Word, visit func(*syntax.ParamExp)) {
+func (p *pass) checkedNames(w *syntax.Word, visit func(string)) {
 	for _, part := range w.Parts {
 		if dq, ok := part.(*syntax.DblQuoted); ok {
 			for _, inner := range dq.Parts {
-				checkedParam(inner, visit)
+				p.checkedName(inner, visit)
 			}
 			continue
 		}
-		checkedParam(part, visit)
+		p.checkedName(part, visit)
 	}
 }
 
-func checkedParam(part syntax.WordPart, visit func(*syntax.ParamExp)) {
-	if pe, ok := part.(*syntax.ParamExp); ok && pe.Param != nil && pe.Names == 0 {
-		visit(pe)
+func (p *pass) checkedName(part syntax.WordPart, visit func(string)) {
+	switch part := part.(type) {
+	case *syntax.ParamExp:
+		if part.Param != nil && part.Names == 0 {
+			visit(part.Param.Value)
+		}
+	case *syntax.Lit:
+		if e, ok := unparsedExpansionOf(p.tree, part); ok && parser.IsName(e.name) {
+			visit(e.name)
+		}
 	}
 }
 

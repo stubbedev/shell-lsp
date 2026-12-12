@@ -89,7 +89,7 @@ func checkRemovedPath(p *pass, arg *syntax.Word, recursive bool) {
 		if count++; err != nil || count > maxBraceAlternatives {
 			return
 		}
-		if !recursive && !isGlob(alternative) {
+		if !recursive && !p.isGlob(alternative) {
 			continue
 		}
 		text, literal := parser.Text(alternative, "")
@@ -211,7 +211,7 @@ func checkMkdirMode(p *pass, c command) {
 func checkMissingDestination(code Code, hint string) func(p *pass, c command) {
 	return func(p *pass, c command) {
 		flags := c.options()
-		if len(flags.Operands) != 1 || flags.Has("-t") || mayExpandToSeveralWords(flags.Operands[0]) ||
+		if len(flags.Operands) != 1 || flags.Has("-t") || p.mayExpandToSeveralWords(flags.Operands[0]) ||
 			slices.ContainsFunc(flags.Options, abbreviatesTargetDirectory) {
 			return
 		}

@@ -11,3 +11,9 @@ find / -type d -ipath *(cache)
 ### starting point glob with quoted name pattern is fine
 find * -name '*.bak'
 >>> SC2035 1:6
+
+### an invalid expansion bash rejects is not a glob pattern
+#!/bin/bash
+find . -name ${(M)x*}
+>>> SC2086 2:14
+>>> SC2296 2:16

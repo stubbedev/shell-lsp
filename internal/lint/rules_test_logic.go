@@ -151,14 +151,14 @@ func (p *pass) checkPatternOperand(style bracketStyle, c comparison) {
 	text := p.spanText(span)
 	switch style {
 	case doubleBracket:
-		if p.dialect == dialect.Busybox && isGlob(c.right) {
+		if p.dialect == dialect.Busybox && p.isGlob(c.right) {
 			p.report(2330, span, "busybox sh expands "+text+" as a file name glob before [[ ]] compares with it, so the result depends on the files in the current directory; use a case statement to match patterns.")
 		}
-		if pe, ok := solePartUnquoted(c.right).(*syntax.ParamExp); ok && p.implicitlyGlobbed(pe) {
+		if p.globbedOperand(solePartUnquoted(c.right)) {
 			p.report(2053, span, "The unquoted "+text+" on the right of "+c.op+" is matched as a glob pattern; quote it to compare literally, or keep it unquoted only when it deliberately holds a pattern.")
 		}
 	case singleBracket:
-		if !isGlob(c.right) {
+		if !p.isGlob(c.right) {
 			return
 		}
 		advice := "use a case statement to match patterns"
@@ -170,6 +170,16 @@ func (p *pass) checkPatternOperand(style bracketStyle, c comparison) {
 		p.report(2081, span, "[ ] compares "+text+" as literal text, it never matches it as a glob; "+advice+".")
 	case testBuiltin:
 	}
+}
+
+func (p *pass) globbedOperand(part syntax.WordPart) bool {
+	switch part := part.(type) {
+	case *syntax.ParamExp:
+		return p.implicitlyGlobbed(part)
+	case *syntax.Lit:
+		return p.tree.Unexpandable(part) && p.globSubstituted(part)
+	}
+	return false
 }
 
 func solePartUnquoted(w *syntax.Word) syntax.WordPart {
@@ -196,8 +206,8 @@ func checkChainedTests(p *pass, cmd *syntax.BinaryCmd) {
 	if !okLeft || !okRight {
 		return
 	}
-	left, okLeft = constantOnRight(left)
-	right, okRight = constantOnRight(right)
+	left, okLeft = p.constantOnRight(left)
+	right, okRight = p.constantOnRight(right)
 	if !okLeft || !okRight {
 		return
 	}
@@ -224,8 +234,8 @@ func soleComparison(stmt *syntax.Stmt) (comparison, bool) {
 	return comparisonOf(t.expr)
 }
 
-func constantOnRight(c comparison) (comparison, bool) {
-	leftConstant, rightConstant := isConstantWord(c.left, true), isConstantWord(c.right, true)
+func (p *pass) constantOnRight(c comparison) (comparison, bool) {
+	leftConstant, rightConstant := p.isConstantWord(c.left, true), p.isConstantWord(c.right, true)
 	switch {
 	case leftConstant == rightConstant:
 		return comparison{}, false
@@ -255,7 +265,7 @@ func (p *pass) checkContradiction(and, doubleBracket bool, at parser.Span, left,
 func (p *pass) alwaysTrueOr(a, b comparison) bool {
 	return a.op == b.op && (a.op == "-ne" || a.op == "!=") &&
 		p.sameText(a.left, b.left) && !p.sameText(a.right, b.right) &&
-		!isGlob(a.right) && !isGlob(b.right)
+		!p.isGlob(a.right) && !p.isGlob(b.right)
 }
 
 func (p *pass) alwaysFalseAnd(a, b comparison) bool {
@@ -266,14 +276,14 @@ func (p *pass) alwaysFalseAnd(a, b comparison) bool {
 	case "-eq":
 		return isDigitWord(a.right) && isDigitWord(b.right)
 	case "=", "==":
-		return isPlainLiteral(a.right) && isPlainLiteral(b.right)
+		return p.isPlainLiteral(a.right) && p.isPlainLiteral(b.right)
 	}
 	return false
 }
 
-func isPlainLiteral(w *syntax.Word) bool {
+func (p *pass) isPlainLiteral(w *syntax.Word) bool {
 	_, ok := parser.Literal(w)
-	return ok && !isGlob(w)
+	return ok && !p.isGlob(w)
 }
 
 func isDigitWord(w *syntax.Word) bool {

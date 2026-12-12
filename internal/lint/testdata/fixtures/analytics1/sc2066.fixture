@@ -47,3 +47,16 @@ for word in "alpha beta"; do
   echo "$word"
 done
 >>> SC2043 1:13
+
+### a quoted invalid expansion bash rejects runs the loop once
+#!/bin/bash
+for i in "${"x"}"; do echo "$i"; done
+for j in "${(M)y}"; do echo "$j"; done
+for k in "${"z[@]"}"; do echo "$k"; done
+>>> SC2066 2:10
+>>> SC2066 3:10
+>>> SC2154 2:11
+>>> SC2154 4:11
+>>> SC2296 3:13
+>>> SC2297 2:13
+>>> SC2301 4:13

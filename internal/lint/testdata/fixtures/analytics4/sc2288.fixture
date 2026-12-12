@@ -40,3 +40,12 @@ progress% 50
 ### a single quoted space
 " " arg
 >>> none
+
+### an invalid expansion bash rejects as the command name is not a stray brace
+#!/bin/bash
+${"x"}
+a${(M)y}
+>>> SC2086 3:2
+>>> SC2154 2:1
+>>> SC2296 3:4
+>>> SC2297 2:3

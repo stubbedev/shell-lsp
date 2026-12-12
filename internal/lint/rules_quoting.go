@@ -254,7 +254,7 @@ func (p *pass) lineArrayFix(cs *syntax.CmdSubst, span parser.Span) []Fix {
 }
 
 func (p *pass) substitutionFate(cs *syntax.CmdSubst, split string) string {
-	if p.substitutionGlobbed(cs) {
+	if p.globSubstituted(cs) {
 		return split + " and globbed"
 	}
 	return split

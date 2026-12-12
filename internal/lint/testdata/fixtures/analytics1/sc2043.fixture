@@ -33,3 +33,11 @@ for size in {small,large}; do
   echo "$size"
 done
 >>> none
+
+### an invalid expansion bash rejects is not a constant loop item
+#!/bin/bash
+for i in ${"x"} a${"y"}; do echo "$i"; done
+>>> SC2154 2:10
+>>> SC2154 2:18
+>>> SC2297 2:12
+>>> SC2297 2:20

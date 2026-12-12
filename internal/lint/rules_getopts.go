@@ -51,7 +51,7 @@ func checkGetoptsCase(p *pass, c command) {
 		return
 	}
 	letters := strings.ReplaceAll(optstring, ":", "")
-	patterns := caseItemPatterns(cc)
+	patterns := p.caseItemPatterns(cc)
 	complete, wildcard, catchAll := true, false, false
 	for _, pat := range patterns {
 		switch {
@@ -117,18 +117,18 @@ func (p *pass) assignsWithin(variable string, body []*syntax.Stmt) bool {
 	})
 }
 
-func caseItemPatterns(cc *syntax.CaseClause) []casePattern {
+func (p *pass) caseItemPatterns(cc *syntax.CaseClause) []casePattern {
 	var out []casePattern
 	for _, item := range cc.Items {
 		for _, w := range item.Patterns {
-			kind, value := classifyPattern(w)
+			kind, value := p.classifyPattern(w)
 			out = append(out, casePattern{word: w, kind: kind, value: value})
 		}
 	}
 	return out
 }
 
-func classifyPattern(w *syntax.Word) (patternKind, string) {
+func (p *pass) classifyPattern(w *syntax.Word) (patternKind, string) {
 	if isUnquotedLiteral(w, "*") || isUnquotedLiteral(w, "?") {
 		return patternWildcard, ""
 	}
@@ -137,7 +137,7 @@ func classifyPattern(w *syntax.Word) (patternKind, string) {
 			return patternLiteral, lit.Value[1:2]
 		}
 	}
-	if isGlob(w) {
+	if p.isGlob(w) {
 		return patternUnknown, ""
 	}
 	if lit, ok := parser.Literal(w); ok {

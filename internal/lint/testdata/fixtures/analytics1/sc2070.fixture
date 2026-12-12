@@ -23,3 +23,10 @@ fi
 ### quoted dollar at is left to another check
 [ -n "$@" ] && echo "args"
 >>> SC2198 1:6
+
+### an unquoted invalid expansion bash rejects with -n
+#!/bin/bash
+[ -n ${"x"} ]
+>>> SC2070 2:6
+>>> SC2086 2:6
+>>> SC2297 2:8
