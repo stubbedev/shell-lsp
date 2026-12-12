@@ -10,14 +10,14 @@ fi
 >>> SC2065 1:22
 >>> SC2086 1:15
 >>> SC2086 1:24
->>> SC2154 1:15
+>>- SC2154 1:15 -- test runs the same builtin as [ without the closing bracket, so its bare operand marks the variable as tested just as [ does
 >>> SC2154 1:24
 
 ### test with a less-than redirection
 test "$a" < "$b" && echo sorted
 >>> SC2065 1:11
 >>> SC2154 1:14
->>> SC2154 1:7
+>>- SC2154 1:7 -- test runs the same builtin as [ without the closing bracket, so its bare operand marks the variable as tested just as [ does
 
 ### escaped greater-than is an argument
 test 3 \> 1 && echo bigger
