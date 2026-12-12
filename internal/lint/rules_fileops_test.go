@@ -38,6 +38,13 @@ func TestNormalizePath(t *testing.T) {
 		"///":       "/",
 		"/etc/**/*": "/etc/*/*",
 		"/home//*":  "/home/*",
+		"/./etc":    "/etc",
+		"/etc/..":   "/",
+		"/*/../etc": "/etc",
+		"/etc/*/..": "/etc",
+		"../etc":    "../etc",
+		"foo/../..": "..",
+		"/../etc":   "/etc",
 	} {
 		if got := normalizePath(in); got != want {
 			t.Errorf("normalizePath(%q) = %q, want %q", in, got, want)

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/shelldocs"
 	"github.com/stubbedev/shell-lsp/internal/similar"
@@ -24,7 +25,13 @@ var variablesFamily = family{
 	finish: []func(*pass){reportVariables},
 }
 
-var batsVariables = []string{"status", "output", "lines", "stderr", "stderr_lines"}
+const batsRunCommand = "run"
+
+var (
+	batsRunVariables    = []string{"status", "output", "lines"}
+	batsStderrVariables = []string{"stderr", "stderr_lines"}
+	batsVariables       = slices.Concat(batsRunVariables, batsStderrVariables)
+)
 
 var shflagsDefiners = setOf("DEFINE_string", "DEFINE_boolean", "DEFINE_integer", "DEFINE_float")
 
@@ -131,6 +138,22 @@ func collectVariables(p *pass, n syntax.Node) {
 		if stmt, ok := p.parent().(*syntax.Stmt); ok && (n.Op == syntax.AndStmt || n.Op == syntax.OrStmt) && !p.statusChecked(stmt, 0) {
 			p.collectDefaultGuard(n.X, []*syntax.Stmt{n.Y})
 		}
+	}
+}
+
+func (p *pass) collectBatsRun(args []*syntax.Word) {
+	assigned := batsRunVariables
+	for _, arg := range args {
+		opt, _ := parser.Literal(arg)
+		if opt != "!" && (opt == getopt.EndOfOptions || !strings.HasPrefix(opt, "-")) {
+			break
+		}
+		if opt == "--separate-stderr" {
+			assigned = batsVariables
+		}
+	}
+	for _, name := range assigned {
+		p.variables.assign(name)
 	}
 }
 
@@ -498,6 +521,9 @@ func (p *pass) collectCall(call *syntax.CallExpr) {
 		p.collectTest(t)
 		return
 	}
+	if len(call.Args) > 0 && parser.LiteralIs(call.Args[0], batsRunCommand) {
+		p.collectBatsRun(call.Args[1:])
+	}
 	c, ok := commandOf(call)
 	if !ok {
 		return
@@ -675,7 +701,7 @@ func (p *pass) variableFacts() variableFacts {
 	}
 	if u.bats {
 		for _, name := range batsVariables {
-			f.assigned[name], f.used[name] = true, true
+			f.assigned[name] = true
 		}
 	}
 	for _, imp := range p.imports {

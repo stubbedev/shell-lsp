@@ -51,3 +51,34 @@ rm -rf "$DIR"/{.gitignore,.editorconfig,ci}
 rm -r /{{a,b},{c,d}}/$exe
 >>> SC2086 1:22
 >>> SC2154 1:22
+
+### a parent segment after the expansion reaches etc
+rm -rf "$x/../etc"
+>>> SC2115 1:8
+>>> SC2154 1:9
+
+### non-recursive removal under an expansion is fine
+rm /home/$foo
+>>> SC2086 1:10
+>>> SC2154 1:10
+
+### non-recursive glob around an empty variable
+rm /home/*$foo*
+>>> SC2086 1:11
+>>> SC2115 1:4
+>>> SC2154 1:11
+
+### non-recursive glob under a quoted variable
+d=$1
+rm -f "$d"/*
+>>> SC2115 2:7
+
+### non-recursive glob under a command substitution
+rm "$(pane_dir restore)"/*
+>>> SC2115 1:4
+
+### non-recursive extended glob under a variable
+shopt -s extglob
+version=$1
+rm -f "$version"/!(config)
+>>> SC2115 3:7

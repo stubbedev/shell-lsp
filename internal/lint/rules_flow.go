@@ -3,6 +3,7 @@ package lint
 import (
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
@@ -13,7 +14,7 @@ var flowFamily = family{
 		2218: {severity: SeverityError, summary: "A function is called before the line that defines it runs."},
 		2317: {severity: SeverityInfo, summary: "A command can never run, because every path to it exits, returns or loops forever first."},
 		2319: {severity: SeverityWarning, summary: "$? after a test is the status of that test, not of the command it checked."},
-		2320: {severity: SeverityWarning, summary: "$? after echo is the status of echo, not of the command before it."},
+		2320: {severity: SeverityWarning, summary: "$? after echo or printf is the status of that command, not of the command before it."},
 		2324: {severity: SeverityWarning, summary: "+= on a plain variable appends text instead of adding a number."},
 		2329: {severity: SeverityInfo, summary: "A function is never invoked, and the script always exits before it could be sourced and called."},
 	},
@@ -104,15 +105,17 @@ func checkCallBeforeDefinition(p *pass, call *syntax.CallExpr) {
 }
 
 func checkStatusSource(p *pass, pe *syntax.ParamExp) {
-	if !p.settings.extended || pe.Param == nil || pe.Param.Value != "?" {
+	if !isStatusParam(pe) || !p.settings.extended {
 		return
 	}
+	saved := p.inAssignment()
 	p.withFlow(func(flow *flowResult) {
 		setters := flow.statusReads[pe]
 		switch {
 		case len(setters) == 0:
-		case !slices.ContainsFunc(setters, func(s *syntax.Stmt) bool { return !isEcho(s) }):
-			p.reportNode(2320, pe, "This $? is the status of echo, not of the command before it; save $? in a variable first.")
+		case saved && !slices.ContainsFunc(setters, func(s *syntax.Stmt) bool { return readsOtherStatus(s, pe) }):
+		case !slices.ContainsFunc(setters, func(s *syntax.Stmt) bool { return !isUnredirectedPrint(s) }):
+			p.reportNode(2320, pe, "This $? is the status of echo or printf, not of the command before it; save $? in a variable first.")
 		case !slices.ContainsFunc(setters, func(s *syntax.Stmt) bool { return !isTestCommand(s) }) &&
 			slices.ContainsFunc(setters, func(s *syntax.Stmt) bool { return flow.controls(s, pe) }):
 			p.reportNode(2319, pe, "This $? is the status of the preceding test, not of the command it checked; save $? in a variable first.")
@@ -125,13 +128,53 @@ func (r *flowResult) controls(setter *syntax.Stmt, pe *syntax.ParamExp) bool {
 	return ok && region.Touches(parser.Offset(pe.Pos()))
 }
 
-func isEcho(stmt *syntax.Stmt) bool {
+func isStatusParam(pe *syntax.ParamExp) bool { return pe.Param != nil && pe.Param.Value == "?" }
+
+func (p *pass) inAssignment() bool {
+	for depth := 0; p.ancestor(depth) != nil; depth++ {
+		switch n := p.ancestor(depth).(type) {
+		case *syntax.Assign:
+			return true
+		case *syntax.Word:
+			if _, isCall := p.ancestor(depth + 1).(*syntax.CallExpr); isCall && p.declarationWord(n) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (p *pass) declarationWord(w *syntax.Word) bool {
+	lead, ok := w.Parts[0].(*syntax.Lit)
+	if !ok || !strings.Contains(lead.Value, "=") {
+		return false
+	}
+	return slices.ContainsFunc(p.tree.Definitions, func(def parser.Definition) bool {
+		return def.Kind == parser.DefDeclare && def.Node == w
+	})
+}
+
+func readsOtherStatus(setter *syntax.Stmt, pe *syntax.ParamExp) bool {
+	return parser.Any(setter, func(n syntax.Node) bool {
+		other, ok := n.(*syntax.ParamExp)
+		return ok && other != pe && isStatusParam(other)
+	})
+}
+
+func isUnredirectedPrint(stmt *syntax.Stmt) bool {
 	call, ok := stmt.Cmd.(*syntax.CallExpr)
-	if !ok {
+	if !ok || len(stmt.Redirs) > 0 {
 		return false
 	}
 	c, ok := commandOf(call)
-	return ok && path.Base(c.name) == "echo"
+	if !ok {
+		return false
+	}
+	switch path.Base(c.name) {
+	case "echo", "printf":
+		return true
+	}
+	return false
 }
 
 func checkNumericAppend(p *pass, a *syntax.Assign) {

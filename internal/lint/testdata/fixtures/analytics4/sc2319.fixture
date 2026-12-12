@@ -39,3 +39,42 @@ is_fast=$?
 [ "$mode" = fast ]
 exit $?
 >>> SC2154 1:4
+
+### saving the status of an or-ed test
+[[ -e ./lockfile ]] || retval=$?
+echo "$retval"
+>>> none
+
+### saving the status of a test into a local
+f() {
+  [ -x "$1" ] || return 1
+  [ -n "$2" ] || local rc=$?
+  echo "$rc"
+}
+f a b
+>>> none
+
+### saving the status of a test through an escaped typeset
+f() {
+  [ -n "$1" ]
+  \typeset result=$?
+  echo "$result"
+}
+f a
+>>> none
+
+### an and-ed save after a test that itself reads the status
+deploy
+[ $? -gt 0 ] && export failed=$?
+>>> SC2181 2:3
+>>> SC2319 2:31
+
+### saving the status of an or-ed test through an escaped typeset
+f() {
+  [[ -n "$1" ]] || {
+    \typeset result=$?
+    echo "$result"
+  }
+}
+f a
+>>> none

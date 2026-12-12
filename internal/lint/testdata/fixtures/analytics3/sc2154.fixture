@@ -291,3 +291,38 @@ echo "$done_pid"
 ### uppercase name without the optional variant
 echo "$SERVICE_ACCOUNT"
 >>> none
+
+### bats run in a helper function sets status, output and lines
+f() { run true; echo "$status $output ${lines[0]}"; }
+f
+>>> none
+
+### bats run without --separate-stderr does not set stderr
+f() { run true; echo "$stderr"; }
+f
+>>> SC2154 1:23
+
+### bats run with --separate-stderr after other options sets stderr
+f() { run -1 --separate-stderr false; echo "$stderr ${stderr_lines[0]}"; }
+f
+>>> none
+
+### --separate-stderr after the end of options is the command
+f() { run -- --separate-stderr; echo "$stderr"; }
+f
+>>> SC2154 1:39
+
+### stderr without any bats run
+echo "$stderr"
+>>> SC2154 1:7
+
+### a helper file reads what a run elsewhere in it set
+assert_success() { if [ "$status" -ne 0 ]; then echo "output: $output"; fi; }
+run_cmd() { run "$@"; assert_success; }
+run_cmd true
+>>> none
+
+### a bats test sets stderr for wrappers around run
+#!/usr/bin/env bats
+@test 'foo' { run_wrapper; echo "$status $stderr"; }
+>>> none

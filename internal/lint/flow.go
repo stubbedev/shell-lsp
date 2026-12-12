@@ -84,6 +84,7 @@ type value struct {
 	space        space
 	integer      integerAttr
 	holdsInteger integerAttr
+	readonly     bool
 }
 
 func (v value) join(o value) value {
@@ -91,11 +92,11 @@ func (v value) join(o value) value {
 	if v.space == 0 || o.space == 0 {
 		space = 0
 	}
-	return value{space: space, integer: v.integer | o.integer, holdsInteger: v.holdsInteger | o.holdsInteger}
+	return value{space: space, integer: v.integer | o.integer, holdsInteger: v.holdsInteger | o.holdsInteger, readonly: v.readonly && o.readonly}
 }
 
 func (v value) substitute(entry value) value {
-	out := value{space: v.space &^ spaceEntry, integer: v.integer &^ integerEntry, holdsInteger: v.holdsInteger &^ integerEntry}
+	out := value{space: v.space &^ spaceEntry, integer: v.integer &^ integerEntry, holdsInteger: v.holdsInteger &^ integerEntry, readonly: v.readonly || entry.readonly}
 	if v.space&spaceEntry != 0 {
 		out.space = (out.space | entry.space).normalize()
 	}
@@ -375,6 +376,8 @@ type interpreter struct {
 
 	trackStatus   bool
 	trackCalls    bool
+	trackReadonly bool
+	readonlyEntry map[*syntax.FuncDecl]readonlyNames
 	unreachable   bool
 	definitions   map[*syntax.FuncDecl]bool
 	subshellExits []pmap[*callList]
@@ -394,6 +397,8 @@ func analyzeFlow(tree *parser.Tree, imports []parser.Import, bats bool, sourced 
 		computing:  map[*syntax.FuncDecl]bool{},
 		staticFunc: map[string]*syntax.FuncDecl{},
 		options:    shelloptions.Scan(tree, sourced),
+
+		readonlyEntry: map[*syntax.FuncDecl]readonlyNames{},
 	}
 	in.visitor = in.visit
 	for _, fn := range tree.Functions {
@@ -403,6 +408,7 @@ func analyzeFlow(tree *parser.Tree, imports []parser.Import, bats bool, sourced 
 	}
 	in.trackStatus = readsStatus(tree.Text())
 	in.trackCalls = len(tree.Functions) > 0
+	in.trackReadonly = declaresReadonly(tree.Definitions) || slices.ContainsFunc(imports, func(imp parser.Import) bool { return declaresReadonly(imp.Tree.Definitions) })
 	in.definitions = map[*syntax.FuncDecl]bool{}
 	in.record = true
 	in.sourceReturns = deadState(false)
@@ -424,7 +430,7 @@ func (in *interpreter) runFunctionBodies() {
 			}
 			done[fn.Decl] = true
 			progress = true
-			in.runBody(fn.Decl, in.entry())
+			in.runBody(fn.Decl, in.entryOf(fn.Decl))
 		}
 	}
 	in.unreachable = true
@@ -433,7 +439,7 @@ func (in *interpreter) runFunctionBodies() {
 			continue
 		}
 		in.result.deadFunctions[fn.Decl] = true
-		in.runBody(fn.Decl, in.entry())
+		in.runBody(fn.Decl, in.entryOf(fn.Decl))
 	}
 	in.unreachable = false
 }
@@ -469,6 +475,7 @@ func importedGlobals(imports []parser.Import) map[string]value {
 			if def.Value != nil {
 				v = value{space: literalWordSpace(def.Value), integer: integerNo}
 			}
+			v.readonly = def.Attrs.Has(parser.AttrReadonly)
 			if prev, ok := out[def.Name]; ok {
 				v = prev.join(v)
 			}
@@ -500,7 +507,29 @@ func (in *interpreter) entry() *state {
 	return &state{live: true, vars: in.globals, funcs: in.final.funcs}
 }
 
+func (in *interpreter) entryOf(decl *syntax.FuncDecl) *state {
+	s := in.entry()
+	if !in.trackReadonly {
+		return s
+	}
+	known := in.readonlyEntry[decl].names
+	s.vars.each(func(name string, v value) {
+		if v.readonly != known[name] {
+			v.readonly = known[name]
+			s.set(name, v)
+		}
+	})
+	return s
+}
+
+func declaresReadonly(defs []parser.Definition) bool {
+	return slices.ContainsFunc(defs, func(def parser.Definition) bool { return def.Attrs.Has(parser.AttrReadonly) })
+}
+
 func (in *interpreter) assign(s *state, name string, v value) {
+	if in.trackReadonly {
+		v.readonly = v.readonly || s.get(name).readonly
+	}
 	s.set(name, v)
 	s.forget(name)
 	if s.symbolic {
@@ -757,6 +786,7 @@ func (in *interpreter) recordExpansion(pe *syntax.ParamExp, s *state) {
 	}
 	in.result.expansions[pe] = got
 	in.recordIntegerRead(pe, s)
+	in.recordReadonlyRead(pe, s)
 }
 
 func (in *interpreter) recordRead(name string, read syntax.Node, s *state) {
@@ -876,6 +906,7 @@ func builtinSpace(def *parser.Definition) space {
 }
 
 func (in *interpreter) assignVar(def *parser.Definition, s *state, v value) {
+	v.readonly = def.Attrs.Has(parser.AttrReadonly)
 	if def.Local {
 		in.declareLocal(def.Name, s)
 		s.set(def.Name, v)
@@ -1117,6 +1148,7 @@ func (in *interpreter) invoke(name string, s *state) *state {
 	if ok || s.symbolic {
 		in.result.called[ref.decl] = true
 	}
+	in.noteReadonlyEntry(ref.decl, s, true)
 	after := in.apply(in.summary(ref.decl), s)
 	if ref.maybe {
 		return join(after, s)
@@ -1185,6 +1217,7 @@ func (in *interpreter) define(decl *syntax.FuncDecl, s *state) *state {
 	if in.record && !s.symbolic && !in.unreachable {
 		in.definitions[decl] = true
 	}
+	in.noteReadonlyEntry(decl, s, false)
 	return s
 }
 

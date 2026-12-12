@@ -97,6 +97,7 @@ type flowFacts struct {
 	appends       map[*syntax.Assign]appendFact
 	deadFunctions map[*syntax.FuncDecl]bool
 	integerReads  map[*syntax.ParamExp]bool
+	readonlyReads map[*syntax.ParamExp]bool
 }
 
 func newFlowFacts() flowFacts {
@@ -108,6 +109,7 @@ func newFlowFacts() flowFacts {
 		appends:       map[*syntax.Assign]appendFact{},
 		deadFunctions: map[*syntax.FuncDecl]bool{},
 		integerReads:  map[*syntax.ParamExp]bool{},
+		readonlyReads: map[*syntax.ParamExp]bool{},
 	}
 }
 
@@ -239,4 +241,42 @@ func (in *interpreter) recordIntegerRead(pe *syntax.ParamExp, s *state) {
 
 func (r *flowResult) mayHoldInteger(pe *syntax.ParamExp) bool {
 	return r != nil && r.integerReads[pe]
+}
+
+func (in *interpreter) recordReadonlyRead(pe *syntax.ParamExp, s *state) {
+	if !in.trackReadonly || pe.Param == nil {
+		return
+	}
+	readonly := s.get(pe.Param.Value).readonly
+	if prev, seen := in.result.readonlyReads[pe]; seen {
+		readonly = readonly && prev
+	}
+	in.result.readonlyReads[pe] = readonly
+}
+
+func (r *flowResult) mustBeReadonly(pe *syntax.ParamExp) bool {
+	return r != nil && r.readonlyReads[pe]
+}
+
+type readonlyNames struct {
+	names    map[string]bool
+	fromCall bool
+}
+
+func (in *interpreter) noteReadonlyEntry(decl *syntax.FuncDecl, s *state, fromCall bool) {
+	if !in.trackReadonly || !in.record || s.symbolic {
+		return
+	}
+	prev, seen := in.readonlyEntry[decl]
+	if seen && prev.fromCall && !fromCall {
+		return
+	}
+	intersect := seen && prev.fromCall == fromCall
+	names := map[string]bool{}
+	s.vars.each(func(name string, v value) {
+		if v.readonly && (!intersect || prev.names[name]) {
+			names[name] = true
+		}
+	})
+	in.readonlyEntry[decl] = readonlyNames{names: names, fromCall: fromCall}
 }

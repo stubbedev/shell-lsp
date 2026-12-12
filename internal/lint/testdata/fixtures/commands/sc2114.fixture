@@ -17,3 +17,39 @@ rm -rf /{etc,opt}
 ### non-recursive removal is not flagged
 rm -f /etc
 >>> none
+
+### everything under boot
+rm -rf /boot/*
+>>> SC2114 1:8
+
+### a dot segment still names etc
+rm -rf /./etc
+>>> SC2114 1:8
+
+### a parent segment back into etc
+rm -rf /etc/../etc
+>>> SC2114 1:8
+
+### a parent segment out of usr local lands on a harmless path
+rm -rf /usr/local/../etc
+>>> none
+
+### the parent of etc is the root
+rm -rf /etc/..
+>>> SC2114 1:8
+
+### a relative parent path is fine
+rm -rf ../etc
+>>> none
+
+### opt is a system directory
+rm -rf /opt
+>>> SC2114 1:8
+
+### non-recursive glob over bin
+rm /bin/*
+>>> SC2114 1:4
+
+### non-recursive removal of a quoted glob is fine
+rm '/bin/*'
+>>> none

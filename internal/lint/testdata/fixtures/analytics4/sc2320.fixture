@@ -15,3 +15,45 @@ rc=$?
 backup
 [ $? -eq 0 ]
 >>> SC2181 2:3
+
+### status checked after a redirected echo
+deploy &
+echo $! > pid
+[ $? -eq 0 ]
+>>> SC2181 3:3
+
+### status checked after printing it with printf
+deploy
+printf '%d' $?
+[ $? -eq 0 ]
+>>> SC2181 3:3
+>>> SC2320 3:3
+
+### status checked after an appending printf
+deploy
+printf "%s" "$entry" >> /etc/passwd
+[ $? -gt 0 ]
+>>> SC2154 2:14
+>>> SC2181 3:3
+
+### status saved right after echo
+echo hi
+ret=$?
+echo "$ret"
+>>> none
+
+### status saved after echoing the status
+deploy
+echo $?
+ret=$?
+echo "$ret"
+>>> SC2320 3:5
+
+### status saved into a local after echo
+f() {
+  echo hi
+  local ret=$?
+  echo "$ret"
+}
+f
+>>> none

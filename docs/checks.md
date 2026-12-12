@@ -190,7 +190,7 @@ marks the checks the `minimal` profile keeps; see [Profiles](linting.md#profiles
 | <a name="sc2111"></a>[SC2111](https://www.shellcheck.net/wiki/SC2111) | error |  | yes | ksh does not accept both the function keyword and () in one definition. |
 | <a name="sc2112"></a>[SC2112](https://www.shellcheck.net/wiki/SC2112) | warning |  | yes | The function keyword is not POSIX. |
 | <a name="sc2113"></a>[SC2113](https://www.shellcheck.net/wiki/SC2113) | warning |  | yes | The function keyword is not POSIX. |
-| <a name="sc2114"></a>[SC2114](https://www.shellcheck.net/wiki/SC2114) | warning |  | yes | A command removes a path recursively. |
+| <a name="sc2114"></a>[SC2114](https://www.shellcheck.net/wiki/SC2114) | warning |  | yes | rm removes a system directory or everything in it. |
 | <a name="sc2115"></a>[SC2115](https://www.shellcheck.net/wiki/SC2115) | warning |  | yes | A removal path built from expansions removes a top-level path if they are empty. |
 | <a name="sc2116"></a>[SC2116](https://www.shellcheck.net/wiki/SC2116) | style |  |  | echo only passes its arguments through to a command substitution. |
 | <a name="sc2117"></a>[SC2117](https://www.shellcheck.net/wiki/SC2117) | info |  | yes | su starts an interactive shell, so the rest of the script waits until it exits. |
@@ -384,7 +384,7 @@ marks the checks the `minimal` profile keeps; see [Profiles](linting.md#profiles
 | <a name="sc2317"></a>[SC2317](https://www.shellcheck.net/wiki/SC2317) | info |  |  | A command can never run, because every path to it exits, returns or loops forever first. |
 | <a name="sc2318"></a>[SC2318](https://www.shellcheck.net/wiki/SC2318) | warning |  | yes | A variable assigned in a declaration is read again in the same declaration before it takes effect. |
 | <a name="sc2319"></a>[SC2319](https://www.shellcheck.net/wiki/SC2319) | warning |  | yes | $? after a test is the status of that test, not of the command it checked. |
-| <a name="sc2320"></a>[SC2320](https://www.shellcheck.net/wiki/SC2320) | warning |  | yes | $? after echo is the status of echo, not of the command before it. |
+| <a name="sc2320"></a>[SC2320](https://www.shellcheck.net/wiki/SC2320) | warning |  | yes | $? after echo or printf is the status of that command, not of the command before it. |
 | <a name="sc2321"></a>[SC2321](https://www.shellcheck.net/wiki/SC2321) | style |  |  | $(( )) around an array index is redundant, since indices are already arithmetic. |
 | <a name="sc2322"></a>[SC2322](https://www.shellcheck.net/wiki/SC2322) | style |  |  | Doubled parentheses in arithmetic are redundant. |
 | <a name="sc2323"></a>[SC2323](https://www.shellcheck.net/wiki/SC2323) | style |  |  | Parentheses around a whole arithmetic expression are redundant. |

@@ -58,10 +58,23 @@ func checkTrapHandler(p *pass, c command) {
 		return
 	}
 	fixes := p.singleQuoteFix(dq)
+	report := func(part syntax.WordPart) {
+		p.reportNode(2064, part, "This expands when the trap is set, not when it fires; single-quote the handler to expand it later.", fixes...)
+	}
 	for _, part := range dq.Parts {
-		switch part.(type) {
-		case *syntax.CmdSubst, *syntax.ParamExp, *syntax.ArithmExp:
-			p.reportNode(2064, part, "This expands when the trap is set, not when it fires; single-quote the handler to expand it later.", fixes...)
+		switch part := part.(type) {
+		case *syntax.CmdSubst, *syntax.ArithmExp:
+			report(part)
+		case *syntax.ParamExp:
+			if !parser.IsPlainParam(part) || !parser.IsName(part.Param.Value) {
+				report(part)
+				continue
+			}
+			p.withFlow(func(flow *flowResult) {
+				if !flow.mustBeReadonly(part) {
+					report(part)
+				}
+			})
 		}
 	}
 }

@@ -13,7 +13,7 @@ import (
 
 var fileOpsFamily = family{
 	codes: map[Code]meta{
-		2114: {severity: SeverityWarning, summary: "A command removes a path recursively."},
+		2114: {severity: SeverityWarning, summary: "rm removes a system directory or everything in it."},
 		2115: {severity: SeverityWarning, summary: "A removal path built from expansions removes a top-level path if they are empty."},
 		2174: {severity: SeverityWarning, summary: "mkdir -p with -m only sets the mode of the deepest directory."},
 		2186: {severity: SeverityWarning, tag: TagDeprecated, summary: "tempfile is deprecated and missing from many systems."},
@@ -25,7 +25,7 @@ var fileOpsFamily = family{
 		2267: {severity: SeverityInfo, tag: TagDeprecated, summary: "xargs -i is deprecated."},
 	},
 	commands: []commandRule{
-		{match: matchBase, names: []string{"rm"}, check: checkRecursiveRemoval},
+		{match: matchBase, names: []string{"rm"}, check: checkRemoval},
 		{match: matchBase, names: []string{"mkdir"}, check: checkMkdirMode},
 		{match: matchBase, names: []string{"mv"}, check: checkMissingDestination(2224, "")},
 		{match: matchBase, names: []string{"cp"}, check: checkMissingDestination(2225, "")},
@@ -41,7 +41,11 @@ const maxBraceAlternatives = 1000
 
 var importantPaths = func() map[string]bool {
 	out := map[string]bool{}
-	for _, base := range []string{"", "/bin", "/etc", "/home", "/mnt", "/usr", "/usr/share", "/usr/local", "/var", "/lib", "/dev", "/media", "/boot", "/lib64", "/usr/bin"} {
+	for _, base := range []string{
+		"", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/media", "/mnt", "/opt", "/proc", "/root", "/run",
+		"/sbin", "/srv", "/sys", "/usr", "/usr/bin", "/usr/include", "/usr/lib", "/usr/libexec", "/usr/lib64", "/usr/local",
+		"/usr/sbin", "/usr/share", "/var",
+	} {
 		for _, suffix := range []string{"", "/", "/*", "/*/*"} {
 			if path := base + suffix; path != "" {
 				out[path] = true
@@ -51,13 +55,11 @@ var importantPaths = func() map[string]bool {
 	return out
 }()
 
-func checkRecursiveRemoval(p *pass, c command) {
+func checkRemoval(p *pass, c command) {
 	flags := c.options()
-	if !flags.Has("-r", "--recursive", "-R") {
-		return
-	}
+	recursive := flags.Has("-r", "--recursive", "-R")
 	for _, arg := range flags.Operands {
-		checkRemovedPath(p, arg)
+		checkRemovedPath(p, arg, recursive)
 	}
 }
 
@@ -79,7 +81,7 @@ func (p *pass) emptyGuardFix(arg *syntax.Word) []Fix {
 	return []Fix{reviewFix("Abort when the variable is empty with ${var:?}", edits...)}
 }
 
-func checkRemovedPath(p *pass, arg *syntax.Word) {
+func checkRemovedPath(p *pass, arg *syntax.Word, recursive bool) {
 	split := *arg
 	syntax.SplitBraces(&split)
 	count := 0
@@ -87,12 +89,15 @@ func checkRemovedPath(p *pass, arg *syntax.Word) {
 		if count++; err != nil || count > maxBraceAlternatives {
 			return
 		}
+		if !recursive && !isGlob(alternative) {
+			continue
+		}
 		text, literal := parser.Text(alternative, "")
 		path := normalizePath(text)
 		switch {
 		case !importantPaths[path]:
 		case literal:
-			p.reportNode(2114, arg, "This removes "+path+" recursively; make sure that is intended, or guard the path.")
+			p.reportNode(2114, arg, "This removes "+path+"; make sure that is intended, or guard the path.")
 			return
 		case !guardsEmpty(alternative):
 			p.reportNode(2115, arg, "If the expansions here are empty, this removes "+path+"; use ${var:?} so an empty variable aborts instead.", p.emptyGuardFix(arg)...)
@@ -117,10 +122,34 @@ func guardsEmpty(w *syntax.Word) bool {
 
 func normalizePath(path string) string {
 	path = squeezeRuns(path, "/*")
-	if trimmed := strings.TrimRight(path, "/"); trimmed != "" {
-		return trimmed
+	trimmed := strings.TrimRight(path, "/")
+	if trimmed == "" {
+		return path
 	}
-	return path
+	return resolveDotSegments(trimmed)
+}
+
+func resolveDotSegments(path string) string {
+	segments := strings.Split(path, "/")
+	resolved := make([]string, 0, len(segments))
+	for _, seg := range segments {
+		switch {
+		case seg == ".":
+		case seg != "..":
+			resolved = append(resolved, seg)
+		case len(resolved) == 0:
+			resolved = append(resolved, seg)
+		case resolved[len(resolved)-1] == "":
+		case resolved[len(resolved)-1] == "..":
+			resolved = append(resolved, seg)
+		default:
+			resolved = resolved[:len(resolved)-1]
+		}
+	}
+	if len(resolved) == 1 && resolved[0] == "" && strings.HasPrefix(path, "/") {
+		return "/"
+	}
+	return strings.Join(resolved, "/")
 }
 
 func squeezeRuns(s, chars string) string {

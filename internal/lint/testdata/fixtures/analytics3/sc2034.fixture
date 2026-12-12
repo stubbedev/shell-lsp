@@ -473,3 +473,25 @@ echo "$ref ${!ref}"
 >>> SC2034 3:1
 >>- SC2034 2:1 -- the nameref ref refers to target, so reading ref reads target
 >>- SC2154 5:7 -- nameref ref=target assigns ref
+
+### bats run with --separate-stderr leaves nothing unused
+run --separate-stderr true
+>>> none
+
+### a bats test leaves nothing unused
+#!/usr/bin/env bats
+@test 'foo' { true; }
+>>> none
+
+### a variable named run is unused
+run=1
+>>> SC2034 1:1
+
+### bats run with arguments leaves nothing unused
+run foo bar
+>>> none
+
+### an assignment to output in a bats test is unused
+#!/usr/bin/env bats
+@test 'foo' { output=$(true); }
+>>> SC2034 2:15

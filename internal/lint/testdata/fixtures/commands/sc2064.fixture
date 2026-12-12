@@ -33,3 +33,133 @@ trap "rm -f "$tmpfile EXIT
 trap $cleanup_cmd EXIT
 >>> SC2086 1:6
 >>> SC2154 1:6
+
+### readonly before the trap
+readonly num
+trap "echo $num" INT
+>>> none
+
+### assigned then made readonly before the trap
+num=1
+readonly num
+trap "echo ${num}" INT
+>>> none
+
+### declare -r before the trap
+declare -r num=1
+trap "echo $num" INT
+>>> none
+
+### typeset -r before the trap
+typeset -r num=1
+trap "echo $num" INT
+>>> none
+
+### readonly only after the trap
+trap "echo $num" INT
+readonly num
+>>> SC2064 1:12
+
+### declare without -r
+declare num=1
+trap "echo $num" INT
+>>> SC2064 2:12
+
+### readonly set by a called function
+f() { readonly num=1; }
+f
+trap "echo $num" ERR
+>>> none
+
+### a local shadows the readonly global
+readonly num
+f() { local num; trap "echo $num" ERR; }
+f
+>>> SC2064 2:29
+
+### a local readonly in the same function
+f() { local -r num; trap "echo $num" ERR; }
+f
+>>> none
+
+### only one of the variables is readonly
+readonly num
+trap "echo $num $other" ERR
+>>> SC2064 2:17
+>>> SC2154 2:17
+
+### readonly on only one path
+[ "$1" ] && readonly num
+trap "echo $num" ERR
+>>> SC2064 2:12
+
+### readonly on both branches
+if [ "$1" ]; then readonly num=1; else readonly num=2; fi
+trap "echo $num" ERR
+>>> none
+
+### readonly in a function that is never called
+f() { readonly num=1; }
+trap "echo $num" ERR
+>>> SC2064 2:12
+
+### readonly -f names a function
+readonly -f num
+trap "echo $num" ERR
+>>> SC2064 2:12
+>>> SC2154 2:12
+
+### readonly through builtin
+builtin readonly num
+trap "echo $num" ERR
+>>> none
+
+### a local readonly does not outlive its function
+f() { local -r num; }
+f
+trap "echo $num" ERR
+>>> SC2064 3:12
+
+### declare -gr in a function makes a global readonly
+f() { declare -gr num; }
+f
+trap "echo $num" ERR
+>>> none
+
+### readonly with a default expansion still warns
+readonly num=1
+trap "echo ${num:-x}" ERR
+>>> SC2064 2:12
+
+### readonly global read in a trap inside a function
+num=1
+readonly num
+g() { trap "echo $num" ERR; }
+g
+>>> none
+
+### a trap in a function called before the variable is readonly
+num=1
+g() { trap "echo $num" ERR; }
+g
+readonly num
+>>> SC2064 2:18
+
+### a trap in a function called both before and after readonly
+g() { trap "echo $num" ERR; }
+g
+readonly num=1
+g
+>>> SC2064 1:18
+
+### a trap in a function only called from a caller that shadows the variable
+g() { trap "echo $num" ERR; }
+f() { local num=2; g; }
+readonly num=1
+f
+>>> SC2064 1:18
+
+### a trap in a function defined after readonly and never called
+readonly num=1
+g() { trap "echo $num" ERR; }
+>>> none
