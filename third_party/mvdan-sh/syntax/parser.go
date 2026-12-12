@@ -1646,19 +1646,54 @@ func (p *Parser) wordPart() WordPart {
 		}
 		return nil
 	case globQuest, globStar, globPlus, globAt, globExcl:
-		p.checkLang(p.pos, langBashLike|langKshLike, "extended globs")
-		eg := &ExtGlob{Op: GlobOperator(p.tok), OpPos: p.pos}
-		old, oldDepth := p.preNested(extGlobPattern), p.extGlobDepth
-		p.extGlobDepth = 0
-		p.next()
-		eg.Parts = p.wordParts(nil)
-		p.extGlobDepth = oldDepth
-		p.postNested(old)
-		eg.Rparen = p.matched(eg.OpPos, token(eg.Op), rightParen)
-		return eg
+		return p.extGlob()
 	default:
 		return nil
 	}
+}
+
+func (p *Parser) extGlob() *ExtGlob {
+	p.checkLang(p.pos, langBashLike|langKshLike, "extended globs")
+	eg := &ExtGlob{Op: GlobOperator(p.tok), OpPos: p.pos}
+	old, oldDepth := p.preNested(extGlobPattern), p.extGlobDepth
+	p.extGlobDepth = 0
+	p.next()
+	eg.Parts = p.wordParts(nil)
+	p.extGlobDepth = oldDepth
+	p.postNested(old)
+	eg.Rparen = p.matched(eg.OpPos, token(eg.Op), rightParen)
+	return eg
+}
+
+func (p *Parser) emptyGlobStmt(s *Stmt) {
+	eg := p.extGlob()
+	if p.compoundAhead() {
+		value := strings.TrimSuffix(eg.Op.String(), "(")
+		name := &Lit{ValuePos: eg.OpPos, ValueEnd: posAddCol(eg.OpPos, len(value)), Value: value}
+		if !p.validFuncName(name.Value) {
+			p.posErr(name.Pos(), "invalid func name")
+		}
+		p.funcDecl(s, name.ValuePos, false, true, name)
+		return
+	}
+	w := &Word{Parts: []WordPart{eg}}
+	if !p.spaced {
+		w.Parts = append(w.Parts, p.wordParts(nil)...)
+	}
+	p.callExpr(s, w, false)
+}
+
+func (p *Parser) compoundAhead() bool {
+	switch p.tok {
+	case leftParen, dblLeftParen:
+		return true
+	case _LitWord:
+		switch p.val {
+		case "{", "[[", "if", "while", "until", "for", "case", "select":
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Parser) cmdSubst() *CmdSubst {
@@ -2970,6 +3005,10 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		}
 		if p.hasValidIdent() {
 			p.callExpr(s, nil, true)
+			break
+		}
+		if p.tok.isExtGlob() && p.r == ')' {
+			p.emptyGlobStmt(s)
 			break
 		}
 		w := p.wordAnyNumber()

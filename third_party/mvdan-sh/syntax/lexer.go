@@ -514,17 +514,7 @@ func (p *Parser) extendedGlob() bool {
 		// We don't support e.g. `function @() { ... }` at the moment, but we could.
 		return false
 	}
-	if p.peek() == '(' {
-		// NOTE: empty pattern list is a valid globbing syntax like `@()`,
-		// but we'll operate on the "likelihood" that it is a function;
-		// only tokenize if its a non-empty pattern list.
-		// We do this after peeking for just one byte, so that the input `echo *`
-		// followed by a newline does not hang an interactive shell parser until
-		// another byte is input.
-		_, p2 := p.peekTwo()
-		return p2 != ')'
-	}
-	return false
+	return p.peek() == '('
 }
 
 // anonFuncAhead reports whether the current '(' rune, following another '(',

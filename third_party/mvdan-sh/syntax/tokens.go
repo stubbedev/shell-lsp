@@ -185,6 +185,10 @@ func (t token) isLit() bool {
 	return t == _Lit || t == _LitWord || t == _LitRedir
 }
 
+func (t token) isExtGlob() bool {
+	return t >= globQuest && t <= globExcl
+}
+
 type RedirOperator token
 
 const (

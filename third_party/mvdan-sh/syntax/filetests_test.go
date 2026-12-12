@@ -7391,6 +7391,63 @@ var fileTests = []fileTestCase{
 		}, LangBash|LangMirBSDKorn),
 	),
 	fileTest(
+		[]string{`case a in @()) ;; esac`},
+		langFile(&CaseClause{
+			Word: litWord("a"),
+			Items: []*CaseItem{{
+				Op:       Break,
+				Patterns: []*Word{word(&ExtGlob{Op: GlobOne})},
+			}},
+		}, LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo @() ?() *() +() !()"},
+		langFile(call(
+			litWord("echo"),
+			word(&ExtGlob{Op: GlobOne}),
+			word(&ExtGlob{Op: GlobZeroOrOne}),
+			word(&ExtGlob{Op: GlobZeroOrMore}),
+			word(&ExtGlob{Op: GlobOneOrMore}),
+			word(&ExtGlob{Op: GlobExcept}),
+		), LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`[[ $a == @() ]]`},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsMatch,
+			X:  word(litParamExp("a")),
+			Y:  word(&ExtGlob{Op: GlobOne}),
+		}}, LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"@() a"},
+		langFile(call(word(&ExtGlob{Op: GlobOne}), litWord("a")), LangBash|LangMirBSDKorn),
+		shellBugConfirm2(LangBash, "bash cannot check extended globs with -n, so it runs the input, and no command is named @()"),
+	),
+	fileTest(
+		[]string{"@()b"},
+		langFile(call(word(&ExtGlob{Op: GlobOne}, lit("b"))), LangBash|LangMirBSDKorn),
+		shellBugConfirm2(LangBash, "bash cannot check extended globs with -n, so it runs the input, and no command is named @()"),
+	),
+	fileTest(
+		[]string{"@() { a; }", "@(){ a; }"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("@"),
+			Body:   stmt(block(litStmt("a"))),
+		}, LangBash|LangMirBSDKorn),
+		flipConfirm2(LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"*() (a)"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("*"),
+			Body:   stmt(subshell(litStmt("a"))),
+		}, LangBash),
+		flipConfirm2(LangBash),
+	),
+	fileTest(
 		[]string{`"^$1[[:space:]]"`},
 		langFile(dblQuoted(
 			lit("^"),

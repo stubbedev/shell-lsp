@@ -20,6 +20,8 @@ ksh93 variant and the API the rest of shell-lsp reads from the tree:
 - ExtGlob.Parts as word parts and ExtGlob.Rparen, so that the expansions
   within an extended glob like @($alts|x) are parsed and expanded like
   those in any other word, rather than kept as literal text.
+- An empty extended glob like @() parsed as a glob in every word, and as a
+  function name only before a compound command, as in @() { ...; }.
 
 diff --git a/expand/arith.go b/expand/arith.go
 index 45efa89..91f7f73 100644
@@ -343,7 +345,7 @@ index b5770c8..707eb08 100644
  	// for ((i = 0; i < 5; i++)); do echo $i > f; done
  }
 diff --git a/syntax/filetests_test.go b/syntax/filetests_test.go
-index 213d77d..e6ab8c8 100644
+index 213d77d..ff7923f 100644
 --- a/syntax/filetests_test.go
 +++ b/syntax/filetests_test.go
 @@ -19,6 +19,7 @@ func lits(strs ...string) []*Lit {
@@ -1406,7 +1408,7 @@ index 213d77d..e6ab8c8 100644
  			lit("bar"),
  		)), LangBash|LangMirBSDKorn),
  	),
-@@ -6882,18 +7337,59 @@ var fileTests = []fileTestCase{
+@@ -6882,18 +7337,116 @@ var fileTests = []fileTestCase{
  		[]string{"echo $a@(b)$c?(d)$e*(f)$g+(h)$i!(j)$k"},
  		langFile(call(litWord("echo"), word(
  			litParamExp("a"),
@@ -1468,10 +1470,67 @@ index 213d77d..e6ab8c8 100644
 +			}},
 +		}, LangBash|LangMirBSDKorn),
 +	),
++	fileTest(
++		[]string{`case a in @()) ;; esac`},
++		langFile(&CaseClause{
++			Word: litWord("a"),
++			Items: []*CaseItem{{
++				Op:       Break,
++				Patterns: []*Word{word(&ExtGlob{Op: GlobOne})},
++			}},
++		}, LangBash|LangMirBSDKorn),
++	),
++	fileTest(
++		[]string{"echo @() ?() *() +() !()"},
++		langFile(call(
++			litWord("echo"),
++			word(&ExtGlob{Op: GlobOne}),
++			word(&ExtGlob{Op: GlobZeroOrOne}),
++			word(&ExtGlob{Op: GlobZeroOrMore}),
++			word(&ExtGlob{Op: GlobOneOrMore}),
++			word(&ExtGlob{Op: GlobExcept}),
++		), LangBash|LangMirBSDKorn),
++	),
++	fileTest(
++		[]string{`[[ $a == @() ]]`},
++		langFile(&TestClause{X: &BinaryTest{
++			Op: TsMatch,
++			X:  word(litParamExp("a")),
++			Y:  word(&ExtGlob{Op: GlobOne}),
++		}}, LangBash|LangMirBSDKorn),
++	),
++	fileTest(
++		[]string{"@() a"},
++		langFile(call(word(&ExtGlob{Op: GlobOne}), litWord("a")), LangBash|LangMirBSDKorn),
++		shellBugConfirm2(LangBash, "bash cannot check extended globs with -n, so it runs the input, and no command is named @()"),
++	),
++	fileTest(
++		[]string{"@()b"},
++		langFile(call(word(&ExtGlob{Op: GlobOne}, lit("b"))), LangBash|LangMirBSDKorn),
++		shellBugConfirm2(LangBash, "bash cannot check extended globs with -n, so it runs the input, and no command is named @()"),
++	),
++	fileTest(
++		[]string{"@() { a; }", "@(){ a; }"},
++		langFile(&FuncDecl{
++			Parens: true,
++			Name:   lit("@"),
++			Body:   stmt(block(litStmt("a"))),
++		}, LangBash|LangMirBSDKorn),
++		flipConfirm2(LangBash|LangMirBSDKorn),
++	),
++	fileTest(
++		[]string{"*() (a)"},
++		langFile(&FuncDecl{
++			Parens: true,
++			Name:   lit("*"),
++			Body:   stmt(subshell(litStmt("a"))),
++		}, LangBash),
++		flipConfirm2(LangBash),
++	),
  	fileTest(
  		[]string{`"^$1[[:space:]]"`},
  		langFile(dblQuoted(
-@@ -7150,6 +7646,7 @@ var fileTests = []fileTestCase{
+@@ -7150,6 +7703,7 @@ var fileTests = []fileTestCase{
  	fileTest(
  		[]string{`${:-word}`},
  		langErr2("1:3: invalid parameter name"),
@@ -1479,7 +1538,7 @@ index 213d77d..e6ab8c8 100644
  		langFile(&ParamExp{
  			Exp: &Expansion{
  				Op:   DefaultUnsetOrNull,
-@@ -7160,6 +7657,7 @@ var fileTests = []fileTestCase{
+@@ -7160,6 +7714,7 @@ var fileTests = []fileTestCase{
  	fileTest(
  		[]string{`${:+word}`},
  		langErr2("1:3: invalid parameter name"),
@@ -1487,7 +1546,7 @@ index 213d77d..e6ab8c8 100644
  		langFile(&ParamExp{
  			Exp: &Expansion{
  				Op:   AlternateUnsetOrNull,
-@@ -7348,6 +7846,7 @@ var fileTestsKeepComments = []fileTestCase{
+@@ -7348,6 +7903,7 @@ var fileTestsKeepComments = []fileTestCase{
  			Cond:   litStmts("foo"),
  			DoLast: []Comment{{Text: " bar"}},
  		}, LangZsh|LangMirBSDKorn),
@@ -1495,7 +1554,7 @@ index 213d77d..e6ab8c8 100644
  	),
  	fileTest(
  		[]string{"for i; do\n\t# bar\ndone"},
-@@ -7355,18 +7854,21 @@ var fileTestsKeepComments = []fileTestCase{
+@@ -7355,18 +7911,21 @@ var fileTestsKeepComments = []fileTestCase{
  			Loop:   &WordIter{Name: lit("i")},
  			DoLast: []Comment{{Text: " bar"}},
  		}, LangZsh|LangMirBSDKorn),
@@ -1517,7 +1576,7 @@ index 213d77d..e6ab8c8 100644
  	),
  }
  
-@@ -7554,13 +8056,32 @@ func (c sanityChecker) visit(node Node) bool {
+@@ -7554,13 +8113,32 @@ func (c sanityChecker) visit(node Node) bool {
  	case *TryClause:
  		c.checkPos(node, node.AlwaysPos, "always")
  	case *IfClause:
@@ -1553,7 +1612,7 @@ index 213d77d..e6ab8c8 100644
  	case *WhileClause:
  		rsrv := "while"
  		if node.Until {
-@@ -7570,6 +8091,8 @@ func (c sanityChecker) visit(node Node) bool {
+@@ -7570,6 +8148,8 @@ func (c sanityChecker) visit(node Node) bool {
  		c.checkLoopBody(node, node.Braces, false, node.Short, node.DoPos, node.DonePos)
  		// Zero out Braces and Short, to not duplicate all the test cases.
  		node.Braces, node.Short = false, false
@@ -1562,7 +1621,7 @@ index 213d77d..e6ab8c8 100644
  	case *ForClause:
  		switch {
  		case node.Select:
-@@ -7679,7 +8202,11 @@ func (c sanityChecker) visit(node Node) bool {
+@@ -7679,7 +8259,11 @@ func (c sanityChecker) visit(node Node) bool {
  			c.checkPos(node, node.Left, "$[")
  			c.checkPos(node, node.Right, "]")
  		} else {
@@ -1575,7 +1634,7 @@ index 213d77d..e6ab8c8 100644
  			c.checkPos(node, node.Right, "))")
  		}
  	case *ArithmCmd:
-@@ -7745,3 +8272,12 @@ func (c sanityChecker) visit(node Node) bool {
+@@ -7745,3 +8329,12 @@ func (c sanityChecker) visit(node Node) bool {
  	}
  	return true
  }
@@ -1589,7 +1648,7 @@ index 213d77d..e6ab8c8 100644
 +	)
 +}
 diff --git a/syntax/lexer.go b/syntax/lexer.go
-index f3f26a7..ac7b3c6 100644
+index f3f26a7..0d8aabd 100644
 --- a/syntax/lexer.go
 +++ b/syntax/lexer.go
 @@ -220,7 +220,7 @@ readAgain:
@@ -1653,10 +1712,22 @@ index f3f26a7..ac7b3c6 100644
  	case p.quote&allArithmExpr != 0 && arithmOps(r):
  		p.tok = p.arithmToken(r)
  	case p.quote&allParamExp != 0 && paramOps(r):
-@@ -504,6 +527,18 @@ func (p *Parser) extendedGlob() bool {
- 	return false
- }
- 
+@@ -491,17 +514,19 @@ func (p *Parser) extendedGlob() bool {
+ 		// We don't support e.g. `function @() { ... }` at the moment, but we could.
+ 		return false
+ 	}
+-	if p.peek() == '(' {
+-		// NOTE: empty pattern list is a valid globbing syntax like `@()`,
+-		// but we'll operate on the "likelihood" that it is a function;
+-		// only tokenize if its a non-empty pattern list.
+-		// We do this after peeking for just one byte, so that the input `echo *`
+-		// followed by a newline does not hang an interactive shell parser until
+-		// another byte is input.
+-		_, p2 := p.peekTwo()
+-		return p2 != ')'
++	return p.peek() == '('
++}
++
 +// anonFuncAhead reports whether the current '(' rune, following another '(',
 +// starts a zsh anonymous function like in `$(() { echo hi })` rather than
 +// an arithmetic expression. An arithmetic expression cannot start with ')',
@@ -1664,15 +1735,14 @@ index f3f26a7..ac7b3c6 100644
 +func (p *Parser) anonFuncAhead() bool {
 +	if !p.lang.in(LangZsh) {
 +		return false
-+	}
+ 	}
+-	return false
 +	next, after := p.peekTwo()
 +	return next == ')' && after != ')'
-+}
-+
+ }
+ 
  func (p *Parser) peek() byte {
- 	if int(p.bsp) >= len(p.bs) {
- 		p.fill()
-@@ -588,7 +623,7 @@ func (p *Parser) regToken(r rune) token {
+@@ -588,7 +613,7 @@ func (p *Parser) regToken(r rune) token {
  			p.rune()
  			return orOr
  		case '&':
@@ -1681,7 +1751,7 @@ index f3f26a7..ac7b3c6 100644
  				break
  			}
  			p.rune()
-@@ -598,13 +633,13 @@ func (p *Parser) regToken(r rune) token {
+@@ -598,13 +623,13 @@ func (p *Parser) regToken(r rune) token {
  	case '$':
  		switch p.rune() {
  		case '\'':
@@ -1697,7 +1767,7 @@ index f3f26a7..ac7b3c6 100644
  				break
  			}
  			p.rune()
-@@ -620,7 +655,7 @@ func (p *Parser) regToken(r rune) token {
+@@ -620,7 +645,7 @@ func (p *Parser) regToken(r rune) token {
  			p.rune()
  			return dollBrack
  		case '(':
@@ -1706,7 +1776,7 @@ index f3f26a7..ac7b3c6 100644
  				p.rune()
  				return dollDblParen
  			}
-@@ -628,7 +663,7 @@ func (p *Parser) regToken(r rune) token {
+@@ -628,7 +653,7 @@ func (p *Parser) regToken(r rune) token {
  		}
  		return dollar
  	case '(':
@@ -1715,7 +1785,7 @@ index f3f26a7..ac7b3c6 100644
  			p.rune()
  			return dblLeftParen
  		}
-@@ -639,13 +674,13 @@ func (p *Parser) regToken(r rune) token {
+@@ -639,13 +664,13 @@ func (p *Parser) regToken(r rune) token {
  	case ';':
  		switch p.rune() {
  		case ';':
@@ -1731,7 +1801,7 @@ index f3f26a7..ac7b3c6 100644
  				break
  			}
  			p.rune()
-@@ -668,16 +703,33 @@ func (p *Parser) regToken(r rune) token {
+@@ -668,16 +693,33 @@ func (p *Parser) regToken(r rune) token {
  			case '<':
  				p.rune()
  				return wordHdoc
@@ -1767,7 +1837,7 @@ index f3f26a7..ac7b3c6 100644
  				break
  			}
  			p.rune()
-@@ -732,8 +784,18 @@ func (p *Parser) regToken(r rune) token {
+@@ -732,8 +774,18 @@ func (p *Parser) regToken(r rune) token {
  				p.rune()
  				return rdrClob
  			}
@@ -1787,7 +1857,7 @@ index f3f26a7..ac7b3c6 100644
  				break
  			}
  			p.rune()
-@@ -765,7 +827,7 @@ func (p *Parser) dqToken(r rune) token {
+@@ -765,7 +817,7 @@ func (p *Parser) dqToken(r rune) token {
  			p.rune()
  			return dollBrack
  		case '(':
@@ -1796,7 +1866,7 @@ index f3f26a7..ac7b3c6 100644
  				p.rune()
  				return dollDblParen
  			}
-@@ -804,6 +866,21 @@ func (p *Parser) paramToken(r rune) token {
+@@ -804,6 +856,21 @@ func (p *Parser) paramToken(r rune) token {
  		case '*':
  			p.rune()
  			return colStar
@@ -1818,7 +1888,7 @@ index f3f26a7..ac7b3c6 100644
  		}
  		return colon
  	case '+':
-@@ -1019,6 +1096,10 @@ func (p *Parser) arithmToken(r rune) token {
+@@ -1019,6 +1086,10 @@ func (p *Parser) arithmToken(r rune) token {
  		p.rune()
  		return colon
  	case '#':
@@ -1829,7 +1899,7 @@ index f3f26a7..ac7b3c6 100644
  		p.rune()
  		return hash
  	case '.':
-@@ -1028,6 +1109,30 @@ func (p *Parser) arithmToken(r rune) token {
+@@ -1028,6 +1099,30 @@ func (p *Parser) arithmToken(r rune) token {
  	panic("unreachable")
  }
  
@@ -1860,7 +1930,7 @@ index f3f26a7..ac7b3c6 100644
  func (p *Parser) newLit(r rune) {
  	switch {
  	case r < utf8.RuneSelf:
-@@ -1104,7 +1209,7 @@ loop:
+@@ -1104,7 +1199,7 @@ loop:
  				rbraceEnd, rbrace = len(p.litBs), p.nextPos()
  			}
  		case '/':
@@ -1869,7 +1939,7 @@ index f3f26a7..ac7b3c6 100644
  				break loop
  			}
  		case ':', '=', '%', '^', ',', '?', '!', '~', '*':
-@@ -1112,11 +1217,17 @@ loop:
+@@ -1112,11 +1207,17 @@ loop:
  				break loop
  			}
  		case '.':
@@ -1889,7 +1959,7 @@ index f3f26a7..ac7b3c6 100644
  				break loop
  			}
  			fallthrough
-@@ -1275,7 +1386,7 @@ loop:
+@@ -1275,7 +1376,7 @@ loop:
  			// as arithmetic, unless the word cannot be an assignment.
  			// Words like `{a[i]}` are kept whole to prefix a redirect operator.
  			// Only the first '[' can follow a name.
@@ -1898,7 +1968,7 @@ index f3f26a7..ac7b3c6 100644
  				validName(p.litBs[:len(p.litBs)-1]) &&
  				(p.nakedIndex || p.indexAssign()) {
  				tok = _Lit
-@@ -1292,9 +1403,10 @@ loop:
+@@ -1292,9 +1393,10 @@ loop:
  	p.tok, p.val = tok, val
  }
  
@@ -1912,7 +1982,7 @@ index f3f26a7..ac7b3c6 100644
  func (p *Parser) indexAssign() bool {
  	const (
  		peekEOF  = -1
-@@ -1312,15 +1424,22 @@ func (p *Parser) indexAssign() bool {
+@@ -1312,15 +1414,22 @@ func (p *Parser) indexAssign() bool {
  		return int(p.bs[int(p.bsp)+i])
  	}
  	i := 0
@@ -1942,7 +2012,7 @@ index f3f26a7..ac7b3c6 100644
  	}
  	// next returns the following byte, skipping line continuations like bash.
  	next := func() int {
-@@ -1391,6 +1510,40 @@ loop:
+@@ -1391,6 +1500,40 @@ loop:
  	p.tok, p.val = tok, p.endLit()
  }
  
@@ -1983,7 +2053,7 @@ index f3f26a7..ac7b3c6 100644
  func (p *Parser) advanceLitHdoc(r rune) {
  	// Unlike the rest of nextKeepSpaces quote states, we handle escaped
  	// newlines here. If lastTok==_Lit, then we know we're following an
-@@ -1404,7 +1557,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
+@@ -1404,7 +1547,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
  
  	p.tok = _Lit
  	p.newLit(r)
@@ -1992,7 +2062,7 @@ index f3f26a7..ac7b3c6 100644
  		r = p.rune()
  	}
  	lStart := len(p.litBs) - p.w
-@@ -1463,8 +1616,10 @@ func (p *Parser) advanceLitHdoc(r rune) {
+@@ -1463,8 +1606,10 @@ func (p *Parser) advanceLitHdoc(r rune) {
  				}
  				return
  			}
@@ -2005,7 +2075,7 @@ index f3f26a7..ac7b3c6 100644
  			}
  			lStart = len(p.litBs)
  			atLineStart = true
-@@ -1478,7 +1633,7 @@ func (p *Parser) quotedHdocWord() *Word {
+@@ -1478,7 +1623,7 @@ func (p *Parser) quotedHdocWord() *Word {
  	pos := p.nextPos()
  	stop := p.hdocStops[len(p.hdocStops)-1]
  	for ; r != runeEOF; r = p.rune() {
@@ -2462,7 +2532,7 @@ index 89dc1bf..a4e612a 100644
  	Coproc Pos
  	Name   *Word
 diff --git a/syntax/parser.go b/syntax/parser.go
-index d49602e..354aad7 100644
+index d49602e..35ba04b 100644
 --- a/syntax/parser.go
 +++ b/syntax/parser.go
 @@ -85,6 +85,16 @@ const (
@@ -2872,7 +2942,7 @@ index d49602e..354aad7 100644
  		p.postNested(old)
  		p.openBquotes--
  		if old.quote == dblQuotes {
-@@ -1565,61 +1631,30 @@ func (p *Parser) wordPart() WordPart {
+@@ -1565,67 +1631,71 @@ func (p *Parser) wordPart() WordPart {
  		cs.Right = p.closedQuote(cs.Pos(), bckQuote)
  		return cs
  	case leftParen:
@@ -2911,18 +2981,11 @@ index d49602e..354aad7 100644
 +			// a word is not one is () for a function declaration, which the
 +			// parser handles earlier.
 +			return p.groupLit(1)
-+		}
-+		return nil
-+	case dblLeftParen:
-+		if p.lang.in(LangZsh) {
-+			// A group which starts with another one, like ((a|b)|c)*.
-+			return p.groupLit(2)
  		}
  		return nil
- 	case globQuest, globStar, globPlus, globAt, globExcl:
+-	case globQuest, globStar, globPlus, globAt, globExcl:
 -		p.checkLang(p.pos, langBashLike|LangMirBSDKorn, "extended globs")
-+		p.checkLang(p.pos, langBashLike|langKshLike, "extended globs")
- 		eg := &ExtGlob{Op: GlobOperator(p.tok), OpPos: p.pos}
+-		eg := &ExtGlob{Op: GlobOperator(p.tok), OpPos: p.pos}
 -		lparens := 1
 -		r := p.r
 -	globLoop:
@@ -2940,20 +3003,71 @@ index d49602e..354aad7 100644
 -		}
 -		eg.Pattern = p.lit(posAddCol(eg.OpPos, 2), p.endLit())
 -		p.rune()
-+		old, oldDepth := p.preNested(extGlobPattern), p.extGlobDepth
-+		p.extGlobDepth = 0
- 		p.next()
+-		p.next()
 -		if lparens != 0 {
 -			p.matchingErr(eg.OpPos, token(eg.Op), rightParen)
--		}
-+		eg.Parts = p.wordParts(nil)
-+		p.extGlobDepth = oldDepth
-+		p.postNested(old)
-+		eg.Rparen = p.matched(eg.OpPos, token(eg.Op), rightParen)
- 		return eg
++	case dblLeftParen:
++		if p.lang.in(LangZsh) {
++			// A group which starts with another one, like ((a|b)|c)*.
++			return p.groupLit(2)
+ 		}
+-		return eg
++		return nil
++	case globQuest, globStar, globPlus, globAt, globExcl:
++		return p.extGlob()
  	default:
  		return nil
-@@ -1653,6 +1688,71 @@ func (p *Parser) dblQuoted() *DblQuoted {
+ 	}
+ }
+ 
++func (p *Parser) extGlob() *ExtGlob {
++	p.checkLang(p.pos, langBashLike|langKshLike, "extended globs")
++	eg := &ExtGlob{Op: GlobOperator(p.tok), OpPos: p.pos}
++	old, oldDepth := p.preNested(extGlobPattern), p.extGlobDepth
++	p.extGlobDepth = 0
++	p.next()
++	eg.Parts = p.wordParts(nil)
++	p.extGlobDepth = oldDepth
++	p.postNested(old)
++	eg.Rparen = p.matched(eg.OpPos, token(eg.Op), rightParen)
++	return eg
++}
++
++func (p *Parser) emptyGlobStmt(s *Stmt) {
++	eg := p.extGlob()
++	if p.compoundAhead() {
++		value := strings.TrimSuffix(eg.Op.String(), "(")
++		name := &Lit{ValuePos: eg.OpPos, ValueEnd: posAddCol(eg.OpPos, len(value)), Value: value}
++		if !p.validFuncName(name.Value) {
++			p.posErr(name.Pos(), "invalid func name")
++		}
++		p.funcDecl(s, name.ValuePos, false, true, name)
++		return
++	}
++	w := &Word{Parts: []WordPart{eg}}
++	if !p.spaced {
++		w.Parts = append(w.Parts, p.wordParts(nil)...)
++	}
++	p.callExpr(s, w, false)
++}
++
++func (p *Parser) compoundAhead() bool {
++	switch p.tok {
++	case leftParen, dblLeftParen:
++		return true
++	case _LitWord:
++		switch p.val {
++		case "{", "[[", "if", "while", "until", "for", "case", "select":
++			return true
++		}
++	}
++	return false
++}
++
+ func (p *Parser) cmdSubst() *CmdSubst {
+ 	cs := &CmdSubst{Left: p.pos}
+ 	old := p.preNested(subCmd)
+@@ -1653,6 +1723,71 @@ func (p *Parser) dblQuoted() *DblQuoted {
  	return q
  }
  
@@ -3025,7 +3139,7 @@ index d49602e..354aad7 100644
  // paramExp parses a short or full parameter expansion, depending on whether
  // [Parser.tok] is [dollar] or [dollBrace]. It returns nil if a [dollar] token
  // does not form a valid parameter expansion, in which case it should be parsed
-@@ -1723,7 +1823,7 @@ zshPrefixLoop:
+@@ -1723,7 +1858,7 @@ zshPrefixLoop:
  			}
  		case '!':
  			if !pe.Short && p.paramNameStart(pe) {
@@ -3034,7 +3148,7 @@ index d49602e..354aad7 100644
  				pe.Excl = true
  			}
  		case '+':
-@@ -1731,6 +1831,10 @@ zshPrefixLoop:
+@@ -1731,6 +1866,10 @@ zshPrefixLoop:
  				p.checkLang(pe.Pos(), LangZsh, "`${+foo}`")
  				pe.IsSet = true
  			}
@@ -3045,7 +3159,7 @@ index d49602e..354aad7 100644
  		}
  	}
  	if pe = p.paramExpParameter(pe); pe == nil {
-@@ -1743,7 +1847,7 @@ zshPrefixLoop:
+@@ -1743,7 +1882,7 @@ zshPrefixLoop:
  		if p.lang.in(LangZsh) && p.r == '[' && (len(p.val) != 1 || !asciiDigit(p.val[0])) {
  			p.pos = p.nextPos()
  			p.rune()
@@ -3054,7 +3168,7 @@ index d49602e..354aad7 100644
  		}
  		p.quote = old
  		p.next()
-@@ -1752,21 +1856,26 @@ zshPrefixLoop:
+@@ -1752,21 +1891,26 @@ zshPrefixLoop:
  	// Index expressions like ${foo[1]}. Note that expansion suffixes can be combined,
  	// like ${foo[@]//replace/with}.
  	if p.r == '[' {
@@ -3088,7 +3202,7 @@ index d49602e..354aad7 100644
  	}
  	tokRune := p.r
  	p.pos = p.nextPos()
-@@ -1777,21 +1886,27 @@ zshPrefixLoop:
+@@ -1777,21 +1921,27 @@ zshPrefixLoop:
  		p.next()
  		return pe
  	}
@@ -3125,7 +3239,7 @@ index d49602e..354aad7 100644
  		if p.lang.in(LangZsh) && (p.r == '&' || asciiLetter(p.r)) {
  			pos := p.nextPos()
  		loop:
-@@ -1817,7 +1932,7 @@ zshPrefixLoop:
+@@ -1817,7 +1967,7 @@ zshPrefixLoop:
  			p.next()
  			return pe
  		}
@@ -3134,7 +3248,7 @@ index d49602e..354aad7 100644
  		pe.Slice = &Slice{}
  		colonPos := p.pos
  		p.quote = paramExpSlice
-@@ -1835,14 +1950,17 @@ zshPrefixLoop:
+@@ -1835,14 +1985,17 @@ zshPrefixLoop:
  		p.matchedArithm(pe.Dollar, dollBrace, rightBrace)
  		return pe
  	case caret, dblCaret, comma, dblComma: // upper/lower case
@@ -3154,7 +3268,7 @@ index d49602e..354aad7 100644
  			pe.Names = ParNamesOperator(p.tok)
  			p.next()
  		case p.tok == at:
-@@ -1852,7 +1970,8 @@ zshPrefixLoop:
+@@ -1852,7 +2005,8 @@ zshPrefixLoop:
  			pe.Exp = p.paramExpExp()
  		}
  	case plus, colPlus, minus, colMinus, quest, colQuest, assgn, colAssgn,
@@ -3164,7 +3278,7 @@ index d49602e..354aad7 100644
  		pe.Exp = p.paramExpExp()
  	case _EOF:
  	default:
-@@ -1874,13 +1993,67 @@ zshPrefixLoop:
+@@ -1874,13 +2028,67 @@ zshPrefixLoop:
  	return pe
  }
  
@@ -3233,7 +3347,7 @@ index d49602e..354aad7 100644
  		p.rune()
  		return true
  	}
-@@ -1973,17 +2146,25 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
+@@ -1973,17 +2181,25 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
  		// Note that $1a is equivalent to ${1}a, but ${1a} is not.
  		// POSIX Shell says the latter is unspecified behavior, so match Bash's behavior.
  		pos := p.nextPos()
@@ -3262,7 +3376,7 @@ index d49602e..354aad7 100644
  				if pe.Short {
  					return nil // just "$"
  				}
-@@ -1999,10 +2180,22 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
+@@ -1999,10 +2215,22 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
  	return pe
  }
  
@@ -3286,7 +3400,7 @@ index d49602e..354aad7 100644
  		p.checkLang(p.pos, LangZsh, "${name%sarg}", op)
  	}
  	p.quote = paramExpExp
-@@ -2017,13 +2210,63 @@ func (p *Parser) paramExpExp() *Expansion {
+@@ -2017,13 +2245,63 @@ func (p *Parser) paramExpExp() *Expansion {
  		case "#":
  			p.checkLang(p.pos, LangMirBSDKorn, "this expansion operator")
  		case "Q":
@@ -3352,7 +3466,7 @@ index d49602e..354aad7 100644
  func (p *Parser) eitherIndex() ArithmExpr {
  	lpos := p.pos
  	if p.lang.in(LangZsh) {
-@@ -2168,6 +2411,35 @@ func validName[T string | []byte](val T) bool {
+@@ -2168,6 +2446,35 @@ func validName[T string | []byte](val T) bool {
  	return true
  }
  
@@ -3388,7 +3502,7 @@ index d49602e..354aad7 100644
  func numberLiteral[T string | []byte](val T) bool {
  	if len(val) == 0 {
  		return false
-@@ -2186,7 +2458,7 @@ func (p *Parser) validFuncName(name string) bool {
+@@ -2186,7 +2493,7 @@ func (p *Parser) validFuncName(name string) bool {
  	switch {
  	case p.lang.in(LangPOSIX):
  		return ValidName(name)
@@ -3397,7 +3511,7 @@ index d49602e..354aad7 100644
  		return !strings.ContainsAny(name, "*?[]")
  	}
  	return true
-@@ -2197,10 +2469,14 @@ func (p *Parser) hasValidIdent() bool {
+@@ -2197,10 +2504,14 @@ func (p *Parser) hasValidIdent() bool {
  		return false
  	}
  	if end := p.eqlOffs; end > 0 {
@@ -3414,7 +3528,7 @@ index d49602e..354aad7 100644
  	}
  	return p.r == '[' // a[i]=x, as the lexer only splits after a valid name
  }
-@@ -2229,7 +2505,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
+@@ -2229,7 +2540,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
  	as := &Assign{}
  	if p.eqlOffs > 0 { // foo=bar
  		nameEnd := p.eqlOffs
@@ -3423,7 +3537,7 @@ index d49602e..354aad7 100644
  			// a+=b
  			as.Append = true
  			nameEnd--
-@@ -2248,7 +2524,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
+@@ -2248,7 +2559,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
  		// hasValidIdent already checks p.r is '['
  		p.rune()
  		p.pos = posAddCol(p.pos, 1)
@@ -3432,7 +3546,7 @@ index d49602e..354aad7 100644
  		if p.spaced || p.stopToken() {
  			if needEqual {
  				p.followErr(as.Pos(), "a[b]", assgn)
-@@ -2292,49 +2568,10 @@ func (p *Parser) assign(needEqual bool) *Assign {
+@@ -2292,49 +2603,10 @@ func (p *Parser) assign(needEqual bool) *Assign {
  		return as
  	}
  	if as.Value == nil && p.tok == leftParen {
@@ -3485,7 +3599,7 @@ index d49602e..354aad7 100644
  	} else if w := p.getWord(); w != nil {
  		if as.Value == nil {
  			as.Value = w
-@@ -2345,11 +2582,102 @@ func (p *Parser) assign(needEqual bool) *Assign {
+@@ -2345,11 +2617,102 @@ func (p *Parser) assign(needEqual bool) *Assign {
  	return as
  }
  
@@ -3589,7 +3703,7 @@ index d49602e..354aad7 100644
  		return true
  	}
  	return false
-@@ -2371,18 +2699,18 @@ func (p *Parser) doRedirect(s *Stmt) {
+@@ -2371,18 +2734,18 @@ func (p *Parser) doRedirect(s *Stmt) {
  	}
  	r.N = p.getLit()
  	if r.N != nil && r.N.Value[0] == '{' {
@@ -3611,7 +3725,7 @@ index d49602e..354aad7 100644
  		old := p.quote
  		p.quote, p.forbidNested = hdocWord, true
  		r.Word = p.followWordTok(token(r.Op), r.OpPos)
-@@ -2396,8 +2724,18 @@ func (p *Parser) doRedirect(s *Stmt) {
+@@ -2396,8 +2759,18 @@ func (p *Parser) doRedirect(s *Stmt) {
  			p.doHeredocs()
  		}
  	case WordHdoc:
@@ -3632,7 +3746,7 @@ index d49602e..354aad7 100644
  	default:
  		r.Word = p.followWordTok(token(r.Op), r.OpPos)
  	}
-@@ -2543,7 +2881,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+@@ -2543,7 +2916,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  				}
  			}
  		case "[[", "]]":
@@ -3641,7 +3755,7 @@ index d49602e..354aad7 100644
  				// Unlike `function` and `select`, not valid func names either.
  				p.posixReserved(s, p.pos, "`[[ ]]` tests")
  			} else if p.val == "[[" {
-@@ -2552,11 +2890,11 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+@@ -2552,11 +2925,11 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  				p.curErr(`%#q can only be used to close a test`, dblRightBrack)
  			}
  		case "let":
@@ -3655,7 +3769,7 @@ index d49602e..354aad7 100644
  				p.bashFuncDecl(s)
  			} else {
  				rsrvFeature = "`function` declarations"
-@@ -2566,15 +2904,22 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+@@ -2566,15 +2939,22 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  				p.declClause(s, nil)
  			}
  		case "time":
@@ -3681,7 +3795,7 @@ index d49602e..354aad7 100644
  				p.forClause(s)
  			} else {
  				rsrvFeature = "`select` loops"
-@@ -2607,7 +2952,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+@@ -2607,7 +2987,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  				p.posixReserved(s, name.ValuePos, rsrvFeature)
  			}
  			w := p.wordOne(name)
@@ -3690,7 +3804,18 @@ index d49602e..354aad7 100644
  				w.Parts = append(w.Parts, p.wordParts(nil)...)
  			}
  			p.callExpr(s, w, false)
-@@ -2668,7 +3013,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+@@ -2627,6 +3007,10 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+ 			p.callExpr(s, nil, true)
+ 			break
+ 		}
++		if p.tok.isExtGlob() && p.r == ')' {
++			p.emptyGlobStmt(s)
++			break
++		}
+ 		w := p.wordAnyNumber()
+ 		if p.got(leftParen) {
+ 			p.posErr(w.Pos(), "invalid func name")
+@@ -2668,7 +3052,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  			// right recursion should only read a single element
  			return s
  		}
@@ -3699,7 +3824,7 @@ index d49602e..354aad7 100644
  			// No need to check for LangPOSIX, as on that language
  			// we parse |& as two tokens.
  			break
-@@ -2699,6 +3044,9 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+@@ -2699,6 +3083,9 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  func (p *Parser) subshell(s *Stmt) {
  	sub := &Subshell{Lparen: p.pos}
  	old := p.preNested(subCmd)
@@ -3709,7 +3834,7 @@ index d49602e..354aad7 100644
  	p.next()
  	sub.Stmts, sub.Last = p.followStmts("(", sub.Lparen)
  	p.postNested(old)
-@@ -2823,29 +3171,39 @@ func (p *Parser) blockBody(lbrace Pos) *Block {
+@@ -2823,29 +3210,39 @@ func (p *Parser) blockBody(lbrace Pos) *Block {
  func (p *Parser) ifClause(s *Stmt) {
  	rootIf := &IfClause{Position: p.pos}
  	p.next()
@@ -3762,17 +3887,29 @@ index d49602e..354aad7 100644
  	}
  	curIf.Last, p.accComs = p.accComs, nil
  	rootIf.FiPos = p.stmtEnd(rootIf, "if", "fi")
-@@ -2856,6 +3214,69 @@ func (p *Parser) ifClause(s *Stmt) {
+@@ -2856,20 +3253,83 @@ func (p *Parser) ifClause(s *Stmt) {
  	s.Cmd = rootIf
  }
  
+-// whileClause parses a while or until loop.
+-func (p *Parser) whileClause(s *Stmt) {
+-	rsrv := p.val
+-	wc := &WhileClause{WhilePos: p.pos, Until: rsrv == "until"}
+-	p.next()
+-	// A zsh loop condition ends at a statement not followed by a separator,
+-	// so that the body can follow as in `while ((x)) { body }`.
 +// ifBranch parses the condition and body of an "if" or "elif" branch.
 +func (p *Parser) ifBranch(ic *IfClause, rsrv string) {
 +	// A zsh condition ends at a statement not followed by a separator,
 +	// so that the body can follow as in `if a { b }`.
-+	p.unsepEnds = p.lang.in(LangZsh)
+ 	p.unsepEnds = p.lang.in(LangZsh)
+-	wc.Cond, wc.CondLast = p.followStmts(rsrv, wc.WhilePos, "do")
 +	ic.Cond, ic.CondLast = p.followStmts(rsrv, ic.Position, "then")
-+	p.unsepEnds = false // followStmts may return without parsing a list
+ 	p.unsepEnds = false // followStmts may return without parsing a list
+-	var end string
+-	wc.DoPos, end, wc.Do, wc.DoLast, wc.DonePos = p.loopBody(s, wc, rsrv)
+-	wc.Braces, wc.Short = end == "}", end == ""
+-	s.Cmd = wc
 +	if p.lang.in(LangZsh) {
 +		switch {
 +		case p.tok == _LitWord && p.val == "{":
@@ -3829,10 +3966,24 @@ index d49602e..354aad7 100644
 +	return []*Stmt{s}
 +}
 +
- // whileClause parses a while or until loop.
- func (p *Parser) whileClause(s *Stmt) {
- 	rsrv := p.val
-@@ -2908,7 +3329,7 @@ func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string,
++// whileClause parses a while or until loop.
++func (p *Parser) whileClause(s *Stmt) {
++	rsrv := p.val
++	wc := &WhileClause{WhilePos: p.pos, Until: rsrv == "until"}
++	p.next()
++	// A zsh loop condition ends at a statement not followed by a separator,
++	// so that the body can follow as in `while ((x)) { body }`.
++	p.unsepEnds = p.lang.in(LangZsh)
++	wc.Cond, wc.CondLast = p.followStmts(rsrv, wc.WhilePos, "do")
++	p.unsepEnds = false // followStmts may return without parsing a list
++	var end string
++	wc.DoPos, end, wc.Do, wc.DoLast, wc.DonePos = p.loopBody(s, wc, rsrv)
++	wc.Braces, wc.Short = end == "}", end == ""
++	s.Cmd = wc
+ }
+ 
+ // forClause parses a for, foreach, or select loop.
+@@ -2908,7 +3368,7 @@ func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string,
  	start := "do"
  	end = "done"
  	if pos, ok := p.gotRsrv("{"); ok {
@@ -3841,7 +3992,7 @@ index d49602e..354aad7 100644
  		doPos = pos
  		start, end = "{", "}"
  	} else if pos, ok := p.gotRsrv("do"); ok {
-@@ -2953,7 +3374,7 @@ func (p *Parser) loop(ftok string, fpos Pos) Loop {
+@@ -2953,7 +3413,7 @@ func (p *Parser) loop(ftok string, fpos Pos) Loop {
  	}
  	switch p.tok {
  	case leftParen, dblLeftParen:
@@ -3850,7 +4001,7 @@ index d49602e..354aad7 100644
  	}
  	if p.tok == dblLeftParen {
  		cl := &CStyleLoop{Lparen: p.pos}
-@@ -2979,7 +3400,10 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
+@@ -2979,7 +3439,10 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
  	if wi.Name = p.getLit(); wi.Name == nil {
  		p.followErr(fpos, ftok, noQuote("a literal"))
  	}
@@ -3862,7 +4013,7 @@ index d49602e..354aad7 100644
  		if wi.Names == nil {
  			p.checkLang(fpos, LangZsh, "multi-name for loops")
  			wi.Names = []*Lit{wi.Name}
-@@ -3030,6 +3454,23 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
+@@ -3030,6 +3493,23 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
  	return wi
  }
  
@@ -3886,7 +4037,7 @@ index d49602e..354aad7 100644
  func (p *Parser) wordIterItem(wi *WordIter) {
  	if w := p.getWord(); w == nil {
  		p.curErr("word list can only contain words")
-@@ -3050,7 +3491,7 @@ func (p *Parser) caseClause(s *Stmt) {
+@@ -3050,7 +3530,7 @@ func (p *Parser) caseClause(s *Stmt) {
  	if pos, ok := p.gotRsrv("{"); ok {
  		cc.In = pos
  		cc.Braces = true
@@ -3895,7 +4046,7 @@ index d49602e..354aad7 100644
  		end = "}"
  	} else {
  		cc.In = p.followRsrv(cc.Case, "case x", "in")
-@@ -3066,25 +3507,25 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
+@@ -3066,25 +3546,25 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
  	for p.tok != _EOF && (p.tok != _LitWord || p.val != stop) {
  		ci := &CaseItem{}
  		ci.Comments, p.accComs = p.accComs, nil
@@ -3939,7 +4090,7 @@ index d49602e..354aad7 100644
  			}
  		}
  		if len(ci.Patterns) == 0 { // reached EOF right after "("
-@@ -3130,42 +3571,131 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
+@@ -3130,42 +3610,131 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
  	return items
  }
  
@@ -4030,7 +4181,11 @@ index d49602e..354aad7 100644
 +		bars = append(bars, p.pos)
 +		p.next()
 +		pats = append(pats, p.zshGroupAlternative())
-+	}
+ 	}
+-	group := &Lit{
+-		ValuePos: ci.Lparen,
+-		ValueEnd: posAddCol(end, 1),
+-		Value:    "(" + strings.Join(lits, "|") + ")",
 +	rparen = p.pos
 +	if p.err == nil && p.tok != rightParen {
 +		p.matchingErr(lparen, leftParen, rightParen)
@@ -4061,10 +4216,9 @@ index d49602e..354aad7 100644
 +	punct := func(pos Pos, val string) *Lit {
 +		return &Lit{ValuePos: pos, ValueEnd: posAddCol(pos, len(val)), Value: val}
  	}
--	group := &Lit{
--		ValuePos: ci.Lparen,
--		ValueEnd: posAddCol(end, 1),
--		Value:    "(" + strings.Join(lits, "|") + ")",
+-	ci.Lparen = Pos{}
+-	wordCont := p.wordCont
+-	p.wordCont = true // like `(a)#b)`
 +	parts := []WordPart{punct(lparen, "(")}
 +	for i, w := range group {
 +		if i > 0 {
@@ -4073,10 +4227,7 @@ index d49602e..354aad7 100644
 +		if w != nil {
 +			parts = append(parts, w.Parts...)
 +		}
- 	}
--	ci.Lparen = Pos{}
--	wordCont := p.wordCont
--	p.wordCont = true // like `(a)#b)`
++	}
 +	parts = append(parts, punct(rparen, ")"))
  	p.next()
 -	p.wordCont = wordCont
@@ -4096,7 +4247,7 @@ index d49602e..354aad7 100644
  		p.followErrExp(tc.Left, dblLeftBrack)
  	}
  	// Like the comments in a for clause's header,
-@@ -3177,67 +3707,95 @@ func (p *Parser) testClause(s *Stmt) {
+@@ -3177,67 +3746,95 @@ func (p *Parser) testClause(s *Stmt) {
  	s.Cmd = tc
  }
  
@@ -4235,7 +4386,7 @@ index d49602e..354aad7 100644
  }
  
  func (p *Parser) testExprUnary() TestExpr {
-@@ -3248,8 +3806,12 @@ func (p *Parser) testExprUnary() TestExpr {
+@@ -3248,8 +3845,12 @@ func (p *Parser) testExprUnary() TestExpr {
  		op := token(testUnaryOp(p.val))
  		switch op {
  		case illegalTok:
@@ -4250,7 +4401,7 @@ index d49602e..354aad7 100644
  				p.tok = op
  			}
  		default:
-@@ -3260,7 +3822,10 @@ func (p *Parser) testExprUnary() TestExpr {
+@@ -3260,7 +3861,10 @@ func (p *Parser) testExprUnary() TestExpr {
  	case exclMark:
  		u := &UnaryTest{OpPos: p.pos, Op: TsNot}
  		p.next()
@@ -4262,7 +4413,7 @@ index d49602e..354aad7 100644
  			p.followErrExp(u.OpPos, u.Op)
  		}
  		return u
-@@ -3275,7 +3840,7 @@ func (p *Parser) testExprUnary() TestExpr {
+@@ -3275,7 +3879,7 @@ func (p *Parser) testExprUnary() TestExpr {
  	case leftParen:
  		pe := &ParenTest{Lparen: p.pos}
  		p.next()
@@ -4271,7 +4422,7 @@ index d49602e..354aad7 100644
  			p.followErrExp(pe.Lparen, leftParen)
  		}
  		pe.Rparen = p.matched(pe.Lparen, leftParen, rightParen)
-@@ -3287,6 +3852,9 @@ func (p *Parser) testExprUnary() TestExpr {
+@@ -3287,6 +3891,9 @@ func (p *Parser) testExprUnary() TestExpr {
  		fallthrough
  	default:
  		if w := p.getWord(); w != nil {
@@ -4281,7 +4432,7 @@ index d49602e..354aad7 100644
  			return w
  		}
  		// otherwise we'd return a typed nil above
-@@ -3294,12 +3862,76 @@ func (p *Parser) testExprUnary() TestExpr {
+@@ -3294,12 +3901,76 @@ func (p *Parser) testExprUnary() TestExpr {
  	}
  }
  
@@ -4359,7 +4510,7 @@ index d49602e..354aad7 100644
  	}
  	return false
  }
-@@ -3308,25 +3940,8 @@ func (p *Parser) declClause(s *Stmt, assigns []*Assign) {
+@@ -3308,25 +3979,8 @@ func (p *Parser) declClause(s *Stmt, assigns []*Assign) {
  	ds := &DeclClause{Variant: p.lit(p.pos, p.val), Assigns: assigns}
  	p.nakedIndex = true
  	p.next()
@@ -4387,7 +4538,7 @@ index d49602e..354aad7 100644
  	p.nakedIndex = false
  	s.Cmd = ds
  }
-@@ -3411,6 +4026,7 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
+@@ -3411,6 +4065,7 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
  	fpos := p.pos
  	p.next()
  	names := make([]*Lit, 0, 1)
@@ -4395,7 +4546,7 @@ index d49602e..354aad7 100644
  	for p.tok == _LitWord && p.val != "{" {
  		if !p.validFuncName(p.val) {
  			p.curErr("invalid func name")
-@@ -3431,12 +4047,18 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
+@@ -3431,12 +4086,18 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
  	case 1:
  		// allowed in all variants
  	default:
@@ -4415,7 +4566,7 @@ index d49602e..354aad7 100644
  }
  
  func (p *Parser) testDecl(s *Stmt) {
-@@ -3459,6 +4081,11 @@ func (p *Parser) unexpectedInCallExpr(ce *CallExpr) {
+@@ -3459,6 +4120,11 @@ func (p *Parser) unexpectedInCallExpr(ce *CallExpr) {
  		}
  	}
  	p.curErr("a command can only contain words and redirects; encountered %#q", p.tok)
@@ -4427,7 +4578,7 @@ index d49602e..354aad7 100644
  }
  
  func (p *Parser) callExpr(s *Stmt, w *Word, assign bool) {
-@@ -3476,6 +4103,9 @@ loop:
+@@ -3476,6 +4142,9 @@ loop:
  			dblSemicolon, semiAnd, dblSemiAnd, semiOr:
  			break loop
  		case _LitWord:
@@ -4437,7 +4588,7 @@ index d49602e..354aad7 100644
  			if len(ce.Args) == 0 && p.hasValidIdent() {
  				ce.Assigns = append(ce.Assigns, p.getAssign(true))
  				break
-@@ -3490,7 +4120,7 @@ loop:
+@@ -3490,7 +4159,7 @@ loop:
  			}
  			w := p.wordOne(p.lit(p.pos, p.val))
  			p.next()
@@ -4446,7 +4597,7 @@ index d49602e..354aad7 100644
  				w.Parts = append(w.Parts, p.wordParts(nil)...)
  			}
  			ce.Args = append(ce.Args, w)
-@@ -3510,12 +4140,25 @@ loop:
+@@ -3510,12 +4179,25 @@ loop:
  			globQuest, globStar, globPlus, globAt, globExcl:
  			ce.Args = append(ce.Args, p.wordAnyNumber())
  		case dblLeftParen:
@@ -4472,7 +4623,7 @@ index d49602e..354aad7 100644
  			p.unexpectedInCallExpr(ce)
  		case rightParen:
  			if p.quote == subCmd {
-@@ -3532,7 +4175,9 @@ loop:
+@@ -3532,7 +4214,9 @@ loop:
  	}
  	if len(ce.Args) == 0 {
  		ce.Args = nil
@@ -4483,7 +4634,7 @@ index d49602e..354aad7 100644
  		p.checkInlineAssigns(ce.Assigns)
  	}
  	s.Cmd = ce
-@@ -3546,7 +4191,7 @@ func (p *Parser) checkInlineAssigns(assigns []*Assign) {
+@@ -3546,7 +4230,7 @@ func (p *Parser) checkInlineAssigns(assigns []*Assign) {
  	}
  }
  
@@ -4492,7 +4643,7 @@ index d49602e..354aad7 100644
  	fd := &FuncDecl{
  		Position: pos,
  		RsrvWord: long,
-@@ -3557,6 +4202,10 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
+@@ -3557,6 +4241,10 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
  	} else {
  		fd.Names = names
  	}
@@ -4503,7 +4654,7 @@ index d49602e..354aad7 100644
  	p.got(_Newl)
  	// TODO: reject any body which isn't a compound command, like a quoted word
  	if fd.Body = p.getStmt(false, false, true); fd.Body == nil {
-@@ -3569,6 +4218,7 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
+@@ -3569,6 +4257,7 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
  		p.anonFuncArgs(s, fd)
  	}
  	s.Cmd = fd
@@ -4511,7 +4662,7 @@ index d49602e..354aad7 100644
  }
  
  // anonFuncArgs parses the words following a zsh anonymous function body,
-@@ -3589,3 +4239,299 @@ func (p *Parser) anonFuncArgs(s *Stmt, fd *FuncDecl) {
+@@ -3589,3 +4278,299 @@ func (p *Parser) anonFuncArgs(s *Stmt, fd *FuncDecl) {
  		fd.Args = append(fd.Args, w)
  	}
  }
@@ -6237,7 +6388,7 @@ index ef5c8c6..fd8f3de 100644
  func (i token) String() string {
  	idx := int(i) - 0
 diff --git a/syntax/tokens.go b/syntax/tokens.go
-index 5b54157..48c3445 100644
+index 5b54157..c87a1a7 100644
 --- a/syntax/tokens.go
 +++ b/syntax/tokens.go
 @@ -99,35 +99,44 @@ const (
@@ -6309,7 +6460,14 @@ index 5b54157..48c3445 100644
  
  	tsExists  // -e
  	tsRegFile // -f
-@@ -179,21 +188,27 @@ func (t token) isLit() bool {
+@@ -176,24 +185,34 @@ func (t token) isLit() bool {
+ 	return t == _Lit || t == _LitWord || t == _LitRedir
+ }
+ 
++func (t token) isExtGlob() bool {
++	return t >= globQuest && t <= globExcl
++}
++
  type RedirOperator token
  
  const (
@@ -6352,7 +6510,7 @@ index 5b54157..48c3445 100644
  
  	// Deprecated: use [RdrClob]
  	//
-@@ -262,6 +277,9 @@ const (
+@@ -262,6 +281,9 @@ const (
  	MatchEmpty                                         // :# with [LangZsh]
  	ArrayExclude                                       // :| with [LangZsh]
  	ArrayIntersect                                     // :* with [LangZsh]
@@ -6362,7 +6520,7 @@ index 5b54157..48c3445 100644
  	UpperFirst                                         // ^
  	UpperAll                                           // ^^
  	LowerFirst                                         // ,
-@@ -278,6 +296,7 @@ const (
+@@ -278,6 +300,7 @@ const (
  	Dec                                           // --
  	Plus        = UnAritOperator(plus)            // +
  	Minus       = UnAritOperator(minus)           // -

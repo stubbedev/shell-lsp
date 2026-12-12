@@ -372,6 +372,21 @@ shopt -s extglob
 ls @(|*())
 >>> none
 
+### empty at group as a case pattern
+shopt -s extglob
+case "$1" in @()) echo empty ;; esac
+>>> none
+
+### empty at group as a command argument
+shopt -s extglob
+echo @()
+>>> none
+
+### empty at group on the right of a double-bracket match
+shopt -s extglob
+[[ $1 == @() ]] && echo empty
+>>> none
+
 ### numeric brace range
 echo {1..5}
 >>> none

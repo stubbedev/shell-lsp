@@ -68,3 +68,5 @@ set, as CI's nix job does after `go mod download "$(cat UPSTREAM)"`;
 - `ExtGlob.Parts` as word parts and `ExtGlob.Rparen`, so that the expansions
   within an extended glob like `@($alts|x)` are parsed and expanded like those
   in any other word, rather than kept as literal text.
+- An empty extended glob like `@()` parsed as a glob in every word, and as a
+  function name only before a compound command, as in `@() { ...; }`.
