@@ -319,10 +319,9 @@ release level:
             failure | timed_out | startup_failure) ;;
             *) continue ;;
         esac
-        [[ -n "${unreleased[$sha]:-}" ]] || continue
-        passed_later="$(awk -F '\t' -v workflow="$workflow" '$2 == workflow && $3 == "success" { print $1 }' <<<"$runs" |
-            grep -xF -f <(git rev-list "$sha..HEAD") || [[ $? -eq 1 ]])"
-        if [[ -z "$passed_later" ]]; then
+        [[ -v unreleased["$sha"] ]] || continue
+        if ! awk -F '\t' -v workflow="$workflow" '$2 == workflow && $3 == "success" { print $1 }' <<<"$runs" |
+            grep -xF -f <(git rev-list "$sha..HEAD") >/dev/null; then
             failed["$sha $workflow $conclusion"]=1
         fi
     done <<<"$runs"
