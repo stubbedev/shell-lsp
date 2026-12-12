@@ -284,23 +284,37 @@ func expanded(part syntax.WordPart, span parser.Span, src string, glob bool, res
 }
 
 func (s Sites) segments(w *syntax.Word, role Role, resolve Resolver, opts shelloptions.Options) ([]Segment, bool) {
-	text := s.tree.Text()
 	parts := w.Parts
 	var qualifiers []syntax.WordPart
 	if role == RoleFilenames && s.tree.Dialect == dialect.Zsh {
 		cut := parser.GlobQualifiers(w, !opts.NoBareGlobQual)
 		parts, qualifiers = w.Parts[:cut], w.Parts[cut:]
 	}
-	segments := make([]Segment, 0, len(w.Parts))
-	source := func(n syntax.Node) (parser.Span, string, bool) {
-		span, ok := s.tree.NodeSpan(n)
-		if !ok {
-			return parser.Span{}, "", false
-		}
-		return span, text[span.Start:span.End], true
+	segments, ok := s.appendSegments(make([]Segment, 0, len(w.Parts)), parts, resolve, opts)
+	if !ok {
+		return nil, false
 	}
+	for _, q := range qualifiers {
+		span, src, ok := s.source(q)
+		if !ok {
+			return nil, false
+		}
+		segments = append(segments, Segment{Span: span, Kind: SegmentQualifiers, Text: src})
+	}
+	return segments, true
+}
+
+func (s Sites) source(n syntax.Node) (parser.Span, string, bool) {
+	span, ok := s.tree.NodeSpan(n)
+	if !ok {
+		return parser.Span{}, "", false
+	}
+	return span, s.tree.Text()[span.Start:span.End], true
+}
+
+func (s Sites) appendSegments(segments []Segment, parts []syntax.WordPart, resolve Resolver, opts shelloptions.Options) ([]Segment, bool) {
 	for _, part := range parts {
-		span, src, ok := source(part)
+		span, src, ok := s.source(part)
 		if !ok {
 			return nil, false
 		}
@@ -312,13 +326,15 @@ func (s Sites) segments(w *syntax.Word, role Role, resolve Resolver, opts shello
 			}
 			segments = append(segments, Segment{Span: span, Kind: SegmentPattern, Text: src})
 		case *syntax.ExtGlob:
-			segments = append(segments, Segment{Span: span, Kind: SegmentPattern, Text: src})
+			if segments, ok = s.appendExtGlob(segments, p, span, resolve, opts); !ok {
+				return nil, false
+			}
 		case *syntax.SglQuoted:
 			value, _ := parser.Text(&syntax.Word{Parts: []syntax.WordPart{p}}, "")
 			segments = append(segments, Segment{Span: span, Kind: SegmentLiteral, Text: value})
 		case *syntax.DblQuoted:
 			for _, inner := range p.Parts {
-				innerSpan, innerSrc, ok := source(inner)
+				innerSpan, innerSrc, ok := s.source(inner)
 				if !ok {
 					return nil, false
 				}
@@ -334,14 +350,25 @@ func (s Sites) segments(w *syntax.Word, role Role, resolve Resolver, opts shello
 			segments = append(segments, expanded(p, span, src, s.globSubst(nil, opts), resolve))
 		}
 	}
-	for _, q := range qualifiers {
-		span, src, ok := source(q)
-		if !ok {
-			return nil, false
-		}
-		segments = append(segments, Segment{Span: span, Kind: SegmentQualifiers, Text: src})
-	}
 	return segments, true
+}
+
+func (s Sites) appendExtGlob(segments []Segment, g *syntax.ExtGlob, span parser.Span, resolve Resolver, opts shelloptions.Options) ([]Segment, bool) {
+	if !g.Rparen.IsValid() || unusableParts(g.Pattern) {
+		return nil, false
+	}
+	text := s.tree.Text()
+	open := parser.Span{Start: span.Start, End: span.Start + len("@(")}
+	closing := parser.Span{Start: parser.Offset(g.Rparen), End: parser.Offset(g.Rparen) + len(")")}
+	if open.End > closing.Start || closing.End != span.End {
+		return nil, false
+	}
+	segments = append(segments, Segment{Span: open, Kind: SegmentPattern, Text: text[open.Start:open.End]})
+	segments, ok := s.appendSegments(segments, g.Pattern.Parts, resolve, opts)
+	if !ok {
+		return nil, false
+	}
+	return append(segments, Segment{Span: closing, Kind: SegmentPattern, Text: text[closing.Start:closing.End]}), true
 }
 
 func (s Sites) regexSegments(w *syntax.Word, resolve Resolver) ([]Segment, bool) {
@@ -374,11 +401,10 @@ func (s Sites) regexSegments(w *syntax.Word, resolve Resolver) ([]Segment, bool)
 		return true
 	}
 	for _, part := range w.Parts {
-		span, ok := s.tree.NodeSpan(part)
+		span, src, ok := s.source(part)
 		if !ok {
 			return nil, false
 		}
-		src := s.tree.Text()[span.Start:span.End]
 		switch p := part.(type) {
 		case *syntax.Lit:
 			if !addLit(p, false) {
@@ -394,11 +420,11 @@ func (s Sites) regexSegments(w *syntax.Word, resolve Resolver) ([]Segment, bool)
 					}
 					continue
 				}
-				innerSpan, ok := s.tree.NodeSpan(inner)
+				innerSpan, innerSrc, ok := s.source(inner)
 				if !ok {
 					return nil, false
 				}
-				segments = append(segments, expanded(inner, innerSpan, s.tree.Text()[innerSpan.Start:innerSpan.End], !literalQuotes, resolve))
+				segments = append(segments, expanded(inner, innerSpan, innerSrc, !literalQuotes, resolve))
 			}
 		default:
 			segments = append(segments, expanded(p, span, src, true, resolve))
