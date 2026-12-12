@@ -193,8 +193,8 @@ func TestDialectSettingForcesTheFlavorAsNamed(t *testing.T) {
 func TestDialectSettingKeepsTheFlavorOfItsDialect(t *testing.T) {
 	t.Parallel()
 
-	text := "@test \"a\" {\n  run echo hi\n}\n"
-	for name, want := range map[string][]string{"bash": nil, "sh": {"SC1072"}} {
+	text := "@test \"a\" {\n  run echo hi\n  echo \"${lines[0]}\"\n}\n"
+	for name, want := range map[string][]string{"bash": nil, "sh": {"SC3054"}} {
 		c, _ := startClient(t, `{`+pullCapabilities+`, "initializationOptions": {"dialect": "`+name+`"}}`)
 		c.notify("textDocument/didOpen", openParams("file:///w/unit.bats", text))
 		report := decodeResult[lsp.FullDocumentDiagnosticReport](t,

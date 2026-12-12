@@ -758,6 +758,7 @@ func (p *Parser) reset() {
 	p.wordBatch = nil
 	p.litBs = nil
 	clear(p.kshTypes)
+	clear(p.assocArrays)
 }
 
 // nextPos returns the position of the next rune, [Parser.r].
@@ -2279,11 +2280,46 @@ func (p *Parser) paramExpExp() *Expansion {
 // provide, like functions, is a string key, so it is parsed as a word rather
 // than as an arithmetic expression; zsh subscript flags, like the `(r)` in
 // ${name[(r)pattern]}, still apply to it.
+// Outside zsh and POSIX, a subscript which does not parse as arithmetic, like
+// the `:` in `m=([:]=x)`, is a string key too, as the shells only find out
+// whether an array is associative when they run the script, and ShellCheck
+// accepts it as well.
 func (p *Parser) subscript(name *Lit) ArithmExpr {
 	if name != nil && p.assocArray(name.Value) && !(p.lang.in(LangZsh) && p.r == '(') {
 		return p.keyIndex()
 	}
+	if p.keySubscriptAhead() {
+		return p.keyIndex()
+	}
 	return p.eitherIndex()
+}
+
+// keySubscriptAhead reports whether the subscript starting at the current
+// rune, after its '[', is text which does not parse as an arithmetic
+// expression, so that it can only be a string key.
+func (p *Parser) keySubscriptAhead() bool {
+	if p.probing || !p.lang.in(langBashLike|langKshLike) || p.r == ']' || p.r == escNewl || p.r == runeEOF {
+		return false
+	}
+	body, closed := p.subscriptAhead()
+	if !closed || plainSubscript(body) {
+		return false
+	}
+	return !p.probeParser().parsesSubscriptArithm(body)
+}
+
+// plainSubscript reports whether a subscript is a name, a number, `@` or `*`,
+// all of which parse as arithmetic, so that it needs no probing.
+func plainSubscript(body []byte) bool {
+	if len(body) == 1 && (body[0] == '@' || body[0] == '*') {
+		return true
+	}
+	for _, b := range body {
+		if !asciiLetter(b) && !asciiDigit(b) && b != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // assocArray reports whether name is an associative array, so that its
@@ -2989,7 +3025,9 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 				rsrvFeature = "`select` loops"
 			}
 		case "@test":
-			if p.lang.in(LangBats) {
+			// Like ShellCheck, a space after @test starts a Bats test
+			// block in any language but zsh, even outside .bats files.
+			if p.r == ' ' && !p.lang.in(LangZsh) {
 				p.testDecl(s)
 			}
 		}
@@ -4137,8 +4175,10 @@ func (p *Parser) testDecl(s *Stmt) {
 	if td.Description = p.getWord(); td.Description == nil {
 		p.followErr(td.Position, "@test", noQuote("a description word"))
 	}
-	if td.Body = p.getStmt(false, false, true); td.Body == nil {
-		p.followErr(td.Position, `@test "desc"`, noQuote("a statement"))
+	if p.tok != _LitWord || p.val != "{" {
+		p.followErr(td.Position, `@test "desc"`, "{")
+	} else {
+		td.Body = p.getStmt(false, false, true)
 	}
 	s.Cmd = td
 }

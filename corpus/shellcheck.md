@@ -39,7 +39,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC1040 | 0 | 0 | 0 | 0 |
 | SC1064 | 0 | 0 | 0 | 15 |
 | SC1071 | 0 | 0 | 0 | 0 |
-| SC1072 | 0 | 598 | 0 | 600 |
+| SC1072 | 0 | 593 | 0 | 597 |
 | SC1075 | 0 | 0 | 0 | 4 |
 | SC1076 | 0 | 0 | 0 | 0 |
 | SC1077 | 0 | 0 | 0 | 0 |
@@ -58,7 +58,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC1099 | 0 | 0 | 0 | 0 |
 | SC1100 | 0 | 0 | 0 | 0 |
 | SC1101 | 0 | 0 | 12 | 0 |
-| SC1102 | 19 | 6 | 15 | 1 |
+| SC1102 | 19 | 3 | 15 | 1 |
 | SC1103 | 0 | 0 | 0 | 0 |
 | SC1104 | 0 | 0 | 0 | 0 |
 | SC1105 | 41 | 7 | 3 | 17 |
@@ -99,7 +99,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2002 | 0 | 0 | 0 | 0 |
 | SC2003 | 24 | 0 | 0 | 2 |
 | SC2004 | 403 | 13 | 1 | 11 |
-| SC2005 | 95 | 6 | 12 | 9 |
+| SC2005 | 95 | 3 | 12 | 9 |
 | SC2006 | 666 | 4 | 3 | 51 |
 | SC2007 | 11 | 3 | 7 | 0 |
 | SC2009 | 6 | 0 | 0 | 0 |
@@ -109,7 +109,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2013 | 20 | 0 | 0 | 0 |
 | SC2014 | 0 | 0 | 0 | 0 |
 | SC2015 | 172 | 0 | 0 | 10 |
-| SC2016 | 1110 | 53 | 67 | 230 |
+| SC2016 | 1110 | 55 | 67 | 230 |
 | SC2017 | 3 | 0 | 0 | 0 |
 | SC2018 | 16 | 0 | 0 | 1 |
 | SC2019 | 16 | 0 | 0 | 1 |
@@ -127,7 +127,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2031 | 55 | 63 | 54 | 53 |
 | SC2032 | 0 | 0 | 0 | 0 |
 | SC2033 | 0 | 0 | 0 | 0 |
-| SC2034 | 5260 | 895 | 229 | 45 |
+| SC2034 | 5261 | 897 | 228 | 45 |
 | SC2035 | 17 | 0 | 3 | 0 |
 | SC2036 | 3 | 0 | 0 | 0 |
 | SC2037 | 0 | 0 | 0 | 0 |
@@ -137,7 +137,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2043 | 9 | 0 | 0 | 2 |
 | SC2044 | 12 | 0 | 0 | 0 |
 | SC2045 | 5 | 0 | 0 | 0 |
-| SC2046 | 1027 | 9 | 30 | 43 |
+| SC2046 | 1027 | 6 | 30 | 43 |
 | SC2048 | 222 | 0 | 0 | 9 |
 | SC2049 | 0 | 0 | 1 | 0 |
 | SC2050 | 113 | 4 | 2 | 140 |
@@ -174,7 +174,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2082 | 0 | 0 | 0 | 0 |
 | SC2083 | 0 | 0 | 0 | 0 |
 | SC2084 | 0 | 0 | 0 | 0 |
-| SC2086 | 21774 | 224 | 2242 | 1166 |
+| SC2086 | 21774 | 224 | 2242 | 1164 |
 | SC2087 | 0 | 0 | 0 | 0 |
 | SC2088 | 22 | 0 | 0 | 0 |
 | SC2089 | 25 | 0 | 2 | 2 |
@@ -216,7 +216,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2125 | 46 | 6 | 0 | 28 |
 | SC2126 | 63 | 0 | 0 | 0 |
 | SC2127 | 23 | 13 | 1 | 33 |
-| SC2128 | 212 | 44 | 2 | 63 |
+| SC2128 | 212 | 44 | 2 | 65 |
 | SC2129 | 15 | 0 | 0 | 5 |
 | SC2139 | 71 | 1 | 0 | 0 |
 | SC2140 | 20 | 0 | 0 | 0 |
@@ -283,7 +283,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2203 | 2 | 12 | 0 | 8 |
 | SC2204 | 0 | 0 | 0 | 0 |
 | SC2205 | 6 | 6 | 6 | 1 |
-| SC2206 | 169 | 6 | 8 | 21 |
+| SC2206 | 169 | 6 | 8 | 22 |
 | SC2207 | 561 | 1 | 92 | 5 |
 | SC2208 | 0 | 0 | 0 | 0 |
 | SC2209 | 55 | 1 | 0 | 2 |
@@ -422,11 +422,11 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC3002 | 7 | 3 | 3 | 7 |
 | SC3004 | 15 | 0 | 0 | 0 |
 | SC3005 | 83 | 8 | 0 | 36 |
-| SC3006 | 407 | 68 | 13 | 222 |
+| SC3006 | 407 | 68 | 13 | 224 |
 | SC3007 | 2 | 2 | 0 | 0 |
 | SC3008 | 2 | 0 | 0 | 0 |
 | SC3009 | 40 | 0 | 1 | 14 |
-| SC3010 | 1878 | 232 | 9 | 1416 |
+| SC3010 | 1879 | 232 | 8 | 1416 |
 | SC3011 | 67 | 3 | 0 | 3 |
 | SC3012 | 1 | 0 | 0 | 7 |
 | SC3014 | 919 | 175 | 7 | 803 |
@@ -444,7 +444,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC3026 | 5 | 0 | 7 | 1 |
 | SC3028 | 84 | 1 | 2 | 82 |
 | SC3029 | 3 | 0 | 0 | 24 |
-| SC3030 | 564 | 77 | 71 | 102 |
+| SC3030 | 564 | 77 | 71 | 103 |
 | SC3031 | 8 | 0 | 0 | 1 |
 | SC3032 | 0 | 0 | 0 | 0 |
 | SC3033 | 63 | 76 | 2 | 20 |
@@ -468,7 +468,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC3051 | 0 | 0 | 5 | 0 |
 | SC3052 | 10 | 1 | 0 | 0 |
 | SC3053 | 45 | 7 | 0 | 24 |
-| SC3054 | 503 | 168 | 3 | 76 |
+| SC3054 | 504 | 168 | 2 | 79 |
 | SC3055 | 14 | 6 | 0 | 9 |
 | SC3056 | 15 | 0 | 0 | 6 |
 | SC3057 | 104 | 1 | 0 | 26 |

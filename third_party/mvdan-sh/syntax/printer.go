@@ -1674,11 +1674,18 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		if len(cmd.Args) > 0 {
 			startRedirs = p.printRedirsUntil(redirs, startRedirs, cmd.Args[0].Pos())
 		}
-		if len(cmd.Args) <= 1 {
-			p.wordJoin(cmd.Args)
+		if len(cmd.Args) == 0 {
 			return startRedirs
 		}
 		p.wordJoin(cmd.Args[:1])
+		if cmd.Args[0].Lit() == "@test" && (len(cmd.Args) > 1 || startRedirs < len(redirs)) {
+			// A space after @test would start a Bats test block.
+			p.writeLit("\t")
+			p.wantSpace = spaceWritten
+		}
+		if len(cmd.Args) == 1 {
+			return startRedirs
+		}
 		startRedirs = p.printRedirsUntil(redirs, startRedirs, cmd.Args[1].Pos())
 		p.wordJoin(cmd.Args[1:])
 	case *Block:

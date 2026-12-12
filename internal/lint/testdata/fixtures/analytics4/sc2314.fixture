@@ -41,3 +41,11 @@
   ! [ -e out.txt ] || false
 }
 >>> none
+
+### negated command in a test block of a plain sh script
+#!/bin/sh
+@test "no lock left" {
+  ! test -e /tmp/build.lock
+  echo checked
+}
+>>> SC2314 3:3

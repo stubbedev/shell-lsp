@@ -531,6 +531,9 @@ func flipConfirm(langSet LangVariant) func(*errorCase) {
 
 var flipConfirmAll = flipConfirm(langResolvedVariants)
 
+// The languages where, as in ShellCheck, "@test " starts a Bats test block.
+const langBatsTests = langResolvedVariants &^ LangZsh
+
 func shellBugConfirm(langSet LangVariant, reason string) func(*errorCase) {
 	return func(c *errorCase) { c.shellBug = shellBug{langSet, reason} }
 }
@@ -2070,12 +2073,23 @@ var errorCases = []errorCase{
 		langErr("1:22: `}` can only be used to close a block", LangPOSIX),
 	),
 	errCase(
-		"@test",
-		langErr("1:1: `@test` must be followed by a description word", LangBats),
+		"@test ",
+		langErr("1:1: `@test` must be followed by a description word", langBatsTests),
+		flipConfirm(langBatsTests), // shells run @test as a command
 	),
 	errCase(
 		"@test 'desc'",
-		langErr("1:1: `@test \"desc\"` must be followed by a statement", LangBats),
+		langErr("1:1: `@test \"desc\"` must be followed by `{`", langBatsTests),
+		flipConfirm(langBatsTests), // shells run @test as a command
+	),
+	errCase(
+		"@test 'desc' :",
+		langErr("1:1: `@test \"desc\"` must be followed by `{`", langBatsTests),
+		flipConfirm(langBatsTests), // shells run @test as a command
+	),
+	errCase(
+		"@test 'desc' ( : )",
+		langErr("1:1: `@test \"desc\"` must be followed by `{`", langBatsTests),
 	),
 	errCase(
 		"echo <<<",
@@ -2164,8 +2178,8 @@ var errorCases = []errorCase{
 		langErr("1:16: `declare` must be followed by names or assignments", LangBash),
 	),
 	errCase(
-		"echo ${foo[1 2]}",
-		langErr("1:14: not a valid arithmetic operator: `2`", LangBash|LangMirBSDKorn),
+		"echo ${foo[1.5]}",
+		langErr("1:13: floating point arithmetic is a zsh/ksh93 feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
 	),
 	errCase(
 		"echo ${foo[}",
@@ -3170,6 +3184,21 @@ func TestParseHighControlRunes(t *testing.T) {
 		qt.Assert(t, qt.IsNil(printer.Print(&sb, f)))
 		qt.Check(t, qt.Equals(sb.String(), tc.want), qt.Commentf("input: %q", tc.in))
 	}
+}
+
+func TestAssocArraysDoNotOutliveAParse(t *testing.T) {
+	t.Parallel()
+
+	p := NewParser()
+	f, err := p.Parse(strings.NewReader("declare -A m; m[x-y]=1"), "")
+	qt.Assert(t, qt.IsNil(err))
+	_, isKey := f.Stmts[1].Cmd.(*CallExpr).Assigns[0].Index.(*Word)
+	qt.Check(t, qt.IsTrue(isKey), qt.Commentf("a subscript of an associative array is a key"))
+
+	f, err = p.Parse(strings.NewReader("m[x-y]=1"), "")
+	qt.Assert(t, qt.IsNil(err))
+	_, isArithm := f.Stmts[0].Cmd.(*CallExpr).Assigns[0].Index.(*BinaryArithm)
+	qt.Check(t, qt.IsTrue(isArithm), qt.Commentf("the declaration of an earlier parse made the subscript a key"))
 }
 
 func TestNodeEndPos(t *testing.T) {

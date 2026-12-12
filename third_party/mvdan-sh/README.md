@@ -77,6 +77,17 @@ set, as CI's nix job does after `go mod download "$(cat UPSTREAM)"`;
   arithmetic expression, as in `((a $op b))`, is read as nested subshells, as
   ShellCheck does; the read buffer grows for the lookahead this needs.
 - The subscripts of an array literal assigned to an associative array, as in
-  `declare -A m=([8.4]=x)`, parsed as string keys.
+  `declare -A m=([8.4]=x)`, parsed as string keys; the arrays declared
+  associative are forgotten between parses.
+- Outside zsh and POSIX, any subscript which does not parse as arithmetic,
+  as in `m=([:]=x)` or bash's `${a[(r)x]}`, parsed as a string key too, as
+  the shells and ShellCheck accept it; a decimal like `a[0.5]` stays an
+  arithmetic error.
+- `#` directly after an expansion in arithmetic, as in `$(( ${base}#ff ))`,
+  read as the base of a number rather than an operator.
+- `@test` followed by a space parsed as a Bats test block in every language
+  but zsh, as ShellCheck does, with a `{ }` group as its body; `@test()`
+  stays a function, and the printer keeps a tab after a `@test` command so
+  that it does not turn into a test block.
 - Blanks within the parentheses of a `=~` regex kept after an expansion, as in
   `[[ $x =~ (^$y ) ]]`.

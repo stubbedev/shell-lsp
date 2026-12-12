@@ -193,12 +193,18 @@ Every entry carries one of these categories:
   `-n` accepts it and fails only if it runs.
 - `runtime-check`: the shell parses arithmetic in `$(( ))`, `(( ))`, `let` and
   subscripts, and checks parameter expansion operators, only when it
-  evaluates them, so `-n` accepts arithmetic that is invalid or assembled
-  from expansions, like `(( $count $op 1 ))`. The parser checks them
-  statically.
+  evaluates them, so `-n` accepts arithmetic that is invalid, like a decimal
+  number. The parser checks them statically. Arithmetic assembled from
+  expansions, like `(( $count $op 1 ))`, and a subscript which does not parse
+  as arithmetic, like the `:` in `m=([:]=x)`, are not among them: the first
+  reads as nested subshells and the second as a string key, as ShellCheck
+  reads both.
 - `paren-ambiguity`: `((` or `$((` opens nested subshells or a command
-  substitution. The shell retries as subshells when arithmetic fails; the
-  parser commits to arithmetic, a limit of the upstream parser.
+  substitution in one shell and arithmetic in another. dash and BusyBox
+  always read `$((` as arithmetic, while the parser follows bash, ksh, mksh
+  and zsh: arithmetic only when the `)` closing the second `(` directly
+  precedes another `)`, and, outside zsh, only when the text in between
+  parses as an arithmetic expression or not as commands.
 - `stricter-by-design`: the parser rejects on purpose what the shell accepts
   but has no useful meaning, such as an expansion in a here-document
   delimiter or an array assigned before a bash command.

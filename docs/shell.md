@@ -223,7 +223,9 @@ editors that support annotations show a preview first.
 
 ## Bats
 
-In files with a `bats` shebang, every `@test` appears in the outline and in
+In a Bats file (one that ends in `.bats`, has a `bats` shebang, or holds a
+`@test` block, which is `@test` followed by a space, in any shell but zsh),
+every `@test` appears in the outline and in
 workspace symbols, and `setup`, `teardown`, `setup_file` and `teardown_file`
 are marked as hooks. Code lenses offer "Run file" at the top of the file and
 "Run test" above each test. A test whose name contains an expansion gets

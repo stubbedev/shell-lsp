@@ -689,3 +689,10 @@ level=1
 tmp=1 readonly y=1
 echo "$y"
 >>> none
+
+### zsh subscript flag in an existence test of a bash script
+#!/bin/bash
+pf=(a x)
+if [[ -n "${pf[(r)x]}" ]]; then echo found; fi
+>>> none
+>>+ SC2034 2:1 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable, whatever its subscript; 0.12.0 still counts the test

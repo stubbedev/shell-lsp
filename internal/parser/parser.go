@@ -76,6 +76,8 @@ func Parse(text string, d dialect.Dialect) *Tree {
 	return ParseEdit(nil, text, dialect.ShellOf(d, dialect.Input{Text: text}))
 }
 
+func (t *Tree) Bats() bool { return t.Shell.Bats() || len(t.Tests) > 0 }
+
 func (t *Tree) Runners() Wrappers { return Wrappers{Bats: t.Bats(), Programs: true} }
 
 func newSyntaxParser(lang syntax.LangVariant) *syntax.Parser {

@@ -489,6 +489,38 @@ func (p *Parser) parsesArithm(src []byte, left token) bool {
 	return expr != nil && p.err == nil
 }
 
+// parsesSubscriptArithm reports whether src, the text of a subscript, parses
+// as an arithmetic expression. Unlike with [Parser.parsesArithm], one using a
+// feature of another language does not count as one, like the `.` in `a.b`,
+// except for a decimal number like `0.5`, which ShellCheck too reads as
+// arithmetic, so that the decimal is reported.
+func (p *Parser) parsesSubscriptArithm(src []byte) bool {
+	p.reset()
+	p.f = &File{}
+	p.src = bytes.NewReader(src)
+	p.rune()
+	p.quote = paramExpArithm
+	p.next()
+	expr := p.arithmExpr(false)
+	if p.err == nil && p.tok == period {
+		return decimalBefore(src, int(p.pos.Offset()))
+	}
+	return expr != nil && p.err == nil && p.tok == _EOF
+}
+
+// decimalBefore reports whether the period at offset dot in src ends the
+// integer part of a decimal number, rather than a name like the `a` in `a.b`.
+func decimalBefore(src []byte, dot int) bool {
+	if dot >= len(src) || src[dot] != '.' {
+		return false
+	}
+	start := dot
+	for start > 0 && asciiDigit(src[start-1]) {
+		start--
+	}
+	return start < dot && (start == 0 || !asciiLetter(src[start-1]) && src[start-1] != '_')
+}
+
 // parsesStmts reports whether src parses as a non-empty list of statements.
 func (p *Parser) parsesStmts(src []byte) bool {
 	f, err := p.Parse(bytes.NewReader(src), "")

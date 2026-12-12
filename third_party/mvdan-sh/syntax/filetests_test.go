@@ -4362,7 +4362,66 @@ var fileTests = []fileTestCase{
 				X:     litWord("QUIT"),
 			},
 		}, LangZsh),
-		langErr2("1:11: subscript flags are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langFile(&ParamExp{
+			Param: lit("signals"),
+			Index: litWord("(i)QUIT"),
+		}, LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"$((${base}#ff + $b#11))", "$(( ${base}#ff + $b#11 ))"},
+		langFile(arithmExp(&BinaryArithm{
+			Op: Add,
+			X:  word(&ParamExp{Param: lit("base")}, lit("#ff")),
+			Y:  word(litParamExp("b"), lit("#11")),
+		}), LangBash|LangMirBSDKorn|LangKsh93),
+	),
+	fileTest(
+		[]string{"((n = ${base}#ff))"},
+		langFile(arithmCmd(&BinaryArithm{
+			Op: Assgn,
+			X:  litWord("n"),
+			Y:  word(&ParamExp{Param: lit("base")}, lit("#ff")),
+		}), LangBash|LangMirBSDKorn|LangKsh93),
+	),
+	fileTest(
+		[]string{"echo ${foo[1 2]}"},
+		langFile(call(litWord("echo"), word(&ParamExp{
+			Param: lit("foo"),
+			Index: litWord("1 2"),
+		})), LangBash|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"m=([:]=: [a b]=1 [a.b]=2 [\"x]\"]=3 [$(echo ])]=4 [i + 1]=5)"},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name: lit("m"),
+			Array: &ArrayExpr{Elems: []*ArrayElem{
+				{Index: litWord(":"), Value: litWord(":")},
+				{Index: litWord("a b"), Value: litWord("1")},
+				{Index: litWord("a.b"), Value: litWord("2")},
+				{Index: word(dblQuoted(lit("x]"))), Value: litWord("3")},
+				{Index: word(cmdSubst(litStmt("echo", "]"))), Value: litWord("4")},
+				{Index: &BinaryArithm{Op: Add, X: litWord("i"), Y: litWord("1")}, Value: litWord("5")},
+			}},
+		}}}, LangBash|LangKsh93),
+	),
+	fileTest(
+		[]string{"f() { m=([:]=1); }\ndeclare -A m\nm[:]=2\necho \"${n[:]}\""},
+		langFile([]*Stmt{
+			stmt(&FuncDecl{
+				Parens: true,
+				Name:   lit("f"),
+				Body: stmt(block(stmt(&CallExpr{Assigns: []*Assign{{
+					Name:  lit("m"),
+					Array: &ArrayExpr{Elems: []*ArrayElem{{Index: litWord(":"), Value: litWord("1")}}},
+				}}}))),
+			}),
+			stmt(&DeclClause{Variant: lit("declare"), Args: []*Assign{
+				{Naked: true, Value: litWord("-A")},
+				{Naked: true, Name: lit("m")},
+			}}),
+			stmt(&CallExpr{Assigns: []*Assign{{Name: lit("m"), Index: litWord(":"), Value: litWord("2")}}}),
+			stmt(call(litWord("echo"), word(dblQuoted(&ParamExp{Param: lit("n"), Index: litWord(":")})))),
+		}, LangBash),
 	),
 	fileTest(
 		[]string{`${ZSH_VERSION[(s:.:w)2]}`},
@@ -7603,14 +7662,53 @@ var fileTests = []fileTestCase{
 		langFile(&TestDecl{
 			Description: word(dblQuoted(lit("desc"))),
 			Body:        stmt(block(litStmt("body"))),
-		}, LangBats),
+		}, langBatsTests),
+		flipConfirm2(langBatsTests), // shells run @test as a command, then fail on }
 	),
 	fileTest(
 		[]string{"@test 'desc' {\n\tmultiple\n\tstatements\n}"},
 		langFile(&TestDecl{
 			Description: word(sglQuoted("desc")),
 			Body:        stmt(block(litStmts("multiple", "statements")...)),
-		}, LangBats),
+		}, langBatsTests),
+		flipConfirm2(langBatsTests), // shells run @test as a command, then fail on }
+	),
+	fileTest(
+		[]string{"if a; then @test 'desc' { body; } >out; fi"},
+		langFile(&IfClause{
+			Cond: litStmts("a"),
+			Then: []*Stmt{stmt(&TestDecl{
+				Description: word(sglQuoted("desc")),
+				Body: &Stmt{
+					Cmd:    block(litStmt("body")),
+					Redirs: []*Redirect{{Op: RdrOut, Word: litWord("out")}},
+				},
+			})},
+		}, langBatsTests),
+		flipConfirm2(langBatsTests), // shells run @test as a command, then fail on }
+	),
+	fileTest(
+		[]string{"@test\tdesc"},
+		langFile(litCall("@test", "desc"), langBatsTests),
+	),
+	fileTest(
+		[]string{"@test"},
+		langFile(litCall("@test"), langBatsTests),
+	),
+	fileTest(
+		[]string{"@test\t>out"},
+		langFile(&Stmt{
+			Cmd:    litCall("@test"),
+			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("out")}},
+		}, langBatsTests),
+	),
+	fileTest(
+		[]string{"@test() { body; }"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("@test"),
+			Body:   stmt(block(litStmt("body"))),
+		}, langBatsTests&^LangPOSIX),
 	),
 	fileTest(
 		[]string{"${+foo}"},

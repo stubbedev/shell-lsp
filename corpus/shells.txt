@@ -107,7 +107,6 @@ runtime-check bash parser-rejects oils/spec/arith.test.sh#29
 runtime-check dash parser-rejects oils/spec/arith.test.sh#29
 runtime-check mksh parser-rejects oils/spec/arith.test.sh#29
 posix-extension dash shell-rejects oils/spec/arith.test.sh#30
-runtime-check zsh parser-rejects oils/spec/arith.test.sh#34
 runtime-check bash parser-rejects oils/spec/arith.test.sh#44
 runtime-check zsh parser-rejects oils/spec/arith.test.sh#44
 runtime-check mksh parser-rejects oils/spec/arith.test.sh#44
@@ -136,9 +135,6 @@ posix-extension busybox shell-rejects oils/spec/array-assign.test.sh#3
 stricter-by-design bash parser-rejects oils/spec/array-assign.test.sh#4
 stricter-by-design mksh parser-rejects oils/spec/array-assign.test.sh#4
 posix-extension busybox shell-rejects oils/spec/array-assign.test.sh#5
-runtime-check bash parser-rejects oils/spec/array-assign.test.sh#6
-runtime-check mksh parser-rejects oils/spec/array-assign.test.sh#6
-runtime-check busybox parser-rejects oils/spec/array-assign.test.sh#6
 parser-gap bash parser-rejects oils/spec/array-literal.test.sh#6
 parser-gap bash parser-rejects oils/spec/array-literal.test.sh#7
 runtime-check bash parser-rejects oils/spec/array-sparse.test.sh#1
@@ -155,7 +151,6 @@ parser-gap mksh parser-rejects oils/spec/array.test.sh#4
 parser-gap mksh shell-rejects oils/spec/assign-extended.test.sh#1
 parser-gap mksh shell-rejects oils/spec/assign-extended.test.sh#26
 stricter-by-design mksh parser-rejects oils/spec/assign-extended.test.sh#29
-runtime-check mksh parser-rejects oils/spec/assign-extended.test.sh#30
 parser-gap zsh shell-rejects oils/spec/assign.test.sh#11
 posix-extension dash shell-rejects oils/spec/assign.test.sh#36
 parser-gap mksh shell-rejects oils/spec/assign.test.sh#36
@@ -394,6 +389,7 @@ posix-extension dash shell-rejects termux-packages/scripts/build/termux_step_sta
 posix-extension dash shell-rejects termux-packages/scripts/build/toolchain/termux_setup_toolchain_gnu.sh
 posix-extension dash shell-rejects termux-packages/scripts/updates/internal/termux_github_graphql.sh
 posix-extension dash shell-rejects tmux-resurrect/scripts/process_restore_helpers.sh
+posix-extension dash shell-rejects z/z.sh
 parser-gap zsh parser-rejects zimfw/zimfw.zsh
 parser-gap zsh parser-rejects zinit/zi-browse-symbol
 parser-gap zsh parser-rejects zinit/zinit-autoload.zsh

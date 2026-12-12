@@ -110,6 +110,17 @@ func TestBatsCodeLenses(t *testing.T) {
 		t.Errorf("lenses of a file without tests = %s, want []", none.Result)
 	}
 
+	c.notify("textDocument/didOpen", openParams("file:///w/tests.sh", "#!/bin/sh\n@test \"in sh\" {\n  :\n}\n"))
+	var inScript []string
+	for _, lens := range decodeResult[[]lsp.CodeLens](t, c.call("textDocument/codeLens", `{"textDocument": {"uri": "file:///w/tests.sh"}}`)) {
+		if lens.Command != nil && lens.Command.Command == commandRunBats {
+			inScript = append(inScript, fmt.Sprintf("%s@%d", lens.Command.Title, lens.Range.Start.Line))
+		}
+	}
+	if strings.Join(inScript, " ") != "▶ Run file@0 ▶ Run test@1" {
+		t.Errorf("run lenses of a script holding a @test block = %v, want the file and the test", inScript)
+	}
+
 	c.notify("textDocument/didOpen", openParams("file:///w/plain.sh", "#!/bin/bash\nsetup() { :; }\n"))
 	for _, lens := range decodeResult[[]lsp.CodeLens](t, c.call("textDocument/codeLens", `{"textDocument": {"uri": "file:///w/plain.sh"}}`)) {
 		if lens.Command != nil {

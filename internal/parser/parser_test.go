@@ -434,6 +434,28 @@ func TestBatsFilesParseTestBlocks(t *testing.T) {
 	}
 }
 
+func TestTestBlocksParseInEveryShellButZsh(t *testing.T) {
+	t.Parallel()
+
+	for _, d := range []dialect.Dialect{dialect.Posix, dialect.Bash, dialect.Dash, dialect.Ksh, dialect.Busybox} {
+		tree := Parse("@test \"works\" {\n  [ 1 = 1 ]\n}\n", d)
+		if len(tree.Errors) != 0 || len(tree.Tests) != 1 || !tree.Bats() || tree.Shell.Bats() {
+			t.Errorf("%s: errors %v, tests %+v, Bats() %t: want one test block making the %s script a Bats one", d, messages(tree), tree.Tests, tree.Bats(), d)
+		}
+		if missing := Parse("@test works\n", d); len(missing.Errors) == 0 {
+			t.Errorf("%s: a @test without a { } body parsed", d)
+		}
+		for _, command := range []string{"@test() { :; }\n@test\n", "@test\tworks\n"} {
+			if plain := Parse(command, d); len(plain.Tests) != 0 || plain.Bats() {
+				t.Errorf("%s: %q made a Bats script: %+v", d, command, plain.Tests)
+			}
+		}
+	}
+	if zsh := Parse("@test works\n", dialect.Zsh); len(zsh.Errors) != 0 || zsh.Bats() {
+		t.Errorf("zsh: @test is a command there, got %v", messages(zsh))
+	}
+}
+
 func TestBatsTestsAreIndexed(t *testing.T) {
 	t.Parallel()
 

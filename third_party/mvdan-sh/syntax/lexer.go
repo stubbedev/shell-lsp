@@ -461,6 +461,10 @@ skipSpace:
 		default:
 			p.advanceLitNone(r)
 		}
+	case p.quote&allArithmExpr != 0 && r == '#' && !p.spaced && p.wordCont && (p.tok == rightBrace || p.tok == dollar):
+		// Directly after an expansion, as in $(( ${base}#ff )), '#' continues
+		// a number in that base rather than being an operator.
+		p.advanceLitOther(r)
 	case p.quote == paramExpArithm && r == '#':
 		// '#' is mksh's unsigned prefix, which only [ArithmExp] and [ArithmCmd]
 		// can represent, so in a subscript it starts a literal instead;
@@ -576,9 +580,35 @@ func (p *Parser) dblParenArithm(left token) bool {
 // It returns the offset of that ')' from the byte after the current rune,
 // and false if the input ends first.
 func (p *Parser) closingParenAhead() (int, bool) {
-	closers := append(make([]byte, 0, 8), ')')
+	return closingAhead(')', p.byteAhead)
+}
+
+// subscriptAhead returns the text of the subscript which starts at the
+// current rune, after its '[', up to the ']' which closes it, skipping what
+// [Parser.closingParenAhead] does and nested brackets; false if the input
+// ends first.
+func (p *Parser) subscriptAhead() ([]byte, bool) {
+	var first [utf8.UTFMax]byte
+	w := utf8.EncodeRune(first[:], p.r)
+	n, closed := closingAhead(']', func(i int) int {
+		if i < w {
+			return int(first[i])
+		}
+		return p.byteAhead(i - w)
+	})
+	if !closed {
+		return nil, false
+	}
+	return append(first[:w:w], p.bs[p.bsp:int(p.bsp)+n-w]...), true
+}
+
+// closingAhead finds closer, the ')' or ']' which closes an opener, reading
+// the bytes after the opener with byteAt, which returns -1 at the end of the
+// input.
+func closingAhead(closer byte, byteAt func(int) int) (int, bool) {
+	closers := append(make([]byte, 0, 8), closer)
 	for i := 0; ; i++ {
-		b := p.byteAhead(i)
+		b := byteAt(i)
 		if b < 0 {
 			return 0, false
 		}
@@ -608,7 +638,7 @@ func (p *Parser) closingParenAhead() (int, bool) {
 				closers = append(closers, '\'')
 			}
 		case '$':
-			switch p.byteAhead(i + 1) {
+			switch byteAt(i + 1) {
 			case '(':
 				closers = append(closers, ')')
 				i++
@@ -619,6 +649,10 @@ func (p *Parser) closingParenAhead() (int, bool) {
 		case '(':
 			if top == ')' {
 				closers = append(closers, ')')
+			}
+		case '[':
+			if top == ']' {
+				closers = append(closers, ']')
 			}
 		}
 	}

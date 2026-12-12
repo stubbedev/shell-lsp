@@ -346,3 +346,17 @@ f
 >>> SC2097 2:3
 >>> SC2098 2:17
 >>> SC2154 2:17
+
+### run variables in a test block of a bash script
+#!/bin/bash
+@test "lists" {
+  run ls
+  echo "$status $output"
+}
+>>> none
+
+### run variables in a bash script without a test block
+#!/bin/bash
+run ls
+echo "$status $output"
+>>> none

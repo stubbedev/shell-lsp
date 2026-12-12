@@ -136,7 +136,7 @@ func (b *batsResults) of(uri string) batsRecord {
 }
 
 func appendBatsLenses(out []lsp.CodeLens, file *workspace.File, at docstore.Positions) ([]lsp.CodeLens, error) {
-	if !file.Tree.Bats() || len(file.Tree.Tests) == 0 {
+	if len(file.Tree.Tests) == 0 {
 		return out, nil
 	}
 	lens := func(r lsp.Range, title string, args batsRunArgs) error {
@@ -185,7 +185,7 @@ func (s *Server) runBats(ctx context.Context, docs *docstore.View, args batsRunA
 		return batsRunResult{}, jsonrpc.NewError(jsonrpc.CodeInvalidParams, "%s: %v", commandRunBats, err)
 	}
 	if !file.Tree.Bats() {
-		return batsRunResult{}, jsonrpc.NewError(jsonrpc.CodeInvalidParams, "%s: %s is not a Bats file, so it has no tests to run; Bats files end in .bats or start with a bats shebang", commandRunBats, file.URI)
+		return batsRunResult{}, jsonrpc.NewError(jsonrpc.CodeInvalidParams, "%s: %s is not a Bats file, so it has no tests to run; Bats files end in .bats, start with a bats shebang or hold @test blocks", commandRunBats, file.URI)
 	}
 	if !file.Doc.Local {
 		return batsRunResult{}, jsonrpc.NewError(jsonrpc.CodeInvalidParams, "%s: %s is not a file on disk, so bats cannot run it", commandRunBats, file.URI)

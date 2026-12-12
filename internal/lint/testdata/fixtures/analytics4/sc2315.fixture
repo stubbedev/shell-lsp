@@ -41,3 +41,11 @@
   ! [ -e /run/app.lock ] || false
 }
 >>> none
+
+### negated test in a test block of a script without a shebang
+# shellcheck shell=dash
+@test "absent" {
+  ! [ -e out.txt ]
+  echo checked
+}
+>>> SC2315 3:3

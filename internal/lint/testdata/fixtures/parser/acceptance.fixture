@@ -978,3 +978,62 @@ echo hello
 >>> none
 
 
+
+### bats test block in a sh script
+#!/bin/sh
+@test "adds" {
+  [ "$((1 + 1))" -eq 2 ]
+}
+>>> none
+
+### bats test block in a ksh script
+#!/bin/ksh
+@test "adds" {
+  [[ 1 -eq 1 ]]
+}
+>>> none
+
+### bats test block nested in a loop
+#!/bin/bash
+for n in 1 2; do @test "number $n" { echo "$n"; }; done
+>>> none
+
+### rejected: bats test block without a brace body
+#!/bin/bash
+@test works
+>>> SC1072 2:7
+>>> SC1073 2:1
+
+### rejected: bats test block with a subshell body
+#!/bin/sh
+@test "x" ( : )
+>>> SC1072 2:7
+>>> SC1073 2:1
+
+### function named @test
+#!/bin/bash
+@test() { echo "$1"; }
+@test x
+>>> SC1072 3:7
+>>> SC1073 3:1
+
+### @test followed by a tab runs as a command
+#!/bin/bash
+@test	x
+>>> none
+
+### associative array key made of a colon
+#!/bin/bash
+f() {
+  local -A neg=([0]=f [:]=:)
+  echo "${neg[:]}"
+}
+f
+>>> none
+
+### array element keys which are not arithmetic
+#!/bin/bash
+m=([:]=x [a b]=y)
+echo "${m[@]}"
+>>> none
+>>- SC2154 2:11 -- a subscript which does not parse as arithmetic, like a b, can only be a string key, as bash would reject it as an index when the script runs, so it reads no variable; shellcheck reads the a of it as one
