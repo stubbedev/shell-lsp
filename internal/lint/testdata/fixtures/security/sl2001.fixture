@@ -3,7 +3,6 @@
 helper() { echo help; }
 main() { echo "$1"; }
 main "$@"
->>> none
 >>+ SL2001 2:1 -- shell-lsp native check; shellcheck does not report uncalled functions
 
 ### only called from an unused function
@@ -12,7 +11,6 @@ inner() { echo in; }
 outer() { inner; }
 run() { echo "$@"; }
 run "$@"
->>> none
 >>+ SL2001 2:1 -- shell-lsp native check; only an uncalled function calls inner
 >>+ SL2001 3:1 -- shell-lsp native check; shellcheck does not report uncalled functions
 

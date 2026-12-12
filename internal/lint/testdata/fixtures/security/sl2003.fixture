@@ -1,7 +1,6 @@
 ### a dash in an exported name
 #!/bin/bash
 export my-var=1
->>> none
 >>+ SL2003 2:8 -- shell-lsp native check; shellcheck does not check the names declaration commands assign
 
 ### a name starting with a digit in a function
@@ -18,7 +17,6 @@ f
 ### a template placeholder in an exported name
 #!/bin/bash
 export FLAGS_SET_@suffix@=1
->>> none
 >>+ SL2003 2:8 -- shell-lsp native check; shellcheck does not check the names declaration commands assign
 
 ### names built from expansions are expanded first

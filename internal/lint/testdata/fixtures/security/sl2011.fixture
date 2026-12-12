@@ -19,7 +19,6 @@ echo $(( cp >= 5 && cp < 2 ))
 n=$1
 m=$2
 (( n >= 10 && m == 1 && n < 5 )) && echo never
->>> none
 >>+ SL2011 4:25 -- shell-lsp native check; shellcheck does not compare arithmetic bounds
 
 ### negative bounds
@@ -27,5 +26,4 @@ m=$2
 n=$1
 (( n > -1 && n < -5 )) && echo never
 (( n >= -5 && n <= -1 )) && echo negative
->>> none
 >>+ SL2011 3:14 -- shell-lsp native check; shellcheck does not compare arithmetic bounds

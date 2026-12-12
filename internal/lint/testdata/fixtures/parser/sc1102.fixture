@@ -77,5 +77,4 @@ echo $(( 1[2] ))
 ### name starting with a digit built at run time
 x=1
 echo $(( 1$x = 2 ))
->>> none
 >>+ SC1072 2:14 -- 1$x always expands to a word starting with a digit, which bash refuses to assign to (attempted assignment to non-variable), so the parser reports it

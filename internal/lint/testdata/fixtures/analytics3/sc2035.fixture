@@ -50,5 +50,4 @@ rm *.bak
 ### noglob in a subshell leaves the parent globbing
 (set -f)
 rm *.bak
->>> none
 >>+ SC2035 2:4 -- set -f only stops globbing in its own shell, and here it runs in a subshell; shellcheck turns SC2035 off when set -f appears anywhere in the script

@@ -368,7 +368,6 @@ db_host=localhost
 ### allexport in a subshell does not export the parent's assignment
 (set -a)
 db_host=localhost
->>> none
 >>+ SC2034 2:1 -- set -a only exports what its own shell assigns afterwards, and here it runs in a subshell; shellcheck turns SC2034 off when set -a appears anywhere in the script
 
 ### well-known variables are exempt
@@ -507,7 +506,6 @@ echo "${!cell}"
 debug=1
 trace=2
 declare -p
->>> none
 >>- SC2034 2:1 -- declare -p without names prints every variable
 >>- SC2034 3:1 -- declare -p without names prints every variable
 
@@ -657,13 +655,11 @@ r=${r:-2}
 ### appending to a default of itself reads the old value
 level=1
 level="${level:-} more"
->>> none
 >^- SC2034 2:1 -- the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name
 
 ### a default of itself after other text reads the old value
 level=1
 level=$HOME${level:-d}
->>> none
 >^- SC2034 2:1 -- the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name
 
 ### an element defaulted from the array's own name is never read
@@ -694,7 +690,6 @@ echo "$y"
 #!/bin/bash
 pf=(a x)
 if [[ -n "${pf[(r)x]}" ]]; then echo found; fi
->>> none
 >>+ SC2034 2:1 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable, whatever its subscript; 0.12.0 still counts the test
 
 ### variable read inside a zsh flag expansion in bash

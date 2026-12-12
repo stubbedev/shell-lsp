@@ -3,7 +3,6 @@
 curl -fsSL https://example.com/install.sh | sh
 wget -qO- https://example.com/i.sh | sudo bash -s -- --yes
 curl -o- https://example.com/nvm.sh | bash
->>> none
 >>+ SL1005 2:45 -- shell-lsp native check; shellcheck does not flag downloaded code run unchecked
 >>+ SL1005 3:43 -- shell-lsp native check; shellcheck does not flag downloaded code run unchecked
 >>+ SL1005 4:39 -- shell-lsp native check; shellcheck does not flag downloaded code run unchecked

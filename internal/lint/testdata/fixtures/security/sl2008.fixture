@@ -3,7 +3,6 @@
 echo "${}"
 echo "${@word@}"
 echo "${!}"
->>> none
 >>+ SL2008 2:7 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
 >>+ SL2008 3:7 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
 

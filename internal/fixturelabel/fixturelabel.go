@@ -117,6 +117,7 @@ func (o Oracle) Parse(path, raw string) ([]Case, error) {
 	var out []Case
 	var current *Case
 	var script []string
+	agreedNone := false
 	flush := func() {
 		if current == nil {
 			return
@@ -138,6 +139,7 @@ func (o Oracle) Parse(path, raw string) ([]Case, error) {
 			}
 			firstLine[name] = i + 1
 			current = &Case{File: path, Line: i + 1, Name: name}
+			agreedNone = false
 		case current == nil:
 			if strings.TrimSpace(line) != "" {
 				return nil, fmt.Errorf("%s:%d: text before the first %q header", path, i+1, CaseHeader)
@@ -145,19 +147,22 @@ func (o Oracle) Parse(path, raw string) ([]Case, error) {
 		case slices.ContainsFunc(marks, func(mark string) bool { return strings.HasPrefix(line, mark) }):
 			script = trimTrailingBlank(script)
 			mark, body := line[:len(Both)], line[len(Both):]
-			current.Labeled = true
 			finding, reason, _ := strings.Cut(body, ReasonSep)
 			finding = strings.TrimSpace(finding)
 			switch {
+			case agreedNone || (mark == Both && finding == None && current.Labeled):
+				return nil, fmt.Errorf("%s:%d: %q must be the only label of case %q", path, i+1, Both+None, current.Name)
 			case mark == Both && reason != "":
 				return nil, fmt.Errorf("%s:%d: an agreement takes no reason after %q", path, i+1, ReasonSep)
 			case mark == Both && finding == None:
+				current.Labeled, agreedNone = true, true
 				continue
 			case mark != Both && reason == "":
 				return nil, fmt.Errorf("%s:%d: a divergence needs a reason after %q", path, i+1, ReasonSep)
 			case finding == None:
 				return nil, fmt.Errorf("%s:%d: %q needs a finding, not %q", path, i+1, mark, None)
 			}
+			current.Labeled = true
 			current.Expected = append(current.Expected, Expectation{Finding: finding, Reporters: o.reporters(mark, reason), Reason: reason})
 		default:
 			if current.Labeled {

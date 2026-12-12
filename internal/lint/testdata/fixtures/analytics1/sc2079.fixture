@@ -18,7 +18,6 @@ weights[0.5]=light
 #!/bin/bash
 half=$(( 1 + .5 ))
 echo "$half"
->>> none
 >>+ SC1072 2:14 -- bash rejects .5 like 0.5 when it evaluates the expression (operand expected), so the parser reports floating point arithmetic; ShellCheck accepts it
 
 ### decimal without an integer part in ksh arithmetic

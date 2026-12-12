@@ -30,5 +30,4 @@ echo "-ne done"
 ### unknown letter is not an echo flag
 #!/bin/sh
 echo -Q done
->>> none
 >>- SC1010 2:9 -- no loop, if or case is open here for this keyword to close, so the shell can only have meant it as a plain word

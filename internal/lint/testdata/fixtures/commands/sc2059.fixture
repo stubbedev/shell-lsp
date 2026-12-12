@@ -37,7 +37,6 @@ row() {
 	printf "$ofmt" key "$1"
 }
 row x
->>> none
 >>- SC2059 9:8 -- the format variable is only ever assigned fixed text, so no data can reach the format
 >>- SC2059 12:9 -- the format variable is only ever assigned fixed text, so no data can reach the format
 

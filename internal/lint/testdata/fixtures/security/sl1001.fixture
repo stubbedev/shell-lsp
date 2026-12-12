@@ -2,7 +2,6 @@
 #!/bin/bash
 name=$1
 eval "echo hello $name"
->>> none
 >>+ SL1001 3:18 -- shell-lsp native injection check; shellcheck has no taint analysis
 
 ### eval of the whole argument is deliberate
@@ -39,14 +38,12 @@ eval "run_$1"
 #!/bin/bash
 read -r answer
 eval "echo $answer"
->>> none
 >>+ SL1001 3:12 -- shell-lsp native injection check; shellcheck has no taint analysis
 
 ### arguments reach a function parameter
 #!/bin/bash
 greet() { eval "echo hi $1"; }
 greet "$1"
->>> none
 >>+ SL1001 2:25 -- shell-lsp native injection check; shellcheck has no taint analysis
 
 ### a function only called with constants
@@ -59,7 +56,6 @@ greet world
 #!/bin/bash
 main() { eval "ls $1"; }
 main "$@"
->>> none
 >>+ SL1001 2:19 -- shell-lsp native injection check; shellcheck has no taint analysis
 
 ### option values

@@ -1,7 +1,6 @@
 ### argument interpolated into a shell -c script
 #!/bin/bash
 bash -c "tar xf $1"
->>> none
 >>+ SL1002 2:17 -- shell-lsp native injection check; shellcheck has no taint analysis
 
 ### arguments passed as data to the inline script
@@ -12,7 +11,6 @@ sh -c 'echo "$1"' _ "$1"
 ### through sudo
 #!/bin/bash
 sudo sh -c "echo $1 > /etc/motd"
->>> none
 >>+ SL1002 2:18 -- shell-lsp native injection check; shellcheck has no taint analysis
 
 ### a whole-argument script is deliberate
@@ -23,35 +21,29 @@ bash -c "$1"
 ### su runs its -c argument
 #!/bin/bash
 su - deploy -c "cd /srv && git checkout $1"
->>> none
 >>+ SL1002 2:41 -- shell-lsp native injection check; shellcheck has no taint analysis
 
 ### env in front of the shell
 #!/bin/bash
 env -i PATH=/bin bash -c "ls $1"
->>> none
 >>+ SL1002 2:30 -- shell-lsp native injection check; shellcheck has no taint analysis
 
 ### setsid and timeout with a duration
 #!/bin/bash
 timeout 5 setsid bash -c "ls $1"
->>> none
 >>+ SL1002 2:30 -- shell-lsp native injection check; shellcheck has no taint analysis
 
 ### a shell option with its value before -c
 #!/bin/bash
 sh -o errexit -c "tar xf $1"
->>> none
 >>+ SL1002 2:26 -- shell-lsp native injection check; shellcheck has no taint analysis
 
 ### a plus option with its value before -c
 #!/bin/bash
 bash +O extglob -c "ls $1"
->>> none
 >>+ SL1002 2:24 -- shell-lsp native injection check; shellcheck has no taint analysis
 
 ### the script after the end of options
 #!/bin/bash
 zsh -c -- "ls $1"
->>> none
 >>+ SL1002 2:15 -- shell-lsp native injection check; shellcheck has no taint analysis

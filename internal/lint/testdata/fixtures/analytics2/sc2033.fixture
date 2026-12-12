@@ -78,6 +78,5 @@ sudo apt-get install curl
 ### function given to timeout after a valued option
 probe() { curl -sf http://localhost/health; }
 timeout -s KILL 10 probe
->>> none
 >>+ SC2032 1:1 -- -s takes KILL as its value, so the duration is 10 and the command is probe; shellcheck skips only the flag words and takes 10 for the command
 >>+ SC2033 2:20 -- -s takes KILL as its value, so the duration is 10 and the command is probe; shellcheck skips only the flag words and takes 10 for the command

@@ -12,7 +12,6 @@ echo "${users[@]}"
 ### unquoted brace command substitution in array literal
 pids=(${ pgrep nginx; })
 echo "${pids[@]}"
->>> none
 >>- SC2207 1:7 -- pgrep prints only process IDs, which splitting and globbing leave intact
 
 ### ksh array literal with unquoted command substitution

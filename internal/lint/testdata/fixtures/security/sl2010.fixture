@@ -6,7 +6,6 @@ c=$'x\u0000y'
 d=$'\c@'
 e=$'\x0a\101\\0'
 echo "$a$b$c$d$e"
->>> none
 >>+ SL2010 2:7 -- shell-lsp native check; shellcheck does not decode $'...' escapes
 >>+ SL2010 3:5 -- shell-lsp native check; shellcheck does not decode $'...' escapes
 >>+ SL2010 4:6 -- shell-lsp native check; shellcheck does not decode $'...' escapes

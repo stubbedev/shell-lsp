@@ -71,6 +71,9 @@ func TestRejectsMalformedLabels(t *testing.T) {
 		"### case\nx=1\n>>> none\ny=2\n",
 		"x=1\n### case\nx=1\n>>> none\n",
 		"### case\nx=1\n>>> none\n### case\ny=1\n>>> none\n",
+		"### case\nx=1\n>>> none\n>>- SC1000 1:1 -- theirs alone\n",
+		"### case\nx=1\n>>> SC1000 1:1\n>>> none\n",
+		"### case\nx=1\n>>> none\n>>> none\n",
 	} {
 		if _, err := ShellCheck.Parse("bad.fixture", fixture); err == nil {
 			t.Errorf("Parse accepted %q", fixture)

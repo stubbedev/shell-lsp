@@ -5,7 +5,6 @@ echo data > "$leak"
 sort "$leak"
 work=$(mktemp -d /tmp/work.XXXXXX)
 cp /etc/hostname "$work/"
->>> none
 >>+ SL2006 2:8 -- shell-lsp native check; shellcheck does not track temporary files
 >>+ SL2006 5:8 -- shell-lsp native check; shellcheck does not track temporary files
 

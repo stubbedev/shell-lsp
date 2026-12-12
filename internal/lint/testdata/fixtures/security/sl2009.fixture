@@ -4,7 +4,6 @@
 x=$1
 # shellcheck disable=SC2086
 echo "$x"
->>> none
 >>+ SL2009 4:22 -- shell-lsp native check for directives that silence nothing; shellcheck has no such check
 
 ### one code of a list is unused
@@ -13,7 +12,6 @@ echo "$x"
 x=$1
 # shellcheck disable=SC2086,SC2116
 echo $x
->>> none
 >>+ SL2009 4:29 -- shell-lsp native check for directives that silence nothing; shellcheck has no such check
 
 ### a range and an unknown code that silence nothing
@@ -22,7 +20,6 @@ echo $x
 x=$1
 # shellcheck disable=SC2000-SC2010,SC9999
 echo "$x"
->>> none
 >>+ SL2009 4:22 -- shell-lsp native check for directives that silence nothing; shellcheck has no such check
 >>+ SL2009 4:36 -- shellcheck has no SC9999 either, and shell-lsp reports disabling a code it does not run
 

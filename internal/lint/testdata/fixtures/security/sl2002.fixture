@@ -2,7 +2,6 @@
 #!/bin/bash
 name=world
 echo "${name@q}"
->>> none
 >>+ SL2002 3:14 -- shell-lsp native check; shellcheck does not validate @ transformations
 
 ### every bash transformation is known
@@ -17,7 +16,6 @@ if [ -n "${DEBUG_@suffix@:-}" ]; then
   echo debug
 fi
 while true; do break; done
->>> none
 >>+ SL2002 2:19 -- shell-lsp native check; shellcheck does not validate @ transformations; bash only rejects the operator when the parameter is set, so the script still parses
 
 ### mksh hash transformation
