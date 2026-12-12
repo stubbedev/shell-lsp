@@ -47,6 +47,7 @@
             delve # Go debugger
             nodejs_24
             jdk21_headless # JDK for the JetBrains plugin's Gradle wrapper in editors/jetbrains
+            rustup
 
             # Cross-checking the language server under development
             shellcheck # Reference oracle that labels the linter's test fixtures

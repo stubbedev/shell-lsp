@@ -1,0 +1,18 @@
+[package]
+name = "shell-lsp-zed"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+sha2 = "0.11.3"
+zed_extension_api = "=0.7.0"
+
+[dev-dependencies]
+serde_json = "1.0.157"
+toml = "1.2.3"

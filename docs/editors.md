@@ -3,7 +3,7 @@
 shell-lsp speaks LSP over stdio and needs no arguments. Put the binary on
 `PATH` (release binaries, `nix profile install github:stubbedev/shell-lsp`, or
 `go install github.com/stubbedev/shell-lsp@latest`) and point your editor at
-`shell-lsp`; the VS Code extension and the JetBrains plugin can also download it for you. Settings go into `initializationOptions` or the `shellLsp`
+`shell-lsp`; the VS Code extension, the JetBrains plugin and the Zed extension can also download it for you. Settings go into `initializationOptions` or the `shellLsp`
 configuration section; the [README](../README.md#configuration) lists the keys.
 
 ## Neovim
@@ -103,22 +103,60 @@ directive to choose one.
 
 ## Zed
 
-Zed's built-in shell support launches `bash-language-server`; override its
-binary in `settings.json`:
+Install the Shell LSP extension: run `zed: extensions` from the command
+palette, search for "Shell LSP" and install it. It needs Zed 0.205 or later.
+
+The extension registers shell-lsp for the languages Zed knows by these names:
+Shell Script (built into Zed), Bats, Make, Just, Dockerfile, Nix and HCL (from
+the Bats, Make, Just, Dockerfile, Nix and Terraform extensions; install those
+for the files to get a language at all). Zed decides which files belong to
+each language, so a `.ksh`, `.dash` or `.mkshrc` file, which Zed's Shell
+Script language does not claim, is only served after you add it under
+`file_types` in your settings:
+
+```json
+{
+  "file_types": {
+    "Shell Script": ["ksh", "dash", "mkshrc", "kshrc"]
+  }
+}
+```
+
+It runs the binary named by `lsp.shell-lsp.binary.path`, else `shell-lsp` on
+`PATH`, else the binary for your platform from the latest release, which it
+downloads once, verifies against the release's `SHA256SUMS` and keeps in the
+extension's directory. The server's settings go under `lsp.shell-lsp`, as
+`initialization_options` or as `settings` (sent as the `shellLsp`
+configuration section, and reread when they change); the
+[README](../README.md#configuration) lists the keys:
 
 ```json
 {
   "lsp": {
-    "bash-language-server": {
-      "binary": { "path": "shell-lsp", "arguments": [] }
+    "shell-lsp": {
+      "binary": { "path": "/usr/local/bin/shell-lsp" },
+      "settings": { "dialect": "bash", "lint": { "exclude": ["SC2034"] } }
     }
   }
 }
 ```
 
-Zed extensions cannot send custom requests to a language server they do not
-own, so Zed cannot show which shell a file is linted as either; a
-`# shellcheck shell=` directive chooses it.
+Zed starts every language server registered for a language, so turn off the
+ones that answer the same files twice, such as `bash-language-server`, nil,
+nixd or terraform-ls, through `language_servers` in the language's settings:
+
+```json
+{
+  "languages": {
+    "Shell Script": { "language_servers": ["shell-lsp", "!bash-language-server", "..."] },
+    "Nix": { "language_servers": ["shell-lsp", "!nil", "!nixd", "..."] }
+  }
+}
+```
+
+Zed has no way for an extension to send a language server custom requests,
+so it cannot show which shell a file is linted as; a `# shellcheck shell=`
+directive chooses it.
 
 ## VS Code
 
@@ -176,7 +214,8 @@ The plugin starts the server for shell scripts (`.sh`, `.bash`, `.zsh`,
 `.ksh`, `.dash`, startup files such as `.bashrc`, and files without an
 extension whose shebang names a shell), `.bats` files and `bats` shebangs,
 Makefiles, justfiles, Dockerfiles, `.nix` files and `.hcl` files, by file
-name like the server. It runs the binary named in its path setting, else
+name like the server: the build generates the list from
+`shell-lsp languages --json`. It runs the binary named in its path setting, else
 `shell-lsp` on `PATH`, else a binary it downloaded earlier. When it finds none
 it offers to download the release binary for its own version, verifies it
 against the release's `SHA256SUMS` before saving it, and keeps it in the IDE's
@@ -205,10 +244,13 @@ once the release workflow has finished: it builds and checks the plugin with
 the IntelliJ Plugin Verifier against the oldest and newest supported IDEs,
 signs it, attaches the signed zip to the GitHub release and uploads it to the
 Marketplace. Pre-release tags go to the Marketplace's `eap` channel.
+[Publishing the JetBrains plugin](jetbrains-publishing.md) has the details.
 
 ## Any other client
 
-Run `shell-lsp` over stdio for shell buffers. It negotiates UTF-8, UTF-16 or
+Run `shell-lsp` over stdio for shell buffers. `shell-lsp languages` prints
+the files to start it for and the language identifier to send for each, and
+`shell-lsp languages --json` prints the same for a program to read. It negotiates UTF-8, UTF-16 or
 UTF-32 positions, uses pull diagnostics when the client supports them and
 pushes them otherwise.
 
@@ -278,10 +320,9 @@ as plain HCL, without Terraform's schema, and formats them like `hclfmt`, which
 leaves out the Terraform rewrites of `terraform fmt`; keep terraform-ls for them by
 listing shell-lsp after it, or not at all.
 
-In Zed, the override of `bash-language-server` above reaches shell files only.
-Zed starts a language server for HCL files only through an extension that names
-it, and none names shell-lsp yet, so `.hcl` files stay with the HCL extension's
-own server there.
+In Zed, the Shell LSP extension attaches to Make, Just, Dockerfile, Nix and HCL
+files on its own once the extensions providing those languages are installed
+([Zed](#zed)).
 
 ## Commands and capabilities for client authors
 

@@ -1,0 +1,129 @@
+name: "zed"
+
+on:
+  pull_request:
+    paths:
+      - "editors/zed/**"
+      - "editors/languages.json"
+      - ".github/workflows/zed.yml"
+  push:
+    branches: [main]
+    paths:
+      - "editors/zed/**"
+      - "editors/languages.json"
+      - ".github/workflows/zed.yml"
+  workflow_run:
+    workflows: ["release"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zed-${{ github.event.pull_request.number || github.event.workflow_run.head_branch || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_run' }}
+
+env:
+  EXTENSION_ID: shell-lsp
+  ZED_EXTENSIONS: zed-industries/extensions
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/zed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target wasm32-wasip2 --component clippy,rustfmt
+      - name: Check that Cargo.toml and extension.toml carry the same version
+        run: |
+          set -euo pipefail
+          manifest="$(sed -n 's/^version = "\(.*\)"$/\1/p' extension.toml | head -n 1)"
+          crate="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          if [[ -z "$manifest" || "$manifest" != "$crate" ]]; then
+            echo "::error::extension.toml has version '$manifest' but Cargo.toml has '$crate'"
+            exit 1
+          fi
+      - run: cargo +stable fmt --check
+      - run: cargo +stable clippy --locked --target wasm32-wasip2 --all-targets -- -D warnings
+      - run: cargo +stable test --locked
+      - run: cargo +stable build --locked --release --target wasm32-wasip2
+
+  publish:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v') &&
+      !contains(github.event.workflow_run.head_branch, '-')
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ github.event.workflow_run.head_branch }}
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+      FORK: ${{ github.repository_owner }}/extensions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Decide whether the registry needs a new version
+        id: bump
+        env:
+          ZED_EXTENSIONS_TOKEN: ${{ secrets.ZED_EXTENSIONS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ZED_EXTENSIONS_TOKEN" ]]; then
+            echo "::notice::ZED_EXTENSIONS_TOKEN is not set; not proposing the Zed extension to $ZED_EXTENSIONS"
+            exit 0
+          fi
+          extension="$(sed -n 's/^version = "\(.*\)"$/\1/p' editors/zed/extension.toml | head -n 1)"
+          if [[ -z "$extension" ]]; then
+            echo "::error::editors/zed/extension.toml at $VERSION has no version"
+            exit 1
+          fi
+          registry="$(curl -fsSL --max-time 60 "https://raw.githubusercontent.com/$ZED_EXTENSIONS/main/extensions.toml" |
+            awk -v section="[$EXTENSION_ID]" '$0 == section { inside = 1; next } /^\[/ { inside = 0 } inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }')"
+          if [[ -z "$registry" ]]; then
+            echo "::error::$ZED_EXTENSIONS lists no $EXTENSION_ID extension yet; submit the first version by hand as docs/zed-publishing.md describes"
+            exit 1
+          fi
+          if [[ "$registry" == "$extension" ]]; then
+            echo "::notice::$ZED_EXTENSIONS already has $EXTENSION_ID $extension; bump version in editors/zed/extension.toml and Cargo.toml to publish extension changes"
+            exit 0
+          fi
+          echo "version=$extension" >> "$GITHUB_OUTPUT"
+      - name: Open a pull request to the Zed extension registry
+        if: steps.bump.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.ZED_EXTENSIONS_TOKEN }}
+          EXTENSION_VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          set -euo pipefail
+          branch="$EXTENSION_ID-$EXTENSION_VERSION"
+          dir="$RUNNER_TEMP/extensions"
+          gh repo sync "$FORK" --source "$ZED_EXTENSIONS" --branch main
+          gh auth setup-git
+          git clone --filter=blob:none --no-recurse-submodules "https://github.com/$FORK.git" "$dir"
+          cd "$dir"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git update-index --cacheinfo "160000,$COMMIT,extensions/$EXTENSION_ID"
+          awk -v section="[$EXTENSION_ID]" -v version="$EXTENSION_VERSION" '
+            $0 == section { inside = 1 }
+            /^\[/ && $0 != section { inside = 0 }
+            inside && $1 == "version" { $0 = "version = \"" version "\""; done = 1 }
+            { print }
+            END { if (!done) exit 1 }
+          ' extensions.toml > extensions.toml.new
+          mv extensions.toml.new extensions.toml
+          git add extensions.toml
+          git commit -m "Update $EXTENSION_ID to $EXTENSION_VERSION" -m "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$VERSION"
+          git push --force "https://github.com/$FORK.git" "$branch"
+          gh pr create --repo "$ZED_EXTENSIONS" --base main --head "${FORK%%/*}:$branch" \
+            --title "Update $EXTENSION_ID to $EXTENSION_VERSION" \
+            --body "Updates the $EXTENSION_ID extension to $EXTENSION_VERSION, at $GITHUB_REPOSITORY@$COMMIT ($VERSION): https://github.com/$GITHUB_REPOSITORY/releases/tag/$VERSION"

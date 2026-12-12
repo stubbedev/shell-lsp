@@ -1,0 +1,20 @@
+id = "shell-lsp"
+name = "Shell LSP"
+description = "Language server for shell scripts and the shell in Makefiles, justfiles, Dockerfiles, Nix and HCL files: diagnostics, completion, hover, navigation, refactorings and formatting."
+version = "0.1.0"
+schema_version = 1
+authors = ["stubbedev"]
+repository = "https://github.com/stubbedev/shell-lsp"
+
+[language_servers.shell-lsp]
+name = "Shell LSP"
+languages = ["Shell Script", "Bats", "Make", "Just", "Dockerfile", "Nix", "HCL"]
+
+[language_servers.shell-lsp.language_ids]
+"Shell Script" = "shellscript"
+"Bats" = "bats"
+"Make" = "makefile"
+"Just" = "just"
+"Dockerfile" = "dockerfile"
+"Nix" = "nix"
+"HCL" = "hcl"
