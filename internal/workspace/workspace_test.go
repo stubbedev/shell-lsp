@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
 	"github.com/stubbedev/shell-lsp/internal/gitrepo"
 	"github.com/stubbedev/shell-lsp/internal/platform"
+	"github.com/stubbedev/shell-lsp/internal/selector"
 )
 
 type clock struct{ t time.Time }
@@ -211,6 +213,51 @@ func TestShellFilesCacheFollowsDirectoryChanges(t *testing.T) {
 	}
 }
 
+func watched(t *testing.T, name string) bool {
+	t.Helper()
+	return slices.ContainsFunc(WatchGlobs(), func(glob string) bool {
+		rest, ok := strings.CutPrefix(glob, "**/")
+		if !ok {
+			t.Fatalf("watch glob %q is not rooted at **/", glob)
+		}
+		before, group, found := strings.Cut(rest, "{")
+		if !found {
+			t.Fatalf("watch glob %q has no choices", glob)
+		}
+		choices, after, found := strings.Cut(group, "}")
+		if !found {
+			t.Fatalf("watch glob %q leaves its choices open", glob)
+		}
+		return slices.ContainsFunc(strings.Split(choices, ","), func(choice string) bool {
+			matched, err := path.Match(before+choice+after, name)
+			if err != nil {
+				t.Fatalf("watch glob %q: %v", glob, err)
+			}
+			return matched
+		})
+	})
+}
+
+func TestEveryServedSelectorIsWatched(t *testing.T) {
+	t.Parallel()
+
+	names := []string{"Dockerfile.dev", "Containerfile.prod", ".bash_aliases"}
+	for _, l := range selector.Served().Languages {
+		names = append(names, l.FileNames...)
+		for _, ext := range l.Extensions {
+			names = append(names, "file"+ext)
+		}
+		for _, prefix := range l.Prefixes {
+			names = append(names, prefix+"suffix")
+		}
+	}
+	for _, name := range names {
+		if !watched(t, name) {
+			t.Errorf("%s is served but no watch glob in %q matches it", name, WatchGlobs())
+		}
+	}
+}
+
 func TestSourcedShellFilesAreFoundAndDetectedByName(t *testing.T) {
 	t.Parallel()
 
@@ -239,9 +286,10 @@ func TestSourcedShellFilesAreFoundAndDetectedByName(t *testing.T) {
 			t.Errorf("%s is detected as %v, want %v", name, f.Detection.Dialect, d)
 		}
 	}
-	globs := WatchGlobs()
-	if !strings.Contains(globs[0], ",zsh-theme,") || !strings.Contains(globs[1], ",envrc,") {
-		t.Errorf("WatchGlobs = %q, want zsh-theme and envrc", globs)
+	for name := range want {
+		if !watched(t, name) {
+			t.Errorf("WatchGlobs = %q, none matches %s", WatchGlobs(), name)
+		}
 	}
 }
 
@@ -393,8 +441,10 @@ func TestMakefilesLoadAsTheShellOfTheirRecipes(t *testing.T) {
 	if len(f.Tree.Functions) != 1 || f.Tree.Functions[0].Name != "greet" {
 		t.Errorf("functions = %+v", f.Tree.Functions)
 	}
-	if globs := WatchGlobs(); !strings.Contains(globs[2], "{Makefile,makefile,GNUmakefile,") || !strings.Contains(globs[0], ",mk,mak") {
-		t.Errorf("watch globs = %v", globs)
+	for _, name := range []string{"Makefile", "makefile", "GNUmakefile", "rules.mk", "rules.mak"} {
+		if !watched(t, name) {
+			t.Errorf("WatchGlobs = %q, none matches %s", WatchGlobs(), name)
+		}
 	}
 }
 

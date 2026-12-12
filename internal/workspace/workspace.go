@@ -32,6 +32,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/platform"
 	"github.com/stubbedev/shell-lsp/internal/projection"
 	"github.com/stubbedev/shell-lsp/internal/regularfile"
+	"github.com/stubbedev/shell-lsp/internal/selector"
 )
 
 const DiskRecheck = time.Second
@@ -937,22 +938,28 @@ func (w *Workspace) forgetTreeLocked(dir string) {
 }
 
 func WatchGlobs() []string {
-	extensions := dialect.Extensions()
-	for i, ext := range extensions {
-		extensions[i] = strings.TrimPrefix(ext, ".")
+	var names, extensions, prefixes []string
+	for _, l := range selector.Served().Languages {
+		names = append(names, l.FileNames...)
+		extensions = append(extensions, l.Extensions...)
+		prefixes = append(prefixes, l.Prefixes...)
 	}
-	names := dialect.FileNames()
-	for i, name := range names {
-		names[i] = strings.TrimPrefix(name, ".")
+	var globs []string
+	for _, group := range []struct {
+		before, after string
+		choices       []string
+	}{
+		{"**/*", "", extensions},
+		{"**/", "", names},
+		{"**/", "*", prefixes},
+	} {
+		if len(group.choices) == 0 {
+			continue
+		}
+		slices.Sort(group.choices)
+		globs = append(globs, group.before+"{"+strings.Join(slices.Compact(group.choices), ",")+"}"+group.after)
 	}
-	for _, ext := range host.Extensions() {
-		extensions = append(extensions, strings.TrimPrefix(ext, "."))
-	}
-	return []string{
-		"**/*.{" + strings.Join(extensions, ",") + "}",
-		"**/.{" + strings.Join(names, ",") + "}",
-		"**/{" + strings.Join(host.Names(), ",") + "}",
-	}
+	return globs
 }
 
 func ShellByName(path string) bool {

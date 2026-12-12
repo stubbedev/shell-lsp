@@ -252,14 +252,6 @@ func FromName(name string) (Language, bool) {
 	})
 }
 
-func Names() []string {
-	var out []string
-	for _, d := range definitions {
-		out = append(out, d.names...)
-	}
-	return out
-}
-
 type Files struct {
 	Names      []string
 	Extensions []string
@@ -278,14 +270,6 @@ func Languages() []Language {
 func (l Language) Files() Files {
 	d := definitions[l]
 	return Files{Names: d.names, Extensions: d.extensions, Prefixes: d.prefixes, Excluded: d.companions}
-}
-
-func Extensions() []string {
-	var out []string
-	for _, d := range definitions {
-		out = append(out, d.extensions...)
-	}
-	return out
 }
 
 type Script struct {

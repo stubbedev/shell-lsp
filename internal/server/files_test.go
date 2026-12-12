@@ -14,6 +14,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/lsp"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/workspace"
 )
 
 func writeFiles(t *testing.T, root string, files map[string]string) {
@@ -50,8 +51,13 @@ func TestConfigurationPullPerFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	registered := c.answerServerRequest("client/registerCapability")
-	if !strings.Contains(string(registered), `"workspace/didChangeWatchedFiles"`) || !strings.Contains(string(registered), `**/*.{bash,bats,zsh,zsh-theme,dash,sh,ksh,`) || !strings.Contains(string(registered), `**/{Makefile,`) {
+	if !strings.Contains(string(registered), `"workspace/didChangeWatchedFiles"`) {
 		t.Errorf("registration = %s", registered)
+	}
+	for _, glob := range workspace.WatchGlobs() {
+		if !strings.Contains(string(registered), `{"globPattern":"`+glob+`"}`) {
+			t.Errorf("registration does not watch %s: %s", glob, registered)
+		}
 	}
 	if !strings.Contains(string(registered), `{"id":"shell-lsp/configuration","method":"workspace/didChangeConfiguration","registerOptions":{"section":"shellLsp"}}`) {
 		t.Errorf("settings changes are not registered for the shellLsp section: %s", registered)
