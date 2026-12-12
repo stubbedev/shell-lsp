@@ -244,6 +244,11 @@ script that does not parse cannot.
 
 ### Differences from ShellCheck
 
+The checks follow ShellCheck by default and depart from it only where it is
+wrong about the shell; [divergences.md](divergences.md) states that policy and
+lists every check-level difference, generated from the lint fixtures. The
+command line differs as follows:
+
 - The messages are shell-lsp's own, and the set of checks is the one in
   [rules.md](rules.md), including the native `SL` checks and zsh.
 - A shell is named by a shebang, a `shell=` directive, the file name
