@@ -36,9 +36,8 @@ import (
 )
 
 const (
-	stdinName    = "-"
-	parseFailure = lint.Code(1072)
-	bakeCutKey   = "bake-cut:"
+	stdinName  = "-"
+	bakeCutKey = "bake-cut:"
 )
 
 func runCheck(env Env, args []string) int {
@@ -386,12 +385,7 @@ func (c *checker) lint(t target) linted {
 		}
 		s.lint.Environment = g.Environment()
 	}
-	report := filelint.Check(file, env, s.lint)
-	var syntax []lint.Finding
-	for _, variant := range file.Variants() {
-		syntax = append(syntax, syntaxFindings(variant.Tree, s.lint.DialectSource(variant))...)
-	}
-	findings := sourceFindings(file.Doc, append(syntax, report.Findings...))
+	findings := sourceFindings(file.Doc, filelint.Check(file, env, s.lint).Findings)
 	docker, _ := hostnav.HadolintOf(file, s.hadolint)
 	if isHost {
 		locked, err := hostnav.FlakeLockFindings(h, c.locks, s.lint)
@@ -427,12 +421,7 @@ func (c *checker) provenFindings(h hostnav.Host, s fileSettings, env navigation.
 	if wrapped == nil {
 		return nil
 	}
-	report := filelint.Check(wrapped, env, s.lint)
-	var syntax []lint.Finding
-	for _, variant := range wrapped.Variants() {
-		syntax = append(syntax, syntaxFindings(variant.Tree, s.lint.DialectSource(variant))...)
-	}
-	return sourceFindings(wrapped.Doc, append(syntax, report.Findings...))
+	return sourceFindings(wrapped.Doc, filelint.Check(wrapped, env, s.lint).Findings)
 }
 
 func (c *checker) graph(ctx context.Context, language host.Language, env hostnav.Env) (*hostnav.Graph, error) {
@@ -522,17 +511,6 @@ func (c *checker) parse(t target, s fileSettings) (*workspace.File, error) {
 		return nil, resolveErr
 	}
 	return file, nil
-}
-
-func syntaxFindings(tree *parser.Tree, source lint.DialectSource) []lint.Finding {
-	if lint.Foreign(tree, source) {
-		return nil
-	}
-	out := make([]lint.Finding, len(tree.Errors))
-	for i, e := range tree.Errors {
-		out[i] = lint.Finding{Code: parseFailure, Severity: lint.SeverityError, Span: e.Span, Message: e.Message}
-	}
-	return out
 }
 
 func sourceFindings(doc *docstore.Document, findings []lint.Finding) []lint.Finding {

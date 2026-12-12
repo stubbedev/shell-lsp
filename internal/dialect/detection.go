@@ -51,8 +51,8 @@ type Detection struct {
 	Evidence string
 }
 
-func Forced(d Dialect, by Source) *Detection {
-	return &Detection{Dialect: d, Source: by, Evidence: d.String()}
+func Forced(s Shell, by Source) *Detection {
+	return &Detection{Shell: s, Source: by, Evidence: s.Name()}
 }
 
 func (d Detection) Named() bool { return d.Source != SourceDefault }

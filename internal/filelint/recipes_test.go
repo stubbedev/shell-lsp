@@ -131,7 +131,7 @@ func TestRecipesShareOnlyWhatTheirHostGivesThem(t *testing.T) {
 			name: "make: a brace after a spaced macro the file does not define is an argument",
 			file: makeFile,
 			src:  "a:\n\t+$(Q) \\\n\t{ \\\n\t  echo a; \\\n\t} | cat\n",
-			want: []string{"SC1083:{"},
+			want: []string{"SC1072:}", "SC1083:{"},
 		},
 		{
 			name: "make: a keyword after a macro ending in a semicolon closes its block",
@@ -143,7 +143,7 @@ func TestRecipesShareOnlyWhatTheirHostGivesThem(t *testing.T) {
 			name: "make: a keyword after a macro not ending in a semicolon stays a word",
 			file: makeFile,
 			src:  "f = echo $(1)\na:\n\tif true; then \\\n\t\t$(call f,x) \\\n\tfi\n",
-			want: []string{"SC1010:fi"},
+			want: []string{"SC1010:fi", "SC1072:if"},
 		},
 		{
 			name: "make: an exported variable reaches every rule",
@@ -191,7 +191,7 @@ func TestRecipesShareOnlyWhatTheirHostGivesThem(t *testing.T) {
 			name: "just: a syntax error stays in its recipe",
 			file: justFile,
 			src:  "a:\n    if true\nb:\n    unused=1\n",
-			want: []string{"SC2034:unused=1"},
+			want: []string{"SC1072:if", "SC1072:if", "SC1072:if", "SC2034:unused=1"},
 		},
 		{
 			name: "make: a command the file cannot see may read and assign anything",

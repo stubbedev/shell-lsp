@@ -28,6 +28,20 @@ func TestKshParsesKsh93UnlessTheScriptIsMksh(t *testing.T) {
 	}
 }
 
+func TestFeatureErrorsNameTheFlavorThatRejectsThem(t *testing.T) {
+	t.Parallel()
+
+	const loop = "for ((i = 0; i < 3; i++)); do :; done\n"
+	if got := Parse("#!/bin/ksh\n"+loop, dialect.Ksh); len(got.Errors) != 0 {
+		t.Fatalf("ksh93 rejected a c-style for: %v", messages(got))
+	}
+	got := Parse("#!/bin/mksh\n"+loop, dialect.Ksh)
+	want := []string{"c-style fors are a bash/zsh/ksh93 feature, not available in mksh"}
+	if !slices.Equal(messages(got), want) {
+		t.Errorf("mksh errors = %q, want %q", messages(got), want)
+	}
+}
+
 func TestKsh93CompoundVariablesAreIndexedAsOneVariable(t *testing.T) {
 	t.Parallel()
 

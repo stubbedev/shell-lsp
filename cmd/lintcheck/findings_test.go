@@ -6,6 +6,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/corpus"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/filelint"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
 
@@ -28,5 +29,17 @@ func TestOursLintsAnMkshUnitWithTheMkshFlavor(t *testing.T) {
 	ksh := unit{id: "r/x.ksh", text: "#!/bin/ksh\n" + returnsOutOfRange, detection: dialect.Detection{Shell: dialect.Ksh.Shell(), Source: dialect.SourceShebang}}
 	if got := ours(ksh); reports(got, 2341) {
 		t.Errorf("ksh93 does not wrap a return status, so SC2341 is not expected; got %+v", got)
+	}
+}
+
+func TestOursCountsOurParseFailures(t *testing.T) {
+	t.Parallel()
+
+	u := unit{id: "r/x.sh", text: "#!/bin/bash\necho \"$1\"\n}\n", detection: dialect.Detection{Shell: dialect.Bash.Shell(), Source: dialect.SourceShebang}}
+	if got := ours(u); !reports(got, filelint.ParseFailure) {
+		t.Errorf("a stray } fails to parse, so SC1072 is expected; got %+v", got)
+	}
+	if !slices.Contains(implementedCodes(), filelint.ParseFailure) {
+		t.Errorf("implementedCodes() = %v, want SC1072 compared", implementedCodes())
 	}
 }

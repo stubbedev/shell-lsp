@@ -17,7 +17,10 @@ const (
 	FlavorMksh
 )
 
+const mkshInterpreter = "mksh"
+
 type flavorSpec struct {
+	name     string
 	of       Dialect
 	language syntax.LangVariant
 	features Features
@@ -25,9 +28,9 @@ type flavorSpec struct {
 }
 
 var flavors = [...]flavorSpec{
-	FlavorBats: {of: Bash, language: syntax.LangBats, features: specs[Bash].features, detect: Input.bats},
+	FlavorBats: {name: BatsInterpreter, of: Bash, language: syntax.LangBats, features: specs[Bash].features, detect: Input.bats},
 	FlavorMksh: {
-		of: Ksh, language: syntax.LangMirBSDKorn,
+		name: mkshInterpreter, of: Ksh, language: syntax.LangMirBSDKorn,
 		features: Features{
 			Arrays: true, DoubleBracket: true, Local: true, SplitsUnquoted: true, GlobsUnquoted: true,
 			DeclarationAssigns: true, QuotedRegexLiteral: true, SubscriptsRunCode: true, NegativeStatus: true,
@@ -49,6 +52,37 @@ func (f Flavor) Shell() Shell {
 		panic(fmt.Sprintf("dialect: flavor %d names no shell", f))
 	}
 	return Shell{Dialect: flavors[f].of, Flavor: f}
+}
+
+func ShellFromName(name string) (Shell, bool) {
+	normalized := strings.ToLower(strings.TrimSpace(name))
+	for f, spec := range flavors {
+		if Flavor(f) != FlavorNone && spec.name == normalized {
+			return Flavor(f).Shell(), true
+		}
+	}
+	d, ok := FromName(normalized)
+	if !ok {
+		return Shell{}, false
+	}
+	return d.Shell(), true
+}
+
+func ShellNames() []string {
+	names := Names()
+	for f, spec := range flavors {
+		if Flavor(f) != FlavorNone {
+			names = append(names, spec.name)
+		}
+	}
+	return names
+}
+
+func (s Shell) Name() string {
+	if s.Flavor == FlavorNone {
+		return s.Dialect.String()
+	}
+	return s.flavor().name
 }
 
 func ShellOf(d Dialect, in Input) Shell {
@@ -140,11 +174,8 @@ func (in Input) bats() bool {
 }
 
 func (in Input) mksh() bool {
-	if name, ok := headerShellDirective(in.Text); ok {
-		return name == "mksh"
-	}
 	if name, ok := Interpreter(in.Text); ok {
-		return name == "mksh"
+		return name == mkshInterpreter
 	}
 	return filepath.Base(in.URI) == ".mkshrc"
 }

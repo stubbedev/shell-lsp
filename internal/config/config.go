@@ -14,7 +14,7 @@ import (
 const Section = "shellLsp"
 
 type Settings struct {
-	Dialect *dialect.Dialect
+	Dialect *dialect.Shell
 	Lint    Lint
 	Format  Format
 	Nix     Nix
@@ -84,11 +84,11 @@ func Parse(raw json.RawMessage) (Settings, error) {
 		return Settings{}, fmt.Errorf("parsing %s settings: %w", Section, err)
 	}
 	if parsed.Dialect != nil {
-		d, ok := dialect.FromName(*parsed.Dialect)
+		sh, ok := dialect.ShellFromName(*parsed.Dialect)
 		if !ok {
-			return Settings{}, fmt.Errorf("%s.dialect: unknown dialect %q", Section, *parsed.Dialect)
+			return Settings{}, fmt.Errorf("%s.dialect: unknown dialect %q; want one of %s", Section, *parsed.Dialect, strings.Join(dialect.ShellNames(), ", "))
 		}
-		settings.Dialect = &d
+		settings.Dialect = &sh
 	}
 	if parsed.Format != nil {
 		settings.Format = parseFormat(*parsed.Format, settings.Format)

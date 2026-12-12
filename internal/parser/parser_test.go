@@ -876,7 +876,7 @@ func TestErrorsWithoutPositionAreKept(t *testing.T) {
 	t.Parallel()
 
 	err := errors.New("reader failed")
-	got, located := convertError(err, "echo\n", dialect.Bash)
+	got, located := convertError(err, "echo\n", dialect.Bash.Shell())
 	if located || got.Message != "reader failed" || got.Kind != ErrSyntax {
 		t.Errorf("convertError = %+v, %t", got, located)
 	}

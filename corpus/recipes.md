@@ -4,12 +4,13 @@ Written by `just corpus-baseline` from the justfiles and Makefiles of the reposi
 [repos.txt](repos.txt); see [docs/corpus.md](../docs/corpus.md). Positions and codes only, one
 finding a line. CI fails when anything here changes.
 
-169 files checked, 449 findings.
+169 files checked, 451 findings.
 
 | Code | Findings |
 | --- | ---: |
 | SC1001 | 12 |
 | SC1007 | 1 |
+| SC1072 | 2 |
 | SC1083 | 1 |
 | SC2004 | 1 |
 | SC2006 | 34 |
@@ -271,7 +272,9 @@ ruby/common.mk:1485:7 SC2016
 ruby/common.mk:1567:9 SC2016
 ruby/common.mk:1582:9 SC2016
 ruby/common.mk:1994:5 SC2016
+ruby/defs/gmake.mk:194:95 SC1072
 ruby/defs/gmake.mk:213:2 SC1083
+ruby/defs/gmake.mk:216:2 SC1072
 ruby/defs/gmake.mk:579:5 SC2016
 ruby/defs/gmake.mk:580:5 SC2016
 ruby/defs/gmake.mk:582:5 SC2016

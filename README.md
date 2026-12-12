@@ -367,7 +367,7 @@ naming the field.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `dialect` | detected per file | Force `bash`, `zsh`, `sh`, `dash`, `ksh` or `busybox` for every document |
+| `dialect` | detected per file | Force `bash`, `zsh`, `sh`, `dash`, `ksh`, `busybox`, `bats` or `mksh` for every document |
 | `lint.enable` | `true` | Report lint findings alongside syntax errors |
 | `lint.profile` | `recommended` | How much to report: `recommended`, `minimal` or `strict` |
 | `lint.exclude` | `[]` | Codes to suppress, as `SC2034` or `2034` |

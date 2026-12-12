@@ -81,6 +81,47 @@ func TestCheckReportsOnlyTheInterpreterForForeignFiles(t *testing.T) {
 	}
 }
 
+func TestCheckShellForcesTheFlavorAsNamed(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"test.sh":              "@test \"a\" {\n  run echo hi\n}\n",
+		"ksh.sh":               "f() {\n  typeset x=${.sh.version}\n  echo \"$x\"\n}\nf\n",
+		"rc/.shellcheckrc":     "shell=mksh\n",
+		"rc/ksh.sh":            "f() {\n  typeset x=${.sh.version}\n  echo \"$x\"\n}\nf\n",
+		"unit.bats":            "@test \"a\" {\n  run echo hi\n}\n",
+		"directive.sh":         "# shellcheck shell=bats\n@test \"a\" {\n  run echo hi\n}\n",
+		"mksh.sh":              "#!/bin/mksh\nf() {\n  typeset x=${.sh.version}\n  echo \"$x\"\n}\nf\n",
+		"ksh93.sh":             "#!/bin/ksh93\nf() {\n  typeset x=${.sh.version}\n  echo \"$x\"\n}\nf\n",
+		"bashrc/.shellcheckrc": "shell=bash\n",
+		"bashrc/unit.bats":     "@test \"a\" {\n  run echo hi\n}\n",
+	})
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"--norc", "--shell=bash", "test.sh", "ksh.sh"}, []string{"ksh.sh:2:15 SC2296", "test.sh:3:1 SC1072"}},
+		{[]string{"--norc", "--shell=bats", "test.sh"}, nil},
+		{[]string{"--norc", "--shell=ksh", "ksh.sh"}, nil},
+		{[]string{"--norc", "--shell=mksh", "ksh.sh"}, []string{"ksh.sh:2:15 SC2296"}},
+		{[]string{"rc/ksh.sh"}, []string{"rc/ksh.sh:2:15 SC2296"}},
+		{[]string{"--shell=ksh", "rc/ksh.sh"}, nil},
+		{[]string{"--norc", "--shell=bash", "unit.bats"}, nil},
+		{[]string{"bashrc/unit.bats"}, nil},
+		{[]string{"--norc", "--shell=sh", "unit.bats"}, []string{"unit.bats:3:1 SC1072"}},
+		{[]string{"--norc", "directive.sh"}, nil},
+		{[]string{"--norc", "--shell=ksh", "mksh.sh"}, []string{"mksh.sh:3:15 SC2296"}},
+		{[]string{"--norc", "--shell=mksh", "ksh93.sh"}, []string{"ksh93.sh:3:15 SC2296"}},
+		{[]string{"--norc", "ksh93.sh"}, nil},
+	} {
+		got := run(t, dir, "", slices.Concat([]string{"check", "-f", "gcc"}, tc.args)...)
+		if !slices.Equal(findings(t, got.stdout), tc.want) {
+			t.Errorf("check %v = %v, want %v\n%s", tc.args, findings(t, got.stdout), tc.want, got.stderr)
+		}
+	}
+}
+
 func TestCheckSkipsNamedFilesOfOtherLanguages(t *testing.T) {
 	t.Parallel()
 

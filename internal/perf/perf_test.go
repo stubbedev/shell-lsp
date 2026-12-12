@@ -18,6 +18,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/embedded"
+	"github.com/stubbedev/shell-lsp/internal/filelint"
 	"github.com/stubbedev/shell-lsp/internal/format"
 	"github.com/stubbedev/shell-lsp/internal/gitrepo"
 	"github.com/stubbedev/shell-lsp/internal/hover"
@@ -79,10 +80,17 @@ func BenchmarkParse(b *testing.B) {
 	}
 }
 
+func syntaxDiagnostics(doc *docstore.Document) []lsp.Diagnostic {
+	file := workspace.Parse("", doc, nil, func(dialect.Input) dialect.Detection {
+		return dialect.Detection{Shell: dialect.Bash.Shell(), Source: dialect.SourceOverride}
+	})
+	return diagnostics.Lint(filelint.ParseFailures(file, filelint.Settings{}), doc.Positions(docstore.EncodingUTF16), false)
+}
+
 func BenchmarkSyntaxDiagnostics(b *testing.B) {
 	doc := document()
 	for b.Loop() {
-		diagnostics.Syntax(parser.Parse(text, dialect.Bash), doc.Positions(docstore.EncodingUTF16))
+		syntaxDiagnostics(doc)
 	}
 }
 
@@ -178,7 +186,7 @@ func TestBudgets(t *testing.T) {
 		t.Skip("the race detector slows execution several-fold, so wall-clock budgets do not apply")
 	}
 	doc := document()
-	diagnose := median(t, func() { diagnostics.Syntax(parser.Parse(text, dialect.Bash), doc.Positions(docstore.EncodingUTF16)) })
+	diagnose := median(t, func() { syntaxDiagnostics(doc) })
 	if diagnose > diagnosticBudget {
 		t.Errorf("parse + syntax diagnostics median = %v over 10k lines, budget %v", diagnose, diagnosticBudget)
 	}

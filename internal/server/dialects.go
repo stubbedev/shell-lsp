@@ -80,7 +80,7 @@ func (s *Server) handleDocumentDialect(_ context.Context, docs *docstore.View, p
 	}
 	d := snap.Detection
 	answer := documentDialect{detected: detectedDialect{
-		Dialect:     d.Dialect.String(),
+		Dialect:     d.Name(),
 		Source:      d.Source.String(),
 		Evidence:    d.Evidence,
 		Guessed:     d.Guessed(),

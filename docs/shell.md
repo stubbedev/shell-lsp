@@ -34,7 +34,13 @@ short and brace forms of loops and `if`, `foreach`, `repeat`,
 `{ } always { }`, anonymous functions with arguments and glob qualifiers,
 and ksh93's compound variables and types, `namespace` and dotted names. A
 ksh script is parsed as ksh93 unless its shebang, shell directive or file
-name says mksh.
+name says mksh, and a bash script as Bats when its shebang, shell directive
+or `.bats` extension says so. A shell forced by the `dialect` setting,
+`shell=` in `.shellcheckrc` or `check --shell` decides the dialect: `mksh` and
+`bats` force those flavors on any file, while `ksh` and `bash` still parse a
+file as mksh or Bats when the file itself says so, as ShellCheck does with
+`-s bash` on a `.bats` file. A forced `sh` or `zsh` never turns into a flavor
+of another shell.
 
 ## Completion and hover
 

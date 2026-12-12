@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/filelint"
 	"github.com/stubbedev/shell-lsp/internal/format"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
 	"github.com/stubbedev/shell-lsp/internal/lint"
@@ -220,14 +221,23 @@ func quickFixes(in Input, d Diagnostic) []Action {
 			out = append(out, Action{Title: fixAll.Title, Kind: QuickFix, Diagnostics: []int{d.Index}, Edits: fixAll.Edits, FixAllCode: &d.Code})
 		}
 	}
-	if edit, ok := disableForStatement(in.Tree, d); ok {
-		out = append(out, Action{Title: fmt.Sprintf("Ignore %s for this command", d.Code), Kind: QuickFix, Diagnostics: []int{d.Index}, Edits: []textedit.Edit{edit}})
-	}
-	if edit, ok := disableForFile(in.Tree, d.Code); ok {
-		out = append(out, Action{Title: fmt.Sprintf("Ignore %s in this file", d.Code), Kind: QuickFix, Diagnostics: []int{d.Index}, Edits: []textedit.Edit{edit}})
-	}
+	out = append(out, directiveIgnores(in.Tree, d)...)
 	if edit, ok := DisableForWorkspace(in.Settings, d.Code); ok {
 		out = append(out, Action{Title: WorkspaceDisableTitle(d.Code), Kind: QuickFix, Diagnostics: []int{d.Index}, Settings: &edit})
+	}
+	return out
+}
+
+func directiveIgnores(tree *parser.Tree, d Diagnostic) []Action {
+	if d.Code == filelint.ParseFailure {
+		return nil
+	}
+	var out []Action
+	if edit, ok := disableForStatement(tree, d); ok {
+		out = append(out, Action{Title: fmt.Sprintf("Ignore %s for this command", d.Code), Kind: QuickFix, Diagnostics: []int{d.Index}, Edits: []textedit.Edit{edit}})
+	}
+	if edit, ok := disableForFile(tree, d.Code); ok {
+		out = append(out, Action{Title: fmt.Sprintf("Ignore %s in this file", d.Code), Kind: QuickFix, Diagnostics: []int{d.Index}, Edits: []textedit.Edit{edit}})
 	}
 	return out
 }

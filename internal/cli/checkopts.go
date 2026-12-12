@@ -47,7 +47,7 @@ and exit codes. Directories are searched for shell scripts.
 
 Exit status: 0 no findings, 1 findings, 2 unreadable files, 3 bad command
 line, 4 bad option values or configuration.
-`, listed(colorNames[:]), listed(formatNames()), listed(lint.ProfileNames()), lint.ProfileRecommended, listed(dialect.Names()), listed(lint.SeverityNames()))
+`, listed(colorNames[:]), listed(formatNames()), listed(lint.ProfileNames()), lint.ProfileRecommended, listed(dialect.ShellNames()), listed(lint.SeverityNames()))
 
 func listed(names []string) string { return strings.Join(names, ", ") }
 
@@ -77,7 +77,7 @@ type rcChoice struct {
 type checkOptions struct {
 	format       outputFormat
 	filename     string
-	shell        *dialect.Dialect
+	shell        *dialect.Shell
 	severity     lint.Severity
 	exclude      lint.CodeSet
 	include      *lint.CodeSet
@@ -178,11 +178,11 @@ var checkOptionTable = []option[checkOptions]{
 		return nil
 	}},
 	{'s', "shell", requiredArg, func(o *checkOptions, v string) error {
-		d, ok := dialect.FromName(v)
+		sh, ok := dialect.ShellFromName(v)
 		if !ok {
-			return badValue("unknown shell %q; supported shells are %s", v, listed(dialect.Names()))
+			return badValue("unknown shell %q; supported shells are %s", v, listed(dialect.ShellNames()))
 		}
-		o.shell = &d
+		o.shell = &sh
 		return nil
 	}},
 	{'S', "severity", requiredArg, func(o *checkOptions, v string) error {

@@ -33,7 +33,7 @@ type File struct {
 	Text        string
 	Disabled    lint.CodeSet
 	Enabled     []string
-	Shell       *dialect.Dialect
+	Shell       *dialect.Shell
 	SourcePaths []string
 	Extended    *bool
 
@@ -83,11 +83,11 @@ func (rc *File) set(pair directive.Pair) error {
 	case directive.Enable:
 		rc.Enabled = append(rc.Enabled, SplitList(pair.Value)...)
 	case directive.Shell:
-		d, ok := dialect.FromName(pair.Value)
+		sh, ok := dialect.ShellFromName(pair.Value)
 		if !ok {
 			return fmt.Errorf("unknown shell %q", pair.Value)
 		}
-		rc.Shell = &d
+		rc.Shell = &sh
 	case directive.SourcePath:
 		for _, dir := range filepath.SplitList(pair.Value) {
 			if dir != directive.ScriptDir && !filepath.IsAbs(dir) {

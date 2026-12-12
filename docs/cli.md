@@ -49,7 +49,7 @@ position, so it is the same on every run.
 | Option | Meaning |
 | --- | --- |
 | `-f`, `--format=FORMAT` | `tty` (default), `gcc`, `json`, `json1`, `checkstyle`, `diff`, `quiet` or `sarif` |
-| `-s`, `--shell=SHELL` | Lint every file as `sh`, `bash`, `dash`, `ksh`, `busybox` or `zsh` |
+| `-s`, `--shell=SHELL` | Lint every file as `sh`, `bash`, `dash`, `ksh`, `busybox`, `zsh`, `bats` or `mksh`: `bats` and `mksh` are final, while `bash` and `ksh` keep Bats or mksh when the file's shebang, extension or shell directive says so |
 | `-S`, `--severity=LEVEL` | Report only findings at least this severe: `error`, `warning`, `info` or `style` |
 | `-e`, `--exclude=CODES` | Drop these codes, such as `SC2034,2086` or `SL1001`, or a range such as `SC2000-SC2100` that leaves out its end; repeatable |
 | `-i`, `--include=CODES` | Report only these codes; repeatable |
@@ -237,7 +237,10 @@ layout, so tools that parse ShellCheck's output read these too:
   GitHub code scanning reads it directly.
 
 A script that fails to parse is reported as SC1072, ShellCheck's code for a
-parse failure, with the parser's message.
+parse failure, with the parser's message; the editor reports it the same
+way, also with `lint.enable` off. `--exclude` and `disable=` in
+`.shellcheckrc` drop it, while a `# shellcheck disable=` directive in a
+script that does not parse cannot.
 
 ### Differences from ShellCheck
 

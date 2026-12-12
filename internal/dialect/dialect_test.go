@@ -17,7 +17,7 @@ func TestDetectPrecedence(t *testing.T) {
 		want     Dialect
 	}{
 		{
-			name: "override beats everything", override: Forced(Zsh, SourceOverride),
+			name: "override beats everything", override: Forced(Zsh.Shell(), SourceOverride),
 			in:   Input{URI: "file:///w/a.bash", LanguageID: "bash", Text: "#!/bin/sh\n"},
 			want: Zsh,
 		},
@@ -120,8 +120,21 @@ func TestResolveReportsWhatDecided(t *testing.T) {
 		{nil, Input{Text: "echo\n# vim: set ft=zsh:\n"}, Detection{Dialect: Zsh, Source: SourceModeline, Evidence: "zsh"}, false},
 		{nil, Input{LanguageID: "shellscript", Text: "echo\n# vim: set ft=zsh:\n"}, Detection{Dialect: Zsh, Source: SourceModeline, Evidence: "zsh"}, false},
 		{nil, Input{LanguageID: "shellscript", Text: "echo\n"}, Detection{Dialect: Bash, Source: SourceDefault}, true},
-		{Forced(Ksh, SourceOverride), Input{Text: "#!/bin/bash\necho\n"}, Detection{Dialect: Ksh, Source: SourceOverride, Evidence: "ksh"}, false},
-		{Forced(Posix, SourceShellcheckrc), Input{Text: "#!/bin/bash\necho\n"}, Detection{Dialect: Posix, Source: SourceShellcheckrc, Evidence: "sh"}, false},
+		{Forced(Ksh.Shell(), SourceOverride), Input{Text: "#!/bin/bash\necho\n"}, Detection{Dialect: Ksh, Source: SourceOverride, Evidence: "ksh"}, false},
+		{Forced(Posix.Shell(), SourceShellcheckrc), Input{Text: "#!/bin/bash\necho\n"}, Detection{Dialect: Posix, Source: SourceShellcheckrc, Evidence: "sh"}, false},
+		{Forced(FlavorMksh.Shell(), SourceOverride), Input{Text: "#!/bin/sh\necho\n"}, Detection{Shell: FlavorMksh.Shell(), Source: SourceOverride, Evidence: "mksh"}, false},
+		{Forced(FlavorMksh.Shell(), SourceOverride), Input{Text: "#!/bin/ksh93\necho\n"}, Detection{Shell: FlavorMksh.Shell(), Source: SourceOverride, Evidence: "mksh"}, false},
+		{Forced(Ksh.Shell(), SourceOverride), Input{Text: "#!/bin/mksh\necho\n"}, Detection{Shell: FlavorMksh.Shell(), Source: SourceOverride, Evidence: "ksh"}, false},
+		{Forced(Ksh.Shell(), SourceOverride), Input{Text: "#!/usr/bin/env bats\n"}, Detection{Dialect: Ksh, Source: SourceOverride, Evidence: "ksh"}, false},
+		{Forced(Bash.Shell(), SourceShellcheckrc), Input{URI: "file:///t/unit.bats", Text: "@test x {\n}\n"}, Detection{Shell: FlavorBats.Shell(), Source: SourceShellcheckrc, Evidence: "bash"}, false},
+		{Forced(Bash.Shell(), SourceOverride), Input{Text: "#!/bin/mksh\necho\n"}, Detection{Dialect: Bash, Source: SourceOverride, Evidence: "bash"}, false},
+		{Forced(Posix.Shell(), SourceOverride), Input{URI: "file:///t/unit.bats", Text: "echo\n"}, Detection{Dialect: Posix, Source: SourceOverride, Evidence: "sh"}, false},
+		{nil, Input{Text: "#!/bin/sh\n# shellcheck shell=bats\necho\n"}, Detection{Shell: FlavorBats.Shell(), Source: SourceDirective, Evidence: "bats"}, false},
+		{nil, Input{Text: "#!/bin/sh\n# shellcheck shell=mksh\necho\n"}, Detection{Shell: FlavorMksh.Shell(), Source: SourceDirective, Evidence: "mksh"}, false},
+		{nil, Input{URI: "file:///t/unit.bats", Text: "# shellcheck shell=bash\necho\n"}, Detection{Shell: FlavorBats.Shell(), Source: SourceDirective, Evidence: "bash"}, false},
+		{nil, Input{Text: "#!/bin/mksh\n# shellcheck shell=ksh\necho\n"}, Detection{Shell: FlavorMksh.Shell(), Source: SourceDirective, Evidence: "ksh"}, false},
+		{nil, Input{URI: "file:///t/unit.bats", Text: "# shellcheck shell=sh\necho\n"}, Detection{Dialect: Posix, Source: SourceDirective, Evidence: "sh"}, false},
+		{Forced(FlavorBats.Shell(), SourceOverride), Input{URI: "file:///t/run.sh", Text: "echo\n"}, Detection{Shell: FlavorBats.Shell(), Source: SourceOverride, Evidence: "bats"}, false},
 	} {
 		got := Resolve(c.override, c.in)
 		if got != c.want || got.Guessed() != c.guessed || got.Named() != (c.want.Source != SourceDefault) {
@@ -282,6 +295,31 @@ func TestEverySourceHasOneName(t *testing.T) {
 	_ = Source(sourceCount).String()
 }
 
+func TestShellFromNameKnowsEveryFlavor(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]Shell{
+		"bash": Bash.Shell(), "posix": Posix.Shell(), " KSH ": Ksh.Shell(), "ksh93": Ksh.Shell(),
+		"mksh": FlavorMksh.Shell(), "bats": FlavorBats.Shell(), "MKSH": FlavorMksh.Shell(),
+	} {
+		if got, ok := ShellFromName(name); !ok || got != want {
+			t.Errorf("ShellFromName(%q) = %+v, %t; want %+v", name, got, ok, want)
+		}
+	}
+	if got, ok := ShellFromName("fish"); ok {
+		t.Errorf("ShellFromName(fish) = %+v, want unknown", got)
+	}
+	for _, name := range ShellNames() {
+		sh, ok := ShellFromName(name)
+		if !ok || sh.Name() != name {
+			t.Errorf("ShellFromName(%q) = %+v named %q, want the shell of that name", name, sh, sh.Name())
+		}
+	}
+	if !slices.Contains(ShellNames(), "mksh") || !slices.Contains(ShellNames(), "bats") {
+		t.Errorf("ShellNames() = %v, want every flavor", ShellNames())
+	}
+}
+
 func TestInputBats(t *testing.T) {
 	t.Parallel()
 
@@ -339,8 +377,6 @@ func TestInputMksh(t *testing.T) {
 		{Input{Text: "#!/bin/mksh\n"}, true},
 		{Input{Text: "#!/usr/bin/env mksh\n"}, true},
 		{Input{URI: "file:///home/u/.mkshrc"}, true},
-		{Input{Text: "#!/bin/sh\n# shellcheck shell=mksh\n"}, true},
-		{Input{Text: "#!/bin/mksh\n# shellcheck shell=ksh\n"}, false},
 		{Input{Text: "#!/bin/ksh\n"}, false},
 		{Input{Text: "#!/bin/ksh93\n"}, false},
 		{Input{URI: "file:///w/old.ksh"}, false},

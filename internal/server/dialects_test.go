@@ -44,6 +44,9 @@ func TestDocumentDialectSaysWhatDecidedIt(t *testing.T) {
 		{"file:///w/b.sh", "echo\n", selectable(false, dialectAnswer{Dialect: "sh", Source: "extension", Evidence: ".sh", Guessed: true, Description: "guessed from the .sh extension"})},
 		{"file:///w/run", "echo\n", selectable(false, dialectAnswer{Dialect: "bash", Source: "default", Guessed: true, Description: "guessed: nothing names the shell, so bash is assumed"})},
 		{"file:///w/c.sh", "#!/bin/sh\n# shellcheck shell=dash\necho\n", selectable(true, dialectAnswer{Dialect: "dash", Source: "directive", Evidence: "dash", Description: "from the directive # shellcheck shell=dash"})},
+		{"file:///w/m.sh", "#!/bin/mksh\necho\n", selectable(false, dialectAnswer{Dialect: "mksh", Source: "shebang", Evidence: "#!/bin/mksh", Description: "from the shebang #!/bin/mksh"})},
+		{"file:///w/t.bats", "@test \"a\" {\n  true\n}\n", selectable(false, dialectAnswer{Dialect: "bats", Source: "extension", Evidence: ".bats", Guessed: true, Description: "guessed from the .bats extension"})},
+		{"file:///w/d.sh", "# shellcheck shell=bats\necho\n", selectable(true, dialectAnswer{Dialect: "bats", Source: "directive", Evidence: "bats", Description: "from the directive # shellcheck shell=bats"})},
 	} {
 		c.notify("textDocument/didOpen", openParams(tc.uri, tc.text))
 		if got := askDialect(t, c, tc.uri); !reflect.DeepEqual(got, tc.want) {

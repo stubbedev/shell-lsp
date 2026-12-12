@@ -107,7 +107,11 @@ before it, and none of its other checks, so every finding of ours in it
 would count as ours only. Those scripts are counted on their own line, and
 their findings of ours in the Ours in unparsed column, which a ksh or zsh
 file detected as sh by its `.sh` extension, or an Oils case that tests a
-syntax error on purpose, fills instead of Ours only.
+syntax error on purpose, fills instead of Ours only. Our own parse failures
+count as SC1072, as `shell-lsp check` reports them: in a compared script
+each is Ours only, a script ShellCheck parses and shell-lsp does not, and
+ShellCheck only is always zero, since a script ShellCheck reports SC1072 in
+is not compared.
 
 [corpus/shellcheck.md](../corpus/shellcheck.md) records, for every
 implemented code, how many findings agree, how many only the linter reports,

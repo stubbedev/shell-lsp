@@ -95,7 +95,7 @@ func Closed(closer syntax.Pos) bool { return closer.IsValid() && !closer.IsRecov
 func ParseEdit(previous *Tree, text string, shell dialect.Shell) *Tree {
 	src := []byte(text)
 	blankByteOrderMark(src)
-	file, errs, closedAtEnd := parseSource(newSyntaxParser(shell.Lang()), src, 0, text, shell.Dialect)
+	file, errs, closedAtEnd := parseSource(newSyntaxParser(shell.Lang()), src, 0, text, shell)
 	return newTree(previous, file, errs, closedAtEnd, text, shell, nil)
 }
 
@@ -106,16 +106,16 @@ func blankByteOrderMark(src []byte) {
 }
 
 type SyntaxParser struct {
-	parser  *syntax.Parser
-	dialect dialect.Dialect
+	parser *syntax.Parser
+	shell  dialect.Shell
 }
 
 func NewSyntaxParser(shell dialect.Shell) SyntaxParser {
-	return SyntaxParser{parser: newSyntaxParser(shell.Lang()), dialect: shell.Dialect}
+	return SyntaxParser{parser: newSyntaxParser(shell.Lang()), shell: shell}
 }
 
 func (p SyntaxParser) Parse(text string) *syntax.File {
-	file, _, _ := parseSource(p.parser, []byte(text), 0, text, p.dialect)
+	file, _, _ := parseSource(p.parser, []byte(text), 0, text, p.shell)
 	return file
 }
 
@@ -168,7 +168,7 @@ func ParseKept(previous *Tree, text string, scripts []Span, shell dialect.Shell,
 			continue
 		}
 		syntax.StartAt(uint(script.Start), uint(line), uint(key.Column))(reused)
-		part, partErrs, closed := parseSource(reused, []byte(text[script.Start:script.End]), script.Start, text[:script.End], shell.Dialect)
+		part, partErrs, closed := parseSource(reused, []byte(text[script.Start:script.End]), script.Start, text[:script.End], shell)
 		if len(partErrs) == 0 && len(closed) == 0 {
 			parses.Keep(key, part)
 		}
@@ -186,7 +186,7 @@ func newTree(previous *Tree, file *syntax.File, errs []Error, closedAtEnd map[*s
 	return &Tree{Shell: shell, File: file, Errors: sortErrors(errs), Index: index, text: text, lineStarts: lineStarts(text), origin: origin}
 }
 
-func parseSource(parser *syntax.Parser, src []byte, base int, text string, d dialect.Dialect) (*syntax.File, []Error, map[*syntax.Redirect]bool) {
+func parseSource(parser *syntax.Parser, src []byte, base int, text string, shell dialect.Shell) (*syntax.File, []Error, map[*syntax.Redirect]bool) {
 	var errs []Error
 	var file *syntax.File
 	parsedSrc := src
@@ -200,7 +200,7 @@ func parseSource(parser *syntax.Parser, src []byte, base int, text string, d dia
 			file, parsedSrc = parsed, src
 			break
 		}
-		parseErr, located := convertError(err, text, d)
+		parseErr, located := convertError(err, text, shell)
 		at := parseErr.Span.Start
 		delimiter, unclosed := unclosedHeredocDelimiter(err)
 		if unclosed && at == closedAt {
@@ -349,17 +349,17 @@ func partsWithinText(parts []syntax.WordPart, text string) []syntax.WordPart {
 	return parts
 }
 
-func convertError(err error, text string, d dialect.Dialect) (Error, bool) {
+func convertError(err error, text string, shell dialect.Shell) (Error, bool) {
 	if parseErr, ok := errors.AsType[syntax.ParseError](err); ok && parseErr.Pos.IsValid() {
-		return refine(Error{Span: tokenSpan(text, offset(parseErr.Pos)), Kind: ErrSyntax, Message: parseErr.Text}, text, d), true
+		return refine(Error{Span: tokenSpan(text, offset(parseErr.Pos)), Kind: ErrSyntax, Message: parseErr.Text}, text, shell.Dialect), true
 	}
 	if langErr, ok := errors.AsType[syntax.LangError](err); ok && langErr.Pos.IsValid() {
-		return refine(Error{Span: tokenSpan(text, offset(langErr.Pos)), Kind: ErrDialect, Message: dialectMessage(langErr, d)}, text, d), true
+		return refine(Error{Span: tokenSpan(text, offset(langErr.Pos)), Kind: ErrDialect, Message: dialectMessage(langErr, shell)}, text, shell.Dialect), true
 	}
 	return Error{Span: tokenSpan(text, 0), Kind: ErrSyntax, Message: err.Error()}, false
 }
 
-func dialectMessage(err syntax.LangError, d dialect.Dialect) string {
+func dialectMessage(err syntax.LangError, shell dialect.Shell) string {
 	var names strings.Builder
 	for i, lang := range err.Langs {
 		if i > 0 {
@@ -371,7 +371,7 @@ func dialectMessage(err syntax.LangError, d dialect.Dialect) string {
 	if strings.HasSuffix(err.Feature, "s") {
 		verb = "are"
 	}
-	return fmt.Sprintf("%s %s a %s feature, not available in %s", err.Feature, verb, names.String(), d)
+	return fmt.Sprintf("%s %s a %s feature, not available in %s", err.Feature, verb, names.String(), shell.Name())
 }
 
 func blankLine(src []byte, at int) bool {

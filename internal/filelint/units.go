@@ -46,6 +46,7 @@ func (m *Memory) Check(file *workspace.File, env navigation.Env, s Settings) lin
 		merge(&merged, m.check(run, variant, env, s))
 	}
 	m.forgetBefore(run)
+	merged.Findings = append(merged.Findings, ParseFailures(file, s)...)
 	return merged
 }
 

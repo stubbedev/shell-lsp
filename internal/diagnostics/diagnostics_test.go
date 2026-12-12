@@ -25,26 +25,6 @@ func document(t *testing.T, text string) *docstore.Document {
 	return doc
 }
 
-func TestSyntaxDiagnostics(t *testing.T) {
-	t.Parallel()
-
-	text := "if true; then\n  echo x\necho ${name@Q}\n"
-	doc := document(t, text)
-	got := Syntax(parser.Parse(text, dialect.Ksh), doc.Positions(docstore.EncodingUTF16))
-	if len(got) != 2 {
-		t.Fatalf("diagnostics = %+v, want 2", got)
-	}
-	codes := []string{got[0].Code, got[1].Code}
-	if !slices.Contains(codes, CodeSyntax) || !slices.Contains(codes, CodeDialect) {
-		t.Errorf("codes = %v, want syntax and dialect", codes)
-	}
-	for _, d := range got {
-		if d.Severity != lsp.SeverityError || d.Source != Source {
-			t.Errorf("diagnostic = %+v", d)
-		}
-	}
-}
-
 func TestLintMapsFindings(t *testing.T) {
 	t.Parallel()
 

@@ -130,8 +130,8 @@ func TestVSCodeExtensionOffersEveryDialect(t *testing.T) {
 	t.Parallel()
 
 	var want []string
-	for d := dialect.Bash; dialect.All.Has(d); d++ {
-		want = append(want, `"`+d.String()+`"`)
+	for _, name := range dialect.ShellNames() {
+		want = append(want, `"`+name+`"`)
 	}
 	var got []string
 	for _, value := range contributedSettings(t)[Section+".dialect"].Enum {

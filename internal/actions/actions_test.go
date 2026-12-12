@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/filelint"
 	"github.com/stubbedev/shell-lsp/internal/format"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
@@ -327,6 +328,24 @@ func TestIgnoreInFileUsesTheHeader(t *testing.T) {
 	}
 	if _, ok := disableForFile(parser.Parse("#!/bin/bash\n# shellcheck disable=SC2000-SC2100\necho $1\n", dialect.Bash), 2086); ok {
 		t.Error("offered to ignore a code the header already disables through a range")
+	}
+}
+
+func TestParseFailuresOfferOnlyTheWorkspaceIgnore(t *testing.T) {
+	t.Parallel()
+
+	text := "#!/bin/bash\nif true; then\n"
+	tree := parser.Parse(text, dialect.Bash)
+	d := Diagnostic{Code: filelint.ParseFailure, Span: tree.Errors[0].Span, Message: tree.Errors[0].Message}
+	settings := func() (SettingsFile, bool) { return SettingsFile{URI: "file:///w/.shellcheckrc"}, true }
+	var titles []string
+	for _, a := range Actions(Input{Tree: tree, Diagnostics: []Diagnostic{d}, AllDiagnostics: []Diagnostic{d}, Settings: settings}) {
+		if strings.HasPrefix(a.Title, "Ignore ") {
+			titles = append(titles, a.Title)
+		}
+	}
+	if want := []string{WorkspaceDisableTitle(filelint.ParseFailure)}; !slices.Equal(titles, want) {
+		t.Errorf("actions for a parse failure = %v, want %v: a directive cannot silence a script that does not parse", titles, want)
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -110,38 +109,20 @@ func (m listMode) separator() string {
 }
 
 func languageNamed(name string) (*dialect.Shell, error) {
-	var shell dialect.Shell
-	switch name {
-	case autoLanguage:
+	if name == autoLanguage {
 		return nil, nil
 	}
-	if i := slices.IndexFunc(fmtFlavors, func(f fmtFlavor) bool { return f.name == name }); i >= 0 {
-		shell = fmtFlavors[i].flavor.Shell()
-		return &shell, nil
-	}
-	d, ok := dialect.FromName(name)
+	shell, ok := dialect.ShellFromName(name)
 	if !ok {
 		return nil, fmt.Errorf("unknown shell language variant: %q; want %s", name, strings.Join(fmtLanguages(), ", "))
 	}
-	shell = dialect.Shell{Dialect: d}
 	return &shell, nil
 }
 
 const autoLanguage = "auto"
 
-type fmtFlavor struct {
-	name   string
-	flavor dialect.Flavor
-}
-
-var fmtFlavors = []fmtFlavor{{"mksh", dialect.FlavorMksh}, {"bats", dialect.FlavorBats}}
-
 func fmtLanguages() []string {
-	names := dialect.Names()
-	for _, f := range fmtFlavors {
-		names = append(names, f.name)
-	}
-	return append(names, autoLanguage)
+	return append(dialect.ShellNames(), autoLanguage)
 }
 
 type fmtOptions struct {
@@ -328,14 +309,11 @@ func (f *formatter) format(t target, raw string) formatted {
 	}
 	var forced *dialect.Detection
 	if f.opts.language != nil {
-		forced = dialect.Forced(f.opts.language.Dialect, dialect.SourceOverride)
+		forced = dialect.Forced(*f.opts.language, dialect.SourceOverride)
 	}
 	file, resolved, err := parseText(t.path, raw, func(in dialect.Input) (project.Resolution, error) {
 		resolved, err := project.Resolve(f.editor, t.path, forced, in)
-		switch {
-		case f.opts.language != nil:
-			resolved.Shell = *f.opts.language
-		case f.opts.styleFlags:
+		if forced == nil && f.opts.styleFlags {
 			resolved.Detection = dialect.Resolve(nil, in)
 		}
 		return resolved, err

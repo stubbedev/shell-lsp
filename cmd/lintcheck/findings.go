@@ -71,7 +71,7 @@ const (
 	crashed
 )
 
-var shellcheckParseFailure = lint.CodesOf(1009, 1072, 1073)
+var shellcheckParseFailure = lint.CodesOf(1009, filelint.ParseFailure, 1073)
 
 type checkResult struct {
 	outcome      outcome
@@ -80,7 +80,9 @@ type checkResult struct {
 }
 
 func implementedCodes() []lint.Code {
-	return slices.DeleteFunc(lint.Codes(), func(c lint.Code) bool { return !c.ShellCheck() })
+	codes := append(slices.DeleteFunc(lint.Codes(), func(c lint.Code) bool { return !c.ShellCheck() }), filelint.ParseFailure)
+	slices.Sort(codes)
+	return codes
 }
 
 func shellcheckShell(d dialect.Dialect) (string, bool) {
@@ -240,7 +242,7 @@ func ours(u unit) []finding {
 	file := workspace.Parse("", doc, nil, func(dialect.Input) dialect.Detection { return u.detection })
 	var settings filelint.Settings
 	if u.forced() {
-		settings.Shell = &u.detection.Dialect
+		settings.Shell = &u.detection.Shell
 	}
 	at := doc.Positions(docstore.EncodingUTF32)
 	var out []finding

@@ -47,11 +47,11 @@ func (s *Server) findings(file *workspace.File, settings config.Settings, genera
 }
 
 func (s *Server) lintReport(file *workspace.File, settings config.Settings, generation uint64) (lint.Report, uint64) {
+	lintSettings := s.lintSettings(file.Path, settings)
 	if !settings.Lint.Enabled {
-		return lint.Report{}, 0
+		return lint.Report{Findings: filelint.ParseFailures(file, lintSettings)}, 0
 	}
 	stamp := s.sourcesStamp(file.Tree)
-	lintSettings := s.lintSettings(file.Path, settings)
 	if h, ok := hostnav.Of(file); ok {
 		if g, ok := s.hostGroup(h); ok {
 			lintSettings.Environment = g.Environment()
@@ -153,10 +153,9 @@ func (s *Server) diagnoseClosed(ctx context.Context, docs *docstore.View, file *
 func (s *Server) report(file *workspace.File, settings config.Settings, generation uint64, at docstore.Positions, identity string, proven provenFile) diagnosticReport {
 	findings, stamp := s.findings(file, settings, generation)
 	tests := s.bats.of(file.URI)
-	items := s.syntaxItems(file, settings, at)
 	codeDescriptions := s.clientCapabilities().TextDocument.PublishDiagnostics.CodeDescriptionSupport
 	docker, _ := hostnav.HadolintOf(file, s.hadolintConfig(file.Path, settings))
-	items = append(items, diagnostics.Lint(docker.Shell(findings), at, codeDescriptions)...)
+	items := diagnostics.Lint(docker.Shell(findings), at, codeDescriptions)
 	items = append(items, diagnostics.Bats(tests.placedOn(file.Tree), at)...)
 	if h, ok := hostnav.Of(file); ok {
 		items = append(items, diagnostics.Lint(docker.Host(s.nativeFindings(h, settings, docker)), sourcePositions(file, at.Encoding()), codeDescriptions)...)
@@ -168,16 +167,6 @@ func (s *Server) report(file *workspace.File, settings config.Settings, generati
 		resultID: fmt.Sprintf("%s/%d/%d/%d", identity, generation, stamp, tests.revision),
 		items:    items,
 	}
-}
-
-func (s *Server) syntaxItems(file *workspace.File, settings config.Settings, at docstore.Positions) []lsp.Diagnostic {
-	items := []lsp.Diagnostic{}
-	for _, variant := range file.Variants() {
-		if !lint.Foreign(variant.Tree, s.lintSettings(file.Path, settings).DialectSource(variant)) {
-			items = append(items, diagnostics.Syntax(variant.Tree, at)...)
-		}
-	}
-	return items
 }
 
 type provenFile struct {
@@ -234,7 +223,7 @@ func (s *Server) provenItems(file *workspace.File, proven provenFile, settings c
 		}
 		at := wrapped.Doc.Positions(enc)
 		findings, _ := s.findings(wrapped, settings, generation)
-		return append(s.syntaxItems(wrapped, settings, at), diagnostics.Lint(findings, at, codeDescriptions)...)
+		return diagnostics.Lint(findings, at, codeDescriptions)
 	})
 }
 

@@ -231,7 +231,7 @@ func TestExplainedCodeNeedsAnImplementedCode(t *testing.T) {
 	if code, err := explainedCode(want.String()); err != nil || code == nil || *code != want {
 		t.Errorf("-explain %s gave %v, %v", want, code, err)
 	}
-	for _, flag := range []string{"SC9999", "2086x", "SC1072"} {
+	for _, flag := range []string{"SC9999", "2086x", "SC1073"} {
 		if _, err := explainedCode(flag); err == nil {
 			t.Errorf("-explain %s was accepted", flag)
 		}

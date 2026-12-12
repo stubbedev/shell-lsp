@@ -15,7 +15,7 @@ import (
 
 type Settings struct {
 	RC       shellcheckrc.File
-	Shell    *dialect.Dialect
+	Shell    *dialect.Shell
 	Exclude  lint.CodeSet
 	Optional []string
 	Profile  lint.Profile
@@ -48,6 +48,24 @@ func (s Settings) DialectSource(file *workspace.File) lint.DialectSource {
 
 func Check(file *workspace.File, env navigation.Env, s Settings) lint.Report {
 	return NewMemory().Check(file, env, s)
+}
+
+const ParseFailure = lint.Code(1072)
+
+func ParseFailures(file *workspace.File, s Settings) []lint.Finding {
+	if excluded(file, s).Has(ParseFailure) {
+		return nil
+	}
+	var out []lint.Finding
+	for _, variant := range file.Variants() {
+		if lint.Foreign(variant.Tree, s.DialectSource(variant)) {
+			continue
+		}
+		for _, e := range variant.Tree.Errors {
+			out = append(out, lint.Finding{Code: ParseFailure, Severity: lint.SeverityError, Span: e.Span, Message: e.Message})
+		}
+	}
+	return out
 }
 
 func merge(into *lint.Report, report lint.Report) {

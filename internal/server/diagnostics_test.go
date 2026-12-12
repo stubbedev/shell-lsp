@@ -77,7 +77,7 @@ func TestPushDiagnosticsSyntaxAndLint(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.sh", "#!/bin/bash\necho $1\nif true; then\n"))
-	if got := codes(awaitPublished(c, "file:///w/a.sh", 1).Diagnostics); !slices.Contains(got, "syntax") || !slices.Contains(got, "SC2086") {
+	if got := codes(awaitPublished(c, "file:///w/a.sh", 1).Diagnostics); !slices.Contains(got, "SC1072") || !slices.Contains(got, "SC2086") {
 		t.Errorf("publication = %v, want the syntax error and the unquoted expansion together", got)
 	}
 
@@ -158,7 +158,7 @@ func TestForeignInterpreterGetsNoSyntaxErrors(t *testing.T) {
 	forced.notify("textDocument/didOpen", openParams("file:///w/status.sh", text))
 	report = decodeResult[lsp.FullDocumentDiagnosticReport](t,
 		forced.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/status.sh"}}`))
-	if got := codes(report.Items); !slices.Contains(got, "syntax") {
+	if got := codes(report.Items); !slices.Contains(got, "SC1072") {
 		t.Errorf("codes with the dialect forced = %v, want the file parsed as shell", got)
 	}
 }
@@ -172,6 +172,48 @@ func TestDialectSettingOverridesDetection(t *testing.T) {
 		c.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/a.bash"}}`))
 	if len(report.Items) != 0 {
 		t.Errorf("diagnostics = %+v, want none because zsh does not split unquoted parameters", report.Items)
+	}
+}
+
+func TestDialectSettingForcesTheFlavorAsNamed(t *testing.T) {
+	t.Parallel()
+
+	text := "f() {\n  typeset x=${.sh.version}\n  echo \"$x\"\n}\nf\n"
+	for name, want := range map[string][]string{"ksh": nil, "mksh": {"SC2296"}} {
+		c, _ := startClient(t, `{`+pullCapabilities+`, "initializationOptions": {"dialect": "`+name+`"}}`)
+		c.notify("textDocument/didOpen", openParams("file:///w/a.ksh", text))
+		report := decodeResult[lsp.FullDocumentDiagnosticReport](t,
+			c.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/a.ksh"}}`))
+		if got := codes(report.Items); !slices.Equal(got, want) {
+			t.Errorf("codes with the dialect %s = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestDialectSettingKeepsTheFlavorOfItsDialect(t *testing.T) {
+	t.Parallel()
+
+	text := "@test \"a\" {\n  run echo hi\n}\n"
+	for name, want := range map[string][]string{"bash": nil, "sh": {"SC1072"}} {
+		c, _ := startClient(t, `{`+pullCapabilities+`, "initializationOptions": {"dialect": "`+name+`"}}`)
+		c.notify("textDocument/didOpen", openParams("file:///w/unit.bats", text))
+		report := decodeResult[lsp.FullDocumentDiagnosticReport](t,
+			c.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/unit.bats"}}`))
+		if got := codes(report.Items); !slices.Equal(got, want) {
+			t.Errorf("codes with the dialect %s = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestParseFailuresOutliveDisabledLint(t *testing.T) {
+	t.Parallel()
+
+	c, _ := startClient(t, `{`+pullCapabilities+`, "initializationOptions": {"lint": {"enable": false}}}`)
+	c.notify("textDocument/didOpen", openParams("file:///w/a.sh", "#!/bin/bash\necho $1\nif true; then\n"))
+	report := decodeResult[lsp.FullDocumentDiagnosticReport](t,
+		c.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/a.sh"}}`))
+	if got := codes(report.Items); len(got) == 0 || slices.ContainsFunc(got, func(code string) bool { return code != "SC1072" }) {
+		t.Errorf("codes with lint disabled = %v, want only the parse failure", got)
 	}
 }
 
@@ -195,7 +237,7 @@ func TestInvalidConfigurationKeepsSettings(t *testing.T) {
 		return strings.Contains(string(raw), "fish")
 	})
 	settings, _ := srv.currentSettings()
-	if settings.Dialect == nil || settings.Dialect.String() != "zsh" {
+	if settings.Dialect == nil || settings.Dialect.Name() != "zsh" {
 		t.Errorf("settings changed by invalid configuration: %+v", settings)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/gitrepo"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
@@ -268,5 +270,25 @@ func TestFunctionsInConventionallySourcedFilesAreNotUnused(t *testing.T) {
 		if unused != want {
 			t.Errorf("%s reports the uncalled function as unused: %v, want %v", name, unused, want)
 		}
+	}
+}
+
+func TestCheckReportsParseFailures(t *testing.T) {
+	t.Parallel()
+
+	parse := func(text string) *workspace.File {
+		doc := docstore.NewDocument("", "", 0, text)
+		return workspace.Parse("", doc, nil, func(in dialect.Input) dialect.Detection { return dialect.Resolve(nil, in) })
+	}
+	env := navigation.Env{Loader: loader{}}
+	broken := parse("#!/bin/bash\necho $1\n}\n")
+	if got := codes(Check(broken, env, Settings{}).Findings); !slices.Equal(got, []lint.Code{2086, ParseFailure}) {
+		t.Errorf("findings = %v, want SC2086 and the parse failure", got)
+	}
+	if got := codes(Check(broken, env, Settings{Exclude: lint.CodesOf(1072)}).Findings); !slices.Equal(got, []lint.Code{2086}) {
+		t.Errorf("findings excluding SC1072 = %v, want only SC2086", got)
+	}
+	if got := codes(Check(parse("#!/usr/bin/env python3\nCONF = Path.home() / \".conf\"\n"), env, Settings{}).Findings); slices.Contains(got, ParseFailure) {
+		t.Errorf("findings in a python script = %v, want no parse failure", got)
 	}
 }

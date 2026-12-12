@@ -190,7 +190,9 @@ func Detect(override *Detection, in Input) Dialect {
 
 func Resolve(override *Detection, in Input) Detection {
 	found := decide(override, in)
-	found.Flavor = ShellOf(found.Dialect, in).Flavor
+	if found.Flavor == FlavorNone {
+		found.Shell = ShellOf(found.Dialect, in)
+	}
 	return found
 }
 
@@ -199,11 +201,11 @@ func decide(override *Detection, in Input) Detection {
 		return *override
 	}
 	if name, ok := headerShellDirective(in.Text); ok {
-		d, known := FromName(name)
+		sh, known := ShellFromName(name)
 		if !known {
-			d = Bash
+			sh = Bash.Shell()
 		}
-		return Detection{Dialect: d, Source: SourceDirective, Evidence: name}
+		return Detection{Shell: sh, Source: SourceDirective, Evidence: name}
 	}
 	if name, ok := Interpreter(in.Text); ok {
 		if d, known := FromInterpreter(name); known {

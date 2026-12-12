@@ -32,7 +32,7 @@ func TestParseFull(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse() error = %v", err)
 	}
-	if got.Dialect == nil || *got.Dialect != dialect.Zsh {
+	if got.Dialect == nil || *got.Dialect != dialect.Zsh.Shell() {
 		t.Errorf("Dialect = %v, want zsh", got.Dialect)
 	}
 	if got.Lint.Enabled || got.Lint.Profile != lint.ProfileMinimal {
@@ -77,8 +77,19 @@ func TestParseSection(t *testing.T) {
 		t.Errorf("null settings: found=%t err=%v", found, err)
 	}
 	got, found, err := ParseSection(json.RawMessage(`{"shellLsp":{"dialect":"ksh"}}`))
-	if !found || err != nil || got.Dialect == nil || *got.Dialect != dialect.Ksh {
+	if !found || err != nil || got.Dialect == nil || *got.Dialect != dialect.Ksh.Shell() {
 		t.Errorf("ParseSection = %+v, %t, %v", got, found, err)
+	}
+}
+
+func TestParseDialectKeepsTheFlavor(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]dialect.Shell{"mksh": dialect.FlavorMksh.Shell(), "bats": dialect.FlavorBats.Shell(), "ksh": dialect.Ksh.Shell()} {
+		got, err := Parse(json.RawMessage(`{"dialect":"` + name + `"}`))
+		if err != nil || got.Dialect == nil || *got.Dialect != want {
+			t.Errorf("Parse(dialect %s) = %+v, %v; want %+v", name, got.Dialect, err, want)
+		}
 	}
 }
 
