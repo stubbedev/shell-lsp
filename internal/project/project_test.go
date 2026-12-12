@@ -72,6 +72,10 @@ func TestShellVariantKeepsTheFlavor(t *testing.T) {
 	t.Parallel()
 
 	resolver := editorconfig.NewResolver(os.ReadFile, time.Now, time.Second)
+	ksh93, ok := dialect.ShellFromName("ksh93")
+	if !ok {
+		t.Fatal("ksh93 is not a shell name")
+	}
 	for _, tc := range []struct {
 		variant, name, text string
 		want                dialect.Shell
@@ -79,7 +83,7 @@ func TestShellVariantKeepsTheFlavor(t *testing.T) {
 		{"mksh", "a.sh", "echo\n", dialect.FlavorMksh.Shell()},
 		{"bats", "a.sh", "echo\n", dialect.FlavorBats.Shell()},
 		{"ksh", "a.ksh", "#!/bin/mksh\necho\n", dialect.FlavorMksh.Shell()},
-		{"ksh93", "a.ksh", "#!/bin/mksh\necho\n", dialect.Ksh.Shell()},
+		{"ksh93", "a.ksh", "#!/bin/mksh\necho\n", ksh93},
 		{"bash", "a.bats", "@test x {\n}\n", dialect.FlavorBats.Shell()},
 		{"sh", "a.sh", "#!/usr/bin/env bats\n", dialect.Posix.Shell()},
 	} {
