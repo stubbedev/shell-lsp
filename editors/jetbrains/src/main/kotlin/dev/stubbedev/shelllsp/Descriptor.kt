@@ -51,7 +51,7 @@ internal class ShellLspServerDescriptor(project: Project, private val binary: Se
         if (item.section == SETTINGS_SECTION) settings() else null
 
     override fun createLsp4jClient(handler: LspServerNotificationsHandler): Lsp4jClient =
-        Lsp4jClient(LoggingNotificationsHandler(handler, output))
+        ShellLspClient(LoggingNotificationsHandler(handler, output))
 
     override val lsp4jServerClass: Class<out LanguageServer> = ShellLspLanguageServer::class.java
 
@@ -61,6 +61,8 @@ internal class ShellLspServerDescriptor(project: Project, private val binary: Se
 
     private fun settings(): Map<String, Any> = ShellLspProjectSettings.getInstance(project).options().toSettings()
 }
+
+private class ShellLspClient(handler: LspServerNotificationsHandler) : Lsp4jClient(handler)
 
 private class LoggingNotificationsHandler(
     private val delegate: LspServerNotificationsHandler,

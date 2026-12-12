@@ -1,12 +1,11 @@
 package dev.stubbedev.shelllsp
 
-import com.intellij.ide.plugins.PluginManagerCore
+import com.intellij.ide.plugins.PluginManager
 import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
-import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.ProgressManager
@@ -108,7 +107,7 @@ internal class ServerSetup {
 }
 
 private fun pluginVersion(): ReleaseVersion {
-    val plugin = PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID))
+    val plugin = PluginManager.getPluginByClass(ServerSetup::class.java)
         ?: throw ShellLspException("the $PLUGIN_ID plugin descriptor is not loaded")
     return ReleaseVersion.parse(plugin.version)
 }
