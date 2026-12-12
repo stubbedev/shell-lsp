@@ -56,7 +56,8 @@ const sections = [
     text: 'Project',
     pages: [
       ['Development', 'development', 'docs/development.md'],
-      ['Publishing the extension', 'vscode-publishing', 'docs/vscode-publishing.md'],
+      ['Publishing the VS Code extension', 'vscode-publishing', 'docs/vscode-publishing.md'],
+      ['Publishing the JetBrains plugin', 'jetbrains-publishing', 'docs/jetbrains-publishing.md'],
       ['How it was built', 'how-it-was-built', 'docs/how-it-was-built.md'],
       ['Clean-room policy', 'clean-room', 'CLEAN_ROOM.md'],
     ],
