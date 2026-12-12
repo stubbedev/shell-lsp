@@ -585,6 +585,23 @@ type Parser struct {
 	// a following '=', as in `declare a[i]`.
 	nakedIndex bool
 
+	// forHeader is set while lexing the token after `for`, where "((" always
+	// opens the header of a C-style loop; see [Parser.dblParenArithm].
+	forHeader bool
+
+	// tooDeep is set once nesting exceeds [maxNesting].
+	tooDeep bool
+	// notName is set once an arithmetic operator which assigns, like `=` or
+	// `++`, follows something other than a name.
+	notName bool
+
+	// probing is set on [Parser.probe], so that its own lexing of "((" does
+	// not probe further, which would take time exponential in the nesting.
+	probing bool
+	// probe is the parser [Parser.dblParenArithm] tries the text after a
+	// "((" with, created when first needed.
+	probe *Parser
+
 	// assocArrays holds the names declared so far as associative arrays,
 	// as `declare -A m` makes `m[a.b]` a string key rather than arithmetic.
 	assocArrays map[string]bool
@@ -677,7 +694,9 @@ type Parser struct {
 	litBatch  []Lit
 	wordBatch []wordAlloc
 
-	readBuf [bufSize]byte
+	// readBuf holds the bytes read from [Parser.src], and grows when a
+	// lookahead like [Parser.closingParenAhead] needs more of them.
+	readBuf []byte
 	litBuf  [bufSize]byte
 	litBs   []byte
 }
@@ -707,6 +726,7 @@ const maxNesting = 10_000
 func (p *Parser) enterNode() {
 	p.openNodes++
 	if p.openNodes > maxNesting {
+		p.tooDeep = true
 		p.curErr("nesting is deeper than %d levels", maxNesting)
 	}
 }
@@ -714,6 +734,9 @@ func (p *Parser) enterNode() {
 func (p *Parser) leaveNode() { p.openNodes-- }
 
 func (p *Parser) reset() {
+	if p.readBuf == nil {
+		p.readBuf = make([]byte, bufSize)
+	}
 	p.tok, p.val = illegalTok, ""
 	p.eqlOffs = 0
 	p.bs, p.bsp = nil, 0
@@ -723,7 +746,7 @@ func (p *Parser) reset() {
 	p.err, p.readErr, p.readEOF = nil, nil, false
 	p.quote, p.forbidNested, p.wordCont = noState, false, false
 	p.zshBraceDepth, p.zshRbrace, p.zshSplit, p.zshKeptRbrace = 0, Pos{}, false, Pos{}
-	p.openNodes = 0
+	p.openNodes, p.tooDeep, p.notName = 0, false, false
 	p.recoveredErrors = 0
 	p.eofClosers = p.eofClosers[:0]
 	p.heredocs, p.buriedHdocs = p.heredocs[:0], 0
@@ -2604,7 +2627,11 @@ func (p *Parser) assign(needEqual bool) *Assign {
 	}
 	if as.Value == nil && p.tok == leftParen {
 		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, "arrays")
-		if as.Array = p.arrayExpr(); as.Array == nil {
+		name := as.Name
+		if as.Index != nil {
+			name = nil // zsh's a[i]=(values...)
+		}
+		if as.Array = p.arrayExpr(name); as.Array == nil {
 			return nil
 		}
 	} else if w := p.getWord(); w != nil {
@@ -2621,8 +2648,10 @@ func (p *Parser) assign(needEqual bool) *Assign {
 // [LangKsh93], it may instead hold the list of a compound assignment, like
 // `(a=1 b=2)` or `(typeset -i a=1; b=2)`, and its elements may themselves be
 // compound or array values, like in `( (a=1) (a=2) )` or `([k]=(a=1))`.
+// The subscripts of its elements are string keys if name, the array assigned,
+// is associative, as in `declare -A m=([a.b]=1)`.
 // It returns nil if the elements are not valid.
-func (p *Parser) arrayExpr() *ArrayExpr {
+func (p *Parser) arrayExpr(name *Lit) *ArrayExpr {
 	ae := &ArrayExpr{Lparen: p.pos}
 	newQuote := p.quote
 	if p.lang.in(langBashLike | LangZsh | LangKsh93) {
@@ -2643,7 +2672,7 @@ func (p *Parser) arrayExpr() *ArrayExpr {
 		el.Comments, p.accComs = p.accComs, nil
 		if p.tok == leftBrack {
 			left := p.pos
-			el.Index, el.Elems = p.reference(nil)
+			el.Index, el.Elems = p.reference(name)
 			switch {
 			case p.tok != assgnParen:
 				p.follow(left, `[x]`, assgn)
@@ -2659,7 +2688,7 @@ func (p *Parser) arrayExpr() *ArrayExpr {
 			}
 		}
 		if p.lang.in(LangKsh93) && p.tok == leftParen {
-			if el.Array = p.arrayExpr(); el.Array == nil {
+			if el.Array = p.arrayExpr(nil); el.Array == nil {
 				return nil
 			}
 		} else if el.Value = p.getWord(); el.Value == nil {
@@ -3336,7 +3365,9 @@ func (p *Parser) whileClause(s *Stmt) {
 func (p *Parser) forClause(s *Stmt) {
 	rsrv := p.val
 	fc := &ForClause{ForPos: p.pos, Select: rsrv == "select"}
+	p.forHeader = rsrv == "for"
 	p.next()
+	p.forHeader = false
 	fc.Loop = p.loop(rsrv, fc.ForPos)
 	var end string
 	fc.DoPos, end, fc.Do, fc.DoLast, fc.DonePos = p.loopBody(s, fc, rsrv)

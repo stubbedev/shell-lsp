@@ -70,3 +70,13 @@ set, as CI's nix job does after `go mod download "$(cat UPSTREAM)"`;
   in any other word, rather than kept as literal text.
 - An empty extended glob like `@()` parsed as a glob in every word, and as a
   function name only before a compound command, as in `@() { ...; }`.
+- `((` and `$((` read like Bash, ksh, mksh and zsh do: as arithmetic only when
+  the `)` closing the second `(` directly precedes another `)`, otherwise as a
+  subshell or command substitution opening with a subshell, as in
+  `$((cmd) | cmd)`. Outside zsh, text which parses as commands but not as an
+  arithmetic expression, as in `((a $op b))`, is read as nested subshells, as
+  ShellCheck does; the read buffer grows for the lookahead this needs.
+- The subscripts of an array literal assigned to an associative array, as in
+  `declare -A m=([8.4]=x)`, parsed as string keys.
+- Blanks within the parentheses of a `=~` regex kept after an expansion, as in
+  `[[ $x =~ (^$y ) ]]`.

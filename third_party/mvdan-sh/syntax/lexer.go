@@ -320,6 +320,13 @@ func (p *Parser) next() {
 	for r == escNewl {
 		r = p.rune()
 	}
+	if p.quote == testExprRegexp && p.rxOpenParens > 0 && (r == ' ' || r == '\t') {
+		// Blanks within the parentheses of a regex are part of it, even
+		// right after an expansion, like in `[[ $x =~ (^$y ) ]]`.
+		p.pos = p.nextPos()
+		p.advanceLitRe(r)
+		return
+	}
 skipSpace:
 	for {
 		switch r {
@@ -529,6 +536,109 @@ func (p *Parser) anonFuncAhead() bool {
 	return next == ')' && after != ')'
 }
 
+// dblParenArithm reports whether the "((" or "$((" being lexed, whose second
+// '(' is the current rune, opens arithmetic. Like Bash, ksh, mksh and zsh, it
+// does only if the ')' which closes that second '(' directly precedes another
+// ')'; otherwise, as in "((cmd) || cmd)" or "$((cmd) | cmd)", it opens a
+// subshell or command substitution whose first command is a subshell. Like
+// ShellCheck, it also does not if the text in between parses as commands but
+// not as an arithmetic expression, as in "((a $op b))" or
+// "(([ -f a ] || [ -f b ]))", whose meaning only running the shell decides;
+// zsh, which ShellCheck does not cover, keeps to its own rule. POSIX shells
+// like dash read "$((" as arithmetic regardless.
+// A "((" anywhere but in a command's place, like the header of a C-style for
+// loop, is always arithmetic.
+func (p *Parser) dblParenArithm(left token) bool {
+	if !p.lang.in(langBashLike | langKshLike | LangZsh) {
+		return true
+	}
+	if left == dblLeftParen && (p.forHeader || p.quote&(noState|subCmd|subCmdBckquo|subCmdBraces) == 0) {
+		return true
+	}
+	n, closed := p.closingParenAhead()
+	if !closed {
+		return true
+	}
+	if p.byteAhead(n+1) != ')' {
+		return false
+	}
+	if p.probing || p.lang.in(LangZsh) {
+		return true
+	}
+	body := p.bs[p.bsp : int(p.bsp)+n]
+	probe := p.probeParser()
+	return probe.parsesArithm(body, left) || !probe.parsesStmts(body)
+}
+
+// closingParenAhead finds the ')' which closes the '(' that is the current
+// rune, skipping quoted and escaped characters, nested parentheses and the
+// braces of parameter expansions, like Bash does to find the end of "((".
+// It returns the offset of that ')' from the byte after the current rune,
+// and false if the input ends first.
+func (p *Parser) closingParenAhead() (int, bool) {
+	closers := append(make([]byte, 0, 8), ')')
+	for i := 0; ; i++ {
+		b := p.byteAhead(i)
+		if b < 0 {
+			return 0, false
+		}
+		top := closers[len(closers)-1]
+		if b == int(top) {
+			if closers = closers[:len(closers)-1]; len(closers) == 0 {
+				return i, true
+			}
+			continue
+		}
+		switch top {
+		case '\'':
+			continue
+		case '`':
+			if b == '\\' {
+				i++
+			}
+			continue
+		}
+		switch b {
+		case '\\':
+			i++
+		case '`', '"':
+			closers = append(closers, byte(b))
+		case '\'':
+			if top != '"' {
+				closers = append(closers, '\'')
+			}
+		case '$':
+			switch p.byteAhead(i + 1) {
+			case '(':
+				closers = append(closers, ')')
+				i++
+			case '{':
+				closers = append(closers, '}')
+				i++
+			}
+		case '(':
+			if top == ')' {
+				closers = append(closers, ')')
+			}
+		}
+	}
+}
+
+// byteAhead returns the byte i bytes after the current rune, reading more of
+// the input and growing the read buffer as needed, or -1 if the input ends
+// first.
+func (p *Parser) byteAhead(i int) int {
+	for int(p.bsp)+i >= len(p.bs) {
+		if len(p.bs)-int(p.bsp) == len(p.readBuf) {
+			p.readBuf = append(p.readBuf, make([]byte, len(p.readBuf))...)
+		}
+		if p.fill() == 0 {
+			return -1
+		}
+	}
+	return int(p.bs[int(p.bsp)+i])
+}
+
 func (p *Parser) peek() byte {
 	if int(p.bsp) >= len(p.bs) {
 		p.fill()
@@ -645,7 +755,7 @@ func (p *Parser) regToken(r rune) token {
 			p.rune()
 			return dollBrack
 		case '(':
-			if p.rune() == '(' && !p.anonFuncAhead() {
+			if p.rune() == '(' && !p.anonFuncAhead() && p.dblParenArithm(dollDblParen) {
 				p.rune()
 				return dollDblParen
 			}
@@ -653,7 +763,7 @@ func (p *Parser) regToken(r rune) token {
 		}
 		return dollar
 	case '(':
-		if p.rune() == '(' && p.lang.in(langBashLike|langKshLike|LangZsh) && p.quote != testExpr && !p.anonFuncAhead() {
+		if p.rune() == '(' && p.lang.in(langBashLike|langKshLike|LangZsh) && p.quote != testExpr && !p.anonFuncAhead() && p.dblParenArithm(dblLeftParen) {
 			p.rune()
 			return dblLeftParen
 		}
@@ -817,7 +927,7 @@ func (p *Parser) dqToken(r rune) token {
 			p.rune()
 			return dollBrack
 		case '(':
-			if p.rune() == '(' && !p.anonFuncAhead() {
+			if p.rune() == '(' && !p.anonFuncAhead() && p.dblParenArithm(dollDblParen) {
 				p.rune()
 				return dollDblParen
 			}

@@ -22,7 +22,7 @@ func TestTypoHints(t *testing.T) {
 		"for ( (i=0; i<3; i++)); do :; done\n":              "without spaces",
 		"for (i=0; i<3; i++)); do :; done\n":                "needs double parentheses",
 		"total=((3 + 4))\n":                                 "use `$((...))`",
-		"if (( n -gt 3 )); then :; fi\n":                    "compare with `>`, not `-gt`",
+		"for (( i = 0; i -gt 3; i++ )); do :; done\n":       "compare with `>`, not `-gt`",
 		"while read -r l; do :; done <(ls)\n":               "`done < <(...)`",
 		"eval items=(a b c)\n":                              "quote the arguments of eval",
 	} {
@@ -63,13 +63,13 @@ func TestTypoHintsFoundThroughTokens(t *testing.T) {
 	t.Parallel()
 
 	for src, want := range map[string]string{
-		"if true; then (echo) fi x\n":       "`x` cannot follow `fi` directly",
-		"items+=((1))\n":                    "use `$((...))`",
-		"|& foo\n":                          "a line cannot start with `|&`",
-		"echo $(If true; then :; fi)\n":     "write `if`",
-		"x=$(( a -lt b ))\n":                "compare with `<`, not `-lt`",
-		"} elsif true; then :; fi\n":        "write `elif`",
-		"for ((i=0; i<3; i++);do :; done\n": "needs double parentheses",
+		"if true; then (echo) fi x\n":               "`x` cannot follow `fi` directly",
+		"items+=((1))\n":                            "use `$((...))`",
+		"|& foo\n":                                  "a line cannot start with `|&`",
+		"echo $(If true; then :; fi)\n":             "write `if`",
+		"for ((i = 0; i -lt n; i++)); do :; done\n": "compare with `<`, not `-lt`",
+		"} elsif true; then :; fi\n":                "write `elif`",
+		"for ((i=0; i<3; i++);do :; done\n":         "needs double parentheses",
 	} {
 		tree := Parse(src, dialect.Bash)
 		if !strings.Contains(strings.Join(messages(tree), "\n"), want) {

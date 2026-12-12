@@ -1,6 +1,9 @@
 package syntax
 
-import "slices"
+import (
+	"bytes"
+	"slices"
+)
 
 // compact specifies whether we allow spaces between expressions.
 // This is true for let
@@ -28,6 +31,7 @@ func (p *Parser) arithmExprAssign(compact bool) ArithmExpr {
 			return value
 		}
 		if !p.isArithName(value) {
+			p.notName = true
 			p.posErr(p.pos, "%#q must follow a name", p.tok)
 		}
 		pos := p.pos
@@ -258,6 +262,7 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 	// sets the type to non-nil and then x != nil
 	if p.tok == addAdd || p.tok == subSub {
 		if !p.isArithName(x) {
+			p.notName = true
 			p.curErr("%#q must follow a name", p.tok)
 		}
 		u := &UnaryArithm{
@@ -441,4 +446,51 @@ func (p *Parser) arithmEnd(ltok token, lpos Pos, old saveState) Pos {
 	pos := p.pos
 	p.next()
 	return pos
+}
+
+// probeParser returns [Parser.probe], set up for the language of p.
+func (p *Parser) probeParser() *Parser {
+	if p.probe == nil {
+		p.probe = NewParser()
+		p.probe.probing = true
+	}
+	p.probe.lang = p.lang
+	return p.probe
+}
+
+// parsesArithm reports whether src parses as the expression of an arithmetic
+// command, if left is "((", or of an arithmetic expansion, if it is "$((",
+// outside zsh.
+// An expression which is only wrong in what it means, like assigning to
+// something other than a name, which is how ShellCheck reads it too, one
+// using a feature of another language, like floating point numbers outside
+// zsh and ksh93, and one nested too deeply count as one, so that the problem
+// is reported rather than the text read as commands.
+func (p *Parser) parsesArithm(src []byte, left token) bool {
+	p.reset()
+	p.f = &File{}
+	p.src = bytes.NewReader(src)
+	p.rune()
+	p.quote = arithmExpr
+	if left == dblLeftParen {
+		p.quote = arithmExprCmd
+	}
+	p.next()
+	if p.got(hash) {
+		p.checkLang(p.pos, LangMirBSDKorn, "unsigned expressions")
+	}
+	expr := p.arithmExpr(false)
+	if p.err == nil && p.tok != _EOF {
+		p.arithmMatchingErr(p.pos, left, dblRightParen)
+	}
+	if _, ok := p.err.(LangError); ok || p.notName || p.tooDeep {
+		return true
+	}
+	return expr != nil && p.err == nil
+}
+
+// parsesStmts reports whether src parses as a non-empty list of statements.
+func (p *Parser) parsesStmts(src []byte) bool {
+	f, err := p.Parse(bytes.NewReader(src), "")
+	return err == nil && len(f.Stmts) > 0
 }

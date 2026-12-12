@@ -3451,6 +3451,51 @@ var fileTests = []fileTestCase{
 		))),
 	),
 	fileTest(
+		[]string{"$( (echo foo bar) )", "$((echo foo bar) )"},
+		langFile(cmdSubst(stmt(
+			subshell(litStmt("echo", "foo", "bar")),
+		)), langBashLike|langKshLike|LangZsh),
+	),
+	fileTest(
+		[]string{"$( (echo a) | (echo b) )", "$((echo a) | (echo b))", "$((echo a)|(echo b))"},
+		langFile(cmdSubst(stmt(&BinaryCmd{
+			Op: Pipe,
+			X:  stmt(subshell(litStmt("echo", "a"))),
+			Y:  stmt(subshell(litStmt("echo", "b"))),
+		})), langBashLike|langKshLike|LangZsh),
+	),
+	fileTest(
+		[]string{"( (echo a) || echo b)", "((echo a) || echo b)", "((echo a)||echo b)"},
+		langFile(subshell(stmt(&BinaryCmd{
+			Op: OrStmt,
+			X:  stmt(subshell(litStmt("echo", "a"))),
+			Y:  litStmt("echo", "b"),
+		})), langBashLike|langKshLike|LangZsh),
+	),
+	fileTest(
+		[]string{"echo $( (a b c) )", "echo $((a b c))"},
+		langFile(call(
+			litWord("echo"),
+			word(cmdSubst(stmt(subshell(litStmt("a", "b", "c"))))),
+		), langBashLike|langKshLike),
+	),
+	fileTest(
+		[]string{"( (a $op b) )", "((a $op b))"},
+		langFile(subshell(stmt(subshell(stmt(call(
+			litWord("a"),
+			word(litParamExp("op")),
+			litWord("b"),
+		))))), langBashLike|langKshLike),
+	),
+	fileTest(
+		[]string{"( ([ -f a ] || [ -f b ]) )", "(([ -f a ] || [ -f b ]))"},
+		langFile(subshell(stmt(subshell(stmt(&BinaryCmd{
+			Op: OrStmt,
+			X:  litStmt("[", "-f", "a", "]"),
+			Y:  litStmt("[", "-f", "b", "]"),
+		})))), langBashLike|langKshLike),
+	),
+	fileTest(
 		[]string{"$()"},
 		langFile(cmdSubst()),
 	),
@@ -6132,6 +6177,20 @@ var fileTests = []fileTestCase{
 		}}, LangBash),
 	),
 	fileTest(
+		[]string{`[[ a =~ (^${foo} |$foo x) ]]`},
+		langFile(&TestClause{X: &BinaryTest{
+			Op: TsReMatch,
+			X:  litWord("a"),
+			Y: word(
+				lit("(^"),
+				&ParamExp{Param: lit("foo")},
+				lit(" |"),
+				litParamExp("foo"),
+				lit(" x)"),
+			),
+		}}, LangBash),
+	),
+	fileTest(
 		[]string{`[[ a =~ b\ c|d ]]`},
 		langFile(&TestClause{X: &BinaryTest{
 			Op: TsReMatch,
@@ -6574,6 +6633,23 @@ var fileTests = []fileTestCase{
 						Index: litWord("a"),
 						Value: litWord("b"),
 					}}},
+				},
+			},
+		}, LangBash),
+	),
+	fileTest(
+		[]string{"declare -A keys=([a.b]=1 [:]=: [8.4]='8')"},
+		langFile(&DeclClause{
+			Variant: lit("declare"),
+			Args: []*Assign{
+				{Naked: true, Value: litWord("-A")},
+				{
+					Name: lit("keys"),
+					Array: &ArrayExpr{Elems: []*ArrayElem{
+						{Index: litWord("a.b"), Value: litWord("1")},
+						{Index: litWord(":"), Value: litWord(":")},
+						{Index: litWord("8.4"), Value: word(sglQuoted("8"))},
+					}},
 				},
 			},
 		}, LangBash),

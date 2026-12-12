@@ -1377,24 +1377,20 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo $(((3))",
-		langErr("1:6: reached `)` without matching `$((` with `))`"),
+		langErr("1:6: reached `)` without matching `$((` with `))`", LangPOSIX),
+		langErr("1:6: reached EOF without matching `$(` with `)`", langBashLike|LangMirBSDKorn|LangZsh),
 	),
 	errCase(
 		"echo $((+))",
-		langErr("1:9: `+` must be followed by an expression"),
+		langErr("1:9: `+` must be followed by an expression", LangPOSIX|LangZsh),
 	),
 	errCase(
 		"echo $((a b c))",
-		langErr("1:11: not a valid arithmetic operator: `b`"),
+		langErr("1:11: not a valid arithmetic operator: `b`", LangPOSIX|LangZsh),
 	),
 	errCase(
 		"echo $((a ; c))",
-		langErr("1:11: not a valid arithmetic operator: `;`"),
-	),
-	errCase(
-		"echo $((foo) )",
-		langErr("1:6: reached `)` without matching `$((` with `))`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirmAll, // note that we don't backtrack
+		langErr("1:11: not a valid arithmetic operator: `;`", LangPOSIX|LangZsh),
 	),
 	errCase(
 		"echo $((abs (1)))",
@@ -1418,19 +1414,19 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo $((a *))",
-		langErr("1:11: `*` must be followed by an expression"),
+		langErr("1:11: `*` must be followed by an expression", LangPOSIX|LangZsh),
 	),
 	errCase(
 		"echo $((++))",
-		langErr("1:9: `++` must be followed by a literal"),
+		langErr("1:9: `++` must be followed by a literal", LangPOSIX|LangZsh),
 	),
 	errCase(
 		"echo $((a ? b))",
-		langErr("1:11: ternary operator missing `:` after `?`"),
+		langErr("1:11: ternary operator missing `:` after `?`", LangPOSIX|LangZsh),
 	),
 	errCase(
 		"echo $((a : b))",
-		langErr("1:11: ternary operator missing `?` before `:`"),
+		langErr("1:11: ternary operator missing `?` before `:`", LangPOSIX|LangZsh),
 	),
 	errCase(
 		"echo $((/",
@@ -1470,8 +1466,8 @@ var errorCases = []errorCase{
 	// ),
 	errCase(
 		"<<EOF\n$(()a",
-		langErr("2:1: `$((` must be followed by an expression", langBashLike|LangPOSIX|LangMirBSDKorn),
-		langErr("2:1: reached EOF without matching `$(` with `)`", LangZsh),
+		langErr("2:1: `$((` must be followed by an expression", LangPOSIX),
+		langErr("2:1: reached EOF without matching `$(` with `)`", langBashLike|LangMirBSDKorn|LangZsh),
 	),
 	errCase(
 		"<<EOF\n`))",
@@ -2111,8 +2107,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo $((a[]))",
-		langErr("1:10: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangMirBSDKorn), // wrong?
+		langErr("1:10: `[` must be followed by an expression", LangZsh),
 	),
 	errCase(
 		"echo $((x$t[",
@@ -2255,16 +2250,6 @@ var errorCases = []errorCase{
 	errCase(
 		"foo=force_expansion; echo ${foo@'Q'}",
 		langErr("1:33: @ expansion operator requires a literal", LangBash),
-	),
-	errCase(
-		`echo $((echo a); (echo b))`,
-		langErr("1:14: not a valid arithmetic operator: `a`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirmAll, // note that we don't backtrack
-	),
-	errCase(
-		`((echo a); (echo b))`,
-		langErr("1:8: not a valid arithmetic operator: `a`", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirmAll, // note that we don't backtrack
 	),
 	errCase(
 		"for ((;;",

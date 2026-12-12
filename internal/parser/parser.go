@@ -218,7 +218,7 @@ func parseSource(parser *syntax.Parser, src []byte, base int, text string, shell
 			src, closedAt = endAtEndOfFile(src, delimiter), at
 			continue
 		}
-		if at >= len(text) || !blankLine(src, at-base) {
+		if at >= len(text) || !blankLines(src, recoveryStart(parser, src, base, at)-base, at-base) {
 			break
 		}
 	}
@@ -374,18 +374,30 @@ func dialectMessage(err syntax.LangError, shell dialect.Shell) string {
 	return fmt.Sprintf("%s %s a %s feature, not available in %s", err.Feature, verb, names.String(), shell.Name())
 }
 
-func blankLine(src []byte, at int) bool {
+func recoveryStart(parser *syntax.Parser, src []byte, base, at int) int {
+	prefix, _ := parser.Parse(bytes.NewReader(src[:at-base]), "")
+	start := at
+	Walk(prefix, func(n syntax.Node) bool {
+		if array, ok := n.(*syntax.ArrayExpr); ok && array.Rparen.IsRecovered() {
+			start = offset(array.Lparen)
+		}
+		return start == at
+	})
+	return start
+}
+
+func blankLines(src []byte, from, at int) bool {
 	if at >= len(src) {
 		return false
 	}
-	start := bytes.LastIndexByte(src[:at], '\n') + 1
+	start := bytes.LastIndexByte(src[:from], '\n') + 1
 	end := len(src)
 	if i := bytes.IndexByte(src[at:], '\n'); i >= 0 {
 		end = at + i
 	}
 	changed := false
 	for i := start; i < end; i++ {
-		if src[i] != ' ' {
+		if src[i] != ' ' && src[i] != '\n' {
 			src[i] = ' '
 			changed = true
 		}

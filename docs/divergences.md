@@ -330,7 +330,7 @@ the finding in the case's script. The differences of the command line are in
 
 ## SC1102
 
-- mvdan rejects this input, so it is reported as a syntax error, not as a lint code at the point where the arithmetic reading fails. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [arithmetic fails but a nested subshell parses](../internal/lint/testdata/fixtures/parser/sc1102.fixture#L1) (1:6), [backgrounded expansion inside a dollar double parenthesis](../internal/lint/testdata/fixtures/parser/sc1102.fixture#L7) (1:3), [test-style less-than inside an arithmetic expansion](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L7) (1:6)
+- shell-lsp reads these parentheses as a subshell like ShellCheck does, but has no check yet that reports the ambiguity. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [arithmetic fails but a nested subshell parses](../internal/lint/testdata/fixtures/parser/sc1102.fixture#L1) (1:6), [backgrounded expansion inside a dollar double parenthesis](../internal/lint/testdata/fixtures/parser/sc1102.fixture#L7) (1:3), [test-style less-than inside an arithmetic expansion](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L7) (1:6)
 
 ## SC1103
 
@@ -338,11 +338,11 @@ the finding in the case's script. The differences of the command line are in
 
 ## SC1105
 
-- mvdan rejects this input, so it is reported as a syntax error, not as a lint code at the point where the arithmetic reading fails. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [nested subshells written as double parentheses](../internal/lint/testdata/fixtures/parser/sc1105.fixture#L1) (1:1), [test-style greater-than inside an arithmetic command](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L1) (1:4)
+- shell-lsp reads these parentheses as a subshell like ShellCheck does, but has no check yet that reports the ambiguity. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [nested subshells written as double parentheses](../internal/lint/testdata/fixtures/parser/sc1105.fixture#L1) (1:1), [test-style greater-than inside an arithmetic command](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L1) (1:4)
 
 ## SC1106
 
-- mvdan rejects this input, so it is reported as a syntax error, not as a lint code whose message names the arithmetic comparison operator to use. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [test-style greater-than inside an arithmetic command](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L1) (1:13), [test-style less-than inside an arithmetic expansion](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L7) (1:16)
+- shell-lsp reads these parentheses as a subshell like ShellCheck does, but has no check yet for a test operator inside arithmetic. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [test-style greater-than inside an arithmetic command](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L1) (1:13), [test-style less-than inside an arithmetic expansion](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L7) (1:16)
 
 ## SC1108
 
@@ -411,11 +411,6 @@ the finding in the case's script. The differences of the command line are in
 
 - inside escaped nested backticks shellcheck's columns drift by the removed backslash; this linter reports the expr word itself. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [arithmetic expr nested in escaped backticks inside backticks](../internal/lint/testdata/fixtures/commands/sc2003.fixture#L6) (1:21)
 - reported at the actual position of the expr word inside the nested backticks. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [arithmetic expr nested in escaped backticks inside backticks](../internal/lint/testdata/fixtures/commands/sc2003.fixture#L6) (1:22)
-
-## SC2005
-
-- mvdan reads the leading $(( as arithmetic and reports a syntax error instead of retrying as a subshell. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [arithmetic fails but a nested subshell parses](../internal/lint/testdata/fixtures/parser/sc1102.fixture#L1) (1:6)
-- mvdan rejects -lt inside arithmetic and reports a syntax error. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [test-style less-than inside an arithmetic expansion](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L7) (1:6)
 
 ## SC2006
 
@@ -503,8 +498,6 @@ the finding in the case's script. The differences of the command line are in
 ## SC2046
 
 - compgen with these actions prints only names and fixed words, which splitting and globbing leave intact. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [compgen of names and fixed words](../internal/lint/testdata/fixtures/analytics3/sc2207.fixture#L29) (14:6)
-- mvdan reads the leading $(( as arithmetic and reports a syntax error instead of retrying as a subshell. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [arithmetic fails but a nested subshell parses](../internal/lint/testdata/fixtures/parser/sc1102.fixture#L1) (1:6)
-- mvdan rejects -lt inside arithmetic and reports a syntax error. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [test-style less-than inside an arithmetic expansion](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L7) (1:6)
 
 ## SC2050
 
@@ -641,11 +634,6 @@ the finding in the case's script. The differences of the command line are in
 ## SC2191
 
 - mvdan rejects an expansion followed by = inside an array literal; reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [expansion followed by equals and value](../internal/lint/testdata/fixtures/analytics3/sc2191.fixture#L12) (2:13), [arithmetic expansion followed by equals and value](../internal/lint/testdata/fixtures/analytics3/sc2191.fixture#L19) (1:17)
-
-## SC2205
-
-- mvdan rejects -gt inside arithmetic and reports a syntax error instead of reparsing (( as nested subshells. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [test-style greater-than inside an arithmetic command](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L1) (1:5)
-- mvdan rejects -lt inside arithmetic and reports a syntax error instead of reparsing $(( as a subshell inside a substitution. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [test-style less-than inside an arithmetic expansion](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L7) (1:8)
 
 ## SC2206
 
