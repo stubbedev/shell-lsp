@@ -15,7 +15,7 @@ as zsh, and malformed scripts that shell-lsp reports as a syntax error from its
 parser instead of under a ShellCheck code.
 
 The fixtures are compared with two ShellChecks: the release that
-[nix/shellcheck.nix](../nix/shellcheck.nix) pins, which labels them, and
+nix/shellcheck.nix pins, which labels them, and
 ShellCheck master, which the weekly `upstream` job of
 [corpus.yml](../.github/workflows/corpus.yml) checks them against. Where master
 holds an unreleased change that shell-lsp already follows, the entry is

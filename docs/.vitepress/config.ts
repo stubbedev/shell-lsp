@@ -40,6 +40,7 @@ const sections = [
       ['Formatting', 'formatting', 'docs/formatting.md'],
       ['Linting', 'linting', 'docs/linting.md'],
       ['All checks', 'checks', 'docs/checks.md'],
+      ['Differences from ShellCheck', 'divergences', 'docs/divergences.md'],
       ['Native rules', 'rules', 'docs/rules.md'],
       ['Hadolint compatibility', 'hadolint', 'docs/hadolint.md'],
     ],

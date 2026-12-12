@@ -4,7 +4,7 @@ Written by `just corpus-baseline` from the justfiles and Makefiles of the reposi
 [repos.txt](repos.txt); see [docs/corpus.md](../docs/corpus.md). Positions and codes only, one
 finding a line. CI fails when anything here changes.
 
-169 files checked, 451 findings.
+169 files checked, 455 findings.
 
 | Code | Findings |
 | --- | ---: |
@@ -19,7 +19,7 @@ finding a line. CI fails when anything here changes.
 | SC2015 | 6 |
 | SC2016 | 16 |
 | SC2028 | 3 |
-| SC2034 | 6 |
+| SC2034 | 10 |
 | SC2035 | 69 |
 | SC2038 | 12 |
 | SC2044 | 1 |
@@ -55,6 +55,9 @@ bluefin/Justfile:33:45 SC2086
 bluefin/Justfile:43:28 SL2016
 bluefin/Justfile:51:37 SC2086
 bluefin/Justfile:62:10 SC2035
+bluefin/Justfile:82:5 SC2034
+bluefin/Justfile:83:5 SC2034
+bluefin/Justfile:84:5 SC2034
 bluefin/Justfile:176:63 SC2086
 bluefin/Justfile:179:15 SC2091
 bluefin/Justfile:193:9 SC2034
@@ -99,6 +102,7 @@ bluefin/Justfile:420:33 SC2128
 bluefin/Justfile:422:30 SC2153
 bluefin/Justfile:426:15 SC2086
 bluefin/Justfile:451:19 SC2086
+bluefin/Justfile:470:5 SC2034
 bluefin/Justfile:493:41 SC2086
 bluefin/Justfile:494:19 SC2086
 bluefin/Justfile:495:19 SC2086
