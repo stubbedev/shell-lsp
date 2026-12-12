@@ -5527,6 +5527,39 @@ var fileTests = []fileTestCase{
 		})),
 	),
 	fileTest(
+		[]string{"$((1 ? a = 1 : 42))"},
+		langFile(arithmExp(&BinaryArithm{
+			Op: TernQuest,
+			X:  litWord("1"),
+			Y: &BinaryArithm{
+				Op: TernColon,
+				X: &BinaryArithm{
+					Op: Assgn,
+					X:  litWord("a"),
+					Y:  litWord("1"),
+				},
+				Y: litWord("42"),
+			},
+		}), LangBash|LangPOSIX|LangMirBSDKorn|LangKsh93),
+		langErr2("1:6: ternary operator missing `:` after `?`", LangZsh),
+	),
+	fileTest(
+		[]string{"$((1 ? (a = 1) : 42))"},
+		langFile(arithmExp(&BinaryArithm{
+			Op: TernQuest,
+			X:  litWord("1"),
+			Y: &BinaryArithm{
+				Op: TernColon,
+				X: parenArit(&BinaryArithm{
+					Op: Assgn,
+					X:  litWord("a"),
+					Y:  litWord("1"),
+				}),
+				Y: litWord("42"),
+			},
+		})),
+	),
+	fileTest(
 		[]string{`$((a <= (1 || 2)))`},
 		langFile(arithmExp(&BinaryArithm{
 			Op: Leq,
@@ -7767,6 +7800,22 @@ var fileTests = []fileTestCase{
 		[]string{"@test a b c {\n\tbody\n}"},
 		langFile(&TestDecl{
 			Description: litWords("a", "b", "c"),
+			Body:        stmt(block(litStmt("body"))),
+		}, langBatsTests),
+		flipConfirm2(langBatsTests), // shells run @test as a command, then fail on }
+	),
+	fileTest(
+		[]string{"@test a { b { c {\n\tbody\n}", "@test a { b {\tc {\n\tbody\n}"},
+		langFile(&TestDecl{
+			Description: litWords("a", "{", "b", "{", "c"),
+			Body:        stmt(block(litStmt("body"))),
+		}, langBatsTests),
+		flipConfirm2(langBatsTests), // shells run @test as a command, then fail on }
+	),
+	fileTest(
+		[]string{"@test a{ {\n\tbody\n}"},
+		langFile(&TestDecl{
+			Description: litWords("a{"),
 			Body:        stmt(block(litStmt("body"))),
 		}, langBatsTests),
 		flipConfirm2(langBatsTests), // shells run @test as a command, then fail on }

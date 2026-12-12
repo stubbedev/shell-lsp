@@ -90,7 +90,8 @@ set, as CI's nix job does after `go mod download "$(cat UPSTREAM)"`;
   stays a function, and the printer keeps a tab after a `@test` command so
   that it does not turn into a test block. `TestDecl.Description` holds
   every word up to the `{`, as Bats reads an unquoted name like
-  `@test a b c {`.
+  `@test a b c {`; as in Bats, the body starts at the last `{` after a blank
+  on the line, so `@test a { b {` names the test `a { b`.
 - Blanks within the parentheses of a `=~` regex kept after an expansion, as in
   `[[ $x =~ (^$y ) ]]`.
 - In arithmetic, the shells expand words before evaluating the expression,
@@ -104,6 +105,9 @@ set, as CI's nix job does after `go mod download "$(cat UPSTREAM)"`;
 - A float like `.5` lexed as a number in zsh as it is in ksh93, and reported
   as floating point arithmetic elsewhere rather than as a missing
   expression.
+- In zsh, the operand between `?` and `:` read at the precedence of `?:`
+  itself, as zsh reads it, so an assignment or a comma there, as in
+  `$(( 1 ? a=1 : 42 ))`, is an error unless it is in parentheses.
 - `Parser.ExpansionWord`, which parses text as the word of `${name:-word}`,
   so that the text of an expansion which bash, POSIX shells and mksh keep as
   a literal, like `${(f)"$(cmd "$x")"}`, can be read for the expansions

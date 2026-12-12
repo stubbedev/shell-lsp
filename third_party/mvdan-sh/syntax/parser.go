@@ -4191,7 +4191,7 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
 func (p *Parser) testDecl(s *Stmt) {
 	td := &TestDecl{Position: p.pos}
 	p.next()
-	for p.tok != _LitWord || p.val != "{" {
+	for !p.testBodyStart() {
 		w := p.getWord()
 		if w == nil {
 			break
@@ -4201,12 +4201,36 @@ func (p *Parser) testDecl(s *Stmt) {
 	if len(td.Description) == 0 {
 		p.followErr(td.Position, "@test", noQuote("a description word"))
 	}
-	if p.tok != _LitWord || p.val != "{" {
+	if !p.testBodyStart() {
 		p.followErr(td.Position, `@test "desc"`, "{")
 	} else {
 		td.Body = p.getStmt(false, false, true)
 	}
 	s.Cmd = td
+}
+
+// testBodyStart reports whether the current token opens the body of a Bats
+// test. Like Bats, which matches the line against a regular expression, the
+// body starts at the last { after a blank on the line, so any { before it
+// belongs to the description, as in @test a { b {.
+func (p *Parser) testBodyStart() bool {
+	if p.tok != _LitWord || p.val != "{" {
+		return false
+	}
+	prev := p.r
+	if prev == '\n' || prev == runeEOF {
+		return true
+	}
+	for i := 0; ; i++ {
+		b := p.byteAhead(i)
+		if b < 0 || b == '\n' {
+			return true
+		}
+		if b == '{' && (prev == ' ' || prev == '\t') {
+			return false
+		}
+		prev = rune(b)
+	}
 }
 
 func (p *Parser) unexpectedInCallExpr(ce *CallExpr) {

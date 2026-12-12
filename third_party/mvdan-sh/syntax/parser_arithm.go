@@ -67,7 +67,16 @@ func (p *Parser) arithmExprTernary(compact bool) ArithmExpr {
 	if BinAritOperator(p.tok) == TernColon {
 		p.followErrExp(questPos, TernQuest)
 	}
-	trueExpr := p.arithmExpr(compact)
+	var trueExpr ArithmExpr
+	if p.lang.in(LangZsh) {
+		// zsh reads the operand between ? and : at the precedence of ?:
+		// itself, so an assignment or a comma there needs parentheses.
+		p.enterNode()
+		trueExpr = p.arithmExprTernary(compact)
+		p.leaveNode()
+	} else {
+		trueExpr = p.arithmExpr(compact)
+	}
 	if trueExpr == nil {
 		p.followErrExp(questPos, TernQuest)
 	}
