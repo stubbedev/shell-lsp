@@ -149,7 +149,8 @@
               "ksh",
               "busybox",
               "bats",
-              "mksh"
+              "mksh",
+              "ksh93"
             ],
             "markdownEnumDescriptions": [
               "Detected per file from the shebang, extension, directives and modelines",
@@ -160,11 +161,12 @@
               "KornShell",
               "BusyBox ash",
               "Bats test files (bash with `@test` blocks)",
-              "MirBSD Korn shell"
+              "MirBSD Korn shell",
+              "KornShell 93, even where the file's shebang or name says mksh"
             ],
             "default": null,
             "scope": "resource",
-            "markdownDescription": "Force `bash`, `zsh`, `sh`, `dash`, `ksh`, `busybox`, `bats` or `mksh` for every document; detected per file when unset. `bats` and `mksh` are final; `bash` and `ksh` keep Bats or mksh where the file's shebang, extension or shell directive says so."
+            "markdownDescription": "Force `bash`, `zsh`, `sh`, `dash`, `ksh`, `busybox`, `bats`, `mksh` or `ksh93` for every document; detected per file when unset. `bats`, `mksh` and `ksh93` are final; `bash` and `ksh` keep Bats or mksh where the file's shebang, extension or shell directive says so."
           },
           "shellLsp.trace.server": {
             "type": "string",

@@ -49,7 +49,7 @@ position, so it is the same on every run.
 | Option | Meaning |
 | --- | --- |
 | `-f`, `--format=FORMAT` | `tty` (default), `gcc`, `json`, `json1`, `checkstyle`, `diff`, `quiet` or `sarif` |
-| `-s`, `--shell=SHELL` | Lint every file as `sh`, `bash`, `dash`, `ksh`, `busybox`, `zsh`, `bats` or `mksh`: `bats` and `mksh` are final, while `bash` and `ksh` keep Bats or mksh when the file's shebang, extension or shell directive says so |
+| `-s`, `--shell=SHELL` | Lint every file as `sh`, `bash`, `dash`, `ksh`, `busybox`, `zsh`, `bats`, `mksh` or `ksh93`: `bats`, `mksh` and `ksh93` are final, while `bash` and `ksh` keep Bats or mksh when the file's shebang, extension or shell directive says so |
 | `-S`, `--severity=LEVEL` | Report only findings at least this severe: `error`, `warning`, `info` or `style` |
 | `-e`, `--exclude=CODES` | Drop these codes, such as `SC2034,2086` or `SL1001`, or a range such as `SC2000-SC2100` that leaves out its end; repeatable |
 | `-i`, `--include=CODES` | Report only these codes; repeatable |

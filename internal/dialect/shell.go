@@ -46,7 +46,7 @@ var flavors = [...]flavorSpec{
 type Shell struct {
 	Dialect Dialect
 	Flavor  Flavor
-	plain   bool
+	ksh93   bool
 }
 
 func (d Dialect) Shell() Shell { return Shell{Dialect: d} }
@@ -66,7 +66,7 @@ func ShellFromName(name string) (Shell, bool) {
 		}
 	}
 	if normalized == ksh93Interpreter {
-		return Shell{Dialect: Ksh, plain: true}, true
+		return Shell{Dialect: Ksh, ksh93: true}, true
 	}
 	d, ok := FromName(normalized)
 	if !ok {
@@ -76,10 +76,7 @@ func ShellFromName(name string) (Shell, bool) {
 }
 
 func (s Shell) refine(in Input) Shell {
-	switch {
-	case s.plain:
-		return s.Dialect.Shell()
-	case s.Flavor != FlavorNone:
+	if s.ksh93 || s.Flavor != FlavorNone {
 		return s
 	}
 	return ShellOf(s.Dialect, in)
@@ -92,12 +89,12 @@ func ShellNames() []string {
 			names = append(names, spec.name)
 		}
 	}
-	return names
+	return append(names, ksh93Interpreter)
 }
 
 func (s Shell) Name() string {
 	switch {
-	case s.plain:
+	case s.ksh93:
 		return ksh93Interpreter
 	case s.Flavor == FlavorNone:
 		return s.Dialect.String()

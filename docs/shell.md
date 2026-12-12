@@ -42,7 +42,8 @@ those flavors on any file and `ksh93` forces ksh93 even on an mksh script,
 while `ksh` and `bash` still parse a file as mksh or Bats when the file itself
 says so, as ShellCheck does with `-s bash` on a `.bats` file. A forced `sh` or
 `zsh` never turns into a flavor of another shell. The VS Code shell picker
-offers every shell, `mksh` and `bats` included.
+offers every shell, `mksh`, `bats` and `ksh93` included, and a file
+resolved from `ksh93` reports itself as ksh93.
 
 ## Completion and hover
 

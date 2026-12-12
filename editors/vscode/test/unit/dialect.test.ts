@@ -12,7 +12,7 @@ import {
   type ScriptDialect,
 } from "../../src/dialect.ts";
 
-const dialects = ["bash", "zsh", "sh", "dash", "ksh", "busybox", "bats", "mksh"];
+const dialects = ["bash", "zsh", "sh", "dash", "ksh", "busybox", "bats", "mksh", "ksh93"];
 const range = { start: { line: 1, character: 0 }, end: { line: 1, character: 0 } };
 
 const fromShebang: ScriptDialect = {
@@ -166,8 +166,8 @@ describe("shellPicks", () => {
     assert.deepEqual(picks[3]?.choice, { kind: "set", dialect: "dash" });
   });
 
-  test("marks a resolved flavor and lets it be forced", () => {
-    for (const flavor of ["mksh", "bats"]) {
+  test("marks a resolved final shell and lets it be forced", () => {
+    for (const flavor of ["mksh", "bats", "ksh93"]) {
       const picks = shellPicks({ ...fromShebang, dialect: flavor });
       assert.deepEqual(
         picks.filter((pick) => pick.description === "current").map((pick) => pick.label),

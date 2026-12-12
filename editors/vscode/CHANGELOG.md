@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The shell picker and the `shellLsp.dialect` setting offer `ksh93`, which keeps
+  ksh93 even on a file whose shebang or name says mksh, and the status bar shows
+  such a file as ksh93.
 - HCL: declares the `hcl` language for `.hcl` files, with comment toggling and
   bracket pairs, and starts the server for it: syntax errors, repeated attributes
   and blocks, formatting that matches `hclfmt`, and for docker-bake files symbols,

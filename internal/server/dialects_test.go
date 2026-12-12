@@ -28,7 +28,7 @@ func askDialect(t *testing.T, c *testClient, uri string) dialectAnswer {
 func selectable(directive bool, answer dialectAnswer) dialectAnswer {
 	answer.Selectable = true
 	answer.Directive = &directive
-	answer.Dialects = []string{"bash", "zsh", "sh", "dash", "ksh", "busybox", "bats", "mksh"}
+	answer.Dialects = []string{"bash", "zsh", "sh", "dash", "ksh", "busybox", "bats", "mksh", "ksh93"}
 	return answer
 }
 
@@ -47,6 +47,7 @@ func TestDocumentDialectSaysWhatDecidedIt(t *testing.T) {
 		{"file:///w/m.sh", "#!/bin/mksh\necho\n", selectable(false, dialectAnswer{Dialect: "mksh", Source: "shebang", Evidence: "#!/bin/mksh", Description: "from the shebang #!/bin/mksh"})},
 		{"file:///w/t.bats", "@test \"a\" {\n  true\n}\n", selectable(false, dialectAnswer{Dialect: "bats", Source: "extension", Evidence: ".bats", Guessed: true, Description: "guessed from the .bats extension"})},
 		{"file:///w/d.sh", "# shellcheck shell=bats\necho\n", selectable(true, dialectAnswer{Dialect: "bats", Source: "directive", Evidence: "bats", Description: "from the directive # shellcheck shell=bats"})},
+		{"file:///w/k.sh", "#!/bin/mksh\n# shellcheck shell=ksh93\necho\n", selectable(true, dialectAnswer{Dialect: "ksh93", Source: "directive", Evidence: "ksh93", Description: "from the directive # shellcheck shell=ksh93"})},
 	} {
 		c.notify("textDocument/didOpen", openParams(tc.uri, tc.text))
 		if got := askDialect(t, c, tc.uri); !reflect.DeepEqual(got, tc.want) {

@@ -114,11 +114,24 @@ func TestCheckShellForcesTheFlavorAsNamed(t *testing.T) {
 		{[]string{"--norc", "--shell=ksh", "mksh.sh"}, []string{"mksh.sh:3:15 SC2296"}},
 		{[]string{"--norc", "--shell=mksh", "ksh93.sh"}, []string{"ksh93.sh:3:15 SC2296"}},
 		{[]string{"--norc", "ksh93.sh"}, nil},
+		{[]string{"--norc", "--shell=ksh93", "mksh.sh"}, nil},
 	} {
 		got := run(t, dir, "", slices.Concat([]string{"check", "-f", "gcc"}, tc.args)...)
 		if !slices.Equal(findings(t, got.stdout), tc.want) {
 			t.Errorf("check %v = %v, want %v\n%s", tc.args, findings(t, got.stdout), tc.want, got.stderr)
 		}
+	}
+}
+
+func TestCheckListsKsh93AmongTheShells(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if help := run(t, dir, "", "check", "--help"); !strings.Contains(help.stdout+help.stderr, "busybox, bats, mksh, ksh93)") {
+		t.Errorf("check --help names the shells as\n%s%s\nwant ksh93 among them", help.stdout, help.stderr)
+	}
+	if bad := run(t, dir, "", "check", "--shell=fish", "a.sh"); !strings.Contains(bad.stderr, "mksh, ksh93") {
+		t.Errorf("check --shell=fish = %+v, want the error to list ksh93", bad)
 	}
 }
 
