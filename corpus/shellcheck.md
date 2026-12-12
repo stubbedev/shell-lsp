@@ -124,7 +124,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2031 | 55 | 63 | 54 | 51 |
 | SC2032 | 0 | 0 | 0 | 0 |
 | SC2033 | 0 | 0 | 0 | 0 |
-| SC2034 | 5177 | 829 | 312 | 30 |
+| SC2034 | 5217 | 893 | 272 | 45 |
 | SC2035 | 17 | 0 | 3 | 0 |
 | SC2036 | 3 | 4 | 0 | 0 |
 | SC2037 | 0 | 0 | 0 | 0 |
@@ -182,8 +182,8 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC2094 | 18 | 0 | 2 | 2 |
 | SC2095 | 0 | 0 | 0 | 0 |
 | SC2096 | 1 | 0 | 0 | 0 |
-| SC2097 | 57 | 0 | 2 | 2 |
-| SC2098 | 57 | 0 | 2 | 2 |
+| SC2097 | 59 | 0 | 0 | 2 |
+| SC2098 | 59 | 0 | 0 | 2 |
 | SC2099 | 0 | 0 | 0 | 0 |
 | SC2100 | 3 | 1 | 0 | 1 |
 | SC2101 | 0 | 0 | 4 | 0 |
