@@ -24,7 +24,12 @@ const (
 	Busybox
 )
 
-const genericLanguageID = "shellscript"
+const (
+	ShellLanguageID = "shellscript"
+	BatsLanguageID  = "bats"
+	BatsInterpreter = "bats"
+	BatsExtension   = ".bats"
+)
 
 type family uint8
 
@@ -35,17 +40,18 @@ const (
 )
 
 type spec struct {
-	name     string
-	aliases  []string
-	family   family
-	width    uint8
-	language syntax.LangVariant
-	features Features
+	name         string
+	interpreters []string
+	aliases      []string
+	family       family
+	width        uint8
+	language     syntax.LangVariant
+	features     Features
 }
 
 var specs = [...]spec{
 	Bash: {
-		name: "bash", aliases: []string{"bats", genericLanguageID, "bashrc"},
+		name: "bash", aliases: []string{BatsLanguageID, ShellLanguageID, "bashrc"},
 		family: posixFamily, width: 3, language: syntax.LangBash,
 		features: Features{
 			Arrays: true, DoubleBracket: true, Local: true, SplitsUnquoted: true, GlobsUnquoted: true,
@@ -66,12 +72,12 @@ var specs = [...]spec{
 		features: Features{SplitsUnquoted: true, GlobsUnquoted: true, QuotedRegexLiteral: true},
 	},
 	Dash: {
-		name: "dash", aliases: []string{"ash"},
+		name: "dash", interpreters: []string{"ash"},
 		family: posixFamily, width: 1, language: syntax.LangBash,
 		features: Features{Local: true, SplitsUnquoted: true, GlobsUnquoted: true, DeclarationAssigns: true, QuotedRegexLiteral: true},
 	},
 	Ksh: {
-		name: "ksh", aliases: []string{"ksh88", "ksh93", "mksh", "oksh"},
+		name: "ksh", interpreters: []string{"ksh88", "ksh93", "mksh", "oksh"},
 		family: kshFamily, language: syntax.LangKsh93,
 		features: Features{
 			Arrays: true, DoubleBracket: true, SplitsUnquoted: true, GlobsUnquoted: true, LastPipeInShell: true,
@@ -99,7 +105,7 @@ var All = func() Set {
 var byName = func() map[string]Dialect {
 	out := map[string]Dialect{}
 	for d := range All.Members() {
-		for _, name := range append([]string{d.String()}, specs[d].aliases...) {
+		for _, name := range slices.Concat(d.interpreters(), specs[d].aliases) {
 			out[name] = d
 		}
 	}
@@ -114,6 +120,18 @@ func (d Dialect) spec() spec {
 }
 
 func (d Dialect) String() string { return d.spec().name }
+
+func (d Dialect) interpreters() []string {
+	return append([]string{d.String()}, d.spec().interpreters...)
+}
+
+func Interpreters() []string {
+	var out []string
+	for d := range All.Members() {
+		out = append(out, d.interpreters()...)
+	}
+	return out
+}
 
 func (d Dialect) Language() syntax.LangVariant { return d.spec().language }
 
@@ -197,7 +215,7 @@ func decide(override *Detection, in Input) Detection {
 	if found, ok := fromFileName(in.URI); ok {
 		return found
 	}
-	if d, ok := FromName(in.LanguageID); ok && in.LanguageID != genericLanguageID {
+	if d, ok := FromName(in.LanguageID); ok && in.LanguageID != ShellLanguageID {
 		return Detection{Dialect: d, Source: SourceLanguageID, Evidence: in.LanguageID}
 	}
 	if d, value, ok := fromModeline(in.Text); ok {
@@ -389,6 +407,10 @@ var namedFiles = map[string]namedFile{
 
 var sourcedSuffixes = []string{".zsh-theme", ".plugin.zsh"}
 
+const bashNamePrefix = ".bash"
+
+func NamePrefixes() []string { return []string{bashNamePrefix} }
+
 func IsRCFile(path string) bool {
 	named, ok := namedFiles[filepath.Base(path)]
 	return ok && named.role == startupFile
@@ -417,7 +439,7 @@ type extension struct {
 }
 
 var extensions = []extension{
-	{".bash", Bash}, {".bats", Bash}, {".zsh", Zsh}, {".zsh-theme", Zsh}, {".dash", Dash}, {".sh", Posix}, {".ksh", Ksh},
+	{".bash", Bash}, {BatsExtension, Bash}, {".zsh", Zsh}, {".zsh-theme", Zsh}, {".dash", Dash}, {".sh", Posix}, {".ksh", Ksh},
 }
 
 func Extensions() []string {
@@ -451,7 +473,7 @@ func fromFileName(path string) (Detection, bool) {
 	if named, ok := namedFiles[base]; ok {
 		return Detection{Dialect: named.dialect, Source: SourceFileName, Evidence: base}, true
 	}
-	if strings.HasPrefix(base, ".bash") {
+	if strings.HasPrefix(base, bashNamePrefix) {
 		return Detection{Dialect: Bash, Source: SourceFileName, Evidence: base}, true
 	}
 	if ext, ok := extensionOf(base); ok {

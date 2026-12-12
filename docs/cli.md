@@ -10,6 +10,7 @@ writes.
 shell-lsp                 # serve LSP over stdio (also: shell-lsp serve, --stdio)
 shell-lsp check [OPTIONS] FILE|DIR|- ...
 shell-lsp fmt [FLAGS] [PATH ...]
+shell-lsp languages [--json]   # the files editors should start the server for
 shell-lsp version
 shell-lsp help [check|fmt]
 ```

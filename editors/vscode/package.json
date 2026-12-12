@@ -36,13 +36,13 @@
   ],
   "main": "./dist/extension.cjs",
   "activationEvents": [
-    "onLanguage:shellscript",
-    "onLanguage:bats",
     "onLanguage:makefile",
     "onLanguage:just",
     "onLanguage:nix",
     "onLanguage:dockerfile",
-    "onLanguage:hcl"
+    "onLanguage:hcl",
+    "onLanguage:bats",
+    "onLanguage:shellscript"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -113,15 +113,15 @@
       "commandPalette": [
         {
           "command": "shellLsp.fixAll",
-          "when": "shellLsp.running && (editorLangId == shellscript || editorLangId == bats || editorLangId == makefile || editorLangId == just || editorLangId == nix || editorLangId == dockerfile || editorLangId == hcl)"
+          "when": "shellLsp.running && (editorLangId == makefile || editorLangId == just || editorLangId == nix || editorLangId == dockerfile || editorLangId == hcl || editorLangId == bats || editorLangId == shellscript)"
         },
         {
           "command": "shellLsp.runBats",
-          "when": "shellLsp.running && isWorkspaceTrusted && (editorLangId == shellscript || editorLangId == bats || editorLangId == makefile || editorLangId == just || editorLangId == nix || editorLangId == dockerfile || editorLangId == hcl)"
+          "when": "shellLsp.running && isWorkspaceTrusted && (editorLangId == makefile || editorLangId == just || editorLangId == nix || editorLangId == dockerfile || editorLangId == hcl || editorLangId == bats || editorLangId == shellscript)"
         },
         {
           "command": "shellLsp.chooseShell",
-          "when": "shellLsp.running && (editorLangId == shellscript || editorLangId == bats || editorLangId == makefile || editorLangId == just || editorLangId == nix || editorLangId == dockerfile || editorLangId == hcl)"
+          "when": "shellLsp.running && (editorLangId == makefile || editorLangId == just || editorLangId == nix || editorLangId == dockerfile || editorLangId == hcl || editorLangId == bats || editorLangId == shellscript)"
         }
       ]
     },

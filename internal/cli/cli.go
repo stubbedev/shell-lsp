@@ -45,6 +45,7 @@ Commands:
   serve        speak the Language Server Protocol over stdio (the default)
   check        lint shell scripts, with ShellCheck's flags and output formats
   fmt          format shell scripts, with shfmt's flags
+  languages    print the files editors should start the server for
   version      print the version
   help         print this help, or the help of a command: shell-lsp help check
 
@@ -67,6 +68,8 @@ func Run(env Env) int {
 		return runCheck(env, args)
 	case "fmt":
 		return runFmt(env, args)
+	case "languages":
+		return runLanguages(env, args)
 	case "version", "--version", "-version", "-V":
 		fmt.Fprintln(env.Stdout, versionPrefix+env.Version)
 		return statusOK
@@ -96,6 +99,9 @@ func help(env Env, args []string) int {
 		return statusOK
 	case "fmt":
 		fmt.Fprint(env.Stdout, fmtUsage)
+		return statusOK
+	case "languages":
+		fmt.Fprint(env.Stdout, languagesUsage)
 		return statusOK
 	}
 	fmt.Fprintf(env.Stderr, "%s: no help for unknown command %q\n\n%s", programName, args[0], usage)

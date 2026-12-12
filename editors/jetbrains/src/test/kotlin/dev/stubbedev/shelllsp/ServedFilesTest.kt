@@ -11,7 +11,7 @@ class ServedFilesTest {
     fun `decides host languages by name like the server`() {
         assertEquals(ServedLanguage.MAKEFILE, byName("GNUmakefile"))
         assertEquals(ServedLanguage.MAKEFILE, byName("rules.mk"))
-        assertEquals(ServedLanguage.JUSTFILE, byName(".justfile"))
+        assertEquals(ServedLanguage.JUST, byName(".justfile"))
         assertEquals(ServedLanguage.NIX, byName("flake.nix"))
         assertEquals(ServedLanguage.DOCKERFILE, byName("Containerfile"))
         assertEquals(ServedLanguage.DOCKERFILE, byName("Dockerfile.dev"))
@@ -26,18 +26,18 @@ class ServedFilesTest {
 
     @Test
     fun `decides shell scripts by name and extension`() {
-        assertEquals(ServedLanguage.SHELL, byName("install.sh"))
-        assertEquals(ServedLanguage.SHELL, byName("prompt.zsh-theme"))
-        assertEquals(ServedLanguage.SHELL, byName(".zshrc"))
-        assertEquals(ServedLanguage.SHELL, byName(".bash_completion"))
+        assertEquals(ServedLanguage.SHELLSCRIPT, byName("install.sh"))
+        assertEquals(ServedLanguage.SHELLSCRIPT, byName("prompt.zsh-theme"))
+        assertEquals(ServedLanguage.SHELLSCRIPT, byName(".zshrc"))
+        assertEquals(ServedLanguage.SHELLSCRIPT, byName(".bash_completion"))
         assertEquals(ServedLanguage.BATS, byName("cli.bats"))
     }
 
     @Test
     fun `reads the shebang only of files without an extension`() {
-        assertEquals(ServedLanguage.SHELL, ServedFiles.of("configure") { "#!/bin/sh" })
-        assertEquals(ServedLanguage.SHELL, ServedFiles.of("run") { "#!/usr/bin/env -S bash -e" })
-        assertEquals(ServedLanguage.SHELL, ServedFiles.of("run") { "#!/usr/bin/env LC_ALL=C zsh" })
+        assertEquals(ServedLanguage.SHELLSCRIPT, ServedFiles.of("configure") { "#!/bin/sh" })
+        assertEquals(ServedLanguage.SHELLSCRIPT, ServedFiles.of("run") { "#!/usr/bin/env -S bash -e" })
+        assertEquals(ServedLanguage.SHELLSCRIPT, ServedFiles.of("run") { "#!/usr/bin/env LC_ALL=C zsh" })
         assertEquals(ServedLanguage.BATS, ServedFiles.of("test") { "#!/usr/bin/env bats" })
         assertNull(ServedFiles.of("script") { "#!/usr/bin/env python3" })
         assertNull(ServedFiles.of("notes") { "plain text" })

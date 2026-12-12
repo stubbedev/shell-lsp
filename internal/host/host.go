@@ -260,6 +260,26 @@ func Names() []string {
 	return out
 }
 
+type Files struct {
+	Names      []string
+	Extensions []string
+	Prefixes   []string
+	Excluded   []string
+}
+
+func Languages() []Language {
+	out := make([]Language, len(definitions))
+	for l := range out {
+		out[l] = Language(l)
+	}
+	return out
+}
+
+func (l Language) Files() Files {
+	d := definitions[l]
+	return Files{Names: d.names, Extensions: d.extensions, Prefixes: d.prefixes, Excluded: d.companions}
+}
+
 func Extensions() []string {
 	var out []string
 	for _, d := range definitions {

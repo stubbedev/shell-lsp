@@ -1,0 +1,133 @@
+{
+  "languages": [
+    {
+      "languageId": "makefile",
+      "fileNames": [
+        "Makefile",
+        "makefile",
+        "GNUmakefile"
+      ],
+      "extensions": [
+        ".mk",
+        ".mak"
+      ],
+      "prefixes": [],
+      "excludedSuffixes": [],
+      "interpreters": []
+    },
+    {
+      "languageId": "just",
+      "fileNames": [
+        "justfile",
+        "Justfile",
+        "JUSTFILE",
+        ".justfile"
+      ],
+      "extensions": [
+        ".just"
+      ],
+      "prefixes": [],
+      "excludedSuffixes": [],
+      "interpreters": []
+    },
+    {
+      "languageId": "nix",
+      "fileNames": [],
+      "extensions": [
+        ".nix"
+      ],
+      "prefixes": [],
+      "excludedSuffixes": [],
+      "interpreters": []
+    },
+    {
+      "languageId": "dockerfile",
+      "fileNames": [
+        "Dockerfile",
+        "Containerfile"
+      ],
+      "extensions": [
+        ".Dockerfile",
+        ".dockerfile",
+        ".Containerfile"
+      ],
+      "prefixes": [
+        "Dockerfile.",
+        "Containerfile."
+      ],
+      "excludedSuffixes": [
+        ".dockerignore"
+      ],
+      "interpreters": []
+    },
+    {
+      "languageId": "hcl",
+      "fileNames": [
+        "docker-bake.hcl",
+        "docker-bake.override.hcl"
+      ],
+      "extensions": [
+        ".hcl"
+      ],
+      "prefixes": [],
+      "excludedSuffixes": [],
+      "interpreters": []
+    },
+    {
+      "languageId": "bats",
+      "fileNames": [],
+      "extensions": [
+        ".bats"
+      ],
+      "prefixes": [],
+      "excludedSuffixes": [],
+      "interpreters": [
+        "bats"
+      ]
+    },
+    {
+      "languageId": "shellscript",
+      "fileNames": [
+        ".bash_aliases",
+        ".bash_login",
+        ".bash_logout",
+        ".bash_profile",
+        ".bashrc",
+        ".envrc",
+        ".kshrc",
+        ".mkshrc",
+        ".profile",
+        ".zlogin",
+        ".zlogout",
+        ".zprofile",
+        ".zshenv",
+        ".zshrc"
+      ],
+      "extensions": [
+        ".bash",
+        ".zsh",
+        ".zsh-theme",
+        ".dash",
+        ".sh",
+        ".ksh"
+      ],
+      "prefixes": [
+        ".bash"
+      ],
+      "excludedSuffixes": [],
+      "interpreters": [
+        "bash",
+        "zsh",
+        "sh",
+        "dash",
+        "ash",
+        "ksh",
+        "ksh88",
+        "ksh93",
+        "mksh",
+        "oksh",
+        "busybox"
+      ]
+    }
+  ]
+}

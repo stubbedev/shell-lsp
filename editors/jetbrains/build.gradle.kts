@@ -111,6 +111,58 @@ val pluginIcons = tasks.register("pluginIcons") {
     }
 }
 
+val servedLanguagesJson = layout.projectDirectory.file("../languages.json")
+val servedLanguages = tasks.register("servedLanguages") {
+    val source = servedLanguagesJson
+    val target = layout.buildDirectory.dir("generated/servedLanguages")
+    inputs.file(source)
+    outputs.dir(target)
+    doLast {
+        val json = source.asFile
+        fun fail(problem: String): Nothing = throw GradleException("$json: $problem; regenerate it with `go test ./internal/cli -run TestLanguagesJSONIsWhatTheEditorsRead -update`")
+        fun kotlinString(value: String) =
+            "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$") + "\""
+        val manifest = groovy.json.JsonSlurper().parse(json) as? Map<*, *> ?: fail("not a JSON object")
+        val languages = manifest["languages"] as? List<*> ?: fail("no languages list")
+        val fields = listOf("fileNames" to "setOf", "extensions" to "listOf", "prefixes" to "listOf", "excludedSuffixes" to "listOf", "interpreters" to "setOf")
+        val entries = languages.map { language ->
+            val fieldsOf = language as? Map<*, *> ?: fail("the language $language is not an object")
+            val id = fieldsOf["languageId"] as? String ?: fail("the language $language has no languageId")
+            val name = id.uppercase().replace('-', '_')
+            if (!Regex("[A-Z][A-Z0-9_]*").matches(name)) {
+                fail("the language id $id does not make a Kotlin enum entry")
+            }
+            val arguments = fields.map { (field, builder) ->
+                val values = fieldsOf[field] as? List<*> ?: fail("the language $id has no $field list")
+                values.joinToString(", ", "$field = $builder(", ")") { kotlinString(it as? String ?: fail("the language $id lists $it in $field, not a string")) }
+            }
+            "    $name(${kotlinString(id)}, ${arguments.joinToString(", ")}),"
+        }
+        val file = target.get().file("dev/stubbedev/shelllsp/ServedLanguage.kt").asFile
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            |package dev.stubbedev.shelllsp
+            |
+            |internal enum class ServedLanguage(
+            |    val languageId: String,
+            |    val fileNames: Set<String>,
+            |    val extensions: List<String>,
+            |    val prefixes: List<String>,
+            |    val excludedSuffixes: List<String>,
+            |    val interpreters: Set<String>,
+            |) {
+            |${entries.joinToString("\n")}
+            |}
+            |""".trimMargin(),
+        )
+    }
+}
+
+kotlin.sourceSets.main {
+    kotlin.srcDir(servedLanguages)
+}
+
 sourceSets.main {
     resources.srcDir(pluginIcons)
 }

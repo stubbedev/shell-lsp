@@ -84,7 +84,7 @@ internal class FixAllAction : ServedFileAction() {
 
 internal class RunBatsAction : ServedFileAction() {
     override fun accepts(target: ServedTarget): Boolean =
-        target.language == ServedLanguage.BATS || target.language == ServedLanguage.SHELL
+        target.language == ServedLanguage.BATS || target.language == ServedLanguage.SHELLSCRIPT
 
     override fun perform(target: ServedTarget) {
         if (!requireTrusted(target.project, "Running Bats tests")) {

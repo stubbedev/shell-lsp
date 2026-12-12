@@ -131,11 +131,11 @@ func (s Shells) Members() iter.Seq[Shell] {
 }
 
 func (in Input) bats() bool {
-	if strings.HasSuffix(in.URI, ".bats") {
+	if strings.HasSuffix(in.URI, BatsExtension) {
 		return true
 	}
 	name, ok := Interpreter(in.Text)
-	return ok && name == "bats"
+	return ok && name == BatsInterpreter
 }
 
 func (in Input) mksh() bool {

@@ -5,12 +5,14 @@ on:
     paths:
       - "editors/jetbrains/**"
       - "editors/vscode/icon.svg"
+      - "editors/languages.json"
       - ".github/workflows/jetbrains.yml"
   push:
     branches: [main]
     paths:
       - "editors/jetbrains/**"
       - "editors/vscode/icon.svg"
+      - "editors/languages.json"
       - ".github/workflows/jetbrains.yml"
   workflow_run:
     workflows: ["release"]

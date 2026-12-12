@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { languageIds } from "../../src/documents.ts";
+import { languageIds, servedLanguages } from "../../src/documents.ts";
 import { isFields, type Fields } from "../../src/fields.ts";
 import { clientCommands, displayName, repository, runningContext, serverCommands } from "../../src/ids.ts";
 import { parseManifest } from "../../src/manifest.ts";
@@ -59,6 +59,17 @@ describe("activationEvents", () => {
 });
 
 describe("contributes.languages", () => {
+  test("give a language only to files the server serves", () => {
+    const served = servedLanguages.flatMap((language) => language.extensions);
+    for (const entry of entries(["contributes", "languages"])) {
+      const extensions = field(entry, ["extensions"]);
+      assert.ok(Array.isArray(extensions), `${stringOf(entry, "id")} lists no extensions`);
+      for (const extension of extensions) {
+        assert.ok(served.includes(String(extension)), `${stringOf(entry, "id")} claims ${String(extension)}, which shell-lsp languages does not select`);
+      }
+    }
+  });
+
   test("declare nix for .nix files, so they need no other extension", () => {
     const nix = entries(["contributes", "languages"]).find((entry) => stringOf(entry, "id") === "nix");
     assert.ok(nix, "the manifest declares no nix language");
