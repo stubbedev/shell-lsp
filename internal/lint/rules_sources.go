@@ -47,7 +47,7 @@ func (p *pass) checkSource(cmd parser.Command) {
 	}
 	name, ok := p.sourceDirective(cmd.Span.Start)
 	if !ok {
-		name, ok = staticSourceName(word)
+		name, ok = p.staticSourceName(word)
 	}
 	switch {
 	case !ok:
@@ -74,18 +74,18 @@ func (p *pass) sourceDirective(at int) (string, bool) {
 	return name, found
 }
 
-func staticSourceName(word *syntax.Word) (string, bool) {
-	if name, ok := parser.Literal(word); ok {
+func (p *pass) staticSourceName(word *syntax.Word) (string, bool) {
+	if name, ok := parser.Literal(word); ok && !p.holdsUnexpandable(word.Parts) {
 		return name, true
 	}
 	parts := slices.Collect(unquotedParts(word))
-	if len(parts) < 2 || !isExpansion(parts[0]) {
+	if len(parts) < 2 || !p.expands(parts[0]) {
 		return "", false
 	}
 	var rest strings.Builder
 	for _, part := range parts[1:] {
 		lit, ok := part.(*syntax.Lit)
-		if !ok {
+		if !ok || p.unexpandable(lit) {
 			return "", false
 		}
 		rest.WriteString(lit.Value)

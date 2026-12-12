@@ -10,3 +10,16 @@ source ./lib/common.sh
 ### null device is always accepted
 . /dev/null
 >>> none
+
+### leading invalid quoted braced expansion followed by a slash path
+. "${"x"}/lib.sh"
+>>> SC1091 1:3
+>>> SC2154 1:4
+>>> SC2297 1:6
+
+### unquoted leading invalid quoted braced expansion followed by a slash path
+. ${"x"}/lib.sh
+>>> SC1091 1:3
+>>> SC2086 1:3
+>>> SC2154 1:3
+>>> SC2297 1:5

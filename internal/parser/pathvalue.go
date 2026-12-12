@@ -40,12 +40,17 @@ func (e pathEvaluator) word(w *syntax.Word, at, depth int) (string, bool) {
 
 func (e pathEvaluator) part(part syntax.WordPart, at, depth int) (string, bool) {
 	switch p := part.(type) {
-	case *syntax.Lit, *syntax.SglQuoted:
+	case *syntax.Lit:
+		if e.tree.Unexpandable(p) {
+			return "", false
+		}
+		return Literal(&syntax.Word{Parts: []syntax.WordPart{p}})
+	case *syntax.SglQuoted:
 		return Literal(&syntax.Word{Parts: []syntax.WordPart{p}})
 	case *syntax.DblQuoted:
 		var sb strings.Builder
 		for _, inner := range p.Parts {
-			if lit, ok := inner.(*syntax.Lit); ok {
+			if lit, ok := inner.(*syntax.Lit); ok && !e.tree.Unexpandable(lit) {
 				dq := &syntax.DblQuoted{Parts: []syntax.WordPart{lit}}
 				value, ok := Literal(&syntax.Word{Parts: []syntax.WordPart{dq}})
 				if !ok {

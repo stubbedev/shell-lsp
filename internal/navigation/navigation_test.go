@@ -135,6 +135,25 @@ source ./lib/a.sh
 	}
 }
 
+func TestInvalidBracedExpansionSourcesDoNotResolve(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, map[string]string{
+		"main.sh":       "#!/bin/bash\nsource ${\"x\"}\n. \"${\"x\"}\"\n. ${\"y\"}/lib.sh\n. \"${\"y\"}/lib.sh\"\n",
+		`${"x"}`:        "x() { :; }\n",
+		`${"y"}/lib.sh`: "y() { :; }\n",
+	})
+	refs := Sources(f.load(t, "main.sh"), f.env)
+	if len(refs) != 4 {
+		t.Fatalf("Sources() = %d refs, want 4", len(refs))
+	}
+	for i, ref := range refs {
+		if ref.Target != nil {
+			t.Errorf("source #%d resolved to %s, want no target for an invalid ${…} path", i, ref.Target.Path)
+		}
+	}
+}
+
 func TestSourceDirectiveValuesNavigate(t *testing.T) {
 	t.Parallel()
 
