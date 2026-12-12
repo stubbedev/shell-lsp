@@ -1,6 +1,5 @@
 package dev.stubbedev.shelllsp
 
-import com.intellij.ide.plugins.PluginManager
 import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.PathManager
@@ -106,11 +105,7 @@ internal class ServerSetup {
     }
 }
 
-private fun pluginVersion(): ReleaseVersion {
-    val plugin = PluginManager.getPluginByClass(ServerSetup::class.java)
-        ?: throw ShellLspException("the $PLUGIN_ID plugin descriptor is not loaded")
-    return ReleaseVersion.parse(plugin.version)
-}
+private fun pluginVersion(): ReleaseVersion = ReleaseVersion.parse(PLUGIN_VERSION)
 
 private fun fetch(url: String, indicator: ProgressIndicator): ByteArray =
     HttpRequests.request(url)

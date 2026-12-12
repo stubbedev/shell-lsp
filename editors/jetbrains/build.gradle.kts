@@ -159,8 +159,27 @@ val servedLanguages = tasks.register("servedLanguages") {
     }
 }
 
+val pluginVersionSource = tasks.register("pluginVersionSource") {
+    val version = pluginVersion
+    val target = layout.buildDirectory.dir("generated/pluginVersion")
+    inputs.property("version", version)
+    outputs.dir(target)
+    doLast {
+        val file = target.get().file("dev/stubbedev/shelllsp/PluginVersion.kt").asFile
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            |package dev.stubbedev.shelllsp
+            |
+            |internal const val PLUGIN_VERSION = "$version"
+            |""".trimMargin(),
+        )
+    }
+}
+
 kotlin.sourceSets.main {
     kotlin.srcDir(servedLanguages)
+    kotlin.srcDir(pluginVersionSource)
 }
 
 sourceSets.main {
