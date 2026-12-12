@@ -290,8 +290,6 @@ parser-gap mksh shell-rejects oils/spec/empty-bodies.test.sh#3
 posix-extension dash shell-rejects oils/spec/errexit-osh.test.sh#30
 parser-gap mksh shell-rejects oils/spec/errexit-osh.test.sh#30
 posix-extension busybox shell-rejects oils/spec/errexit-osh.test.sh#30
-parser-gap bash parser-rejects oils/spec/extglob-match.test.sh#19
-parser-gap mksh parser-rejects oils/spec/extglob-match.test.sh#19
 runtime-check bash parser-rejects oils/spec/func-parsing.test.sh#10
 runtime-check bash parser-rejects oils/spec/func-parsing.test.sh#11
 posix-extension dash shell-rejects oils/spec/func-parsing.test.sh#12
@@ -373,8 +371,6 @@ posix-extension dash shell-rejects oils/spec/sh-options.test.sh#26
 posix-extension dash shell-rejects oils/spec/sh-options.test.sh#30
 posix-extension dash shell-rejects oils/spec/strict-options.test.sh#10
 parser-gap zsh parser-rejects oils/spec/toysh-posix.test.sh#9
-parser-gap bash parser-rejects oils/spec/toysh.test.sh#4
-parser-gap mksh parser-rejects oils/spec/toysh.test.sh#4
 runtime-check bash parser-rejects oils/spec/var-op-len.test.sh#8
 runtime-check dash parser-rejects oils/spec/var-op-len.test.sh#8
 runtime-check mksh parser-rejects oils/spec/var-op-len.test.sh#8
