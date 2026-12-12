@@ -13,6 +13,8 @@ const (
 	bracedOpen          = "${"
 	bracedClose         = "}"
 	specialVariableRune = "*@#?-$!"
+	extglobRune         = "?*+@!"
+	guardingOperators   = "-=?+"
 	expansionStandIn    = "${VAR}"
 )
 
@@ -28,15 +30,31 @@ func unparsedExpansionOf(tree *parser.Tree, lit *syntax.Lit) (unparsedExpansion,
 		return unparsedExpansion{}, false
 	}
 	braced := lit.Value[len(bracedOpen) : len(lit.Value)-len(bracedClose)]
+	if startsExtglob(braced) {
+		return unparsedExpansion{braced: braced}, true
+	}
 	if word, ok := tree.ExpansionWord(lit); ok {
 		braced = oversimplified(word.Parts)
 	}
 	return unparsedExpansion{braced: braced, name: bracedReference(braced)}, true
 }
 
+func (e unparsedExpansion) operator() string {
+	return strings.TrimPrefix(bracedModifier(e.braced, e.name), ":")
+}
+
+func (e unparsedExpansion) guarded() bool {
+	op := e.operator()
+	return op != "" && strings.IndexByte(guardingOperators, op[0]) >= 0
+}
+
+func (e unparsedExpansion) assigns() bool {
+	return strings.HasPrefix(e.operator(), "=")
+}
+
 func (e unparsedExpansion) needsQuoting() bool {
 	counting := strings.HasPrefix(e.braced, "#")
-	array := strings.HasPrefix(e.braced, "@") || !counting && strings.Contains(e.braced, "[@]")
+	array := e.name == "@" || !counting && strings.Contains(e.braced, "[@]")
 	return !counting && !array && !quotedAlternativeModifier.MatchString(bracedModifier(e.braced, e.name)) && !spacelessSpecials[e.name]
 }
 
@@ -76,6 +94,10 @@ func bracedReference(s string) string {
 	return s
 }
 
+func startsExtglob(s string) bool {
+	return len(s) > 1 && strings.IndexByte(extglobRune, s[0]) >= 0 && s[1] == '('
+}
+
 func namesByPrefix(s string) bool {
 	if len(s) < 2 || s[0] != '!' || !scan.NameChar(s[1]) {
 		return false
@@ -85,6 +107,9 @@ func namesByPrefix(s string) bool {
 }
 
 func bracedModifier(s, name string) string {
+	if name == "" {
+		return ""
+	}
 	candidates := []string{s}
 	if s != "" && strings.IndexByte("#!", s[0]) >= 0 {
 		candidates = []string{s[1:], s}

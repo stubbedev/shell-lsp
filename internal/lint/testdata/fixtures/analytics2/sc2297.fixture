@@ -2,7 +2,6 @@
 target=prod
 echo ${"target"}
 >>> SC2297 2:8
->>+ SC2034 1:1 -- the only read sits inside an expansion bash rejects with "bad substitution" whenever it runs, so the variable is never used
 
 ### double-quoted single digit inside braces
 echo ${"1"}
@@ -12,5 +11,5 @@ echo ${"1"}
 ### double quotes with a space fall to SC2301
 echo ${"two words"}
 >>> SC2086 1:6
->>- SC2154 1:6 -- mvdan rejects the quoted name as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely
+>>> SC2154 1:6
 >>> SC2301 1:8

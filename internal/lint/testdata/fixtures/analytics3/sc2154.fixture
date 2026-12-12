@@ -360,3 +360,37 @@ f
 run ls
 echo "$status $output"
 >>> none
+
+### the name inside an expansion with a double-quoted name
+echo ${"x"}
+>>> SC2086 1:6
+>>> SC2154 1:6
+>>> SC2297 1:8
+
+### the leading name of a quoted name with more text after it
+echo "${"x"y}"
+>>> SC2154 1:7
+>>> SC2297 1:9
+
+### the name inside an expansion with a quoted name and a trim
+echo "${"x"#a}"
+>>> SC2154 1:7
+>>> SC2297 1:9
+
+### a default on an expansion with a quoted name guards its read
+echo "${"x":-a}"
+>>> SC2297 1:9
+
+### an alternative on an expansion with a quoted name guards its read
+echo "${"x"+a}"
+>>> SC2297 1:9
+
+### a default assignment on an expansion with a quoted name assigns it
+echo "${"x":=a}"
+echo "$x"
+>>> SC2297 1:9
+
+### a variable read only through an expansion with a quoted name is used
+x=1
+echo "${"x"}"
+>>> SC2297 2:9

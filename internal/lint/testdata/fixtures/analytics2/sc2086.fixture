@@ -396,3 +396,17 @@ y=${(f)$(echo $compl)}
 echo "$y"
 >>> SC2116 3:8
 >>> SC2296 3:5
+
+### an extglob after the brace names no parameter
+echo ${@(a|b)}
+>>> SC2086 1:6
+>>> SC2301 1:8
+
+### a question-mark extglob after the brace names no parameter
+echo ${?(a|b)}
+>>> SC2086 1:6
+>>> SC2301 1:8
+
+### a double-quoted extglob after the brace is not split
+echo "${@(a|b)}"
+>>> SC2301 1:9

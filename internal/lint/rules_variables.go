@@ -21,7 +21,7 @@ var variablesFamily = family{
 		2153: {severity: SeverityInfo, bug: true, summary: "A variable is never assigned, but one with a similar name is."},
 		2154: {severity: SeverityWarning, summary: "A variable is read but never assigned in this script."},
 	},
-	nodes:  []nodeRule{onNodes(collectVariables, &syntax.ParamExp{}, &syntax.Word{}, &syntax.Assign{}, &syntax.ArrayElem{}, &syntax.ForClause{}, &syntax.LetClause{}, &syntax.DeclClause{}, &syntax.CallExpr{}, &syntax.TestClause{}, &syntax.TestDecl{}, &syntax.FlagsArithm{}, &syntax.RepeatClause{}, &syntax.SglQuoted{})},
+	nodes:  []nodeRule{onNodes(collectVariables, &syntax.ParamExp{}, &syntax.Word{}, &syntax.Assign{}, &syntax.ArrayElem{}, &syntax.ForClause{}, &syntax.LetClause{}, &syntax.DeclClause{}, &syntax.CallExpr{}, &syntax.TestClause{}, &syntax.TestDecl{}, &syntax.FlagsArithm{}, &syntax.RepeatClause{}, &syntax.SglQuoted{}, &syntax.Lit{})},
 	finish: []func(*pass){reportVariables},
 }
 
@@ -82,6 +82,8 @@ func collectVariables(p *pass, n syntax.Node) {
 	case *syntax.ParamExp:
 		p.collectExpansion(n)
 		p.readNames(parser.ZshReads(n))
+	case *syntax.Lit:
+		p.collectUnparsedExpansion(n)
 	case *syntax.FlagsArithm:
 		p.readNames(parser.ZshReads(n))
 	case *syntax.RepeatClause:
@@ -164,6 +166,23 @@ func (p *pass) collectExpansion(pe *syntax.ParamExp) {
 	}
 	if span, ok := p.span(pe); ok {
 		p.record(variableRead{name: name, span: span, guard: guarded(pe)})
+	}
+}
+
+func (p *pass) collectUnparsedExpansion(lit *syntax.Lit) {
+	e, ok := unparsedExpansionOf(p.tree, lit)
+	if !ok || !parser.IsName(e.name) {
+		return
+	}
+	if e.assigns() {
+		p.variables.assign(e.name)
+	}
+	p.variables.use(e.name)
+	if p.shielded(e.name) {
+		return
+	}
+	if span, ok := p.span(lit); ok {
+		p.record(variableRead{name: e.name, span: span, guard: e.guarded()})
 	}
 }
 
