@@ -50,7 +50,7 @@ func compareUnits(s corpus.Source, paths []string) (unitListing, error) {
 func report(w io.Writer, c comparison, examples int, only string) {
 	implemented := implementedCodes()
 	selected := func(code lint.Code) bool { return only == "" || code.String() == only }
-	fmt.Fprintf(w, "%d files analyzed, %d unparsed by shellcheck, %d skipped, %d crashed shellcheck\n\n", c.compared, c.unparsed, c.skipped, len(c.crashed))
+	fmt.Fprintf(w, "%d files analyzed (%d up to a stray token shellcheck stops at), %d unparsed by shellcheck, %d skipped, %d crashed shellcheck\n\n", c.compared, c.stopped, c.unparsed, c.skipped, len(c.crashed))
 	fmt.Fprintln(w, "| Code | Agree | Ours only | Shellcheck only | Ours in unparsed | Precision | Recall |")
 	fmt.Fprintln(w, "| --- | --- | --- | --- | --- | --- | --- |")
 	for _, code := range implemented {

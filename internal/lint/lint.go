@@ -85,7 +85,7 @@ func (c Code) Hadolint() bool { return hadolintCodes.has(c) }
 
 func (c Code) Portability() bool { return c >= 3000 && c < 4000 }
 
-func (c Code) parseFailure() bool { return c >= 1000 && c < 2000 }
+func (c Code) Parser() bool { return c >= 1000 && c < 2000 }
 
 func (c Code) String() string {
 	f := c.family()

@@ -72,7 +72,7 @@ func (p *pass) reportableWhenUnused(item disabledItem) bool {
 	}
 	m, known := catalog[code]
 	if !known {
-		return !code.parseFailure()
+		return !code.Parser()
 	}
 	return p.settings.runs(m.optional)
 }

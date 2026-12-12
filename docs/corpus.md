@@ -100,20 +100,25 @@ ShellCheck reading standard input does not follow them. A finding agrees when bo
 report the same code at the same line and column; findings with codes the
 linter does not implement are ignored.
 
-A script ShellCheck stops parsing in, for the shell it was given, is not
-compared. ShellCheck stops in two ways: at a hard parse error (SC1072, with
-SC1073 and SC1009 naming the construct it was reading), after which it runs
-none of its other checks, or at a stray token at the end of the script
-(SC1070, SC1088, SC1089), after which it checks the lines before the stop and
-reports nothing after it. Either way every finding of ours past the stop
-would count as ours only. Those scripts are counted on their own line, and
-their findings of ours in the Ours in unparsed column, which a ksh or zsh
-file detected as sh by its `.sh` extension, or an Oils case that tests a
-syntax error on purpose, fills instead of Ours only. Our own parse failures
-count as SC1072, as `shell-lsp check` reports them: in a compared script
-each is Ours only, a script ShellCheck parses and shell-lsp does not, and
-ShellCheck only is always zero, since a script ShellCheck reports SC1072 in
-is not compared.
+ShellCheck stops parsing a script, for the shell it was given, in two ways.
+At a hard parse error (SC1072, with SC1073 and SC1009 naming the construct
+it was reading) it runs none of its other checks, so a script whose only
+findings come from the parser, with SC1072 among them, is not compared:
+every finding of ours would count as ours only. An SC1072 beside findings
+of other checks does not stop the script, as when it sits in a quoted trap
+command that ShellCheck parses on its own, and the script is compared
+whole. At a stray token at the end of the script (SC1070, SC1088, SC1089)
+ShellCheck checks everything before the stop and reports nothing after it,
+so the findings up to the first such token, its own position included, are
+compared, and only ours after it are set aside. Scripts not compared are
+counted on their own line, those compared up to a stray token on another,
+and the findings of ours that are set aside count in the Ours in unparsed
+column, which a ksh or zsh file detected as sh by its `.sh` extension, or
+an Oils case that tests a syntax error on purpose, fills instead of Ours
+only. Our own parse failures count as SC1072, as `shell-lsp check` reports
+them: in a compared script each is Ours only, a script ShellCheck parses
+and shell-lsp does not, and ShellCheck only counts the SC1072s ShellCheck
+reports inside a quoted command of a script it still checks.
 
 [corpus/shellcheck.md](../corpus/shellcheck.md) records, for every
 implemented code, how many findings agree, how many only the linter reports,

@@ -119,6 +119,7 @@ runtime-check zsh parser-rejects oils/spec/arith.test.sh#54
 posix-extension dash shell-rejects oils/spec/arith.test.sh#55
 posix-extension dash shell-rejects oils/spec/arith.test.sh#56
 posix-extension dash shell-rejects oils/spec/arith.test.sh#57
+runtime-check zsh parser-rejects oils/spec/arith.test.sh#65
 stricter-by-design bash parser-rejects oils/spec/array-assign.test.sh#10
 stricter-by-design mksh parser-rejects oils/spec/array-assign.test.sh#10
 stricter-by-design busybox parser-rejects oils/spec/array-assign.test.sh#10

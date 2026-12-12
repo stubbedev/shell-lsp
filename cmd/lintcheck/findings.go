@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os/exec"
 	"slices"
 	"strings"
@@ -28,6 +29,16 @@ var errShellcheckCrashed = errors.New("shellcheck crashed")
 type finding struct {
 	code      lint.Code
 	line, col int
+}
+
+type position struct {
+	line, col int
+}
+
+var endOfScript = position{line: math.MaxInt}
+
+func (f finding) reachedBy(stop position) bool {
+	return f.line < stop.line || f.line == stop.line && f.col <= stop.col
 }
 
 type side uint8
@@ -56,10 +67,10 @@ type tally struct {
 }
 
 type comparison struct {
-	compared, unparsed, skipped int
-	crashed                     []string
-	tallies                     map[lint.Code]tally
-	mismatches                  []mismatch
+	compared, stopped, unparsed, skipped int
+	crashed                              []string
+	tallies                              map[lint.Code]tally
+	mismatches                           []mismatch
 }
 
 type outcome uint8
@@ -71,10 +82,11 @@ const (
 	crashed
 )
 
-var shellcheckParseStops = []lint.Code{1070, filelint.ParseFailure, 1088, 1089}
+var shellcheckStrayTokenStops = []lint.Code{1070, 1088, 1089}
 
 type checkResult struct {
 	outcome      outcome
+	stop         position
 	ours, theirs []finding
 	err          error
 }
@@ -133,7 +145,12 @@ func compareWithShellcheck(ctx context.Context, listing unitListing) (comparison
 			c.addUnparsed(keep(r.ours, known))
 		case checked:
 			c.compared++
-			c.add(u, keep(r.ours, known), keep(r.theirs, known))
+			if r.stop != endOfScript {
+				c.stopped++
+			}
+			reached, past := splitAt(keep(r.ours, known), r.stop)
+			c.addUnparsed(past)
+			c.add(u, reached, keep(r.theirs, known))
 		}
 		if r.err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", u.name(), r.err))
@@ -155,14 +172,34 @@ func check(ctx context.Context, u unit) checkResult {
 	if err != nil {
 		return checkResult{err: err}
 	}
-	return checkResult{outcome: parseOutcome(theirs), ours: ours(u), theirs: theirs}
+	result, stop := parseOutcome(theirs)
+	return checkResult{outcome: result, stop: stop, ours: ours(u), theirs: theirs}
 }
 
-func parseOutcome(theirs []finding) outcome {
-	if slices.ContainsFunc(theirs, func(f finding) bool { return slices.Contains(shellcheckParseStops, f.code) }) {
-		return unparsed
+func parseOutcome(theirs []finding) (outcome, position) {
+	ranChecks := slices.ContainsFunc(theirs, func(f finding) bool { return !f.code.Parser() })
+	if !ranChecks && slices.ContainsFunc(theirs, func(f finding) bool { return f.code == filelint.ParseFailure }) {
+		return unparsed, endOfScript
 	}
-	return checked
+	stop := endOfScript
+	for _, f := range theirs {
+		if slices.Contains(shellcheckStrayTokenStops, f.code) && f.reachedBy(stop) {
+			stop = position{line: f.line, col: f.col}
+		}
+	}
+	return checked, stop
+}
+
+func splitAt(findings map[finding]bool, stop position) (reached, past map[finding]bool) {
+	reached, past = map[finding]bool{}, map[finding]bool{}
+	for f := range findings {
+		if f.reachedBy(stop) {
+			reached[f] = true
+		} else {
+			past[f] = true
+		}
+	}
+	return reached, past
 }
 
 func cmpMismatch(a, b mismatch) int {

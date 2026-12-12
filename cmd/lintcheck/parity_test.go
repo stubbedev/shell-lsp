@@ -12,6 +12,7 @@ import (
 const (
 	oracleLine   = oracleOpen + "1.2.3" + oracleClose + "\n"
 	summaryLine  = "7 scripts compared, 1 skipped as not UTF-8 or with CRLF line endings.\n"
+	stoppedLine  = "2" + stoppedClose + "\n"
 	unparsedLine = "4" + unparsedClose + "\n"
 )
 
@@ -20,7 +21,7 @@ func sampleParity() parity {
 	for i, code := range implementedCodes() {
 		tallies[code] = tally{agree: i, oursOnly: i % 3, theirsOnly: i % 5, oursUnparsed: i % 7}
 	}
-	return parity{oracle: "1.2.3", compared: 42, unparsed: 3, skipped: 2, crashed: []string{"a/b.sh", "c/d.sh"}, tallies: tallies}
+	return parity{oracle: "1.2.3", compared: 42, stopped: 5, unparsed: 3, skipped: 2, crashed: []string{"a/b.sh", "c/d.sh"}, tallies: tallies}
 }
 
 func TestParityBaselineRoundTrips(t *testing.T) {
@@ -72,6 +73,11 @@ func TestDiffParityTellsRegressionsFromImprovements(t *testing.T) {
 		t.Errorf("a change in the scripts ShellCheck cannot parse gave %+v", problems)
 	}
 	got = sampleParity()
+	got.stopped++
+	if problems := diffParity(want, got); len(problems) != 1 || problems[0].regressed {
+		t.Errorf("a change in the scripts ShellCheck stops in at a stray token gave %+v", problems)
+	}
+	got = sampleParity()
 	got.tallies = maps.Clone(want.tallies)
 	u := got.tallies[worse]
 	u.oursUnparsed++
@@ -84,10 +90,13 @@ func TestDiffParityTellsRegressionsFromImprovements(t *testing.T) {
 func TestParseParityNeedsTheSummary(t *testing.T) {
 	t.Parallel()
 
-	if _, err := parseParity(oracleLine + unparsedLine + "| SC2086 | 1 | 2 | 3 | 4 |\n"); err == nil {
+	if _, err := parseParity(oracleLine + stoppedLine + unparsedLine + "| SC2086 | 1 | 2 | 3 | 4 |\n"); err == nil {
 		t.Error("a baseline without its summary line parsed")
 	}
-	if _, err := parseParity(oracleLine + summaryLine + "| SC2086 | 1 | 2 | 3 | 4 |\n"); err == nil {
+	if _, err := parseParity(oracleLine + summaryLine + unparsedLine + "| SC2086 | 1 | 2 | 3 | 4 |\n"); err == nil {
+		t.Error("a baseline without the count of scripts ShellCheck stops in at a stray token parsed")
+	}
+	if _, err := parseParity(oracleLine + summaryLine + stoppedLine + "| SC2086 | 1 | 2 | 3 | 4 |\n"); err == nil {
 		t.Error("a baseline without the count of scripts ShellCheck cannot parse parsed")
 	}
 }
@@ -95,7 +104,7 @@ func TestParseParityNeedsTheSummary(t *testing.T) {
 func TestParseParityNeedsTheOracle(t *testing.T) {
 	t.Parallel()
 
-	if _, err := parseParity(summaryLine + unparsedLine + "| SC2086 | 1 | 2 | 3 | 4 |\n"); err == nil {
+	if _, err := parseParity(summaryLine + stoppedLine + unparsedLine + "| SC2086 | 1 | 2 | 3 | 4 |\n"); err == nil {
 		t.Error("a baseline without the ShellCheck version it was compared with parsed")
 	}
 	for _, line := range []string{
@@ -122,7 +131,7 @@ func TestDiffParityFlagsANewOracle(t *testing.T) {
 func TestParseParityReadsOnlyItsOwnLines(t *testing.T) {
 	t.Parallel()
 
-	const summary = oracleLine + summaryLine + unparsedLine
+	const summary = oracleLine + summaryLine + stoppedLine + unparsedLine
 	p, err := parseParity("# title\n" + summary + "prose with | a bar and 3 scripts compared\n- `a b.sh`\n" + parityHeader + "\n" + parityDelimiter + "\n| SC2086 | 1 | 02 | 3 | 4 |\n")
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +140,7 @@ func TestParseParityReadsOnlyItsOwnLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.oracle != "1.2.3" || p.compared != 7 || p.unparsed != 4 || p.skipped != 1 || len(p.crashed) != 1 || p.crashed[0] != "a b.sh" || len(p.tallies) != 1 || p.tallies[code] != (tally{agree: 1, oursOnly: 2, theirsOnly: 3, oursUnparsed: 4}) {
+	if p.oracle != "1.2.3" || p.compared != 7 || p.stopped != 2 || p.unparsed != 4 || p.skipped != 1 || len(p.crashed) != 1 || p.crashed[0] != "a b.sh" || len(p.tallies) != 1 || p.tallies[code] != (tally{agree: 1, oursOnly: 2, theirsOnly: 3, oursUnparsed: 4}) {
 		t.Fatalf("parity = %+v", p)
 	}
 	for _, line := range []string{
@@ -168,33 +177,51 @@ func TestParseParityReadsOnlyItsOwnLines(t *testing.T) {
 	}
 }
 
-func TestShellcheckParseStopsAreTheCodesShellcheckStopsParsingWith(t *testing.T) {
+func TestShellcheckStrayTokenStopsAreTheCodesShellcheckStopsAtAStrayTokenWith(t *testing.T) {
 	t.Parallel()
 
-	if want := []lint.Code{1070, 1072, 1088, 1089}; !slices.Equal(shellcheckParseStops, want) {
-		t.Errorf("shellcheckParseStops = %v, want %v", shellcheckParseStops, want)
+	if want := []lint.Code{1070, 1088, 1089}; !slices.Equal(shellcheckStrayTokenStops, want) {
+		t.Errorf("shellcheckStrayTokenStops = %v, want %v", shellcheckStrayTokenStops, want)
 	}
 }
 
-func TestParseStopsMarkTheScriptUnparsed(t *testing.T) {
+func TestParseOutcomeComparesUpToAStrayTokenAndDropsOnlyScriptsShellcheckCheckedNothingIn(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name   string
-		theirs []finding
-		want   outcome
+		name    string
+		theirs  []finding
+		outcome outcome
+		stop    position
 	}{
-		{"enum bool=(false true)", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1036, line: 4, col: 11}, {code: 1088, line: 4, col: 11}}, unparsed},
-		{"a stray fi", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1089, line: 4, col: 1}}, unparsed},
-		{"a stray ;", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1070, line: 4, col: 1}}, unparsed},
-		{"an unterminated quote", []finding{{code: 1009, line: 4, col: 1}, {code: 1073, line: 4, col: 6}, {code: 1072, line: 6, col: 1}}, unparsed},
-		{"echo | | echo", []finding{{code: 1072, line: 4, col: 8}}, unparsed},
-		{"echo {a,b", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1083, line: 4, col: 6}, {code: 2086, line: 5, col: 6}}, checked},
-		{"coproc { echo", []finding{{code: 1083, line: 4, col: 8}, {code: 2288, line: 4, col: 8}, {code: 2086, line: 5, col: 6}, {code: 1056, line: 6, col: 1}}, checked},
+		{"enum bool=(false true)", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1036, line: 4, col: 11}, {code: 1088, line: 4, col: 11}}, checked, position{line: 4, col: 11}},
+		{"a stray fi", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1089, line: 4, col: 1}}, checked, position{line: 4, col: 1}},
+		{"a stray ; before a stray fi", []finding{{code: 1089, line: 7, col: 1}, {code: 2086, line: 3, col: 6}, {code: 1070, line: 4, col: 1}}, checked, position{line: 4, col: 1}},
+		{"an unterminated quote", []finding{{code: 1009, line: 4, col: 1}, {code: 1073, line: 4, col: 6}, {code: 1072, line: 6, col: 1}}, unparsed, endOfScript},
+		{"echo | | echo", []finding{{code: 1072, line: 4, col: 8}}, unparsed, endOfScript},
+		{"a parse error in a quoted trap command", []finding{{code: 2034, line: 2, col: 1}, {code: 1009, line: 482, col: 10}, {code: 1072, line: 482, col: 20}}, checked, endOfScript},
+		{"echo {a,b", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1083, line: 4, col: 6}, {code: 2086, line: 5, col: 6}}, checked, endOfScript},
+		{"coproc { echo", []finding{{code: 1083, line: 4, col: 8}, {code: 2288, line: 4, col: 8}, {code: 2086, line: 5, col: 6}, {code: 1056, line: 6, col: 1}}, checked, endOfScript},
 	} {
-		if got := parseOutcome(tc.theirs); got != tc.want {
-			t.Errorf("%s: outcome %d, want %d", tc.name, got, tc.want)
+		if got, stop := parseOutcome(tc.theirs); got != tc.outcome || stop != tc.stop {
+			t.Errorf("%s: outcome %d stopping at %+v, want %d stopping at %+v", tc.name, got, stop, tc.outcome, tc.stop)
 		}
+	}
+}
+
+func TestSplitAtComparesFindingsUpToTheStopAndLeavesTheRestUnparsed(t *testing.T) {
+	t.Parallel()
+
+	before, sameLine, at, after, below := finding{code: 2086, line: 3, col: 6}, finding{code: 2086, line: 4, col: 2}, finding{code: 1089, line: 4, col: 5}, finding{code: 2086, line: 4, col: 9}, finding{code: 3010, line: 5, col: 1}
+	reached, past := splitAt(map[finding]bool{before: true, sameLine: true, at: true, after: true, below: true}, position{line: 4, col: 5})
+	if want := (map[finding]bool{before: true, sameLine: true, at: true}); !maps.Equal(reached, want) {
+		t.Errorf("reached = %v, want %v", reached, want)
+	}
+	if want := (map[finding]bool{after: true, below: true}); !maps.Equal(past, want) {
+		t.Errorf("past = %v, want %v", past, want)
+	}
+	if reached, past := splitAt(map[finding]bool{below: true}, endOfScript); len(reached) != 1 || len(past) != 0 {
+		t.Errorf("a script checked to its end split into %v and %v, want every finding compared", reached, past)
 	}
 }
 

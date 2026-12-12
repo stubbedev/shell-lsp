@@ -26,7 +26,8 @@ const (
 const (
 	summaryCompared = " scripts compared, "
 	summarySkipped  = " skipped as not UTF-8 or with CRLF line endings."
-	unparsedClose   = " more scripts ShellCheck stops at a parse error in are not compared; their findings of ours count under Ours in unparsed."
+	stoppedClose    = " of them stop ShellCheck at a stray token; only the findings up to it are compared, and ours after it count under Ours in unparsed."
+	unparsedClose   = " more scripts ShellCheck stops at a parse error in, before any check, are not compared; their findings of ours count under Ours in unparsed."
 	oracleOpen      = "[repos.txt](repos.txt), compared with ShellCheck "
 	oracleClose     = " as described in"
 	crashOpen       = "- `"
@@ -48,10 +49,10 @@ func tableRow(cells ...string) string {
 }
 
 type parity struct {
-	oracle                      string
-	compared, unparsed, skipped int
-	crashed                     []string
-	tallies                     map[lint.Code]tally
+	oracle                               string
+	compared, stopped, unparsed, skipped int
+	crashed                              []string
+	tallies                              map[lint.Code]tally
 }
 
 func runShellcheck(ctx context.Context, args []string) error {
@@ -90,7 +91,7 @@ func runShellcheck(ctx context.Context, args []string) error {
 	if explained != nil {
 		printMismatches(os.Stdout, mismatchesOf(cmp.mismatches, *explained), math.MaxInt)
 	}
-	got := parity{oracle: oracle, compared: cmp.compared, unparsed: cmp.unparsed, skipped: cmp.skipped, crashed: cmp.crashed, tallies: cmp.tallies}
+	got := parity{oracle: oracle, compared: cmp.compared, stopped: cmp.stopped, unparsed: cmp.unparsed, skipped: cmp.skipped, crashed: cmp.crashed, tallies: cmp.tallies}
 	if *update {
 		return atomicfile.Write(*baselineFile, []byte(renderParity(got)))
 	}
@@ -138,6 +139,7 @@ func renderParity(p parity) string {
 	b.WriteString("[docs/corpus.md](../docs/corpus.md). A finding agrees when both report the same code at the\n")
 	b.WriteString("same line and column. CI fails when any number here changes.\n\n")
 	b.WriteString(strconv.Itoa(p.compared) + summaryCompared + strconv.Itoa(p.skipped) + summarySkipped + "\n")
+	b.WriteString(strconv.Itoa(p.stopped) + stoppedClose + "\n")
 	b.WriteString(strconv.Itoa(p.unparsed) + unparsedClose + "\n\n")
 	if len(p.crashed) > 0 {
 		b.WriteString("ShellCheck fails with an internal error on these scripts, which are left out:\n\n")
@@ -157,14 +159,19 @@ func renderParity(p parity) string {
 
 func parseParity(text string) (parity, error) {
 	p := parity{tallies: map[lint.Code]tally{}}
-	summary, unparsed := false, false
+	summary, stopped, unparsed := false, false, false
 	for n, line := range strings.Split(text, "\n") {
 		if compared, skipped, ok := parseSummary(line); ok {
 			p.compared, p.skipped = compared, skipped
 			summary = true
 			continue
 		}
-		if count, ok := parseUnparsed(line); ok {
+		if count, ok := parseCountLine(line, stoppedClose); ok {
+			p.stopped = count
+			stopped = true
+			continue
+		}
+		if count, ok := parseCountLine(line, unparsedClose); ok {
 			p.unparsed = count
 			unparsed = true
 			continue
@@ -180,6 +187,9 @@ func parseParity(text string) (parity, error) {
 	if !summary {
 		return parity{}, errors.New("no \"N scripts compared, M skipped ...\" line")
 	}
+	if !stopped {
+		return parity{}, errors.New("no \"N of them stop ShellCheck at a stray token ...\" line")
+	}
 	if !unparsed {
 		return parity{}, errors.New("no \"N more ShellCheck stops at a parse error in ...\" line")
 	}
@@ -189,9 +199,9 @@ func parseParity(text string) (parity, error) {
 	return p, nil
 }
 
-func parseUnparsed(line string) (int, bool) {
+func parseCountLine(line, close string) (int, bool) {
 	count, rest, ok := cutCount(line)
-	return count, ok && rest == unparsedClose
+	return count, ok && rest == close
 }
 
 func parseOracle(line string) (string, bool) {
@@ -281,10 +291,10 @@ func diffParity(want, got parity) []parityProblem {
 			"corpus: the baseline was compared with ShellCheck %s, but the oracle is now %s; rerun `just corpus-baseline` and explain every row that moves",
 			want.oracle, got.oracle)})
 	}
-	if want.compared != got.compared || want.unparsed != got.unparsed || want.skipped != got.skipped || !slices.Equal(want.crashed, got.crashed) {
+	if want.compared != got.compared || want.stopped != got.stopped || want.unparsed != got.unparsed || want.skipped != got.skipped || !slices.Equal(want.crashed, got.crashed) {
 		out = append(out, parityProblem{message: fmt.Sprintf(
-			"corpus: the baseline compared %d scripts, saw ShellCheck fail to parse %d, skipped %d and saw ShellCheck crash on %d; now %d, %d, %d and %d",
-			want.compared, want.unparsed, want.skipped, len(want.crashed), got.compared, got.unparsed, got.skipped, len(got.crashed))})
+			"corpus: the baseline compared %d scripts, %d of them up to a stray token, saw ShellCheck fail to parse %d, skipped %d and saw ShellCheck crash on %d; now %d, %d, %d, %d and %d",
+			want.compared, want.stopped, want.unparsed, want.skipped, len(want.crashed), got.compared, got.stopped, got.unparsed, got.skipped, len(got.crashed))})
 	}
 	codes := implementedCodes()
 	for code := range want.tallies {
