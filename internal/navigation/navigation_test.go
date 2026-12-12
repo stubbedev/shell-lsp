@@ -139,9 +139,9 @@ func TestInvalidBracedExpansionSourcesDoNotResolve(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t, map[string]string{
-		"main.sh":       "#!/bin/bash\nsource ${\"x\"}\n. \"${\"x\"}\"\n. ${\"y\"}/lib.sh\n. \"${\"y\"}/lib.sh\"\n",
-		`${"x"}`:        "x() { :; }\n",
-		`${"y"}/lib.sh`: "y() { :; }\n",
+		"main.sh":       "#!/bin/bash\nsource ${x y}\n. \"${x y}\"\n. ${y z}/lib.sh\n. \"${y z}/lib.sh\"\n",
+		"${x y}":        "x() { :; }\n",
+		"${y z}/lib.sh": "y() { :; }\n",
 	})
 	refs := Sources(f.load(t, "main.sh"), f.env)
 	if len(refs) != 4 {
