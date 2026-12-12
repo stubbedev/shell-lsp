@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,5 +32,35 @@ func TestBashExtglobFromASourceOnTheSameLineIsNotOnYet(t *testing.T) {
 	got := checkSourcing("#!/bin/bash\nsource \"$(dirname \"$0\")/lib.sh\"; rm -- !(keep).log\n", lib, dialect.Bash)
 	if len(got) != 1 || got[0].Code != codePatternNeedsOption || !strings.Contains(got[0].Message, "together with `source \"$(dirname \"$0\")/lib.sh\"`, which runs `shopt -s extglob`, before it") {
 		t.Errorf("findings with the source on the same line = %+v, want one SL2016 naming the source command", got)
+	}
+}
+
+func TestBashExtglobWithAnExpansionNeedsTheOptionOutsideDoubleBrackets(t *testing.T) {
+	t.Parallel()
+
+	for _, src := range []string{
+		"#!/bin/bash\nalts=a\ncase $1 in\n  @($alts|b)) echo hit ;;\nesac\n",
+		"#!/bin/bash\nalts=a\nrm -- !($alts).log\n",
+	} {
+		got := Check(parser.Parse(src, dialect.Bash), nil, Options{Profile: ProfileStrict})
+		codes := make([]Code, 0, len(got))
+		for _, f := range got {
+			codes = append(codes, f.Code)
+		}
+		if !slices.Contains(codes, codePatternNeedsOption) {
+			t.Errorf("%q: findings = %+v, want SL2016", src, got)
+		}
+		fixed := "#!/bin/bash\nshopt -s extglob\n" + strings.TrimPrefix(src, "#!/bin/bash\n")
+		for _, f := range Check(parser.Parse(fixed, dialect.Bash), nil, Options{Profile: ProfileStrict}) {
+			if f.Code == codePatternNeedsOption {
+				t.Errorf("%q: SL2016 at %+v after shopt -s extglob", fixed, f.Span)
+			}
+		}
+	}
+	src := "#!/bin/bash\nalts=a\n[[ $1 == @($alts|b) ]] && echo hit\n"
+	for _, f := range Check(parser.Parse(src, dialect.Bash), nil, Options{Profile: ProfileStrict}) {
+		if f.Code == codePatternNeedsOption {
+			t.Errorf("%q: SL2016 at %+v, want none inside [[ ]]", src, f.Span)
+		}
 	}
 }
