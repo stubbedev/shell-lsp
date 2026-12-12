@@ -408,12 +408,12 @@ echo "$alias_of"
 pre_one=5
 echo "${!pre_@}"
 >>> SC2034 15:1
+>>> SC2034 23:1
 >>- SC2034 13:1 -- dump reads its argument by name through local -n and declare -p, and is called with the names in the names array
 >>- SC2034 14:1 -- dump reads its argument by name through local -n and declare -p, and is called with the names in the names array
 >>- SC2034 21:1 -- the nameref alias_of refers to third, so reading alias_of reads third
->>- SC2034 23:1 -- ${!pre_@} lists every variable whose name starts with pre_
 
-### names taken from the command line can name any variable
+### names taken from the command line read no particular variable
 #!/bin/bash
 show() {
 	local name
@@ -423,8 +423,55 @@ show() {
 }
 anything=1
 show "$@"
->>> none
->>- SC2034 8:1 -- show expands the variables named by the script's arguments, so any variable may be read
+>>> SC2034 8:1
+
+### a loop over the names of a prefix reads each variable it names
+#!/bin/bash
+pre_one=1
+other=2
+for v in "${!pre_@}"; do
+	echo "${!v}"
+done
+>>> SC2034 3:1
+>>- SC2034 2:1 -- the loop expands every variable whose name ${!pre_@} lists, pre_one included
+
+### a name built after a parameter reads no particular variable
+#!/bin/bash
+file_env() {
+	local var=$1
+	local fileVar="${var}_FILE"
+	echo "${!var:-}" "${!fileVar:-}"
+}
+file_env PASSWORD
+PASSWORD=1
+unrelated=2
+>>> SC2034 9:1
+>>- SC2034 8:1 -- file_env expands ${!var} with var=$1, and is called with PASSWORD
+
+### listing the names of a prefix reads none of their values
+#!/bin/bash
+LEVEL_FATAL=1
+: "${LEVEL_ERROR:=3}"
+readonly "${!LEVEL_@}"
+>>> SC2034 2:1
+>>+ SC2034 3:4 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count the default that : or true assigns through ${v:=d} as a read, and ${!LEVEL_@} lists the names without reading their values; 0.12.0 still counts the default
+
+### a -n test with an untraced indirect expansion elsewhere
+#!/bin/bash
+unset TAKES_PRIORITY
+if [[ -n "${HOMEBREW_X-}" ]]; then TAKES_PRIORITY=1; fi
+if [[ -n "${TAKES_PRIORITY-}" ]]; then echo yes; fi
+for VAR in "${!HOMEBREW_@}" "$@"; do
+	echo "${!VAR}"
+done
+>>+ SC2034 3:36 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable, and ${!VAR} reads only what its names can be traced to, here the HOMEBREW_ variables; 0.12.0 still counts the test
+
+### a function that runs declare -p without names prints every variable
+#!/bin/bash
+dump() { declare -p; }
+debug=1
+dump
+>>- SC2034 3:1 -- dump runs declare -p without names, which prints every variable
 
 ### a name built from a fixed prefix reads only variables with that prefix
 #!/bin/bash
@@ -611,13 +658,13 @@ r=${r:-2}
 level=1
 level="${level:-} more"
 >>> none
->^- SC2034 1:1 -- the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name
+>^- SC2034 2:1 -- the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name
 
 ### a default of itself after other text reads the old value
 level=1
 level=$HOME${level:-d}
 >>> none
->^- SC2034 1:1 -- the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name
+>^- SC2034 2:1 -- the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name
 
 ### an element defaulted from the array's own name is never read
 arr[1]=${arr:-x}
@@ -636,4 +683,9 @@ level=1
 ### the colon builtin with a non-assigning default still reads the variable
 level=1
 : "${level:-x}"
+>>> none
+
+### a prefix assignment before a declaration builtin is never unused
+tmp=1 readonly y=1
+echo "$y"
 >>> none

@@ -45,23 +45,23 @@ type heldName struct {
 }
 
 type nameFlow struct {
-	current *parser.Tree
-	reads   nameReads
-	params  map[string]map[int]bool
-	shifts  map[string]bool
-	anyFunc map[string]bool
-	held    map[heldName]bool
-	changed bool
+	current   *parser.Tree
+	reads     nameReads
+	params    map[string]map[int]bool
+	shifts    map[string]bool
+	printsAll map[string]bool
+	held      map[heldName]bool
+	changed   bool
 }
 
 func analyzeNameReads(trees []*parser.Tree) *nameReads {
 	f := &nameFlow{
-		current: trees[0],
-		reads:   nameReads{names: map[string]bool{}},
-		params:  map[string]map[int]bool{},
-		shifts:  map[string]bool{},
-		anyFunc: map[string]bool{},
-		held:    map[heldName]bool{},
+		current:   trees[0],
+		reads:     nameReads{names: map[string]bool{}},
+		params:    map[string]map[int]bool{},
+		shifts:    map[string]bool{},
+		printsAll: map[string]bool{},
+		held:      map[heldName]bool{},
 	}
 	for _, tree := range trees {
 		f.seed(tree)
@@ -98,11 +98,7 @@ func (f *nameFlow) seed(tree *parser.Tree) {
 }
 
 func (f *nameFlow) indirect(tree *parser.Tree, pe *syntax.ParamExp) {
-	if !pe.Excl || pe.Param == nil || pe.Index != nil || tree.Dialect != dialect.Bash {
-		return
-	}
-	if pe.Names != 0 {
-		f.reads.prefixes = append(f.reads.prefixes, pe.Param.Value)
+	if !pe.Excl || pe.Param == nil || pe.Index != nil || pe.Names != 0 || tree.Dialect != dialect.Bash {
 		return
 	}
 	f.param(tree, pe.Param.Value, tree.ScopeAt(parser.Offset(pe.Pos())))
@@ -115,7 +111,7 @@ func (f *nameFlow) printed(tree *parser.Tree, d *syntax.DeclClause) {
 	}
 	scope := tree.ScopeAt(parser.Offset(d.Pos()))
 	if len(operands) == 0 {
-		f.unknown(tree, scope)
+		f.printAll(tree, scope)
 	}
 	for _, arg := range operands {
 		if arg.Name == nil && arg.Value != nil {
@@ -126,8 +122,8 @@ func (f *nameFlow) printed(tree *parser.Tree, d *syntax.DeclClause) {
 
 func (f *nameFlow) calls(tree *parser.Tree) {
 	for _, cmd := range tree.Commands {
-		if f.anyFunc[cmd.Name] {
-			f.unknown(tree, cmd.Within)
+		if f.printsAll[cmd.Name] {
+			f.printAll(tree, cmd.Within)
 		}
 		for position := range f.params[cmd.Name] {
 			for _, arg := range f.arguments(cmd, position) {
@@ -156,21 +152,30 @@ func (f *nameFlow) need(tree *parser.Tree, w *syntax.Word, scope parser.ScopeID)
 		}
 		return
 	}
-	if pe, ok := parser.SolePart(w).(*syntax.ParamExp); ok && plainOrElement(pe) {
-		f.param(tree, pe.Param.Value, scope)
+	if pe, ok := parser.SolePart(w).(*syntax.ParamExp); ok {
+		f.paramValue(tree, pe, scope)
 		return
 	}
 	prefix := leadingLiteral(w)
-	if prefix == "" {
-		f.unknown(tree, scope)
-		return
-	}
 	base, _, subscripted := strings.Cut(prefix, "[")
 	switch {
 	case subscripted && parser.IsName(base):
 		f.reads.names[base] = true
-	case !subscripted && leadingName(prefix) == prefix:
+	case !subscripted && parser.IsName(prefix):
 		f.reads.prefixes = append(f.reads.prefixes, prefix)
+	}
+}
+
+func (f *nameFlow) paramValue(tree *parser.Tree, pe *syntax.ParamExp, scope parser.ScopeID) {
+	if pe.Param == nil {
+		return
+	}
+	if pe.Excl && pe.Names != 0 && pe.Index == nil {
+		f.reads.prefixes = append(f.reads.prefixes, pe.Param.Value)
+		return
+	}
+	if plainOrElement(pe) {
+		f.param(tree, pe.Param.Value, scope)
 	}
 }
 
@@ -185,23 +190,18 @@ func (f *nameFlow) param(tree *parser.Tree, name string, scope parser.ScopeID) {
 	case parser.ParamAll:
 		f.positional(tree, everyPosition, scope)
 	case parser.ParamPositional:
-		n, err := strconv.Atoi(name)
-		if err != nil {
-			f.unknown(tree, scope)
-			return
+		if n, err := strconv.Atoi(name); err == nil {
+			f.positional(tree, n, scope)
 		}
-		f.positional(tree, n, scope)
 	case parser.ParamName:
 		f.hold(tree, name, scope)
-	default:
-		f.unknown(tree, scope)
+	case parser.ParamZero, parser.ParamCount, parser.ParamSpecial:
 	}
 }
 
 func (f *nameFlow) positional(tree *parser.Tree, n int, scope parser.ScopeID) {
 	fn, ok := tree.FunctionOfBody(scope)
 	if !ok {
-		f.unknown(tree, scope)
 		return
 	}
 	if f.params[fn.Name] == nil {
@@ -213,11 +213,11 @@ func (f *nameFlow) positional(tree *parser.Tree, n int, scope parser.ScopeID) {
 	}
 }
 
-func (f *nameFlow) unknown(tree *parser.Tree, scope parser.ScopeID) {
+func (f *nameFlow) printAll(tree *parser.Tree, scope parser.ScopeID) {
 	fn, ok := tree.FunctionOfBody(scope)
 	switch {
-	case ok && !f.anyFunc[fn.Name]:
-		f.anyFunc[fn.Name] = true
+	case ok && !f.printsAll[fn.Name]:
+		f.printsAll[fn.Name] = true
 		f.changed = true
 	case !ok && tree == f.current:
 		f.reads.anyName = true
@@ -230,12 +230,7 @@ func (f *nameFlow) hold(tree *parser.Tree, name string, scope parser.ScopeID) {
 		return
 	}
 	f.held[key] = true
-	defs := tree.Visible(name, scope)
-	if defs.Len() == 0 {
-		f.unknown(tree, scope)
-		return
-	}
-	for def := range defs.All() {
+	for def := range tree.Visible(name, scope).All() {
 		f.defined(tree, def)
 	}
 }
@@ -256,18 +251,16 @@ func (f *nameFlow) defined(tree *parser.Tree, def *parser.Definition) {
 		}
 	case parser.DefLoop:
 		iter, ok := def.Node.(*syntax.WordIter)
-		switch {
-		case !ok:
-			f.unknown(tree, def.Within)
-		case !parser.ListsWords(iter):
-			f.positional(tree, everyPosition, def.Within)
-		default:
-			for _, item := range iter.Items {
-				f.need(tree, item, def.Within)
-			}
+		if !ok {
+			return
 		}
-	case parser.DefArithmetic:
-	default:
-		f.unknown(tree, def.Within)
+		if !parser.ListsWords(iter) {
+			f.positional(tree, everyPosition, def.Within)
+			return
+		}
+		for _, item := range iter.Items {
+			f.need(tree, item, def.Within)
+		}
+	case parser.DefArithmetic, parser.DefBuiltin, parser.DefDescriptor:
 	}
 }
