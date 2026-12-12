@@ -12,7 +12,7 @@ func HasShellDirective(text string) bool {
 	return ok
 }
 
-func ShellDirectiveEdits(text string, shell *Dialect) []textedit.Edit {
+func ShellDirectiveEdits(text string, shell *Shell) []textedit.Edit {
 	found, ok := findShellDirective(text)
 	if shell == nil {
 		if !ok {
@@ -20,7 +20,7 @@ func ShellDirectiveEdits(text string, shell *Dialect) []textedit.Edit {
 		}
 		return []textedit.Edit{found.removal()}
 	}
-	name := shell.String()
+	name := shell.Name()
 	if ok {
 		if found.pair.Value == name {
 			return nil

@@ -9,11 +9,12 @@ import (
 func TestShellDirectiveEdits(t *testing.T) {
 	t.Parallel()
 
-	dash, zsh, bash := Dash, Zsh, Bash
+	dash, zsh, bash, mksh, bats := Dash.Shell(), Zsh.Shell(), Bash.Shell(), FlavorMksh.Shell(), FlavorBats.Shell()
+	ksh93, _ := ShellFromName("ksh93")
 	for _, c := range []struct {
 		name  string
 		text  string
-		shell *Dialect
+		shell *Shell
 		want  string
 	}{
 		{"inserted after the shebang", "#!/bin/sh\necho hi\n", &dash, "#!/bin/sh\n# shellcheck shell=dash\necho hi\n"},
@@ -27,6 +28,9 @@ func TestShellDirectiveEdits(t *testing.T) {
 		{"first pair removed", "# shellcheck shell=dash disable=SC2086\necho\n", nil, "# shellcheck disable=SC2086\necho\n"},
 		{"last pair removed", "# shellcheck disable=SC2086 shell=dash\necho\n", nil, "# shellcheck disable=SC2086\necho\n"},
 		{"nothing to remove", "#!/bin/sh\necho\n", nil, "#!/bin/sh\necho\n"},
+		{"flavor named", "#!/bin/ksh\necho\n", &mksh, "#!/bin/ksh\n# shellcheck shell=mksh\necho\n"},
+		{"flavor replaces its dialect", "# shellcheck shell=bash\necho\n", &bats, "# shellcheck shell=bats\necho\n"},
+		{"ksh93 rules out mksh", "#!/bin/mksh\n# shellcheck shell=ksh\necho\n", &ksh93, "#!/bin/mksh\n# shellcheck shell=ksh93\necho\n"},
 		{"directive after the first command is not the header one", "echo\n# shellcheck shell=dash\n", &zsh, "# shellcheck shell=zsh\necho\n# shellcheck shell=dash\n"},
 	} {
 		got := textedit.Apply(c.text, ShellDirectiveEdits(c.text, c.shell))
@@ -34,8 +38,8 @@ func TestShellDirectiveEdits(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 		if c.shell != nil {
-			if d := Resolve(nil, Input{Text: got}); d.Dialect != *c.shell || d.Source != SourceDirective {
-				t.Errorf("%s: the edited text resolves to %+v, want %s from the directive", c.name, d, c.shell)
+			if d := Resolve(nil, Input{Text: got}); d.Shell != c.shell.refine(Input{}) || d.Source != SourceDirective {
+				t.Errorf("%s: the edited text resolves to %+v, want %s from the directive", c.name, d, c.shell.Name())
 			}
 		}
 	}

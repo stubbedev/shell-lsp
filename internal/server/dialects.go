@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
@@ -15,16 +14,6 @@ const (
 	documentDialectMethod = "shellLsp/documentDialect"
 	setDialectMethod      = "shellLsp/setDialect"
 )
-
-var selectableDialects = []dialect.Dialect{dialect.Bash, dialect.Posix, dialect.Dash, dialect.Zsh, dialect.Ksh, dialect.Busybox}
-
-var selectableNames = func() []string {
-	names := make([]string, len(selectableDialects))
-	for i, choice := range selectableDialects {
-		names[i] = choice.String()
-	}
-	return names
-}()
 
 type documentDialectParams struct {
 	TextDocument lsp.TextDocumentIdentifier `json:"textDocument"`
@@ -87,19 +76,19 @@ func (s *Server) handleDocumentDialect(_ context.Context, docs *docstore.View, p
 		Description: d.Describe(),
 	}}
 	if !snap.Doc.Projected() {
-		answer.choice = &directiveChoice{Directive: dialect.HasShellDirective(snap.Doc.Text()), Dialects: selectableNames}
+		answer.choice = &directiveChoice{Directive: dialect.HasShellDirective(snap.Doc.Text()), Dialects: dialect.ShellNames()}
 	}
 	return answer, nil
 }
 
 func (s *Server) handleSetDialect(_ context.Context, docs *docstore.View, p setDialectParams) (any, error) {
-	var shell *dialect.Dialect
+	var shell *dialect.Shell
 	if p.Dialect != nil {
-		d, ok := dialect.FromName(*p.Dialect)
-		if !ok || !slices.Contains(selectableDialects, d) {
+		sh, ok := dialect.ShellFromName(*p.Dialect)
+		if !ok {
 			return nil, jsonrpc.NewError(jsonrpc.CodeInvalidParams, "%s: unknown dialect %q", setDialectMethod, *p.Dialect)
 		}
-		shell = &d
+		shell = &sh
 	}
 	snap, err := s.snapshot(docs, p.TextDocument.URI)
 	if err != nil {

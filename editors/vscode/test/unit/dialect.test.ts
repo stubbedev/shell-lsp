@@ -12,7 +12,7 @@ import {
   type ScriptDialect,
 } from "../../src/dialect.ts";
 
-const dialects = ["bash", "sh", "dash", "zsh", "ksh", "busybox"];
+const dialects = ["bash", "zsh", "sh", "dash", "ksh", "busybox", "bats", "mksh"];
 const range = { start: { line: 1, character: 0 }, end: { line: 1, character: 0 } };
 
 const fromShebang: ScriptDialect = {
@@ -163,7 +163,18 @@ describe("shellPicks", () => {
       picks.filter((pick) => pick.description === "current").map((pick) => pick.label),
       ["sh"],
     );
-    assert.deepEqual(picks[2]?.choice, { kind: "set", dialect: "dash" });
+    assert.deepEqual(picks[3]?.choice, { kind: "set", dialect: "dash" });
+  });
+
+  test("marks a resolved flavor and lets it be forced", () => {
+    for (const flavor of ["mksh", "bats"]) {
+      const picks = shellPicks({ ...fromShebang, dialect: flavor });
+      assert.deepEqual(
+        picks.filter((pick) => pick.description === "current").map((pick) => pick.label),
+        [flavor],
+      );
+      assert.ok(picks.some((pick) => pick.choice.kind === "set" && pick.choice.dialect === flavor));
+    }
   });
 
   test("offers removal only when a directive exists", () => {

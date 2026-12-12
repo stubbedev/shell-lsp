@@ -28,7 +28,7 @@ func askDialect(t *testing.T, c *testClient, uri string) dialectAnswer {
 func selectable(directive bool, answer dialectAnswer) dialectAnswer {
 	answer.Selectable = true
 	answer.Directive = &directive
-	answer.Dialects = []string{"bash", "sh", "dash", "zsh", "ksh", "busybox"}
+	answer.Dialects = []string{"bash", "zsh", "sh", "dash", "ksh", "busybox", "bats", "mksh"}
 	return answer
 }
 
@@ -77,6 +77,12 @@ func TestSetDialectReturnsTheDirectiveEdit(t *testing.T) {
 	}
 	if none := c.call(setDialectMethod, `{"textDocument": {"uri": "file:///w/a.sh"}, "dialect": null}`); none.Error != nil || string(none.Result) != "null" {
 		t.Errorf("removing a missing directive = %+v", none)
+	}
+	for name, want := range map[string]string{"mksh": "# shellcheck shell=mksh\n", "bats": "# shellcheck shell=bats\n", "ksh93": "# shellcheck shell=ksh93\n"} {
+		flavored := decodeResult[lsp.WorkspaceEdit](t, c.call(setDialectMethod, `{"textDocument": {"uri": "file:///w/a.sh"}, "dialect": "`+name+`"}`))
+		if len(flavored.DocumentChanges) != 1 || len(flavored.DocumentChanges[0].Edits) != 1 || flavored.DocumentChanges[0].Edits[0].NewText != want {
+			t.Errorf("setDialect %s = %+v, want the directive %q", name, flavored, want)
+		}
 	}
 	if bad := c.call(setDialectMethod, `{"textDocument": {"uri": "file:///w/a.sh"}, "dialect": "fish"}`); bad.Error == nil {
 		t.Error("an unknown dialect was accepted")
