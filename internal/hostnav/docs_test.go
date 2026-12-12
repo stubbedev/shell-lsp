@@ -54,6 +54,8 @@ func docLanguageOf(code lint.Code) docLanguage {
 		return docLanguage{fence: "make", file: "Makefile", marks: trailingMarks}
 	case code.Nix():
 		return docLanguage{fence: "nix", file: "default.nix", marks: trailingMarks}
+	case code.HCL():
+		return docLanguage{fence: "hcl", file: "docker-bake.hcl", marks: trailingMarks}
 	}
 	return docLanguage{fence: "dockerfile", file: "Dockerfile", marks: precedingMarks}
 }

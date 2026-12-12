@@ -622,8 +622,7 @@ marks the checks the `minimal` profile keeps; see [Profiles](linting.md#profiles
 | <a name="sl9005"></a>[SL9005](https://github.com/stubbedev/shell-lsp/blob/main/docs/rules.md#sl9005) | error |  | yes | A bake file names a target it does not define. |
 | <a name="sl9006"></a>[SL9006](https://github.com/stubbedev/shell-lsp/blob/main/docs/rules.md#sl9006) | error |  | yes | A bake file calls a function that does not exist. |
 | <a name="sl9007"></a>[SL9007](https://github.com/stubbedev/shell-lsp/blob/main/docs/rules.md#sl9007) | error |  | yes | A function of the bake file is called with the wrong number of arguments. |
-| <a name="sl9008"></a>[SL9008](https://github.com/stubbedev/shell-lsp/blob/main/docs/rules.md#sl9008) | error |  | yes | Targets inherit from each other in a circle, or variables are defined in terms
-of each other. |
+| <a name="sl9008"></a>[SL9008](https://github.com/stubbedev/shell-lsp/blob/main/docs/rules.md#sl9008) | error |  | yes | Targets, groups or variables refer to each other in a circle. |
 | <a name="dl1001"></a>[DL1001](https://github.com/hadolint/hadolint/wiki/DL1001) | info | `no-ignore-pragmas` |  | A \`# hadolint ignore=\` comment hides findings; the project asks for none. |
 | <a name="dl3001"></a>[DL3001](https://github.com/hadolint/hadolint/wiki/DL3001) | info |  |  | RUN starts a tool meant for a running system, such as an editor or process viewer, which is no use while building. |
 | <a name="dl3002"></a>[DL3002](https://github.com/hadolint/hadolint/wiki/DL3002) | warning |  | yes | The last USER of a stage is root, so the container runs with full privileges. |

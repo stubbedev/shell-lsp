@@ -2314,9 +2314,8 @@ target "app" {
 
 ## SL9008
 
-**Targets inherit from each other in a circle, or variables are defined in terms
-of each other.** An `inherits` or group `targets` chain that comes back to where it
-started, or a variable whose default depends on itself through other variables,
+**Targets, groups or variables refer to each other in a circle.** An `inherits`
+or group `targets` chain that comes back to where it started, or a variable whose default depends on itself through other variables,
 leaves bake no order to evaluate them in.
 
 ```hcl
