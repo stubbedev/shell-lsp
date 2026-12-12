@@ -194,18 +194,19 @@ type Invalid struct {
 	At Span
 }
 
-func (e *Literal) Span() Span     { return e.At }
-func (e *Variable) Span() Span    { return e.Name.Span }
-func (e *Word) Span() Span        { return e.Name.Span }
-func (e *GetAttr) Span() Span     { return Span{Start: e.Target.Span().Start, End: e.Name.Span.End} }
-func (e *Index) Span() Span       { return Span{Start: e.Target.Span().Start, End: e.End} }
-func (e *Splat) Span() Span       { return Span{Start: e.Target.Span().Start, End: e.End} }
-func (e *Call) Span() Span        { return Span{Start: e.Name.Span.Start, End: e.End} }
-func (e *Tuple) Span() Span       { return e.At }
-func (e *Object) Span() Span      { return e.At }
-func (e *For) Span() Span         { return e.At }
-func (e *Unary) Span() Span       { return Span{Start: e.Op.Span.Start, End: e.Operand.Span().End} }
-func (e *Binary) Span() Span      { return Span{Start: e.Left.Span().Start, End: e.Right.Span().End} }
+func (e *Literal) Span() Span  { return e.At }
+func (e *Variable) Span() Span { return e.Name.Span }
+func (e *Word) Span() Span     { return e.Name.Span }
+func (e *GetAttr) Span() Span  { return Span{Start: e.Target.Span().Start, End: e.Name.Span.End} }
+func (e *Index) Span() Span    { return Span{Start: e.Target.Span().Start, End: e.End} }
+func (e *Splat) Span() Span    { return Span{Start: e.Target.Span().Start, End: e.End} }
+func (e *Call) Span() Span     { return Span{Start: e.Name.Span.Start, End: e.End} }
+func (e *Tuple) Span() Span    { return e.At }
+func (e *Object) Span() Span   { return e.At }
+func (e *For) Span() Span      { return e.At }
+func (e *Unary) Span() Span    { return Span{Start: e.Op.Span.Start, End: e.Operand.Span().End} }
+func (e *Binary) Span() Span   { return Span{Start: e.Left.Span().Start, End: e.Right.Span().End} }
+
 func (e *Conditional) Span() Span { return Span{Start: e.Cond.Span().Start, End: e.False.Span().End} }
 func (e *Paren) Span() Span       { return e.At }
 func (e *Template) Span() Span    { return e.At }

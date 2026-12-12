@@ -360,11 +360,7 @@ func templateOpen(rest string) (int, bool) {
 	return 0, false
 }
 
-func (l *lexer) sequence(at int) bool {
-	n, ok := templateOpen(l.src[at:])
-	if !ok {
-		return false
-	}
+func (l *lexer) sequence(at, n int) {
 	kind := TokTemplateInterp
 	if l.src[at] == '%' {
 		kind = TokTemplateControl
@@ -372,7 +368,6 @@ func (l *lexer) sequence(at int) bool {
 	l.pos = at + n
 	l.emit(kind, at, l.pos)
 	l.push(mode{kind: modeExpr, interp: true, open: at})
-	return true
 }
 
 func (l *lexer) quoted() {
@@ -399,9 +394,9 @@ func (l *lexer) quoted() {
 			_, size := utf8.DecodeRuneInString(l.src[min(at+1, len(l.src)):])
 			at += 1 + size
 		case c == '$' || c == '%':
-			if _, ok := templateOpen(l.src[at:]); ok {
+			if n, ok := templateOpen(l.src[at:]); ok {
 				l.literal(TokQuotedLit, start, at)
-				l.sequence(at)
+				l.sequence(at, n)
 				return
 			}
 			if strings.HasPrefix(l.src[at+1:], string(c)+"{") {
@@ -452,15 +447,15 @@ func (l *lexer) heredoc() {
 	at := start
 	for at < len(l.src) {
 		c := l.src[at]
-		switch {
-		case c == '\n':
+		switch c {
+		case '\n':
 			l.pos = at + 1
 			l.emit(TokStringLit, start, l.pos)
 			return
-		case c == '$' || c == '%':
-			if _, ok := templateOpen(l.src[at:]); ok {
+		case '$', '%':
+			if n, ok := templateOpen(l.src[at:]); ok {
 				l.literal(TokStringLit, start, at)
-				l.sequence(at)
+				l.sequence(at, n)
 				return
 			}
 			if strings.HasPrefix(l.src[at+1:], string(c)+"{") {
