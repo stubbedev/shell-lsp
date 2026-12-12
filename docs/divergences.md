@@ -328,21 +328,9 @@ the finding in the case's script. The differences of the command line are in
 
 - mvdan rejects this \[\[ \]\] expression, so it is reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [fullwidth hyphen before a double bracket file test](../internal/lint/testdata/fixtures/parser/sc1100.fixture#L10) (1:4)
 
-## SC1102
-
-- shell-lsp reads these parentheses as a subshell like ShellCheck does, but has no check yet that reports the ambiguity. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [arithmetic fails but a nested subshell parses](../internal/lint/testdata/fixtures/parser/sc1102.fixture#L1) (1:6), [backgrounded expansion inside a dollar double parenthesis](../internal/lint/testdata/fixtures/parser/sc1102.fixture#L7) (1:3), [test-style less-than inside an arithmetic expansion](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L7) (1:6)
-
 ## SC1103
 
 - zsh is a dialect this linter supports, so shell=zsh is a known shell. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [unknown shell name in a directive](../internal/lint/testdata/fixtures/parser/sc1103.fixture#L1) (1:20)
-
-## SC1105
-
-- shell-lsp reads these parentheses as a subshell like ShellCheck does, but has no check yet that reports the ambiguity. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [nested subshells written as double parentheses](../internal/lint/testdata/fixtures/parser/sc1105.fixture#L1) (1:1), [test-style greater-than inside an arithmetic command](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L1) (1:4)
-
-## SC1106
-
-- shell-lsp reads these parentheses as a subshell like ShellCheck does, but has no check yet for a test operator inside arithmetic. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [test-style greater-than inside an arithmetic command](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L1) (1:13), [test-style less-than inside an arithmetic expansion](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L7) (1:16)
 
 ## SC1108
 
@@ -591,6 +579,7 @@ the finding in the case's script. The differences of the command line are in
 - mvdan rejects the parameter list as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [parameter names inside the function parentheses](../internal/lint/testdata/fixtures/parser/sc1065.fixture#L1) (2:12, 2:16)
 - mvdan rejects the dollar-prefixed assignment as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [dollar on the name of an array assignment](../internal/lint/testdata/fixtures/parser/sc1066.fixture#L1) (1:1), [dollar on an indexed append of an array](../internal/lint/testdata/fixtures/parser/sc1066.fixture#L9) (1:1)
 - an acute accent is a literal character, so stamp=´echo is only a prefix assignment for the command \\"today\\"´ and stamp stays unset. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [acute accents around an escaped quote](../internal/lint/testdata/fixtures/parser/sc1077.fixture#L1) (2:7)
+- shell-lsp reads a function body written as (( )) as the arithmetic command bash runs, where ShellCheck reads it as two subshells. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [test operator in an arithmetic function body](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L93) (1:15, 1:8)
 - shellcheck abandons the script at its parse error; this linter parses it and keeps checking. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [directive just before an elif branch](../internal/lint/testdata/fixtures/parser/sc1123.fixture#L1) (5:8)
 - mvdan rejects elseif\[ as a command word and reports a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [elseif glued to a test](../internal/lint/testdata/fixtures/parser/sc1131.fixture#L15) (1:9)
 - vcs\_info only sets vcs\_info\_msg\_ followed by a number and an underscore. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [a numbered vcs\_info message needs digits](../internal/lint/testdata/fixtures/zsh/parameters.fixture#L60) (2:13)
@@ -634,6 +623,10 @@ the finding in the case's script. The differences of the command line are in
 ## SC2191
 
 - mvdan rejects an expansion followed by = inside an array literal; reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [expansion followed by equals and value](../internal/lint/testdata/fixtures/analytics3/sc2191.fixture#L12) (2:13), [arithmetic expansion followed by equals and value](../internal/lint/testdata/fixtures/analytics3/sc2191.fixture#L19) (1:17)
+
+## SC2205
+
+- shell-lsp reads a function body written as (( )) as the arithmetic command bash runs, where ShellCheck reads it as two subshells. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [test operator in an arithmetic function body](../internal/lint/testdata/fixtures/parser/sc1106.fixture#L93) (1:6)
 
 ## SC2206
 

@@ -58,8 +58,11 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC1099 | 0 | 0 | 0 | 0 |
 | SC1100 | 0 | 0 | 0 | 0 |
 | SC1101 | 0 | 0 | 12 | 0 |
+| SC1102 | 19 | 6 | 15 | 1 |
 | SC1103 | 0 | 0 | 0 | 0 |
 | SC1104 | 0 | 0 | 0 | 0 |
+| SC1105 | 41 | 7 | 3 | 17 |
+| SC1106 | 0 | 0 | 0 | 0 |
 | SC1107 | 0 | 0 | 0 | 0 |
 | SC1108 | 0 | 0 | 11 | 0 |
 | SC1109 | 0 | 0 | 0 | 0 |
