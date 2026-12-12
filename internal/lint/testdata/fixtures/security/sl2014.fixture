@@ -103,7 +103,7 @@ show() {
 }
 parse x
 [ -n "$verbose" ] && show
->>> none
+>>+ SC2034 4:3 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
 
 ### a variable read in another function that assigns it too
 #!/bin/bash

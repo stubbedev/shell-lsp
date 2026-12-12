@@ -96,6 +96,7 @@ type Reference struct {
 	Name   string
 	Span   Span
 	Within ScopeID
+	Role   ReadRole
 }
 
 type Command struct {
@@ -646,7 +647,7 @@ func (b *builder) namedOperands(call *syntax.CallExpr, name string, args []*synt
 	}
 	operands := parse(args)
 	for _, p := range operands.reads {
-		b.reference(p.name, p.span)
+		b.reference(p.name, p.span, ValueRead)
 	}
 	for _, p := range operands.assigns {
 		b.builtinDefinition(call, p, p.span)
@@ -807,7 +808,7 @@ func (b *builder) assign(n *syntax.Assign, kind DefinitionKind, flags declFlags,
 		return
 	}
 	if root, _, member := strings.Cut(n.Name.Value, "."); member && IsName(root) {
-		b.referenceStart(n.Name, root)
+		b.referenceStart(n.Name, root, ValueRead)
 		return
 	}
 	if !IsName(n.Name.Value) {
@@ -876,21 +877,21 @@ func (b *builder) paramExp(n *syntax.ParamExp) {
 	if !IsName(name) {
 		return
 	}
-	b.referenceStart(n.Param, name)
+	b.referenceStart(n.Param, name, ParamReadRole(n, b.stack))
 }
 
-func (b *builder) referenceStart(lit *syntax.Lit, name string) {
+func (b *builder) referenceStart(lit *syntax.Lit, name string, role ReadRole) {
 	start := offset(lit.Pos())
-	b.reference(name, Span{Start: start, End: start + len(name)})
+	b.reference(name, Span{Start: start, End: start + len(name)}, role)
 }
 
-func (b *builder) reference(name string, span Span) {
-	b.index.References = append(b.index.References, Reference{Name: name, Span: span, Within: b.scope()})
+func (b *builder) reference(name string, span Span, role ReadRole) {
+	b.index.References = append(b.index.References, Reference{Name: name, Span: span, Within: b.scope(), Role: role})
 }
 
 func (b *builder) namesRead(reads []NameRead) {
 	for _, r := range reads {
-		b.reference(r.Name, r.Span)
+		b.reference(r.Name, r.Span, ValueRead)
 	}
 }
 
@@ -901,7 +902,7 @@ func (b *builder) literalArithmetic(w *syntax.Word) {
 
 func (b *builder) arithmeticWord(w *syntax.Word) {
 	if name, ok := ArithmeticRead(b.parent(), w); ok {
-		b.reference(name, b.span(w))
+		b.reference(name, b.span(w), ValueRead)
 	}
 }
 
@@ -980,7 +981,7 @@ func (b *builder) descriptorVariable(n *syntax.Redirect) {
 	start := offset(n.N.Pos()) + 1
 	span := Span{Start: start, End: start + len(name)}
 	if target, _ := Literal(n.Word); target == "-" {
-		b.reference(name, span)
+		b.reference(name, span, ValueRead)
 		return
 	}
 	b.index.Definitions = append(b.index.Definitions, Definition{

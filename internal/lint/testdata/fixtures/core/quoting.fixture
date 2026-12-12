@@ -134,6 +134,7 @@ echo ${#1}
 
 ### default assignment through the colon builtin
 : ${TARGET:=build}
+>>+ SC2034 1:3 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count the default that : or true assigns through ${v:=d} as a read; 0.12.0 still does
 >>> SC2223 1:3
 
 ### unquoted all-arguments

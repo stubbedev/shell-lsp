@@ -16,7 +16,7 @@ LANG=$LANG mycmd --report
 
 ### self assignment with a default modifier
 timeout=${timeout:-30}
->>+ SC2034 1:1 -- the only read of timeout is the one that picks its own default, so nothing reads the value; shellcheck counts that read, the fix for koalaman/shellcheck#3607 after it does not
+>>+ SC2034 1:1 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a read that only picks the variable's own default for itself as a read; 0.12.0 still does
 
 ### append to itself
 args+=$args

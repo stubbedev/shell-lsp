@@ -117,13 +117,13 @@ select choice in start stop; do
 done
 >>> SC2034 1:1
 
-### colon-equals default also reads the variable so it is not reported
+### colon-equals default through the colon builtin is never read
 : "${cache_root:=/var/cache/app}"
->>> none
+>>+ SC2034 1:4 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count the default that : or true assigns through ${v:=d} as a read; 0.12.0 still does
 
-### plain equals default also reads the variable so it is not reported
+### plain equals default through the colon builtin is never read
 : "${build_type=release}"
->>> none
+>>+ SC2034 1:4 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count the default that : or true assigns through ${v:=d} as a read; 0.12.0 still does
 
 ### named descriptor redirect never referenced
 exec {logfd}>/tmp/app.log
@@ -495,3 +495,143 @@ run foo bar
 #!/usr/bin/env bats
 @test 'foo' { output=$(true); }
 >>> SC2034 2:15
+
+### a getopts value that only defaults itself is never read
+while getopts ":f:" opt; do
+  case "$opt" in
+    f) file="$OPTARG" ;;
+    *) ;;
+  esac
+done
+shift $((OPTIND - 1))
+file="${file:-default}"
+>>+ SC2034 8:1 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a read that only picks the variable's own default for itself as a read; 0.12.0 still does
+
+### a -z guard that only sets the default leaves the variable unread
+if [[ -z $file ]]; then
+  file=default
+fi
+>>+ SC2034 2:3 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### a flag tested with -n is not read even when the test controls a command
+verbose=1
+show() { :; }
+[ -n "$verbose" ] && show
+>>+ SC2034 1:1 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### a loop flag tested with -z is not read
+while [ -z "$done" ]; do
+  read -r line || done=1
+  echo "$line"
+done
+>>+ SC2034 2:19 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### a guard as the last statement of a function
+f() {
+  [ -z "$x" ] && x=1
+}
+x=
+f
+>>+ SC2034 4:1 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### a guard as the last line of the script
+[ -z "$mode" ] && mode=fast
+>>+ SC2034 1:19 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### a guard as the last statement of an if body
+if true; then
+  [ -z "$x" ] && x=1
+fi
+echo finished
+>>+ SC2034 2:18 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### a guard after set -e
+set -e
+[ -z "$v" ] && v=1
+>>+ SC2034 2:16 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### a prefix assignment that defaults itself leaves the earlier value unread
+level=1
+level=${level:-2} cmd
+>>+ SC2034 1:1 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a read that only picks the variable's own default for itself as a read; 0.12.0 still does
+
+### a prefix assignment that defaults itself is not reported on its own
+level=${level:-2} cmd
+>>> none
+
+### a self default among several prefixes of a function call
+level=1
+f() { :; }
+other=2 level="${level:-2}" f
+>>+ SC2034 1:1 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a read that only picks the variable's own default for itself as a read; 0.12.0 still does
+
+### true assigning a default through the expansion
+true "${level:=x}"
+>>+ SC2034 1:7 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count the default that : or true assigns through ${v:=d} as a read; 0.12.0 still does
+
+### an empty default to itself
+level=${level-}
+>>+ SC2034 1:1 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a read that only picks the variable's own default for itself as a read; 0.12.0 still does
+
+### the set -u idiom inside a -z guard
+if [ -z "${level:-}" ]; then level=d; fi
+>>+ SC2034 1:30 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### local in the guard body
+f() {
+  local v
+  if [ -z "$v" ]; then local v=d; fi
+  :
+}
+f
+>>+ SC2034 3:30 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### readonly in the guard body
+if [ -z "$v" ]; then readonly v=d; fi
+>>+ SC2034 1:31 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### an array element guarded by -z
+arr=(a)
+[ -z "${arr[0]}" ] && arr[0]=x
+>>+ SC2034 2:23 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### a compound -z and -n test reads only the variable used elsewhere
+var=1; x=2
+if [[ -z $var && -n $x ]]; then echo "x is $x"; var=default; fi
+>>+ SC2034 2:49 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+
+### a nameref defaulted to itself
+v=1
+declare -n r=v
+r=${r:-2}
+>>- SC2034 1:1 -- the nameref r refers to v, so shell-lsp counts it as v's reader
+>>+ SC2034 3:1 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a read that only picks the variable's own default for itself as a read; 0.12.0 still does
+
+### appending to a default of itself reads the old value
+level=1
+level="${level:-} more"
+>>> none -- the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name and reports level=1
+
+### a default of itself after other text reads the old value
+level=1
+level=$HOME${level:-d}
+>>> none -- the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name and reports level=1
+
+### an element defaulted from the array's own name is never read
+arr[1]=${arr:-x}
+>>+ SC2034 1:1 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a read that only picks the variable's own default for itself as a read; 0.12.0 still does
+
+### a nullary test still reads the variable
+level=1
+[ "$level" ] || level=x
+>>> none
+
+### a -z operand joined with other text still reads the variable
+level=1
+[ -z "${level}x" ] && level=x
+>>> SC2157 2:15
+
+### the colon builtin with a non-assigning default still reads the variable
+level=1
+: "${level:-x}"
+>>> none

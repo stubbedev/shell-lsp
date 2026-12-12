@@ -72,45 +72,42 @@ func TestExtendedGlobPatternExpansionsAreReads(t *testing.T) {
 	}
 }
 
-func TestExistenceTestsThatOnlySetADefaultAreNotReads(t *testing.T) {
+func TestExistenceTestsAreNotReads(t *testing.T) {
 	t.Parallel()
 
 	for _, guard := range []string{
 		`test -z "$mode" && mode=slow`,
-		`test -n $mode || mode=slow`,
+		`test ! -n $mode || mode=slow`,
 		`[ -z "$mode" ] && mode=slow`,
 		`[ ! -n "${mode}" ] && mode=slow`,
 		`[[ -n $mode ]] || mode=slow`,
 		`[[ ! -z "$mode" ]] || mode=slow`,
+		`[ -n "$mode" ] && echo set`,
+		`[ -z "${mode:-}" ] && mode=slow`,
+		`[ -z "${mode#f}" ] && mode=slow`,
+		`[[ -z $mode && -n $other ]] && echo "$other"`,
 		"if [[ -z ${mode} ]]; then\n  mode='.'\nfi",
-		"if [ -z \"$mode\" ]; then mode=slow; mode=slower; fi",
+		"if [ -z \"$mode\" ]; then mode=slow; else echo set; fi",
+		"while [[ -z $mode ]]; do mode=slow; done",
+		"set -e\n[ -z \"$mode\" ] && mode=slow",
+		"[ -z \"$mode\" ] && mode=slow\necho \"status $?\"",
 	} {
-		src := "f() {\n  mode=$1\n" + guard + "\n  :\n}\nf x\n"
+		src := "mode=fast\nother=1\n" + guard + "\n"
 		if got := variableFindings(src, nil); !slices.ContainsFunc(got, func(f string) bool { return strings.HasPrefix(f, "SC2034 mode=") }) {
 			t.Errorf("%q: findings = %v, want SC2034 for mode", guard, got)
 		}
 	}
 	for _, guard := range []string{
-		`[ -n "$mode" ] && echo set`,
 		`[ -z "$mode" ] || echo "$mode"`,
-		`[ -z "$mode" ] && mode=slow && echo done`,
-		`[ -z "$mode" ] && other=slow`,
 		`[ -z "$mode" ] && mode="$mode/x"`,
-		`[ -z "${mode:-}" ] && mode=slow`,
-		`[ -z "${mode#f}" ] && mode=slow`,
 		`[ "$mode" ] || mode=slow`,
-		"if [ -z \"$mode\" ]; then mode=slow; else echo set; fi",
-		"if [ -z \"$mode\" ]; then mode=slow; echo set; fi",
-		"while [[ -z $mode ]]; do mode=slow; done",
-		"f() {\n  [ -z \"$mode\" ] && mode=slow\n}\nf && echo ok",
-		"set -e\n[ -z \"$mode\" ] && mode=slow\n:",
-		"[ -z \"$mode\" ] && mode=slow\necho \"status $?\"",
+		`[[ $mode ]] || mode=slow`,
+		`[ -z "${mode}x" ] && mode=slow`,
+		`[ -z "$(printf %s "$mode")" ] && mode=slow`,
 	} {
-		src := "mode=fast\nother=1\necho \"$other\"\n" + guard + "\n"
-		for _, finding := range variableFindings(src, nil) {
-			if strings.HasPrefix(finding, "SC2034 mode") {
-				t.Errorf("%q: findings = %v, want mode counted as read", guard, finding)
-			}
+		src := "mode=fast\n" + guard + "\n"
+		if got := variableFindings(src, nil); len(got) != 0 {
+			t.Errorf("%q: findings = %v, want mode counted as read", guard, got)
 		}
 	}
 }
@@ -119,21 +116,38 @@ func TestSelfReferentialDefaultsAreNotReads(t *testing.T) {
 	t.Parallel()
 
 	for _, assign := range []string{
-		`mode="${mode:-fast}"`, `mode=${mode-fast}`, `mode="${mode:=fast}"`, `mode=${mode=fast}`, `local mode="${mode:-fast}"`,
+		`mode="${mode:-fast}"`, `mode=${mode-fast}`, `mode="${mode:=fast}"`, `mode=${mode=fast}`, `mode=${mode-}`, `local mode="${mode:-fast}"`,
 	} {
 		src := "f() {\n  " + assign + "\n}\nf\n"
 		if got, want := variableFindings(src, nil), []string{"SC2034 " + assign[strings.Index(assign, "mode"):]}; !slices.Equal(got, want) {
 			t.Errorf("%q: findings = %v, want %v", assign, got, want)
 		}
 	}
+	for _, assign := range []string{`: "${mode:=fast}"`, `true ${mode=fast}`} {
+		if got, want := variableFindings(assign+"\n", nil), []string{"SC2034 ${mode" + assign[strings.Index(assign, "mode")+4:strings.Index(assign, "}")+1]}; !slices.Equal(got, want) {
+			t.Errorf("%q: findings = %v, want %v", assign, got, want)
+		}
+	}
+	for src, want := range map[string]string{
+		"mode=(1)\nmode[1]=\"${mode:-fast}\"\n": "SC2034 mode[1]=\"${mode:-fast}\"",
+		"mode=1\nmode=\"${mode:-fast}\" env\n":  "SC2034 mode=1",
+	} {
+		if got := variableFindings(src, nil); !slices.Equal(got, []string{want}) {
+			t.Errorf("%q: findings = %v, want [%s]", src, got, want)
+		}
+	}
 	for _, src := range []string{
 		"mode=\"${mode:-fast}\"\necho \"$mode\"\n",
+		": \"${mode:=fast}\"\necho \"$mode\"\n",
 		"mode=\"${mode:-fast}x\"\n",
+		"mode=\"${mode:-} more\"\n",
+		"mode=\"$HOME${mode:-fast}\"\n",
 		"mode=\"${mode:+fast}\"\n",
 		"mode+=\"${mode:-fast}\"\n",
+		"mode=1\n: \"${mode:-fast}\"\n",
 		"mode=1\nother=\"${other:-$mode}\"\necho \"$other\"\n",
 		"other=\"${mode:-fast}\"\nmode=1\necho \"$other\"\n",
-		"mode=1\nmode=\"${mode:-fast}\" env\n",
+		"mode=\"${mode:-fast}\" env\n",
 	} {
 		if got := variableFindings(src, nil); len(got) != 0 {
 			t.Errorf("%q: findings = %v, want none", src, got)

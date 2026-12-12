@@ -21,7 +21,7 @@ var variablesFamily = family{
 		2153: {severity: SeverityInfo, bug: true, summary: "A variable is never assigned, but one with a similar name is."},
 		2154: {severity: SeverityWarning, summary: "A variable is read but never assigned in this script."},
 	},
-	nodes:  []nodeRule{onNodes(collectVariables, &syntax.ParamExp{}, &syntax.Word{}, &syntax.Assign{}, &syntax.ArrayElem{}, &syntax.ForClause{}, &syntax.LetClause{}, &syntax.DeclClause{}, &syntax.CallExpr{}, &syntax.TestClause{}, &syntax.TestDecl{}, &syntax.FlagsArithm{}, &syntax.RepeatClause{}, &syntax.SglQuoted{}, &syntax.IfClause{}, &syntax.BinaryCmd{})},
+	nodes:  []nodeRule{onNodes(collectVariables, &syntax.ParamExp{}, &syntax.Word{}, &syntax.Assign{}, &syntax.ArrayElem{}, &syntax.ForClause{}, &syntax.LetClause{}, &syntax.DeclClause{}, &syntax.CallExpr{}, &syntax.TestClause{}, &syntax.TestDecl{}, &syntax.FlagsArithm{}, &syntax.RepeatClause{}, &syntax.SglQuoted{})},
 	finish: []func(*pass){reportVariables},
 }
 
@@ -60,7 +60,6 @@ type variableUsage struct {
 	assigned map[string]bool
 	used     map[string]bool
 	loops    map[*syntax.WordIter]int
-	inert    map[int]bool
 	bats     bool
 }
 
@@ -76,13 +75,6 @@ func (u *variableUsage) use(name string) {
 		u.used = map[string]bool{}
 	}
 	u.used[name] = true
-}
-
-func (u *variableUsage) inertRead(pe *syntax.ParamExp) {
-	if u.inert == nil {
-		u.inert = map[int]bool{}
-	}
-	u.inert[parser.Offset(pe.Param.Pos())] = true
 }
 
 func collectVariables(p *pass, n syntax.Node) {
@@ -130,14 +122,6 @@ func collectVariables(p *pass, n syntax.Node) {
 		}
 	case *syntax.TestDecl:
 		p.variables.bats = true
-	case *syntax.IfClause:
-		if n.Else == nil && len(n.Cond) == 1 {
-			p.collectDefaultGuard(n.Cond[0], n.Then)
-		}
-	case *syntax.BinaryCmd:
-		if stmt, ok := p.parent().(*syntax.Stmt); ok && (n.Op == syntax.AndStmt || n.Op == syntax.OrStmt) && !p.statusChecked(stmt, 0) {
-			p.collectDefaultGuard(n.X, []*syntax.Stmt{n.Y})
-		}
 	}
 }
 
@@ -157,49 +141,6 @@ func (p *pass) collectBatsRun(args []*syntax.Word) {
 	}
 }
 
-func (p *pass) collectDefaultGuard(guard *syntax.Stmt, body []*syntax.Stmt) {
-	pe, ok := existenceTest(guard)
-	if ok && len(body) > 0 && !slices.ContainsFunc(body, func(stmt *syntax.Stmt) bool { return !onlyAssigns(stmt, pe.Param.Value) }) {
-		p.variables.inertRead(pe)
-	}
-}
-
-func existenceTest(stmt *syntax.Stmt) (*syntax.ParamExp, bool) {
-	if !foreground(stmt) {
-		return nil, false
-	}
-	t, ok := testCommandOf(stmt.Cmd)
-	if !ok || t.malformed() || t.unterminated {
-		return nil, false
-	}
-	test, ok := t.expr.(*syntax.UnaryTest)
-	if ok && test.Op == syntax.TsNot {
-		test, ok = test.X.(*syntax.UnaryTest)
-	}
-	if !ok || test.Op != syntax.TsEmpStr && test.Op != syntax.TsNempStr {
-		return nil, false
-	}
-	w, ok := test.X.(*syntax.Word)
-	if !ok {
-		return nil, false
-	}
-	return soleBareExpansion(w)
-}
-
-func foreground(stmt *syntax.Stmt) bool {
-	return !stmt.Background && !stmt.Coprocess && !stmt.Disown && len(stmt.Redirs) == 0
-}
-
-func onlyAssigns(stmt *syntax.Stmt, name string) bool {
-	call, ok := stmt.Cmd.(*syntax.CallExpr)
-	if !ok || stmt.Negated || !foreground(stmt) || len(call.Args) > 0 || len(call.Assigns) == 0 {
-		return false
-	}
-	return !slices.ContainsFunc(call.Assigns, func(a *syntax.Assign) bool {
-		return a.Name == nil || a.Name.Value != name || a.Append || a.Index != nil || a.Array != nil
-	})
-}
-
 func (p *pass) collectExpansion(pe *syntax.ParamExp) {
 	if pe.Param == nil {
 		return
@@ -207,6 +148,11 @@ func (p *pass) collectExpansion(pe *syntax.ParamExp) {
 	name := pe.Param.Value
 	if assignsParameter(pe) {
 		p.variables.assign(name)
+		if parser.ParamReadRole(pe, p.stack) == parser.DefaultAssign {
+			if span, ok := p.span(pe); ok {
+				p.variables.sites = append(p.variables.sites, variableSite{name: name, span: span})
+			}
+		}
 	}
 	p.subscript(pe.Index, name, pe.Short)
 	if pe.Slice != nil {
@@ -357,38 +303,12 @@ func (p *pass) collectAssign(a *syntax.Assign) {
 	if a.Append {
 		p.variables.use(name)
 	}
-	if pe, ok := selfDefault(a); ok && !p.commandEnvironment() {
-		p.variables.inertRead(pe)
-	}
 	p.subscript(a.Index, name, true)
 	if p.parameters.Is(name, shelldocs.PromptParameter) && a.Value != nil {
 		if span, ok := p.span(a); ok {
 			p.scanWord(a.Value, span)
 		}
 	}
-}
-
-func (p *pass) commandEnvironment() bool {
-	call, ok := p.parent().(*syntax.CallExpr)
-	return ok && len(call.Args) > 0
-}
-
-func selfDefault(a *syntax.Assign) (*syntax.ParamExp, bool) {
-	if a.Append || a.Index != nil || a.Array != nil {
-		return nil, false
-	}
-	pe, ok := parser.SoleParam(a.Value)
-	if !ok || pe.Param.Value != a.Name.Value || pe.Exp == nil {
-		return nil, false
-	}
-	switch pe.Exp.Op {
-	case syntax.DefaultUnset, syntax.DefaultUnsetOrNull, syntax.AssignUnset, syntax.AssignUnsetOrNull:
-	default:
-		return nil, false
-	}
-	bare := *pe
-	bare.Exp = nil
-	return pe, parser.IsPlainParam(&bare)
 }
 
 func (p *pass) scanWord(w *syntax.Word, at parser.Span) {
@@ -671,11 +591,7 @@ func (p *pass) variableFacts() variableFacts {
 	for _, s := range u.sites {
 		site(s.name, s.span)
 	}
-	for _, r := range p.tree.References {
-		if !u.inert[r.Span.Start] {
-			f.used[r.Name] = true
-		}
-	}
+	readValues(f.used, p.tree.References)
 	for name := range u.assigned {
 		f.assigned[name] = true
 	}
@@ -696,11 +612,17 @@ func (p *pass) variableFacts() variableFacts {
 				f.assigned[def.Name] = true
 			}
 		}
-		for _, r := range imp.Tree.References {
-			f.used[r.Name] = true
-		}
+		readValues(f.used, imp.Tree.References)
 	}
 	return f
+}
+
+func readValues(used map[string]bool, refs []parser.Reference) {
+	for _, r := range refs {
+		if r.Role == parser.ValueRead {
+			used[r.Name] = true
+		}
+	}
 }
 
 func (p *pass) associativeArray(name string) bool {

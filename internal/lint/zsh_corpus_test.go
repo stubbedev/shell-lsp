@@ -21,6 +21,7 @@ var zshCorpusFindings = map[string][]string{
 	"errors.zsh":     {},
 	"expansions.zsh": {},
 	"forms.zsh": {
+		"SC2034 29:2 done=yes",
 		"SL2016 58:2 (#i)",
 		"SL2016 59:13 ##",
 		"SC2046 76:13 $(() { print inner })",
