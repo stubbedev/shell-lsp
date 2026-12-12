@@ -26,7 +26,7 @@ const (
 const (
 	summaryCompared = " scripts compared, "
 	summarySkipped  = " skipped as not UTF-8 or with CRLF line endings."
-	unparsedClose   = " more scripts ShellCheck stops at a parse error in (SC1072) are not compared; their findings of ours count under Ours in unparsed."
+	unparsedClose   = " more scripts ShellCheck stops at a parse error in are not compared; their findings of ours count under Ours in unparsed."
 	oracleOpen      = "[repos.txt](repos.txt), compared with ShellCheck "
 	oracleClose     = " as described in"
 	crashOpen       = "- `"

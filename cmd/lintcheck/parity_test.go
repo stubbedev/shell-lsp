@@ -168,15 +168,32 @@ func TestParseParityReadsOnlyItsOwnLines(t *testing.T) {
 	}
 }
 
-func TestParseFailuresMarkTheScriptUnparsed(t *testing.T) {
+func TestShellcheckParseStopsAreTheCodesShellcheckStopsParsingWith(t *testing.T) {
 	t.Parallel()
 
-	if got := parseOutcome([]finding{{code: 2086, line: 1, col: 1}, {code: 1083, line: 2, col: 1}}); got != checked {
-		t.Errorf("findings without a parse failure gave outcome %d", got)
+	if want := []lint.Code{1070, 1072, 1088, 1089}; !slices.Equal(shellcheckParseStops, want) {
+		t.Errorf("shellcheckParseStops = %v, want %v", shellcheckParseStops, want)
 	}
-	for _, code := range []lint.Code{1009, 1072, 1073} {
-		if got := parseOutcome([]finding{{code: 2086, line: 1, col: 1}, {code: code, line: 2, col: 1}}); got != unparsed {
-			t.Errorf("SC%d gave outcome %d, want unparsed", code, got)
+}
+
+func TestParseStopsMarkTheScriptUnparsed(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		theirs []finding
+		want   outcome
+	}{
+		{"enum bool=(false true)", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1036, line: 4, col: 11}, {code: 1088, line: 4, col: 11}}, unparsed},
+		{"a stray fi", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1089, line: 4, col: 1}}, unparsed},
+		{"a stray ;", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1070, line: 4, col: 1}}, unparsed},
+		{"an unterminated quote", []finding{{code: 1009, line: 4, col: 1}, {code: 1073, line: 4, col: 6}, {code: 1072, line: 6, col: 1}}, unparsed},
+		{"echo | | echo", []finding{{code: 1072, line: 4, col: 8}}, unparsed},
+		{"echo {a,b", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1083, line: 4, col: 6}, {code: 2086, line: 5, col: 6}}, checked},
+		{"coproc { echo", []finding{{code: 1083, line: 4, col: 8}, {code: 2288, line: 4, col: 8}, {code: 2086, line: 5, col: 6}, {code: 1056, line: 6, col: 1}}, checked},
+	} {
+		if got := parseOutcome(tc.theirs); got != tc.want {
+			t.Errorf("%s: outcome %d, want %d", tc.name, got, tc.want)
 		}
 	}
 }

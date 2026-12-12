@@ -100,10 +100,12 @@ ShellCheck reading standard input does not follow them. A finding agrees when bo
 report the same code at the same line and column; findings with codes the
 linter does not implement are ignored.
 
-A script ShellCheck stops at a parse error in, for the shell it was given,
-is not compared: ShellCheck then reports only the error (SC1072), the
-construct it was reading (SC1073, SC1009) and the parse problems found
-before it, and none of its other checks, so every finding of ours in it
+A script ShellCheck stops parsing in, for the shell it was given, is not
+compared. ShellCheck stops in two ways: at a hard parse error (SC1072, with
+SC1073 and SC1009 naming the construct it was reading), after which it runs
+none of its other checks, or at a stray token at the end of the script
+(SC1070, SC1088, SC1089), after which it checks the lines before the stop and
+reports nothing after it. Either way every finding of ours past the stop
 would count as ours only. Those scripts are counted on their own line, and
 their findings of ours in the Ours in unparsed column, which a ksh or zsh
 file detected as sh by its `.sh` extension, or an Oils case that tests a

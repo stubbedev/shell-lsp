@@ -71,7 +71,7 @@ const (
 	crashed
 )
 
-var shellcheckParseFailure = lint.CodesOf(1009, filelint.ParseFailure, 1073)
+var shellcheckParseStops = []lint.Code{1070, filelint.ParseFailure, 1088, 1089}
 
 type checkResult struct {
 	outcome      outcome
@@ -159,7 +159,7 @@ func check(ctx context.Context, u unit) checkResult {
 }
 
 func parseOutcome(theirs []finding) outcome {
-	if slices.ContainsFunc(theirs, func(f finding) bool { return shellcheckParseFailure.Has(f.code) }) {
+	if slices.ContainsFunc(theirs, func(f finding) bool { return slices.Contains(shellcheckParseStops, f.code) }) {
 		return unparsed
 	}
 	return checked
