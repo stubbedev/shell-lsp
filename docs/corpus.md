@@ -24,7 +24,7 @@ bubblewrap, Hadolint 2.14.0 and `dockerfile-oracle`, a small program in
 [tools/dockerfile-oracle](../tools/dockerfile-oracle) that runs BuildKit's
 Dockerfile parser and build checks offline, at the
 versions `flake.lock` pins. ShellCheck is the exception: its version is
-pinned once, in [nix/shellcheck.nix](../nix/shellcheck.nix), and the dev
+pinned once, in `nix/shellcheck.nix`, and the dev
 shell exports it as `SHELLCHECK_VERSION`. Both the corpus comparison and
 the fixture labels refuse to run against any other ShellCheck.
 
