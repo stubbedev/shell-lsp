@@ -74,8 +74,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: true
-      - name: Check the signing secrets
+      - name: Decide what the secrets allow
+        id: marketplace
         env:
+          JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
           JETBRAINS_CERTIFICATE_CHAIN: ${{ secrets.JETBRAINS_CERTIFICATE_CHAIN }}
           JETBRAINS_PRIVATE_KEY: ${{ secrets.JETBRAINS_PRIVATE_KEY }}
           JETBRAINS_PRIVATE_KEY_PASSWORD: ${{ secrets.JETBRAINS_PRIVATE_KEY_PASSWORD }}
@@ -87,31 +89,39 @@ jobs:
               missing+=("$name")
             fi
           done
+          if (( ${#missing[@]} == 0 )); then
+            echo "sign=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ -z "$JETBRAINS_MARKETPLACE_TOKEN" ]]; then
+            echo "::notice::JETBRAINS_MARKETPLACE_TOKEN is not set; attaching the plugin to the release without publishing it to the JetBrains Marketplace"
+            exit 0
+          fi
           if (( ${#missing[@]} > 0 )); then
-            echo "::error::the repository secrets ${missing[*]} are not set; the Marketplace takes only signed plugins"
+            echo "::error::JETBRAINS_MARKETPLACE_TOKEN is set but the repository secrets ${missing[*]} are not; the Marketplace takes only signed plugins"
             exit 1
           fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
       - name: Build, verify and sign
+        if: steps.marketplace.outputs.sign == 'true'
         env:
           JETBRAINS_CERTIFICATE_CHAIN: ${{ secrets.JETBRAINS_CERTIFICATE_CHAIN }}
           JETBRAINS_PRIVATE_KEY: ${{ secrets.JETBRAINS_PRIVATE_KEY }}
           JETBRAINS_PRIVATE_KEY_PASSWORD: ${{ secrets.JETBRAINS_PRIVATE_KEY_PASSWORD }}
         run: ./gradlew -PpluginVersion="${VERSION#v}" test buildPlugin verifyPluginStructure verifyPlugin signPlugin verifyPluginSignature
+      - name: Build and verify
+        if: steps.marketplace.outputs.sign != 'true'
+        run: ./gradlew -PpluginVersion="${VERSION#v}" test buildPlugin verifyPluginStructure verifyPlugin
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$VERSION" "build/distributions/shell-lsp-jetbrains-${VERSION#v}-signed.zip" --repo "$GITHUB_REPOSITORY" --clobber
-      - name: Decide whether to publish
-        id: marketplace
-        env:
-          JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
+          SIGNED: ${{ steps.marketplace.outputs.sign }}
         run: |
           set -euo pipefail
-          if [[ -n "$JETBRAINS_MARKETPLACE_TOKEN" ]]; then
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::JETBRAINS_MARKETPLACE_TOKEN is not set; not publishing to the JetBrains Marketplace"
+          zip="build/distributions/shell-lsp-jetbrains-${VERSION#v}.zip"
+          if [[ "$SIGNED" == true ]]; then
+            zip="build/distributions/shell-lsp-jetbrains-${VERSION#v}-signed.zip"
           fi
+          gh release upload "$VERSION" "$zip" --repo "$GITHUB_REPOSITORY" --clobber
       - name: Publish to the JetBrains Marketplace
         if: steps.marketplace.outputs.publish == 'true'
         env:

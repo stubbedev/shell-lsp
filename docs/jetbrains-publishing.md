@@ -104,8 +104,9 @@ In the GitHub repository, Settings, Secrets and variables, Actions, add:
 | `JETBRAINS_PRIVATE_KEY_PASSWORD` | The password of `private_encrypted.pem` |
 | `JETBRAINS_MARKETPLACE_TOKEN` | The Marketplace token |
 
-The three signing secrets are required: without them the `publish` job fails
-before building, since an unsigned zip is of no use to the Marketplace. The
-token is optional; without it, releases still attach the signed zip to the
-GitHub release. The secrets are only handed to the steps that check, sign
+Without the token, releases build, verify and attach the plugin zip to the
+GitHub release and do not publish it; the zip is signed when the three
+signing secrets are set. With the token, the signing secrets are required,
+since the Marketplace takes only signed plugins: a token without them fails
+the `publish` job. The secrets are only handed to the steps that check, sign
 and publish.
