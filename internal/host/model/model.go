@@ -372,6 +372,7 @@ type Index struct {
 	ExportAll   bool
 	Broken      bool
 	Opaque      bool
+	Standalone  bool
 	Recipes     bool
 	Inherits    map[Scope][]Scope
 	Extends     map[Scope][]Scope

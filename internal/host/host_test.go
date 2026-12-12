@@ -308,7 +308,7 @@ func TestNixHoldsOtherHostLanguages(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			a := analyzeNix(tt.nix)
+			a := analyzeNix("", tt.nix)
 			if !strings.Contains(a.projection.Text(), tt.shell) {
 				t.Errorf("projection = %q, want it to hold %q", a.projection.Text(), tt.shell)
 			}
@@ -329,7 +329,7 @@ func TestNixHoldsOtherHostLanguages(t *testing.T) {
 func TestAntiquotationsInAnEmbeddedFileReportNothing(t *testing.T) {
 	t.Parallel()
 
-	a := analyzeNix("x: writeText \"justfile\" ''\n  version := ${x}\n  build:\n    echo ${x}\n''\n")
+	a := analyzeNix("", "x: writeText \"justfile\" ''\n  version := ${x}\n  build:\n    echo ${x}\n''\n")
 	for _, f := range a.index.Findings {
 		if f.Code.Just() {
 			t.Errorf("finding %+v touches an antiquotation", f)
@@ -344,7 +344,7 @@ func TestNixEmbeddedEditsAreEscapedTwice(t *testing.T) {
 	t.Parallel()
 
 	src := "writeText \"Makefile\" ''\n  all:\n  \techo `date`\n''\n"
-	a := analyzeNix(src)
+	a := analyzeNix("", src)
 	start := strings.Index(a.projection.Text(), "`date`")
 	if start < 0 {
 		t.Fatalf("projection = %q", a.projection.Text())

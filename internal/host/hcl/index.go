@@ -40,7 +40,6 @@ func (d *Document) index(shells []model.Shell) *model.Index {
 	ix := &model.Index{Shells: shells, Extends: map[model.Scope][]model.Scope{}, Broken: len(f.Errors) > 0}
 	in := &indexer{doc: d, src: f.Text, ix: ix, idents: map[int]semantic.Token{}}
 	if d.Flavour == Bake {
-		ix.Includes = bakeIncludes()
 		in.bakeBody(f.Body)
 	} else {
 		in.genericBody(f.Body, model.Global, model.NoParent)

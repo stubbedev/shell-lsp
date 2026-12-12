@@ -45,11 +45,18 @@ type Analysis struct {
 	Index     *model.Index
 }
 
-func Analyze(text string) Analysis {
+func Analyze(base, text string) Analysis {
 	doc := &Document{File: syntax.Parse(text)}
 	doc.Flavour = flavourOf(doc.File.Body)
 	m, detection, shells := doc.project()
 	ix := doc.index(shells)
+	if doc.Flavour == Bake {
+		if slices.Contains(files.HCL, base) {
+			ix.Includes = bakeIncludes()
+		} else {
+			ix.Standalone = true
+		}
+	}
 	return Analysis{Document: doc, Map: m, Detection: detection, Index: ix}
 }
 

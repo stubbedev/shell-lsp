@@ -42,7 +42,7 @@ type definition struct {
 	extensions  []string
 	prefixes    []string
 	companions  []string
-	analyze     func(text string) analysis
+	analyze     func(name, text string) analysis
 	builtins    model.Builtins
 	checks      model.Checks
 	validName   func(kind model.Kind, name string) bool
@@ -73,7 +73,7 @@ type analysis struct {
 	nix        *nix.Document
 }
 
-func analyzeNix(text string) analysis { return analyzeParsedNix(nix.Parse(text)) }
+func analyzeNix(_, text string) analysis { return analyzeParsedNix(nix.Parse(text)) }
 
 func analyzeParsedNix(parsed *nix.Parsed) analysis {
 	text := parsed.Text()
@@ -94,7 +94,7 @@ func embedHost(name string) (func(string) nix.Embedding, bool) {
 		return nil, false
 	}
 	return func(text string) nix.Embedding {
-		a := definitions[l].analyze(text)
+		a := definitions[l].analyze(name, text)
 		return nix.Embedding{Map: a.projection, Detection: a.detection, Index: a.index, Findings: embeddedFindings(l, a.index)}
 	}, true
 }
@@ -112,22 +112,22 @@ func embeddedFindings(l Language, ix *model.Index) []lint.Finding {
 	return m.Findings(0, checks, used)
 }
 
-func analyzeMake(text string) analysis {
+func analyzeMake(_, text string) analysis {
 	a := makefile.Analyze(text)
 	return analysis{projection: a.Map, detection: a.Detection, index: a.Index, expect: a.File.Expect, invocation: a.File.Invocation, enclosing: a.File.Enclosing, format: func() (string, error) { return makefile.Format(a.File) }}
 }
 
-func analyzeDocker(text string) analysis {
+func analyzeDocker(_, text string) analysis {
 	a := dockerfile.Analyze(text)
 	return analysis{projection: a.Map, detection: a.Detection, index: a.Index, expect: a.File.Expect, invocation: a.File.Invocation, enclosing: a.File.Enclosing, dockerfile: a.File}
 }
 
-func analyzeHCL(text string) analysis {
-	a := hcl.Analyze(text)
+func analyzeHCL(name, text string) analysis {
+	a := hcl.Analyze(baseName(name), text)
 	return analysis{projection: a.Map, detection: a.Detection, index: a.Index, expect: a.Document.Expect, invocation: a.Document.Invocation, enclosing: a.Document.Enclosing, format: func() (string, error) { return hclformat.Format(text) }}
 }
 
-func analyzeJust(text string) analysis {
+func analyzeJust(_, text string) analysis {
 	a := justfile.Analyze(text)
 	return analysis{projection: a.Map, detection: a.Detection, index: a.Index, expect: a.File.Expect, invocation: a.File.Invocation, enclosing: a.File.Enclosing, format: func() (string, error) { return justfile.Format(a.File) }, together: func() []parser.Span { return justfile.ReindentedRecipes(a.File) }}
 }
@@ -396,7 +396,7 @@ func (l Language) ProjectAfter(doc *docstore.Document, earlier *projection.Map, 
 		}
 		a = analyzeParsedNix(nix.Parse(doc.Text()).After(nix.EarlierOf(earlier, ix)))
 	} else {
-		a = definitions[l].analyze(doc.Text())
+		a = definitions[l].analyze(doc.URI, doc.Text())
 	}
 	a.projection.Reuse(earlier)
 	script := projectedScript(doc, a.projection, a.detection)

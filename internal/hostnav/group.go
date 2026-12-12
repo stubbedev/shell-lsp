@@ -487,7 +487,7 @@ func (e Env) workers() int {
 }
 
 func (b *builder) fragment(root *workspace.File, graph *Graph) bool {
-	return !b.language.EntryPoint(root.Path) && len(graph.of(root.Path)) == 0
+	return !b.language.EntryPoint(root.Path) && !root.Native.Index.Standalone && len(graph.of(root.Path)) == 0
 }
 
 func (b *builder) candidates(path string) []string {

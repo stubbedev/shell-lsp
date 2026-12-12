@@ -365,3 +365,18 @@ func TestCheckSaysOnceWhereTheBakeFileSearchStopped(t *testing.T) {
 		t.Errorf("checking Dockerfiles in a repository past the bake search limit = %d %q, want %d %q\n%s", got.status, got.stderr, statusOK, want, got.stdout)
 	}
 }
+
+func TestCheckResolvesARenamedBakeFileAgainstItselfOnly(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"docker-bake.hcl": "variable \"TAG\" {}\ntarget \"base\" {}\n",
+		"ci.hcl":          "target \"app\" {\n  inherits = [\"base\"]\n  tags     = [TAG, nope(\"y\")]\n}\n",
+	})
+	got := run(t, dir, "", "check", "-f", "gcc", "ci.hcl")
+	want := []string{"ci.hcl:2:16 SL9005", "ci.hcl:3:15 SL9004", "ci.hcl:3:20 SL9006"}
+	if !slices.Equal(findings(t, got.stdout), want) || got.status != checkStatusFindings {
+		t.Errorf("checking a bake file under another name = %d %v, want %v\n%s", got.status, findings(t, got.stdout), want, got.stderr)
+	}
+}

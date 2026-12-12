@@ -13,7 +13,7 @@ import (
 
 func findings(t *testing.T, src string) []string {
 	t.Helper()
-	a := Analyze(src)
+	a := Analyze("docker-bake.hcl", src)
 	hosttest.Bounded(t, src, a.Index)
 	m := &model.Module{Files: []*model.Index{a.Index}, Complete: true, Builtins: Builtins}
 	all := append(slices.Clone(a.Index.Findings), m.Findings(0, Checks, m.Usage())...)
@@ -103,7 +103,7 @@ func TestGenericHCLHasNoSchema(t *testing.T) {
 	t.Parallel()
 
 	src := "service \"web\" {\n  port = var.port\n  check \"http\" {\n    path = upper(x)\n  }\n  port = 2\n}\n"
-	a := Analyze(src)
+	a := Analyze("main.hcl", src)
 	if a.Document.Flavour != Generic {
 		t.Fatalf("flavour = %v", a.Document.Flavour)
 	}
@@ -127,7 +127,7 @@ func TestGenericHCLHasNoSchema(t *testing.T) {
 func TestSyntaxErrorsAreFindings(t *testing.T) {
 	t.Parallel()
 
-	a := Analyze("target \"a\" {\n  context = \n}\n")
+	a := Analyze("docker-bake.hcl", "target \"a\" {\n  context = \n}\n")
 	if !a.Index.Broken || len(a.Index.Findings) == 0 || a.Index.Findings[0].Code != lint.CodeHCLSyntax {
 		t.Errorf("findings = %+v", a.Index.Findings)
 	}
@@ -143,7 +143,7 @@ func TestBakeFlavourNeedsATargetOrGroup(t *testing.T) {
 		"target \"a\" {}\nresource \"x\" \"y\" {}\n": Generic,
 		"target \"a\" \"b\" {}\n":                    Generic,
 	} {
-		if got := Analyze(src).Document.Flavour; got != want {
+		if got := Analyze("docker-bake.hcl", src).Document.Flavour; got != want {
 			t.Errorf("%q: flavour %v, want %v", src, got, want)
 		}
 	}
@@ -153,7 +153,7 @@ func TestExpect(t *testing.T) {
 	t.Parallel()
 
 	src := "variable \"V\" {\n  default = \"x\"\n}\ntarget \"app\" {\n  inherits = [\"ba\"]\n  tags = [up]\n  output = target.ap\n  con\n}\ngrou\n"
-	doc := Analyze(src).Document
+	doc := Analyze("docker-bake.hcl", src).Document
 	for marker, want := range map[string][]model.Kind{
 		"\"ba":          {model.KindTarget},
 		"[up":           {model.KindVariable, model.KindFunction},
@@ -180,7 +180,7 @@ func TestInvocation(t *testing.T) {
 	t.Parallel()
 
 	src := "target \"a\" {\n  tags = [join(\",\", x)]\n}\n"
-	doc := Analyze(src).Document
+	doc := Analyze("docker-bake.hcl", src).Document
 	inv, ok := doc.Invocation(strings.Index(src, "x)"))
 	if !ok || inv.Name != "join" || inv.Active != 1 {
 		t.Errorf("invocation = %+v, %v", inv, ok)
@@ -224,7 +224,7 @@ func TestShellInStringsIsProjected(t *testing.T) {
 		"    echo $${HOME} %%{x}\n" +
 		"      indented\n" +
 		"    EOT\n"
-	a := Analyze(src)
+	a := Analyze("docker-bake.hcl", src)
 	m := a.Map
 	var scripts []string
 	for _, s := range m.Scripts() {
@@ -254,4 +254,24 @@ func projectionOffset(t *testing.T, text, marker string) projection.ProjOffset {
 		t.Fatalf("%q is not in %q", marker, text)
 	}
 	return projection.ProjOffset(at)
+}
+
+func TestOnlyADefaultNamedBakeFileReadsItsSiblings(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		base, src  string
+		includes   bool
+		standalone bool
+	}{
+		{"docker-bake.hcl", "target \"a\" {}\n", true, false},
+		{"docker-bake.override.hcl", "target \"a\" {}\n", true, false},
+		{"ci.hcl", "target \"a\" {}\n", false, true},
+		{"main.hcl", "resource \"x\" \"y\" {}\n", false, false},
+	} {
+		ix := Analyze(tt.base, tt.src).Index
+		if got := len(ix.Includes) > 0; got != tt.includes || ix.Standalone != tt.standalone {
+			t.Errorf("%s: includes %v standalone %v, want %v %v", tt.base, got, ix.Standalone, tt.includes, tt.standalone)
+		}
+	}
 }
