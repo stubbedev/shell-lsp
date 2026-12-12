@@ -89,3 +89,10 @@ echo $(( grid[1][2] ))
 grid[1][2]=3
 echo $(( grid[1][2] + 1 ))
 >>> none
+
+### second subscript in mksh arithmetic
+#!/bin/mksh
+grid[1]=2
+echo $(( grid[1][2] ))
+(( grid[1][2] = 3 ))
+>>- SC1008 1:1 -- deliberate: we recognise mksh and lint it as a ksh variant, so the shebang is not unrecognised

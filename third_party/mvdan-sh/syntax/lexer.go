@@ -586,14 +586,14 @@ func (p *Parser) closingParenAhead() (int, bool) {
 	return closingAhead(')', p.byteAhead)
 }
 
-// subscriptAhead returns the text of the subscript which starts at the
-// current rune, after its '[', up to the ']' which closes it, skipping what
-// [Parser.closingParenAhead] does and nested brackets; false if the input
-// ends first.
-func (p *Parser) subscriptAhead() ([]byte, bool) {
+// textAhead returns the text which starts at the current rune, after an
+// opening '[' or "${", up to closer, the ']' or '}' which closes it, skipping
+// what [Parser.closingParenAhead] does and nested brackets; false if the
+// input ends first.
+func (p *Parser) textAhead(closer byte) ([]byte, bool) {
 	var first [utf8.UTFMax]byte
 	w := utf8.EncodeRune(first[:], p.r)
-	n, closed := closingAhead(']', func(i int) int {
+	n, closed := closingAhead(closer, func(i int) int {
 		if i < w {
 			return int(first[i])
 		}

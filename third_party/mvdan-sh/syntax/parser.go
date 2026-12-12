@@ -613,6 +613,10 @@ type Parser struct {
 	// notName is set once an arithmetic operator which assigns, like `=` or
 	// `++`, follows something other than a name.
 	notName bool
+	// badParamText is set when the first error is text which a parameter
+	// expansion cannot hold, like the quotes in ${x"y"}, which bash, POSIX
+	// shells and mksh only reject when the expansion runs.
+	badParamText bool
 
 	// probing is set on [Parser.probe], so that its own lexing of "((" does
 	// not probe further, which would take time exponential in the nesting.
@@ -765,7 +769,7 @@ func (p *Parser) reset() {
 	p.err, p.readErr, p.readEOF = nil, nil, false
 	p.quote, p.forbidNested, p.wordCont = noState, false, false
 	p.zshBraceDepth, p.zshRbrace, p.zshSplit, p.zshKeptRbrace = 0, Pos{}, false, Pos{}
-	p.openNodes, p.tooDeep, p.notName = 0, false, false
+	p.openNodes, p.tooDeep, p.notName, p.badParamText = 0, false, false, false
 	p.recoveredErrors = 0
 	p.eofClosers = p.eofClosers[:0]
 	p.heredocs, p.buriedHdocs = p.heredocs[:0], 0
@@ -1376,6 +1380,13 @@ func (p *Parser) curErr(format string, args ...any) {
 	p.posErr(p.pos, format, args...)
 }
 
+// paramTextErr reports text which a parameter expansion cannot hold, setting
+// [Parser.badParamText] if it is the first error.
+func (p *Parser) paramTextErr(pos Pos, format string, args ...any) {
+	p.badParamText = p.badParamText || p.err == nil
+	p.posErr(pos, format, args...)
+}
+
 func (p *Parser) checkLang(pos Pos, langSet LangVariant, format string, a ...any) {
 	if p.lang.in(langSet) {
 		return
@@ -1571,7 +1582,7 @@ func (p *Parser) wordPart() WordPart {
 			cs.Right = p.matchedRsrv(cs.Left, dollBrace, rightBrace)
 			return cs
 		default:
-			if p.unexpandableStart() {
+			if p.unexpandableStart() || p.unexpandableAhead() {
 				return p.unexpandableParamExp()
 			}
 			return p.paramExp()
@@ -1789,9 +1800,71 @@ func (p *Parser) unexpandableStart() bool {
 	return true
 }
 
+// unexpandableAhead reports whether the ${ token just lexed starts an
+// expansion which bash, POSIX shells and mksh accept when parsing but which
+// holds text no expansion can, like the quotes in ${x"y"} or ${#"x"}, the
+// word after the name in ${@ x} or the pattern after the subscript in
+// ${a[@](a|b)}, so that they only reject it with "bad substitution" when it
+// runs. The text up to the closing '}' is parsed with [Parser.probe] unless it
+// is a parameter, with an optional prefix and subscript, which is followed
+// by nothing or by an operator, as nearly every expansion is.
+func (p *Parser) unexpandableAhead() bool {
+	if p.probing || !p.lang.in(langLazyParamExp) || p.r == escNewl || p.r == runeEOF {
+		return false
+	}
+	body, closed := p.textAhead('}')
+	if !closed || plainParamExp(body) {
+		return false
+	}
+	return p.probeParser().parsesBadParamText(body)
+}
+
+// plainParamExp reports whether body, the text of a parameter expansion
+// between its ${ and }, is a parameter with an optional '#' or '!' prefix,
+// and with an optional subscript if it is a name, followed by nothing or by
+// the first rune of an operator, which never holds text that
+// [Parser.unexpandableAhead] looks for.
+func plainParamExp(body []byte) bool {
+	rest := body
+	if len(rest) > 1 && (rest[0] == '#' || rest[0] == '!') {
+		rest = rest[1:]
+	}
+	n := 0
+	for n < len(rest) && paramNameRune(rest[n]) {
+		n++
+	}
+	name := n > 0 && !asciiDigit(rest[0])
+	switch {
+	case n > 0 && !name && !numberLiteral(string(rest[:n])):
+		return false
+	case n == 0 && len(rest) > 0 && singleRuneParam(rest[0]):
+		n = 1
+	case n == 0:
+		return false
+	}
+	rest = rest[n:]
+	if len(rest) > 0 && rest[0] == '[' {
+		if !name {
+			return false
+		}
+		end, closed := closingAhead(']', func(i int) int {
+			if i+1 < len(rest) {
+				return int(rest[i+1])
+			}
+			return -1
+		})
+		if !closed {
+			return false
+		}
+		rest = rest[end+2:]
+	}
+	return len(rest) == 0 || strings.IndexByte(":-=?+#%/^,@", rest[0]) >= 0
+}
+
 // unexpandableParamExp parses an expansion which [Parser.unexpandableStart]
-// accepted as a literal holding its text, up to the '}' that closes it
-// outside of quotes and nested braces, like the shells do.
+// or [Parser.unexpandableAhead] accepted as a literal holding its text, up to
+// the '}' that closes it outside of quotes and nested braces, like the shells
+// do.
 func (p *Parser) unexpandableParamExp() *Lit {
 	pos := p.pos
 	var text strings.Builder
@@ -1938,7 +2011,7 @@ zshPrefixLoop:
 		// In zsh some of these like ${@[-1]} or ${*[1,3]} work,
 		// so we don't do this sort of check at all.
 		if !p.lang.in(LangZsh) && pe.Param != nil && !p.validVarName(pe.Param.Value) {
-			p.posErr(p.nextPos(), "cannot index a special parameter name")
+			p.paramTextErr(p.nextPos(), "cannot index a special parameter name")
 		}
 		p.pos = p.nextPos()
 		p.rune()
@@ -1967,7 +2040,7 @@ zshPrefixLoop:
 	// Zsh applies ${#name} to the result of any further operator,
 	// so ${#name%pat} is the length of ${name%pat}.
 	zshLength := pe.Length && p.lang.in(LangZsh)
-	if p.tok != _EOF && (pe.Length && !zshLength || pe.Width || pe.IsSet || pe.Attributes) && !p.kshCountNames(pe) {
+	if p.tok != _EOF && p.tok != illegalTok && (pe.Length && !zshLength || pe.Width || pe.IsSet || pe.Attributes) && !p.kshCountNames(pe) {
 		p.curErr("cannot combine multiple parameter expansion operators")
 	}
 	switch p.tok {
@@ -2036,7 +2109,7 @@ zshPrefixLoop:
 			pe.Names = ParNamesOperator(p.tok)
 			p.next()
 		case p.tok == star && !pe.Excl:
-			p.curErr("not a valid parameter expansion operator: %#q", p.tok)
+			p.paramTextErr(p.pos, "not a valid parameter expansion operator: %#q", p.tok)
 		case pe.Excl && p.r == '}':
 			p.checkLang(pe.Pos(), langBashLike|LangKsh93, "`${!foo%s}`", p.tok)
 			pe.Names = ParNamesOperator(p.tok)
@@ -2055,12 +2128,12 @@ zshPrefixLoop:
 	default:
 		if paramNameRune(tokRune) {
 			if pe.Param != nil {
-				p.curErr("%#q cannot be followed by a word", pe.Param.Value)
+				p.paramTextErr(p.pos, "%#q cannot be followed by a word", pe.Param.Value)
 			} else {
-				p.curErr("nested parameter expansion cannot be followed by a word")
+				p.paramTextErr(p.pos, "nested parameter expansion cannot be followed by a word")
 			}
 		} else {
-			p.curErr("not a valid parameter expansion operator: %#q", string(tokRune))
+			p.paramTextErr(p.pos, "not a valid parameter expansion operator: %#q", string(tokRune))
 		}
 	}
 	if p.tok != _EOF && p.tok != rightBrace {
@@ -2182,13 +2255,13 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 		case dollParen: // ${#$(nested command)}
 			wp = p.cmdSubst()
 		default: // dollar
-			p.posErr(pe.Pos(), "invalid nested parameter expansion")
+			p.paramTextErr(pe.Pos(), "invalid nested parameter expansion")
 		}
 		if quotePos.IsValid() {
 			if p.r != '"' {
 				p.tok = p.paramToken(p.r)
 				if p.tok == illegalTok {
-					p.posErr(pe.Pos(), "invalid nested parameter expansion")
+					p.paramTextErr(pe.Pos(), "invalid nested parameter expansion")
 				} else {
 					p.quoteErr(quotePos, dblQuote)
 				}
@@ -2206,9 +2279,10 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 	}
 	// The parameter name itself, like $foo or $?.
 	switch p.r {
-	case '?', '-':
+	case '?', '-', '#':
 		if pe.Length && p.peek() != '}' {
-			// actually ${#-default}, not ${#-}; fix the ambiguity
+			// actually ${#-default} or ${##prefix}, not ${#-} or ${##};
+			// fix the ambiguity
 			pe.Length = false
 			pos := p.nextPos()
 			pe.Param = p.lit(posAddCol(pos, -1), "#")
@@ -2216,7 +2290,7 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 			break
 		}
 		fallthrough
-	case '@', '*', '#', '!', '$':
+	case '@', '*', '!', '$':
 		r, pos := p.r, p.nextPos()
 		p.rune()
 		pe.Param = p.lit(pos, string(r))
@@ -2250,7 +2324,7 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 					// Zsh allows omitting the parameter name, e.g. ${:-word}.
 					return pe
 				}
-				p.posErr(pos, "invalid parameter name")
+				p.paramTextErr(pos, "invalid parameter name")
 			}
 		}
 		pe.Param = p.lit(pos, p.val)
@@ -2320,7 +2394,7 @@ func (p *Parser) keySubscriptAhead() bool {
 	if p.probing || !p.lang.in(langBashLike|langKshLike) || p.r == ']' || p.r == escNewl || p.r == runeEOF {
 		return false
 	}
-	body, closed := p.subscriptAhead()
+	body, closed := p.textAhead(']')
 	if !closed || plainSubscript(body) {
 		return false
 	}

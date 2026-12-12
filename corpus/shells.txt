@@ -170,19 +170,6 @@ posix-extension busybox shell-rejects oils/spec/ble-idioms.test.sh#21
 posix-extension busybox shell-rejects oils/spec/ble-idioms.test.sh#25
 parser-gap mksh shell-rejects oils/spec/ble-idioms.test.sh#26
 posix-extension busybox shell-rejects oils/spec/ble-idioms.test.sh#26
-runtime-check bash parser-rejects oils/spec/blog1.test.sh#2
-runtime-check dash parser-rejects oils/spec/blog1.test.sh#2
-runtime-check mksh parser-rejects oils/spec/blog1.test.sh#2
-runtime-check bash parser-rejects oils/spec/blog1.test.sh#3
-runtime-check dash parser-rejects oils/spec/blog1.test.sh#3
-runtime-check mksh parser-rejects oils/spec/blog1.test.sh#3
-runtime-check bash parser-rejects oils/spec/blog1.test.sh#4
-runtime-check dash parser-rejects oils/spec/blog1.test.sh#4
-runtime-check zsh parser-rejects oils/spec/blog1.test.sh#4
-runtime-check mksh parser-rejects oils/spec/blog1.test.sh#4
-runtime-check bash parser-rejects oils/spec/blog1.test.sh#5
-runtime-check dash parser-rejects oils/spec/blog1.test.sh#5
-runtime-check mksh parser-rejects oils/spec/blog1.test.sh#5
 runtime-check bash parser-rejects oils/spec/blog1.test.sh#8
 runtime-check dash parser-rejects oils/spec/blog1.test.sh#8
 runtime-check mksh parser-rejects oils/spec/blog1.test.sh#8
@@ -226,7 +213,6 @@ posix-extension dash shell-rejects oils/spec/case_.test.sh#12
 posix-extension dash shell-rejects oils/spec/case_.test.sh#2
 parser-gap mksh parser-rejects oils/spec/case_.test.sh#2
 posix-extension dash shell-rejects oils/spec/case_.test.sh#3
-parser-gap mksh parser-rejects oils/spec/command-sub-ksh.test.sh#1
 parser-gap mksh parser-rejects oils/spec/command-sub-ksh.test.sh#2
 parser-gap bash parser-rejects oils/spec/command-sub.test.sh#17
 posix-extension dash parser-rejects oils/spec/command-sub.test.sh#17
@@ -276,8 +262,6 @@ paren-ambiguity busybox shell-rejects oils/spec/paren-ambiguity.test.sh#9
 posix-extension dash shell-rejects oils/spec/parse-errors.test.sh#13
 parser-gap mksh shell-rejects oils/spec/parse-errors.test.sh#13
 posix-extension dash parser-rejects oils/spec/parse-errors.test.sh#21
-runtime-check mksh parser-rejects oils/spec/parse-errors.test.sh#4
-runtime-check mksh parser-rejects oils/spec/parse-errors.test.sh#5
 posix-extension dash shell-rejects oils/spec/pipeline.test.sh#11
 posix-extension dash parser-rejects oils/spec/quote.test.sh#35
 parser-gap mksh parser-rejects oils/spec/quote.test.sh#35
@@ -319,9 +303,6 @@ posix-extension dash shell-rejects oils/spec/var-op-test.test.sh#29
 posix-extension dash shell-rejects oils/spec/var-op-test.test.sh#30
 posix-extension dash shell-rejects oils/spec/var-op-test.test.sh#33
 posix-extension dash shell-rejects oils/spec/var-sub-quote.test.sh#3
-runtime-check bash parser-rejects oils/spec/var-sub.test.sh#1
-runtime-check dash parser-rejects oils/spec/var-sub.test.sh#1
-runtime-check mksh parser-rejects oils/spec/var-sub.test.sh#1
 posix-extension dash shell-rejects oils/spec/vars-special.test.sh#29
 posix-extension dash shell-rejects oils/spec/vars-special.test.sh#38
 posix-extension dash shell-rejects oils/spec/word-eval.test.sh#2

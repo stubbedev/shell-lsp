@@ -51,15 +51,27 @@ ksh93 variant and the API the rest of shell-lsp reads from the tree:
   x$i in $(( x$i = 1 )), which only fails when running if it does not expand
   to a name; a word starting with a digit stays an error.
 - Further subscripts in arithmetic, as in $(( a[1][2] )), parsed into
-  ParamExp.Elems with bash and ksh93, as they are outside arithmetic; a
-  subscript after something other than a name, as in $(( 1[2] )), is an
-  error, as it is in every shell.
+  ParamExp.Elems with bash, mksh and ksh93, which accept them when parsing
+  as they do outside arithmetic; a subscript after something other than a
+  name, as in $(( 1[2] )), is an error, as it is in every shell.
 - A float like .5 lexed as a number in zsh as it is in ksh93, and reported
   as floating point arithmetic elsewhere rather than as a missing
   expression.
 - In zsh, the operand between ? and : read at the precedence of ?: itself,
   as zsh reads it, so an assignment or a comma there, as in
   $(( 1 ? a=1 : 42 )), is an error unless it is in parentheses.
+- An expansion which bash, POSIX shells and mksh accept when parsing but
+  can never expand, so that they only reject it with "bad substitution"
+  when it runs, kept as a literal holding its text, as ShellCheck accepts
+  it too: one starting with a rune no parameter can start with, like
+  ${(%):-%x} or ${.sh.file}, a special parameter followed by a word, like
+  ${@name@}, and one holding text no expansion can, like the quotes in
+  ${x"y"} and ${#"x"}, the word in ${@ x} or the pattern in ${a[@](a|b)}.
+  The text of the last kind is parsed ahead, unless it is a parameter
+  followed by nothing or by an operator, as nearly every expansion is.
+- ${##prefix} and ${###} read as $# with an operator, as every shell reads
+  them and as upstream reads ${#-default}, rather than as the length of $#
+  followed by a word.
 - Parser.ExpansionWord, which parses text as the word of ${name:-word}, so
   that the text of an expansion which bash, POSIX shells and mksh keep as a
   literal, like ${(f)"$(cmd "$x")"}, can be read for the expansions within.
@@ -386,10 +398,12 @@ index b5770c8..707eb08 100644
  	// for ((i = 0; i < 5; i++)); do echo $i > f; done
  }
 diff --git a/syntax/filetests_test.go b/syntax/filetests_test.go
-index 213d77d..4e67af9 100644
+index 213d77d..0f1357d 100644
 --- a/syntax/filetests_test.go
 +++ b/syntax/filetests_test.go
-@@ -19,6 +19,7 @@ func lits(strs ...string) []*Lit {
+@@ -17,8 +17,9 @@ func lits(strs ...string) []*Lit {
+ 	}
+ 	return l
  }
 -func word(ps ...WordPart) *Word { return &Word{Parts: ps} }
 -func litWord(s string) *Word    { return word(lit(s)) }
@@ -1031,7 +1045,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`"$foo"`},
-@@ -3567,6 +3859,32 @@ var fileTests = []fileTestCase{
+@@ -3567,6 +3859,75 @@ var fileTests = []fileTestCase{
  		[]string{`${}`},
  		langErr2("1:3: invalid parameter name"),
  		langFile(&ParamExp{}, LangZsh),
@@ -1049,6 +1063,49 @@ index 213d77d..4e67af9 100644
 +		langSkip(LangKsh93),
 +	),
 +	fileTest(
++		[]string{`echo ${@ x} ${a b} ${foo;} ${foo]} ${1a} ${#<} ${foo*} ${%<}`},
++		langFile(call(
++			litWord("echo"),
++			litWord(`${@ x}`),
++			litWord(`${a b}`),
++			litWord(`${foo;}`),
++			litWord(`${foo]}`),
++			litWord(`${1a}`),
++			litWord(`${#<}`),
++			litWord(`${foo*}`),
++			litWord(`${%<}`),
++		), langLazyParamExp),
++	),
++	fileTest(
++		[]string{`echo "${a[@](a|b)}" ${a[1]x} ${#a[1]x} ${@[@]} ${2[@]} ${!<} ${!"x"}`},
++		langFile(call(
++			litWord("echo"),
++			word(dblQuoted(lit(`${a[@](a|b)}`))),
++			litWord(`${a[1]x}`),
++			litWord(`${#a[1]x}`),
++			litWord(`${@[@]}`),
++			litWord(`${2[@]}`),
++			litWord(`${!<}`),
++			litWord(`${!"x"}`),
++		), langBashLike|LangMirBSDKorn),
++	),
++	fileTest(
++		[]string{`echo ${x"y"} "${@"x"}" ${#"x"} ${x'y'}`},
++		langFile(call(
++			litWord("echo"),
++			litWord(`${x"y"}`),
++			word(dblQuoted(lit(`${@"x"}`))),
++			litWord(`${#"x"}`),
++			litWord(`${x'y'}`),
++		), langLazyParamExp),
++		flipConfirm2(LangPOSIX), // dash rejects a quote right after the parameter
++	),
++	fileTest(
++		[]string{`echo ${!(a|b)}`},
++		langFile(call(litWord("echo"), litWord(`${!(a|b)}`)), langLazyParamExp),
++		shellBugConfirm2(LangBash, "an extglob makes the check run the input, which fails with bad substitution"),
++	),
++	fileTest(
 +		[]string{"if true; then x=${.sh.file}; fi\necho ok"},
 +		langFile([]*Stmt{
 +			stmt(&IfClause{
@@ -1064,7 +1121,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`${foo}"bar"`},
-@@ -3855,7 +4173,7 @@ var fileTests = []fileTestCase{
+@@ -3855,7 +4216,7 @@ var fileTests = []fileTestCase{
  			Param: lit("foo"),
  			Index: litWord("1"),
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -1073,7 +1130,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`${foo[ 1 ]}`},
-@@ -3915,7 +4233,7 @@ var fileTests = []fileTestCase{
+@@ -3915,7 +4276,7 @@ var fileTests = []fileTestCase{
  				Y:  litWord("3"),
  			},
  		}, LangBash|LangMirBSDKorn),
@@ -1082,7 +1139,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`${foo[1,3]}`},
-@@ -3938,8 +4256,13 @@ var fileTests = []fileTestCase{
+@@ -3938,8 +4299,13 @@ var fileTests = []fileTestCase{
  			Index:      litWord("1"),
  			Subscripts: []ArithmExpr{litWord("2")},
  		}, LangZsh),
@@ -1098,7 +1155,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`${var[(r)f*][1,2][-1]:-x}`},
-@@ -3971,7 +4294,7 @@ var fileTests = []fileTestCase{
+@@ -3971,7 +4337,7 @@ var fileTests = []fileTestCase{
  				Length: parenArit(litWord("2")),
  			},
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -1107,7 +1164,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`${args[cmd,#]}`},
-@@ -3987,7 +4310,7 @@ var fileTests = []fileTestCase{
+@@ -3987,7 +4353,7 @@ var fileTests = []fileTestCase{
  			Param: lit("args"),
  			Index: litWord("cmd,#"),
  		}, LangZsh),
@@ -1116,7 +1173,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`${foo[1,-1]}`},
-@@ -4006,7 +4329,7 @@ var fileTests = []fileTestCase{
+@@ -4006,7 +4372,7 @@ var fileTests = []fileTestCase{
  			Param: lit("foo"),
  			Index: litWord("1,-1"),
  		}, LangZsh),
@@ -1125,7 +1182,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`${@[-1]}`},
-@@ -4039,7 +4362,142 @@ var fileTests = []fileTestCase{
+@@ -4039,67 +4405,216 @@ var fileTests = []fileTestCase{
  				X:     litWord("QUIT"),
  			},
  		}, LangZsh),
@@ -1134,48 +1191,96 @@ index 213d77d..4e67af9 100644
 +			Param: lit("signals"),
 +			Index: litWord("(i)QUIT"),
 +		}, LangBash|LangMirBSDKorn),
-+	),
-+	fileTest(
+ 	),
+ 	fileTest(
+-		[]string{`${ZSH_VERSION[(s:.:w)2]}`},
+-		langFile(&ParamExp{
+-			Param: lit("ZSH_VERSION"),
+-			Index: &FlagsArithm{
+-				Flags: lit("s:.:w"),
+-				X:     litWord("2"),
+-			},
+-		}, LangZsh),
 +		[]string{"$((${base}#ff + $b#11))", "$(( ${base}#ff + $b#11 ))"},
 +		langFile(arithmExp(&BinaryArithm{
 +			Op: Add,
 +			X:  word(&ParamExp{Param: lit("base")}, lit("#ff")),
 +			Y:  word(litParamExp("b"), lit("#11")),
 +		}), LangBash|LangMirBSDKorn|LangKsh93),
-+	),
-+	fileTest(
+ 	),
+ 	fileTest(
+-		[]string{`$foo[(r)pattern]`},
+-		langFile(&ParamExp{
+-			Short: true,
+-			Param: lit("foo"),
+-			Index: &FlagsArithm{
+-				Flags: lit("r"),
+-				X:     litWord("pattern"),
+-			},
+-		}, LangZsh),
 +		[]string{"((n = ${base}#ff))"},
 +		langFile(arithmCmd(&BinaryArithm{
 +			Op: Assgn,
 +			X:  litWord("n"),
 +			Y:  word(&ParamExp{Param: lit("base")}, lit("#ff")),
 +		}), LangBash|LangMirBSDKorn|LangKsh93),
-+	),
-+	fileTest(
+ 	),
+ 	fileTest(
+-		[]string{`${array[(i)]}`},
+-		langFile(&ParamExp{
+-			Param: lit("array"),
+-			Index: &FlagsArithm{
+-				Flags: lit("i"),
+-			},
+-		}, LangZsh),
 +		[]string{"$((x$foo = 42))", "$(( x$foo = 42 ))"},
 +		langFile(arithmExp(&BinaryArithm{
 +			Op: Assgn,
 +			X:  word(lit("x"), litParamExp("foo")),
 +			Y:  litWord("42"),
 +		}), langResolvedVariants),
-+	),
-+	fileTest(
+ 	),
+ 	fileTest(
+-		[]string{`${array[(i)--]}`},
+-		langFile(&ParamExp{
+-			Param: lit("array"),
+-			Index: &FlagsArithm{
+-				Flags: lit("i"),
+-				X:     litWord("--"),
+-			},
+-		}, LangZsh),
 +		[]string{"((x$foo++))", "(( x$foo++ ))"},
 +		langFile(arithmCmd(&UnaryArithm{
 +			Op:   Inc,
 +			Post: true,
 +			X:    word(lit("x"), litParamExp("foo")),
 +		}), langResolvedVariants&^LangPOSIX),
-+	),
-+	fileTest(
+ 	),
+ 	fileTest(
+-		[]string{`${array[(R)/*]}`},
+-		langFile(&ParamExp{
+-			Param: lit("array"),
+-			Index: &FlagsArithm{
+-				Flags: lit("R"),
+-				X:     litWord("/*"),
+-			},
+-		}, LangZsh),
 +		[]string{"$(($0 = 2))", "$(($0=2))"},
 +		langFile(arithmExp(&BinaryArithm{
 +			Op: Assgn,
 +			X:  word(litParamExp("0")),
 +			Y:  litWord("2"),
 +		}), langResolvedVariants),
-+	),
-+	fileTest(
+ 	),
+ 	fileTest(
+-		[]string{`${array[(i)&]}`},
+-		langFile(&ParamExp{
+-			Param: lit("array"),
+-			Index: &FlagsArithm{
+-				Flags: lit("i"),
+-				X:     litWord("&"),
+-			},
+-		}, LangZsh),
 +		[]string{"$(($(a) = 2))", "$(($(a)=2))"},
 +		langFile(arithmExp(&BinaryArithm{
 +			Op: Assgn,
@@ -1203,7 +1308,21 @@ index 213d77d..4e67af9 100644
 +			Param: lit("a"),
 +			Index: litWord("1"),
 +			Elems: []RefElem{{Index: litWord("2")}},
-+		})), LangBash|LangKsh93),
++		})), LangBash|LangMirBSDKorn|LangKsh93),
++	),
++	fileTest(
++		[]string{"((a[1][2] = 3))", "(( a[1][2] = 3 ))"},
++		langFile(arithmCmd(&BinaryArithm{
++			Op: Assgn,
++			X: word(&ParamExp{
++				Short: true,
++				Param: lit("a"),
++				Index: litWord("1"),
++				Elems: []RefElem{{Index: litWord("2")}},
++			}),
++			Y: litWord("3"),
++		}), LangBash|LangMirBSDKorn|LangKsh93),
++		printsAs("((a[1][2] = 3))"),
 +	),
 +	fileTest(
 +		[]string{"$((1[2]))"},
@@ -1266,10 +1385,70 @@ index 213d77d..4e67af9 100644
 +			stmt(&CallExpr{Assigns: []*Assign{{Name: lit("m"), Index: litWord(":"), Value: litWord("2")}}}),
 +			stmt(call(litWord("echo"), word(dblQuoted(&ParamExp{Param: lit("n"), Index: litWord(":")})))),
 +		}, LangBash),
++	),
++	fileTest(
++		[]string{`${ZSH_VERSION[(s:.:w)2]}`},
++		langFile(&ParamExp{
++			Param: lit("ZSH_VERSION"),
++			Index: &FlagsArithm{
++				Flags: lit("s:.:w"),
++				X:     litWord("2"),
++			},
++		}, LangZsh),
++	),
++	fileTest(
++		[]string{`$foo[(r)pattern]`},
++		langFile(&ParamExp{
++			Short: true,
++			Param: lit("foo"),
++			Index: &FlagsArithm{
++				Flags: lit("r"),
++				X:     litWord("pattern"),
++			},
++		}, LangZsh),
++	),
++	fileTest(
++		[]string{`${array[(i)]}`},
++		langFile(&ParamExp{
++			Param: lit("array"),
++			Index: &FlagsArithm{
++				Flags: lit("i"),
++			},
++		}, LangZsh),
++	),
++	fileTest(
++		[]string{`${array[(i)--]}`},
++		langFile(&ParamExp{
++			Param: lit("array"),
++			Index: &FlagsArithm{
++				Flags: lit("i"),
++				X:     litWord("--"),
++			},
++		}, LangZsh),
++	),
++	fileTest(
++		[]string{`${array[(R)/*]}`},
++		langFile(&ParamExp{
++			Param: lit("array"),
++			Index: &FlagsArithm{
++				Flags: lit("R"),
++				X:     litWord("/*"),
++			},
++		}, LangZsh),
++	),
++	fileTest(
++		[]string{`${array[(i)&]}`},
++		langFile(&ParamExp{
++			Param: lit("array"),
++			Index: &FlagsArithm{
++				Flags: lit("i"),
++				X:     litWord("&"),
++			},
++		}, LangZsh),
  	),
  	fileTest(
- 		[]string{`${ZSH_VERSION[(s:.:w)2]}`},
-@@ -4315,7 +4773,7 @@ var fileTests = []fileTestCase{
+ 		[]string{`${foo[(r)ab,(r)cd]}`},
+@@ -4315,7 +4830,7 @@ var fileTests = []fileTestCase{
  			Param: lit("foo"),
  			Slice: &Slice{Offset: litWord("1")},
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -1278,7 +1457,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`${foo:1:2}`, `${foo: 1 : 2 }`},
-@@ -4402,7 +4860,7 @@ var fileTests = []fileTestCase{
+@@ -4402,7 +4917,7 @@ var fileTests = []fileTestCase{
  			Param: lit("foo"),
  			Repl:  &Replace{Orig: litWord("a"), With: litWord("b")},
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -1287,7 +1466,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{"${foo/ /\t}"},
-@@ -4581,6 +5039,7 @@ var fileTests = []fileTestCase{
+@@ -4581,6 +5096,7 @@ var fileTests = []fileTestCase{
  				},
  			}),
  		), LangMirBSDKorn),
@@ -1295,7 +1474,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`${#foo}`},
-@@ -4595,6 +5054,7 @@ var fileTests = []fileTestCase{
+@@ -4595,6 +5111,7 @@ var fileTests = []fileTestCase{
  			Width: true,
  			Param: lit("foo"),
  		}, LangMirBSDKorn),
@@ -1303,7 +1482,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`${!foo} ${!bar[@]}`},
-@@ -4609,7 +5069,7 @@ var fileTests = []fileTestCase{
+@@ -4609,7 +5126,7 @@ var fileTests = []fileTestCase{
  				Index: litWord("@"),
  			}),
  		), LangBash|LangMirBSDKorn),
@@ -1312,7 +1491,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`${!foo*} ${!bar@}`},
-@@ -4624,9 +5084,9 @@ var fileTests = []fileTestCase{
+@@ -4624,9 +5141,9 @@ var fileTests = []fileTestCase{
  				Param: lit("bar"),
  				Names: NamesPrefixWords,
  			}),
@@ -1325,7 +1504,30 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{`${#?}`},
-@@ -5066,6 +5526,39 @@ var fileTests = []fileTestCase{
+@@ -4654,6 +5171,22 @@ var fileTests = []fileTestCase{
+ 		)),
+ 		langSkip(LangZsh),
+ 	),
++	fileTest(
++		[]string{`${##2} ${###}`},
++		langFile(call(
++			word(&ParamExp{
++				Param: lit("#"),
++				Exp: &Expansion{
++					Op:   RemSmallPrefix,
++					Word: litWord("2"),
++				},
++			}),
++			word(&ParamExp{
++				Param: lit("#"),
++				Exp:   &Expansion{Op: RemLargePrefix},
++			}),
++		)),
++	),
+ 	fileTest(
+ 		[]string{`"${foo}"`},
+ 		langFile(dblQuoted(&ParamExp{Param: lit("foo")})),
+@@ -5066,6 +5599,39 @@ var fileTests = []fileTestCase{
  			},
  		})),
  	),
@@ -1365,7 +1567,7 @@ index 213d77d..4e67af9 100644
  	fileTest(
  		[]string{`$((a <= (1 || 2)))`},
  		langFile(arithmExp(&BinaryArithm{
-@@ -5263,7 +5756,8 @@ var fileTests = []fileTestCase{
+@@ -5263,7 +5829,8 @@ var fileTests = []fileTestCase{
  				Patterns: litWords("1"),
  				Stmts:    litStmts("a"),
  			}},
@@ -1375,7 +1577,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{"case i in 1) a ;;& 2) b ;; esac"},
-@@ -5281,7 +5775,7 @@ var fileTests = []fileTestCase{
+@@ -5281,7 +5848,7 @@ var fileTests = []fileTestCase{
  					Stmts:    litStmts("b"),
  				},
  			},
@@ -1384,7 +1586,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{"case i in 1) a ;| 2) b ;; esac"},
-@@ -5300,6 +5794,7 @@ var fileTests = []fileTestCase{
+@@ -5300,6 +5867,7 @@ var fileTests = []fileTestCase{
  				},
  			},
  		}, LangMirBSDKorn|LangZsh),
@@ -1392,7 +1594,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{"case $i in 1) cat <<EOF ;;\nfoo\nEOF\nesac"},
-@@ -5326,12 +5821,12 @@ var fileTests = []fileTestCase{
+@@ -5326,12 +5894,12 @@ var fileTests = []fileTestCase{
  			Items: []*CaseItem{
  				{
  					Op:       Break,
@@ -1407,7 +1609,7 @@ index 213d77d..4e67af9 100644
  					Stmts:    litStmts("bar"),
  				},
  			},
-@@ -5342,17 +5837,102 @@ var fileTests = []fileTestCase{
+@@ -5342,17 +5910,102 @@ var fileTests = []fileTestCase{
  		langFile(&CaseClause{
  			Word: litWord("i"),
  			Items: []*CaseItem{
@@ -1516,7 +1718,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{"foo | while read a; do b; done"},
-@@ -5555,6 +6135,47 @@ var fileTests = []fileTestCase{
+@@ -5555,6 +6208,47 @@ var fileTests = []fileTestCase{
  			Y:  litWord("b"),
  		}}, LangBash|LangMirBSDKorn|LangZsh),
  	),
@@ -1564,7 +1766,7 @@ index 213d77d..4e67af9 100644
  	fileTest(
  		[]string{"[[ 1 -nt 2 ]]"},
  		langFile(&TestClause{X: &BinaryTest{
-@@ -5723,6 +6344,20 @@ var fileTests = []fileTestCase{
+@@ -5723,6 +6417,20 @@ var fileTests = []fileTestCase{
  			Y:  word(lit("("), litParamExp("foo"), lit(")")),
  		}}, LangBash),
  	),
@@ -1585,7 +1787,7 @@ index 213d77d..4e67af9 100644
  	fileTest(
  		[]string{`[[ a =~ b\ c|d ]]`},
  		langFile(&TestClause{X: &BinaryTest{
-@@ -5879,7 +6514,7 @@ var fileTests = []fileTestCase{
+@@ -5879,7 +6587,7 @@ var fileTests = []fileTestCase{
  			Op: AndTest,
  			X:  &UnaryTest{Op: TsSticky, X: litWord("a")},
  			Y:  &UnaryTest{Op: TsModif, X: litWord("b")},
@@ -1594,7 +1796,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{"[[ -G a && -O b ]]"},
-@@ -6044,7 +6679,7 @@ var fileTests = []fileTestCase{
+@@ -6044,7 +6752,7 @@ var fileTests = []fileTestCase{
  			Variant: lit("local"),
  			Args:    litAssigns("bar"),
  		})), LangBash|LangMirBSDKorn|LangZsh),
@@ -1603,7 +1805,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{"local {a,b}_c=1"},
-@@ -6052,7 +6687,7 @@ var fileTests = []fileTestCase{
+@@ -6052,7 +6760,7 @@ var fileTests = []fileTestCase{
  			Variant: lit("local"),
  			Args:    []*Assign{{Naked: true, Value: litWord("{a,b}_c=1")}},
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -1612,7 +1814,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{"typeset"},
-@@ -6170,6 +6805,23 @@ var fileTests = []fileTestCase{
+@@ -6170,6 +6878,23 @@ var fileTests = []fileTestCase{
  			},
  		}, LangBash),
  	),
@@ -1636,7 +1838,7 @@ index 213d77d..4e67af9 100644
  	fileTest(
  		[]string{"declare foo[a]="},
  		langFile(&DeclClause{
-@@ -6219,6 +6871,7 @@ var fileTests = []fileTestCase{
+@@ -6219,6 +6944,7 @@ var fileTests = []fileTestCase{
  			Name:  lit("foo"),
  			Array: arrValues(litWord("[")),
  		}}}, LangMirBSDKorn),
@@ -1644,7 +1846,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{
-@@ -6307,7 +6960,7 @@ var fileTests = []fileTestCase{
+@@ -6307,7 +7033,7 @@ var fileTests = []fileTestCase{
  	fileTest(
  		[]string{"coproc foo bar"},
  		langFile(litStmt("coproc", "foo", "bar")),
@@ -1653,7 +1855,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{"coproc name { foo; }"},
-@@ -6774,6 +7427,52 @@ var fileTests = []fileTestCase{
+@@ -6774,6 +7500,52 @@ var fileTests = []fileTestCase{
  			}},
  		}}}, LangBash|LangMirBSDKorn|LangZsh),
  	),
@@ -1706,7 +1908,7 @@ index 213d77d..4e67af9 100644
  	fileTest(
  		[]string{"a]b"},
  		langFile(litStmt("a]b")),
-@@ -6856,11 +7555,11 @@ var fileTests = []fileTestCase{
+@@ -6856,11 +7628,11 @@ var fileTests = []fileTestCase{
  	fileTest(
  		[]string{"echo ?(b)*(c)+(d)@(e)!(f)"},
  		langFile(call(litWord("echo"), word(
@@ -1723,7 +1925,7 @@ index 213d77d..4e67af9 100644
  		)), LangBash|LangMirBSDKorn),
  		langFile(call(litWord("echo"), word(
  			lit("?"), lit("(b)"),
-@@ -6874,7 +7573,7 @@ var fileTests = []fileTestCase{
+@@ -6874,7 +7646,7 @@ var fileTests = []fileTestCase{
  		[]string{"echo foo@(b*(c|d))bar"},
  		langFile(call(litWord("echo"), word(
  			lit("foo"),
@@ -1732,7 +1934,7 @@ index 213d77d..4e67af9 100644
  			lit("bar"),
  		)), LangBash|LangMirBSDKorn),
  	),
-@@ -6882,18 +7581,116 @@ var fileTests = []fileTestCase{
+@@ -6882,18 +7654,116 @@ var fileTests = []fileTestCase{
  		[]string{"echo $a@(b)$c?(d)$e*(f)$g+(h)$i!(j)$k"},
  		langFile(call(litWord("echo"), word(
  			litParamExp("a"),
@@ -1854,7 +2056,7 @@ index 213d77d..4e67af9 100644
  	fileTest(
  		[]string{`"^$1[[:space:]]"`},
  		langFile(dblQuoted(
-@@ -6972,16 +7769,87 @@ var fileTests = []fileTestCase{
+@@ -6972,16 +7842,87 @@ var fileTests = []fileTestCase{
  	fileTest(
  		[]string{"@test \"desc\" { body; }"},
  		langFile(&TestDecl{
@@ -1946,7 +2148,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{"${+foo}"},
-@@ -7150,6 +8018,7 @@ var fileTests = []fileTestCase{
+@@ -7150,6 +8091,7 @@ var fileTests = []fileTestCase{
  	fileTest(
  		[]string{`${:-word}`},
  		langErr2("1:3: invalid parameter name"),
@@ -1954,7 +2156,7 @@ index 213d77d..4e67af9 100644
  		langFile(&ParamExp{
  			Exp: &Expansion{
  				Op:   DefaultUnsetOrNull,
-@@ -7160,6 +8029,7 @@ var fileTests = []fileTestCase{
+@@ -7160,6 +8102,7 @@ var fileTests = []fileTestCase{
  	fileTest(
  		[]string{`${:+word}`},
  		langErr2("1:3: invalid parameter name"),
@@ -1962,7 +2164,7 @@ index 213d77d..4e67af9 100644
  		langFile(&ParamExp{
  			Exp: &Expansion{
  				Op:   AlternateUnsetOrNull,
-@@ -7348,6 +8218,7 @@ var fileTestsKeepComments = []fileTestCase{
+@@ -7348,6 +8291,7 @@ var fileTestsKeepComments = []fileTestCase{
  			Cond:   litStmts("foo"),
  			DoLast: []Comment{{Text: " bar"}},
  		}, LangZsh|LangMirBSDKorn),
@@ -1970,7 +2172,7 @@ index 213d77d..4e67af9 100644
  	),
  	fileTest(
  		[]string{"for i; do\n\t# bar\ndone"},
-@@ -7355,18 +8226,21 @@ var fileTestsKeepComments = []fileTestCase{
+@@ -7355,18 +8299,21 @@ var fileTestsKeepComments = []fileTestCase{
  			Loop:   &WordIter{Name: lit("i")},
  			DoLast: []Comment{{Text: " bar"}},
  		}, LangZsh|LangMirBSDKorn),
@@ -1992,7 +2194,7 @@ index 213d77d..4e67af9 100644
  	),
  }
  
-@@ -7554,13 +8428,32 @@ func (c sanityChecker) visit(node Node) bool {
+@@ -7554,13 +8501,32 @@ func (c sanityChecker) visit(node Node) bool {
  	case *TryClause:
  		c.checkPos(node, node.AlwaysPos, "always")
  	case *IfClause:
@@ -2028,7 +2230,7 @@ index 213d77d..4e67af9 100644
  	case *WhileClause:
  		rsrv := "while"
  		if node.Until {
-@@ -7570,6 +8463,8 @@ func (c sanityChecker) visit(node Node) bool {
+@@ -7570,6 +8536,8 @@ func (c sanityChecker) visit(node Node) bool {
  		c.checkLoopBody(node, node.Braces, false, node.Short, node.DoPos, node.DonePos)
  		// Zero out Braces and Short, to not duplicate all the test cases.
  		node.Braces, node.Short = false, false
@@ -2037,7 +2239,7 @@ index 213d77d..4e67af9 100644
  	case *ForClause:
  		switch {
  		case node.Select:
-@@ -7679,7 +8574,11 @@ func (c sanityChecker) visit(node Node) bool {
+@@ -7679,7 +8647,11 @@ func (c sanityChecker) visit(node Node) bool {
  			c.checkPos(node, node.Left, "$[")
  			c.checkPos(node, node.Right, "]")
  		} else {
@@ -2050,7 +2252,7 @@ index 213d77d..4e67af9 100644
  			c.checkPos(node, node.Right, "))")
  		}
  	case *ArithmCmd:
-@@ -7745,3 +8644,12 @@ func (c sanityChecker) visit(node Node) bool {
+@@ -7745,3 +8717,12 @@ func (c sanityChecker) visit(node Node) bool {
  	}
  	return true
  }
@@ -2064,7 +2266,7 @@ index 213d77d..4e67af9 100644
 +	)
 +}
 diff --git a/syntax/lexer.go b/syntax/lexer.go
-index f3f26a7..0a680a4 100644
+index f3f26a7..6d7f603 100644
 --- a/syntax/lexer.go
 +++ b/syntax/lexer.go
 @@ -220,7 +220,7 @@ readAgain:
@@ -2228,14 +2430,14 @@ index f3f26a7..0a680a4 100644
 +	return closingAhead(')', p.byteAhead)
 +}
 +
-+// subscriptAhead returns the text of the subscript which starts at the
-+// current rune, after its '[', up to the ']' which closes it, skipping what
-+// [Parser.closingParenAhead] does and nested brackets; false if the input
-+// ends first.
-+func (p *Parser) subscriptAhead() ([]byte, bool) {
++// textAhead returns the text which starts at the current rune, after an
++// opening '[' or "${", up to closer, the ']' or '}' which closes it, skipping
++// what [Parser.closingParenAhead] does and nested brackets; false if the
++// input ends first.
++func (p *Parser) textAhead(closer byte) ([]byte, bool) {
 +	var first [utf8.UTFMax]byte
 +	w := utf8.EncodeRune(first[:], p.r)
-+	n, closed := closingAhead(']', func(i int) int {
++	n, closed := closingAhead(closer, func(i int) int {
 +		if i < w {
 +			return int(first[i])
 +		}
@@ -3134,7 +3336,7 @@ index 89dc1bf..13c17ae 100644
  }
  
 diff --git a/syntax/parser.go b/syntax/parser.go
-index d49602e..d1cf27c 100644
+index d49602e..03566c8 100644
 --- a/syntax/parser.go
 +++ b/syntax/parser.go
 @@ -85,6 +85,16 @@ const (
@@ -3263,7 +3465,7 @@ index d49602e..d1cf27c 100644
  	// escNewlPos is the position of the backslash starting the last run of
  	// escaped newlines, and escNewlEnd is the offset right after the run;
  	// see [Parser.litEnd].
-@@ -546,10 +604,40 @@ type Parser struct {
+@@ -546,10 +604,44 @@ type Parser struct {
  	// a following '=', as in `declare a[i]`.
  	nakedIndex bool
  
@@ -3276,6 +3478,10 @@ index d49602e..d1cf27c 100644
 +	// notName is set once an arithmetic operator which assigns, like `=` or
 +	// `++`, follows something other than a name.
 +	notName bool
++	// badParamText is set when the first error is text which a parameter
++	// expansion cannot hold, like the quotes in ${x"y"}, which bash, POSIX
++	// shells and mksh only reject when the expansion runs.
++	badParamText bool
 +
 +	// probing is set on [Parser.probe], so that its own lexing of "((" does
 +	// not probe further, which would take time exponential in the nesting.
@@ -3304,7 +3510,7 @@ index d49602e..d1cf27c 100644
  	// zshBraceDepth counts the unmatched '{' within the current unquoted zsh word.
  	zshBraceDepth int
  	// zshRbrace is the position of a '}' split off the end of a zsh word
-@@ -600,6 +688,10 @@ type Parser struct {
+@@ -600,6 +692,10 @@ type Parser struct {
  	// may continue the word, like the '#' in $foo#bar.
  	wordCont bool
  
@@ -3315,7 +3521,7 @@ index d49602e..d1cf27c 100644
  	accComs []Comment
  	curComs *[]Comment
  
-@@ -621,7 +713,9 @@ type Parser struct {
+@@ -621,7 +717,9 @@ type Parser struct {
  	litBatch  []Lit
  	wordBatch []wordAlloc
  
@@ -3326,7 +3532,7 @@ index d49602e..d1cf27c 100644
  	litBuf  [bufSize]byte
  	litBs   []byte
  }
-@@ -651,6 +745,7 @@ const maxNesting = 10_000
+@@ -651,6 +749,7 @@ const maxNesting = 10_000
  func (p *Parser) enterNode() {
  	p.openNodes++
  	if p.openNodes > maxNesting {
@@ -3334,7 +3540,7 @@ index d49602e..d1cf27c 100644
  		p.curErr("nesting is deeper than %d levels", maxNesting)
  	}
  }
-@@ -658,17 +753,21 @@ func (p *Parser) enterNode() {
+@@ -658,17 +757,21 @@ func (p *Parser) enterNode() {
  func (p *Parser) leaveNode() { p.openNodes-- }
  
  func (p *Parser) reset() {
@@ -3352,13 +3558,13 @@ index d49602e..d1cf27c 100644
  	p.quote, p.forbidNested, p.wordCont = noState, false, false
  	p.zshBraceDepth, p.zshRbrace, p.zshSplit, p.zshKeptRbrace = 0, Pos{}, false, Pos{}
 -	p.openNodes = 0
-+	p.openNodes, p.tooDeep, p.notName = 0, false, false
++	p.openNodes, p.tooDeep, p.notName, p.badParamText = 0, false, false, false
  	p.recoveredErrors = 0
 +	p.eofClosers = p.eofClosers[:0]
  	p.heredocs, p.buriedHdocs = p.heredocs[:0], 0
  	p.hdocStops = nil
  	p.openBquotes = 0
-@@ -677,6 +776,8 @@ func (p *Parser) reset() {
+@@ -677,6 +780,8 @@ func (p *Parser) reset() {
  	p.litBatch = nil
  	p.wordBatch = nil
  	p.litBs = nil
@@ -3367,7 +3573,7 @@ index d49602e..d1cf27c 100644
  }
  
  // nextPos returns the position of the next rune, [Parser.r].
-@@ -789,6 +890,9 @@ const (
+@@ -789,6 +894,9 @@ const (
  	hdocWord
  	hdocBody
  	hdocBodyTabs
@@ -3377,7 +3583,7 @@ index d49602e..d1cf27c 100644
  	arithmExpr
  	arithmExprLet
  	arithmExprCmd
-@@ -802,14 +906,23 @@ const (
+@@ -802,14 +910,23 @@ const (
  	// zshSubscript is a subscript with [LangZsh], lexed like a double-quoted
  	// string where brackets nest unless escaped; see [Assign.Index].
  	zshSubscript
@@ -3402,7 +3608,7 @@ index d49602e..d1cf27c 100644
  	allRegTokens = noState | subCmd | subCmdBckquo | subCmdBraces |
  		hdocWord | switchCase | arrayElems | testExpr
  	allArithmExpr = arithmExpr | arithmExprLet | arithmExprCmd |
-@@ -892,8 +1005,11 @@ func (p *Parser) doHeredocs() {
+@@ -892,8 +1009,11 @@ func (p *Parser) doHeredocs() {
  			break
  		}
  		p.quote = hdocBody
@@ -3415,7 +3621,7 @@ index d49602e..d1cf27c 100644
  		}
  		stop, quoted := unquotedWordBytes(r.Word)
  		p.hdocStops = append(p.hdocStops, stop)
-@@ -909,23 +1025,17 @@ func (p *Parser) doHeredocs() {
+@@ -909,23 +1029,17 @@ func (p *Parser) doHeredocs() {
  		if p.hdocStops[len(p.hdocStops)-1] == nil {
  			r.ClosePos = p.hdocClosePos
  		} else {
@@ -3444,7 +3650,7 @@ index d49602e..d1cf27c 100644
  func (p *Parser) got(tok token) bool {
  	if p.tok == tok {
  		p.next()
-@@ -991,7 +1101,7 @@ func (p *Parser) follow(lpos Pos, left string, tok token) {
+@@ -991,7 +1105,7 @@ func (p *Parser) follow(lpos Pos, left string, tok token) {
  func (p *Parser) followRsrv(lpos Pos, left, val string) Pos {
  	pos, ok := p.gotRsrv(val)
  	if !ok {
@@ -3453,7 +3659,7 @@ index d49602e..d1cf27c 100644
  			return recoveredPos
  		}
  		p.followErr(lpos, left, val)
-@@ -1039,27 +1149,27 @@ func (p *Parser) followWordTok(tok any, pos Pos) *Word {
+@@ -1039,27 +1153,27 @@ func (p *Parser) followWordTok(tok any, pos Pos) *Word {
  func (p *Parser) stmtEnd(n Node, start, end string) Pos {
  	pos, ok := p.gotRsrv(end)
  	if !ok {
@@ -3486,7 +3692,7 @@ index d49602e..d1cf27c 100644
  			return recoveredPos
  		}
  		p.quoteErr(lpos, quote)
-@@ -1071,7 +1181,7 @@ func (p *Parser) closedQuote(lpos Pos, quote token) Pos {
+@@ -1071,7 +1185,7 @@ func (p *Parser) closedQuote(lpos Pos, quote token) Pos {
  func (p *Parser) matchedRsrv(lpos Pos, left, right token) Pos {
  	pos, ok := p.gotRsrv(right.String())
  	if !ok {
@@ -3495,7 +3701,7 @@ index d49602e..d1cf27c 100644
  			return recoveredPos
  		}
  		p.matchingErr(lpos, left, right)
-@@ -1082,7 +1192,7 @@ func (p *Parser) matchedRsrv(lpos Pos, left, right token) Pos {
+@@ -1082,7 +1196,7 @@ func (p *Parser) matchedRsrv(lpos Pos, left, right token) Pos {
  func (p *Parser) matched(lpos Pos, left, right token) Pos {
  	pos := p.pos
  	if !p.got(right) {
@@ -3504,7 +3710,7 @@ index d49602e..d1cf27c 100644
  			return recoveredPos
  		}
  		p.matchingErr(lpos, left, right)
-@@ -1090,6 +1200,22 @@ func (p *Parser) matched(lpos Pos, left, right token) Pos {
+@@ -1090,6 +1204,22 @@ func (p *Parser) matched(lpos Pos, left, right token) Pos {
  	return pos
  }
  
@@ -3527,7 +3733,7 @@ index d49602e..d1cf27c 100644
  func (p *Parser) errPass(err error) {
  	if p.err == nil {
  		p.err = err
-@@ -1178,6 +1304,11 @@ type ParseError struct {
+@@ -1178,6 +1308,11 @@ type ParseError struct {
  	Text     string
  
  	Incomplete bool
@@ -3539,7 +3745,21 @@ index d49602e..d1cf27c 100644
  }
  
  // TODO(v4): return error types as pointers, with pointer receivers.
-@@ -1426,7 +1557,7 @@ func (p *Parser) wordPart() WordPart {
+@@ -1245,6 +1380,13 @@ func (p *Parser) curErr(format string, args ...any) {
+ 	p.posErr(p.pos, format, args...)
+ }
+ 
++// paramTextErr reports text which a parameter expansion cannot hold, setting
++// [Parser.badParamText] if it is the first error.
++func (p *Parser) paramTextErr(pos Pos, format string, args ...any) {
++	p.badParamText = p.badParamText || p.err == nil
++	p.posErr(pos, format, args...)
++}
++
+ func (p *Parser) checkLang(pos Pos, langSet LangVariant, format string, a ...any) {
+ 	if p.lang.in(langSet) {
+ 		return
+@@ -1426,7 +1568,7 @@ func (p *Parser) wordPart() WordPart {
  			p.checkLang(p.pos, langBashLike|LangMirBSDKorn, "`${|stmts;}`")
  			fallthrough
  		case ' ', '\t', '\n':
@@ -3548,11 +3768,11 @@ index d49602e..d1cf27c 100644
  			cs := &CmdSubst{
  				Left:     p.pos,
  				TempFile: p.r != '|',
-@@ -1440,34 +1571,14 @@ func (p *Parser) wordPart() WordPart {
+@@ -1440,34 +1582,14 @@ func (p *Parser) wordPart() WordPart {
  			cs.Right = p.matchedRsrv(cs.Left, dollBrace, rightBrace)
  			return cs
  		default:
-+			if p.unexpandableStart() {
++			if p.unexpandableStart() || p.unexpandableAhead() {
 +				return p.unexpandableParamExp()
 +			}
  			return p.paramExp()
@@ -3587,7 +3807,7 @@ index d49602e..d1cf27c 100644
  	case dollParen:
  		p.ensureNoNested(p.pos)
  		return p.cmdSubst()
-@@ -1512,8 +1623,9 @@ func (p *Parser) wordPart() WordPart {
+@@ -1512,8 +1634,9 @@ func (p *Parser) wordPart() WordPart {
  				p.litBs = append(p.litBs, '\\', '\n')
  			case runeEOF:
  				p.tok = _EOF
@@ -3598,7 +3818,7 @@ index d49602e..d1cf27c 100644
  					return sq
  				}
  				p.quoteErr(sq.Pos(), sglQuote)
-@@ -1549,12 +1661,9 @@ func (p *Parser) wordPart() WordPart {
+@@ -1549,12 +1672,9 @@ func (p *Parser) wordPart() WordPart {
  			p.tok = _EOF
  			p.quoteErr(cs.Pos(), bckQuote)
  		}
@@ -3614,7 +3834,7 @@ index d49602e..d1cf27c 100644
  		p.postNested(old)
  		p.openBquotes--
  		if old.quote == dblQuotes {
-@@ -1565,67 +1674,71 @@ func (p *Parser) wordPart() WordPart {
+@@ -1565,67 +1685,71 @@ func (p *Parser) wordPart() WordPart {
  		cs.Right = p.closedQuote(cs.Pos(), bckQuote)
  		return cs
  	case leftParen:
@@ -3739,7 +3959,7 @@ index d49602e..d1cf27c 100644
  func (p *Parser) cmdSubst() *CmdSubst {
  	cs := &CmdSubst{Left: p.pos}
  	old := p.preNested(subCmd)
-@@ -1653,6 +1766,71 @@ func (p *Parser) dblQuoted() *DblQuoted {
+@@ -1653,6 +1777,133 @@ func (p *Parser) dblQuoted() *DblQuoted {
  	return q
  }
  
@@ -3766,9 +3986,71 @@ index d49602e..d1cf27c 100644
 +	return true
 +}
 +
++// unexpandableAhead reports whether the ${ token just lexed starts an
++// expansion which bash, POSIX shells and mksh accept when parsing but which
++// holds text no expansion can, like the quotes in ${x"y"} or ${#"x"}, the
++// word after the name in ${@ x} or the pattern after the subscript in
++// ${a[@](a|b)}, so that they only reject it with "bad substitution" when it
++// runs. The text up to the closing '}' is parsed with [Parser.probe] unless it
++// is a parameter, with an optional prefix and subscript, which is followed
++// by nothing or by an operator, as nearly every expansion is.
++func (p *Parser) unexpandableAhead() bool {
++	if p.probing || !p.lang.in(langLazyParamExp) || p.r == escNewl || p.r == runeEOF {
++		return false
++	}
++	body, closed := p.textAhead('}')
++	if !closed || plainParamExp(body) {
++		return false
++	}
++	return p.probeParser().parsesBadParamText(body)
++}
++
++// plainParamExp reports whether body, the text of a parameter expansion
++// between its ${ and }, is a parameter with an optional '#' or '!' prefix,
++// and with an optional subscript if it is a name, followed by nothing or by
++// the first rune of an operator, which never holds text that
++// [Parser.unexpandableAhead] looks for.
++func plainParamExp(body []byte) bool {
++	rest := body
++	if len(rest) > 1 && (rest[0] == '#' || rest[0] == '!') {
++		rest = rest[1:]
++	}
++	n := 0
++	for n < len(rest) && paramNameRune(rest[n]) {
++		n++
++	}
++	name := n > 0 && !asciiDigit(rest[0])
++	switch {
++	case n > 0 && !name && !numberLiteral(string(rest[:n])):
++		return false
++	case n == 0 && len(rest) > 0 && singleRuneParam(rest[0]):
++		n = 1
++	case n == 0:
++		return false
++	}
++	rest = rest[n:]
++	if len(rest) > 0 && rest[0] == '[' {
++		if !name {
++			return false
++		}
++		end, closed := closingAhead(']', func(i int) int {
++			if i+1 < len(rest) {
++				return int(rest[i+1])
++			}
++			return -1
++		})
++		if !closed {
++			return false
++		}
++		rest = rest[end+2:]
++	}
++	return len(rest) == 0 || strings.IndexByte(":-=?+#%/^,@", rest[0]) >= 0
++}
++
 +// unexpandableParamExp parses an expansion which [Parser.unexpandableStart]
-+// accepted as a literal holding its text, up to the '}' that closes it
-+// outside of quotes and nested braces, like the shells do.
++// or [Parser.unexpandableAhead] accepted as a literal holding its text, up to
++// the '}' that closes it outside of quotes and nested braces, like the shells
++// do.
 +func (p *Parser) unexpandableParamExp() *Lit {
 +	pos := p.pos
 +	var text strings.Builder
@@ -3811,7 +4093,7 @@ index d49602e..d1cf27c 100644
  // paramExp parses a short or full parameter expansion, depending on whether
  // [Parser.tok] is [dollar] or [dollBrace]. It returns nil if a [dollar] token
  // does not form a valid parameter expansion, in which case it should be parsed
-@@ -1723,7 +1901,7 @@ zshPrefixLoop:
+@@ -1723,7 +1974,7 @@ zshPrefixLoop:
  			}
  		case '!':
  			if !pe.Short && p.paramNameStart(pe) {
@@ -3820,7 +4102,7 @@ index d49602e..d1cf27c 100644
  				pe.Excl = true
  			}
  		case '+':
-@@ -1731,6 +1909,10 @@ zshPrefixLoop:
+@@ -1731,6 +1982,10 @@ zshPrefixLoop:
  				p.checkLang(pe.Pos(), LangZsh, "`${+foo}`")
  				pe.IsSet = true
  			}
@@ -3831,7 +4113,7 @@ index d49602e..d1cf27c 100644
  		}
  	}
  	if pe = p.paramExpParameter(pe); pe == nil {
-@@ -1743,7 +1925,7 @@ zshPrefixLoop:
+@@ -1743,7 +1998,7 @@ zshPrefixLoop:
  		if p.lang.in(LangZsh) && p.r == '[' && (len(p.val) != 1 || !asciiDigit(p.val[0])) {
  			p.pos = p.nextPos()
  			p.rune()
@@ -3840,7 +4122,7 @@ index d49602e..d1cf27c 100644
  		}
  		p.quote = old
  		p.next()
-@@ -1752,21 +1934,26 @@ zshPrefixLoop:
+@@ -1752,21 +2007,26 @@ zshPrefixLoop:
  	// Index expressions like ${foo[1]}. Note that expansion suffixes can be combined,
  	// like ${foo[@]//replace/with}.
  	if p.r == '[' {
@@ -3849,8 +4131,9 @@ index d49602e..d1cf27c 100644
  		// In zsh some of these like ${@[-1]} or ${*[1,3]} work,
  		// so we don't do this sort of check at all.
 -		if !p.lang.in(LangZsh) && pe.Param != nil && !ValidName(pe.Param.Value) {
+-			p.posErr(p.nextPos(), "cannot index a special parameter name")
 +		if !p.lang.in(LangZsh) && pe.Param != nil && !p.validVarName(pe.Param.Value) {
- 			p.posErr(p.nextPos(), "cannot index a special parameter name")
++			p.paramTextErr(p.nextPos(), "cannot index a special parameter name")
  		}
  		p.pos = p.nextPos()
  		p.rune()
@@ -3874,7 +4157,7 @@ index d49602e..d1cf27c 100644
  	}
  	tokRune := p.r
  	p.pos = p.nextPos()
-@@ -1777,21 +1964,27 @@ zshPrefixLoop:
+@@ -1777,21 +2037,27 @@ zshPrefixLoop:
  		p.next()
  		return pe
  	}
@@ -3882,7 +4165,7 @@ index d49602e..d1cf27c 100644
 +	// Zsh applies ${#name} to the result of any further operator,
 +	// so ${#name%pat} is the length of ${name%pat}.
 +	zshLength := pe.Length && p.lang.in(LangZsh)
-+	if p.tok != _EOF && (pe.Length && !zshLength || pe.Width || pe.IsSet || pe.Attributes) && !p.kshCountNames(pe) {
++	if p.tok != _EOF && p.tok != illegalTok && (pe.Length && !zshLength || pe.Width || pe.IsSet || pe.Attributes) && !p.kshCountNames(pe) {
  		p.curErr("cannot combine multiple parameter expansion operators")
  	}
  	switch p.tok {
@@ -3911,7 +4194,7 @@ index d49602e..d1cf27c 100644
  		if p.lang.in(LangZsh) && (p.r == '&' || asciiLetter(p.r)) {
  			pos := p.nextPos()
  		loop:
-@@ -1817,7 +2010,7 @@ zshPrefixLoop:
+@@ -1817,7 +2083,7 @@ zshPrefixLoop:
  			p.next()
  			return pe
  		}
@@ -3920,7 +4203,7 @@ index d49602e..d1cf27c 100644
  		pe.Slice = &Slice{}
  		colonPos := p.pos
  		p.quote = paramExpSlice
-@@ -1835,14 +2028,17 @@ zshPrefixLoop:
+@@ -1835,14 +2101,17 @@ zshPrefixLoop:
  		p.matchedArithm(pe.Dollar, dollBrace, rightBrace)
  		return pe
  	case caret, dblCaret, comma, dblComma: // upper/lower case
@@ -3933,14 +4216,15 @@ index d49602e..d1cf27c 100644
 +			pe.Names = ParNamesOperator(p.tok)
 +			p.next()
  		case p.tok == star && !pe.Excl:
- 			p.curErr("not a valid parameter expansion operator: %#q", p.tok)
+-			p.curErr("not a valid parameter expansion operator: %#q", p.tok)
++			p.paramTextErr(p.pos, "not a valid parameter expansion operator: %#q", p.tok)
  		case pe.Excl && p.r == '}':
 -			p.checkLang(pe.Pos(), langBashLike, "`${!foo%s}`", p.tok)
 +			p.checkLang(pe.Pos(), langBashLike|LangKsh93, "`${!foo%s}`", p.tok)
  			pe.Names = ParNamesOperator(p.tok)
  			p.next()
  		case p.tok == at:
-@@ -1852,7 +2048,8 @@ zshPrefixLoop:
+@@ -1852,18 +2121,19 @@ zshPrefixLoop:
  			pe.Exp = p.paramExpExp()
  		}
  	case plus, colPlus, minus, colMinus, quest, colQuest, assgn, colAssgn,
@@ -3950,7 +4234,21 @@ index d49602e..d1cf27c 100644
  		pe.Exp = p.paramExpExp()
  	case _EOF:
  	default:
-@@ -1874,13 +2071,67 @@ zshPrefixLoop:
+ 		if paramNameRune(tokRune) {
+ 			if pe.Param != nil {
+-				p.curErr("%#q cannot be followed by a word", pe.Param.Value)
++				p.paramTextErr(p.pos, "%#q cannot be followed by a word", pe.Param.Value)
+ 			} else {
+-				p.curErr("nested parameter expansion cannot be followed by a word")
++				p.paramTextErr(p.pos, "nested parameter expansion cannot be followed by a word")
+ 			}
+ 		} else {
+-			p.curErr("not a valid parameter expansion operator: %#q", string(tokRune))
++			p.paramTextErr(p.pos, "not a valid parameter expansion operator: %#q", string(tokRune))
+ 		}
+ 	}
+ 	if p.tok != _EOF && p.tok != rightBrace {
+@@ -1874,13 +2144,67 @@ zshPrefixLoop:
  	return pe
  }
  
@@ -4019,7 +4317,45 @@ index d49602e..d1cf27c 100644
  		p.rune()
  		return true
  	}
-@@ -1973,17 +2224,25 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
+@@ -1931,13 +2255,13 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
+ 		case dollParen: // ${#$(nested command)}
+ 			wp = p.cmdSubst()
+ 		default: // dollar
+-			p.posErr(pe.Pos(), "invalid nested parameter expansion")
++			p.paramTextErr(pe.Pos(), "invalid nested parameter expansion")
+ 		}
+ 		if quotePos.IsValid() {
+ 			if p.r != '"' {
+ 				p.tok = p.paramToken(p.r)
+ 				if p.tok == illegalTok {
+-					p.posErr(pe.Pos(), "invalid nested parameter expansion")
++					p.paramTextErr(pe.Pos(), "invalid nested parameter expansion")
+ 				} else {
+ 					p.quoteErr(quotePos, dblQuote)
+ 				}
+@@ -1955,9 +2279,10 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
+ 	}
+ 	// The parameter name itself, like $foo or $?.
+ 	switch p.r {
+-	case '?', '-':
++	case '?', '-', '#':
+ 		if pe.Length && p.peek() != '}' {
+-			// actually ${#-default}, not ${#-}; fix the ambiguity
++			// actually ${#-default} or ${##prefix}, not ${#-} or ${##};
++			// fix the ambiguity
+ 			pe.Length = false
+ 			pos := p.nextPos()
+ 			pe.Param = p.lit(posAddCol(pos, -1), "#")
+@@ -1965,7 +2290,7 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
+ 			break
+ 		}
+ 		fallthrough
+-	case '@', '*', '#', '!', '$':
++	case '@', '*', '!', '$':
+ 		r, pos := p.r, p.nextPos()
+ 		p.rune()
+ 		pe.Param = p.lit(pos, string(r))
+@@ -1973,17 +2298,25 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
  		// Note that $1a is equivalent to ${1}a, but ${1a} is not.
  		// POSIX Shell says the latter is unspecified behavior, so match Bash's behavior.
  		pos := p.nextPos()
@@ -4048,7 +4384,16 @@ index d49602e..d1cf27c 100644
  				if pe.Short {
  					return nil // just "$"
  				}
-@@ -1999,10 +2258,22 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
+@@ -1991,7 +2324,7 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
+ 					// Zsh allows omitting the parameter name, e.g. ${:-word}.
+ 					return pe
+ 				}
+-				p.posErr(pos, "invalid parameter name")
++				p.paramTextErr(pos, "invalid parameter name")
+ 			}
+ 		}
+ 		pe.Param = p.lit(pos, p.val)
+@@ -1999,10 +2332,22 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
  	return pe
  }
  
@@ -4072,7 +4417,7 @@ index d49602e..d1cf27c 100644
  		p.checkLang(p.pos, LangZsh, "${name%sarg}", op)
  	}
  	p.quote = paramExpExp
-@@ -2017,13 +2288,98 @@ func (p *Parser) paramExpExp() *Expansion {
+@@ -2017,13 +2362,98 @@ func (p *Parser) paramExpExp() *Expansion {
  		case "#":
  			p.checkLang(p.pos, LangMirBSDKorn, "this expansion operator")
  		case "Q":
@@ -4110,7 +4455,7 @@ index d49602e..d1cf27c 100644
 +	if p.probing || !p.lang.in(langBashLike|langKshLike) || p.r == ']' || p.r == escNewl || p.r == runeEOF {
 +		return false
 +	}
-+	body, closed := p.subscriptAhead()
++	body, closed := p.textAhead(']')
 +	if !closed || plainSubscript(body) {
 +		return false
 +	}
@@ -4173,7 +4518,7 @@ index d49602e..d1cf27c 100644
  func (p *Parser) eitherIndex() ArithmExpr {
  	lpos := p.pos
  	if p.lang.in(LangZsh) {
-@@ -2168,6 +2524,35 @@ func validName[T string | []byte](val T) bool {
+@@ -2168,6 +2598,35 @@ func validName[T string | []byte](val T) bool {
  	return true
  }
  
@@ -4209,7 +4554,7 @@ index d49602e..d1cf27c 100644
  func numberLiteral[T string | []byte](val T) bool {
  	if len(val) == 0 {
  		return false
-@@ -2186,7 +2571,7 @@ func (p *Parser) validFuncName(name string) bool {
+@@ -2186,7 +2645,7 @@ func (p *Parser) validFuncName(name string) bool {
  	switch {
  	case p.lang.in(LangPOSIX):
  		return ValidName(name)
@@ -4218,7 +4563,7 @@ index d49602e..d1cf27c 100644
  		return !strings.ContainsAny(name, "*?[]")
  	}
  	return true
-@@ -2197,10 +2582,14 @@ func (p *Parser) hasValidIdent() bool {
+@@ -2197,10 +2656,14 @@ func (p *Parser) hasValidIdent() bool {
  		return false
  	}
  	if end := p.eqlOffs; end > 0 {
@@ -4235,7 +4580,7 @@ index d49602e..d1cf27c 100644
  	}
  	return p.r == '[' // a[i]=x, as the lexer only splits after a valid name
  }
-@@ -2229,7 +2618,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
+@@ -2229,7 +2692,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
  	as := &Assign{}
  	if p.eqlOffs > 0 { // foo=bar
  		nameEnd := p.eqlOffs
@@ -4244,7 +4589,7 @@ index d49602e..d1cf27c 100644
  			// a+=b
  			as.Append = true
  			nameEnd--
-@@ -2248,7 +2637,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
+@@ -2248,7 +2711,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
  		// hasValidIdent already checks p.r is '['
  		p.rune()
  		p.pos = posAddCol(p.pos, 1)
@@ -4253,7 +4598,7 @@ index d49602e..d1cf27c 100644
  		if p.spaced || p.stopToken() {
  			if needEqual {
  				p.followErr(as.Pos(), "a[b]", assgn)
-@@ -2292,49 +2681,14 @@ func (p *Parser) assign(needEqual bool) *Assign {
+@@ -2292,49 +2755,14 @@ func (p *Parser) assign(needEqual bool) *Assign {
  		return as
  	}
  	if as.Value == nil && p.tok == leftParen {
@@ -4309,10 +4654,29 @@ index d49602e..d1cf27c 100644
  	} else if w := p.getWord(); w != nil {
  		if as.Value == nil {
  			as.Value = w
-@@ -2345,11 +2699,104 @@ func (p *Parser) assign(needEqual bool) *Assign {
+@@ -2345,25 +2773,118 @@ func (p *Parser) assign(needEqual bool) *Assign {
  	return as
  }
  
+-func (p *Parser) peekRedir() bool {
+-	switch p.tok {
+-	case _LitRedir, rdrOut, appOut, rdrIn, rdrInOut, dplIn, dplOut,
+-		rdrClob, appClob, hdoc, dashHdoc, wordHdoc,
+-		rdrAll, rdrAllClob, appAll, appAllClob:
+-		return true
+-	}
+-	return false
+-}
+-
+-func (p *Parser) doRedirect(s *Stmt) {
+-	var r *Redirect
+-	if s.Redirs == nil {
+-		var alloc struct {
+-			redirs [4]*Redirect
+-			redir  Redirect
+-		}
+-		s.Redirs = alloc.redirs[:0]
+-		r = &alloc.redir
 +// arrayExpr parses an array expression, starting at its "(". With
 +// [LangKsh93], it may instead hold the list of a compound assignment, like
 +// `(a=1 b=2)` or `(typeset -i a=1; b=2)`, and its elements may themselves be
@@ -4405,17 +4769,30 @@ index d49602e..d1cf27c 100644
 +	return false
 +}
 +
- func (p *Parser) peekRedir() bool {
- 	switch p.tok {
- 	case _LitRedir, rdrOut, appOut, rdrIn, rdrInOut, dplIn, dplOut,
- 		rdrClob, appClob, hdoc, dashHdoc, wordHdoc,
--		rdrAll, rdrAllClob, appAll, appAllClob:
++func (p *Parser) peekRedir() bool {
++	switch p.tok {
++	case _LitRedir, rdrOut, appOut, rdrIn, rdrInOut, dplIn, dplOut,
++		rdrClob, appClob, hdoc, dashHdoc, wordHdoc,
 +		rdrAll, rdrAllClob, appAll, appAllClob,
 +		hashHdoc, rdrOutRepl, rdrInOutTr, seekIn, seekInCopy, seekOut:
- 		return true
- 	}
- 	return false
-@@ -2371,18 +2818,18 @@ func (p *Parser) doRedirect(s *Stmt) {
++		return true
++	}
++	return false
++}
++
++func (p *Parser) doRedirect(s *Stmt) {
++	var r *Redirect
++	if s.Redirs == nil {
++		var alloc struct {
++			redirs [4]*Redirect
++			redir  Redirect
++		}
++		s.Redirs = alloc.redirs[:0]
++		r = &alloc.redir
+ 		s.Redirs = append(s.Redirs, r)
+ 	} else {
+ 		r = &Redirect{}
+@@ -2371,18 +2892,18 @@ func (p *Parser) doRedirect(s *Stmt) {
  	}
  	r.N = p.getLit()
  	if r.N != nil && r.N.Value[0] == '{' {
@@ -4437,16 +4814,14 @@ index d49602e..d1cf27c 100644
  		old := p.quote
  		p.quote, p.forbidNested = hdocWord, true
  		r.Word = p.followWordTok(token(r.Op), r.OpPos)
-@@ -2396,11 +2843,21 @@ func (p *Parser) doRedirect(s *Stmt) {
+@@ -2396,8 +2917,18 @@ func (p *Parser) doRedirect(s *Stmt) {
  			p.doHeredocs()
  		}
  	case WordHdoc:
 -		p.checkLang(r.OpPos, langBashLike|LangMirBSDKorn|LangZsh, "herestrings")
 -		fallthrough
--	default:
 +		p.checkLang(r.OpPos, langBashLike|langKshLike|LangZsh, "herestrings")
- 		r.Word = p.followWordTok(token(r.Op), r.OpPos)
--	}
++		r.Word = p.followWordTok(token(r.Op), r.OpPos)
 +	case SeekIn, SeekOut:
 +		switch {
 +		case p.tok == dblLeftParen:
@@ -4457,13 +4832,10 @@ index d49602e..d1cf27c 100644
 +		default:
 +			r.Word = p.followWordTok(token(r.Op), r.OpPos)
 +		}
-+	default:
-+		r.Word = p.followWordTok(token(r.Op), r.OpPos)
-+	}
- }
- 
- func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
-@@ -2543,7 +3000,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+ 	default:
+ 		r.Word = p.followWordTok(token(r.Op), r.OpPos)
+ 	}
+@@ -2543,7 +3074,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  				}
  			}
  		case "[[", "]]":
@@ -4472,7 +4844,7 @@ index d49602e..d1cf27c 100644
  				// Unlike `function` and `select`, not valid func names either.
  				p.posixReserved(s, p.pos, "`[[ ]]` tests")
  			} else if p.val == "[[" {
-@@ -2552,11 +3009,11 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+@@ -2552,11 +3083,11 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  				p.curErr(`%#q can only be used to close a test`, dblRightBrack)
  			}
  		case "let":
@@ -4486,7 +4858,7 @@ index d49602e..d1cf27c 100644
  				p.bashFuncDecl(s)
  			} else {
  				rsrvFeature = "`function` declarations"
-@@ -2566,21 +3023,30 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+@@ -2566,21 +3097,30 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  				p.declClause(s, nil)
  			}
  		case "time":
@@ -4521,7 +4893,7 @@ index d49602e..d1cf27c 100644
  				p.testDecl(s)
  			}
  		}
-@@ -2607,7 +3073,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+@@ -2607,7 +3147,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  				p.posixReserved(s, name.ValuePos, rsrvFeature)
  			}
  			w := p.wordOne(name)
@@ -4530,7 +4902,7 @@ index d49602e..d1cf27c 100644
  				w.Parts = append(w.Parts, p.wordParts(nil)...)
  			}
  			p.callExpr(s, w, false)
-@@ -2627,6 +3093,10 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+@@ -2627,6 +3167,10 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  			p.callExpr(s, nil, true)
  			break
  		}
@@ -4541,7 +4913,7 @@ index d49602e..d1cf27c 100644
  		w := p.wordAnyNumber()
  		if p.got(leftParen) {
  			p.posErr(w.Pos(), "invalid func name")
-@@ -2668,7 +3138,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+@@ -2668,7 +3212,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  			// right recursion should only read a single element
  			return s
  		}
@@ -4550,7 +4922,7 @@ index d49602e..d1cf27c 100644
  			// No need to check for LangPOSIX, as on that language
  			// we parse |& as two tokens.
  			break
-@@ -2699,6 +3169,9 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+@@ -2699,6 +3243,9 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
  func (p *Parser) subshell(s *Stmt) {
  	sub := &Subshell{Lparen: p.pos}
  	old := p.preNested(subCmd)
@@ -4560,7 +4932,7 @@ index d49602e..d1cf27c 100644
  	p.next()
  	sub.Stmts, sub.Last = p.followStmts("(", sub.Lparen)
  	p.postNested(old)
-@@ -2823,29 +3296,39 @@ func (p *Parser) blockBody(lbrace Pos) *Block {
+@@ -2823,29 +3370,39 @@ func (p *Parser) blockBody(lbrace Pos) *Block {
  func (p *Parser) ifClause(s *Stmt) {
  	rootIf := &IfClause{Position: p.pos}
  	p.next()
@@ -4613,7 +4985,7 @@ index d49602e..d1cf27c 100644
  	}
  	curIf.Last, p.accComs = p.accComs, nil
  	rootIf.FiPos = p.stmtEnd(rootIf, "if", "fi")
-@@ -2856,6 +3339,69 @@ func (p *Parser) ifClause(s *Stmt) {
+@@ -2856,6 +3413,69 @@ func (p *Parser) ifClause(s *Stmt) {
  	s.Cmd = rootIf
  }
  
@@ -4683,7 +5055,7 @@ index d49602e..d1cf27c 100644
  // whileClause parses a while or until loop.
  func (p *Parser) whileClause(s *Stmt) {
  	rsrv := p.val
-@@ -2876,7 +3422,9 @@ func (p *Parser) whileClause(s *Stmt) {
+@@ -2876,7 +3496,9 @@ func (p *Parser) whileClause(s *Stmt) {
  func (p *Parser) forClause(s *Stmt) {
  	rsrv := p.val
  	fc := &ForClause{ForPos: p.pos, Select: rsrv == "select"}
@@ -4693,7 +5065,7 @@ index d49602e..d1cf27c 100644
  	fc.Loop = p.loop(rsrv, fc.ForPos)
  	var end string
  	fc.DoPos, end, fc.Do, fc.DoLast, fc.DonePos = p.loopBody(s, fc, rsrv)
-@@ -2908,7 +3456,7 @@ func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string,
+@@ -2908,7 +3530,7 @@ func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string,
  	start := "do"
  	end = "done"
  	if pos, ok := p.gotRsrv("{"); ok {
@@ -4702,7 +5074,7 @@ index d49602e..d1cf27c 100644
  		doPos = pos
  		start, end = "{", "}"
  	} else if pos, ok := p.gotRsrv("do"); ok {
-@@ -2953,7 +3501,7 @@ func (p *Parser) loop(ftok string, fpos Pos) Loop {
+@@ -2953,7 +3575,7 @@ func (p *Parser) loop(ftok string, fpos Pos) Loop {
  	}
  	switch p.tok {
  	case leftParen, dblLeftParen:
@@ -4711,7 +5083,7 @@ index d49602e..d1cf27c 100644
  	}
  	if p.tok == dblLeftParen {
  		cl := &CStyleLoop{Lparen: p.pos}
-@@ -2979,7 +3527,10 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
+@@ -2979,7 +3601,10 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
  	if wi.Name = p.getLit(); wi.Name == nil {
  		p.followErr(fpos, ftok, noQuote("a literal"))
  	}
@@ -4723,7 +5095,7 @@ index d49602e..d1cf27c 100644
  		if wi.Names == nil {
  			p.checkLang(fpos, LangZsh, "multi-name for loops")
  			wi.Names = []*Lit{wi.Name}
-@@ -3030,6 +3581,23 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
+@@ -3030,6 +3655,23 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
  	return wi
  }
  
@@ -4747,7 +5119,7 @@ index d49602e..d1cf27c 100644
  func (p *Parser) wordIterItem(wi *WordIter) {
  	if w := p.getWord(); w == nil {
  		p.curErr("word list can only contain words")
-@@ -3050,7 +3618,7 @@ func (p *Parser) caseClause(s *Stmt) {
+@@ -3050,7 +3692,7 @@ func (p *Parser) caseClause(s *Stmt) {
  	if pos, ok := p.gotRsrv("{"); ok {
  		cc.In = pos
  		cc.Braces = true
@@ -4756,7 +5128,7 @@ index d49602e..d1cf27c 100644
  		end = "}"
  	} else {
  		cc.In = p.followRsrv(cc.Case, "case x", "in")
-@@ -3066,25 +3634,25 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
+@@ -3066,25 +3708,25 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
  	for p.tok != _EOF && (p.tok != _LitWord || p.val != stop) {
  		ci := &CaseItem{}
  		ci.Comments, p.accComs = p.accComs, nil
@@ -4800,7 +5172,7 @@ index d49602e..d1cf27c 100644
  			}
  		}
  		if len(ci.Patterns) == 0 { // reached EOF right after "("
-@@ -3130,42 +3698,131 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
+@@ -3130,42 +3772,131 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
  	return items
  }
  
@@ -4862,15 +5234,15 @@ index d49602e..d1cf27c 100644
 +		lparen := p.pos
 +		group, bars, rparen := p.zshPatternGroup(lparen, p.tok == dblLeftParen)
 +		return p.zshGroupWord(lparen, group, bars, rparen)
-+	}
-+	w := p.getWord()
-+	if w == nil {
-+		p.curErr("case patterns must consist of words")
  	}
 -	group := &Lit{
 -		ValuePos: ci.Lparen,
 -		ValueEnd: posAddCol(end, 1),
 -		Value:    "(" + strings.Join(lits, "|") + ")",
++	w := p.getWord()
++	if w == nil {
++		p.curErr("case patterns must consist of words")
++	}
 +	return w
 +}
 +
@@ -4890,10 +5262,7 @@ index d49602e..d1cf27c 100644
 +	} else {
 +		p.next()
 +		pats = append(pats, p.zshGroupAlternative())
- 	}
--	ci.Lparen = Pos{}
--	wordCont := p.wordCont
--	p.wordCont = true // like `(a)#b)`
++	}
 +	for p.err == nil && p.tok == or {
 +		bars = append(bars, p.pos)
 +		p.next()
@@ -4937,7 +5306,10 @@ index d49602e..d1cf27c 100644
 +		if w != nil {
 +			parts = append(parts, w.Parts...)
 +		}
-+	}
+ 	}
+-	ci.Lparen = Pos{}
+-	wordCont := p.wordCont
+-	p.wordCont = true // like `(a)#b)`
 +	parts = append(parts, punct(rparen, ")"))
  	p.next()
 -	p.wordCont = wordCont
@@ -4957,7 +5329,7 @@ index d49602e..d1cf27c 100644
  		p.followErrExp(tc.Left, dblLeftBrack)
  	}
  	// Like the comments in a for clause's header,
-@@ -3177,67 +3834,95 @@ func (p *Parser) testClause(s *Stmt) {
+@@ -3177,67 +3908,95 @@ func (p *Parser) testClause(s *Stmt) {
  	s.Cmd = tc
  }
  
@@ -5096,7 +5468,7 @@ index d49602e..d1cf27c 100644
  }
  
  func (p *Parser) testExprUnary() TestExpr {
-@@ -3248,8 +3933,12 @@ func (p *Parser) testExprUnary() TestExpr {
+@@ -3248,8 +4007,12 @@ func (p *Parser) testExprUnary() TestExpr {
  		op := token(testUnaryOp(p.val))
  		switch op {
  		case illegalTok:
@@ -5111,7 +5483,7 @@ index d49602e..d1cf27c 100644
  				p.tok = op
  			}
  		default:
-@@ -3260,7 +3949,10 @@ func (p *Parser) testExprUnary() TestExpr {
+@@ -3260,7 +4023,10 @@ func (p *Parser) testExprUnary() TestExpr {
  	case exclMark:
  		u := &UnaryTest{OpPos: p.pos, Op: TsNot}
  		p.next()
@@ -5123,7 +5495,7 @@ index d49602e..d1cf27c 100644
  			p.followErrExp(u.OpPos, u.Op)
  		}
  		return u
-@@ -3275,7 +3967,7 @@ func (p *Parser) testExprUnary() TestExpr {
+@@ -3275,7 +4041,7 @@ func (p *Parser) testExprUnary() TestExpr {
  	case leftParen:
  		pe := &ParenTest{Lparen: p.pos}
  		p.next()
@@ -5132,7 +5504,7 @@ index d49602e..d1cf27c 100644
  			p.followErrExp(pe.Lparen, leftParen)
  		}
  		pe.Rparen = p.matched(pe.Lparen, leftParen, rightParen)
-@@ -3287,6 +3979,9 @@ func (p *Parser) testExprUnary() TestExpr {
+@@ -3287,6 +4053,9 @@ func (p *Parser) testExprUnary() TestExpr {
  		fallthrough
  	default:
  		if w := p.getWord(); w != nil {
@@ -5142,7 +5514,7 @@ index d49602e..d1cf27c 100644
  			return w
  		}
  		// otherwise we'd return a typed nil above
-@@ -3294,12 +3989,76 @@ func (p *Parser) testExprUnary() TestExpr {
+@@ -3294,12 +4063,76 @@ func (p *Parser) testExprUnary() TestExpr {
  	}
  }
  
@@ -5220,7 +5592,7 @@ index d49602e..d1cf27c 100644
  	}
  	return false
  }
-@@ -3308,25 +4067,8 @@ func (p *Parser) declClause(s *Stmt, assigns []*Assign) {
+@@ -3308,25 +4141,8 @@ func (p *Parser) declClause(s *Stmt, assigns []*Assign) {
  	ds := &DeclClause{Variant: p.lit(p.pos, p.val), Assigns: assigns}
  	p.nakedIndex = true
  	p.next()
@@ -5248,7 +5620,7 @@ index d49602e..d1cf27c 100644
  	p.nakedIndex = false
  	s.Cmd = ds
  }
-@@ -3411,6 +4153,7 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
+@@ -3411,6 +4227,7 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
  	fpos := p.pos
  	p.next()
  	names := make([]*Lit, 0, 1)
@@ -5256,7 +5628,7 @@ index d49602e..d1cf27c 100644
  	for p.tok == _LitWord && p.val != "{" {
  		if !p.validFuncName(p.val) {
  			p.curErr("invalid func name")
-@@ -3431,26 +4174,65 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
+@@ -3431,26 +4248,65 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
  	case 1:
  		// allowed in all variants
  	default:
@@ -5326,7 +5698,7 @@ index d49602e..d1cf27c 100644
  func (p *Parser) unexpectedInCallExpr(ce *CallExpr) {
  	// Note that we'll only keep the first error that happens.
  	if len(ce.Args) > 0 {
-@@ -3459,6 +4241,11 @@ func (p *Parser) unexpectedInCallExpr(ce *CallExpr) {
+@@ -3459,6 +4315,11 @@ func (p *Parser) unexpectedInCallExpr(ce *CallExpr) {
  		}
  	}
  	p.curErr("a command can only contain words and redirects; encountered %#q", p.tok)
@@ -5338,7 +5710,7 @@ index d49602e..d1cf27c 100644
  }
  
  func (p *Parser) callExpr(s *Stmt, w *Word, assign bool) {
-@@ -3476,6 +4263,9 @@ loop:
+@@ -3476,6 +4337,9 @@ loop:
  			dblSemicolon, semiAnd, dblSemiAnd, semiOr:
  			break loop
  		case _LitWord:
@@ -5348,7 +5720,7 @@ index d49602e..d1cf27c 100644
  			if len(ce.Args) == 0 && p.hasValidIdent() {
  				ce.Assigns = append(ce.Assigns, p.getAssign(true))
  				break
-@@ -3490,7 +4280,7 @@ loop:
+@@ -3490,7 +4354,7 @@ loop:
  			}
  			w := p.wordOne(p.lit(p.pos, p.val))
  			p.next()
@@ -5357,7 +5729,7 @@ index d49602e..d1cf27c 100644
  				w.Parts = append(w.Parts, p.wordParts(nil)...)
  			}
  			ce.Args = append(ce.Args, w)
-@@ -3510,12 +4300,25 @@ loop:
+@@ -3510,12 +4374,25 @@ loop:
  			globQuest, globStar, globPlus, globAt, globExcl:
  			ce.Args = append(ce.Args, p.wordAnyNumber())
  		case dblLeftParen:
@@ -5383,7 +5755,7 @@ index d49602e..d1cf27c 100644
  			p.unexpectedInCallExpr(ce)
  		case rightParen:
  			if p.quote == subCmd {
-@@ -3532,7 +4335,9 @@ loop:
+@@ -3532,7 +4409,9 @@ loop:
  	}
  	if len(ce.Args) == 0 {
  		ce.Args = nil
@@ -5394,7 +5766,7 @@ index d49602e..d1cf27c 100644
  		p.checkInlineAssigns(ce.Assigns)
  	}
  	s.Cmd = ce
-@@ -3546,7 +4351,7 @@ func (p *Parser) checkInlineAssigns(assigns []*Assign) {
+@@ -3546,7 +4425,7 @@ func (p *Parser) checkInlineAssigns(assigns []*Assign) {
  	}
  }
  
@@ -5403,7 +5775,7 @@ index d49602e..d1cf27c 100644
  	fd := &FuncDecl{
  		Position: pos,
  		RsrvWord: long,
-@@ -3557,6 +4362,10 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
+@@ -3557,6 +4436,10 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
  	} else {
  		fd.Names = names
  	}
@@ -5414,7 +5786,7 @@ index d49602e..d1cf27c 100644
  	p.got(_Newl)
  	// TODO: reject any body which isn't a compound command, like a quoted word
  	if fd.Body = p.getStmt(false, false, true); fd.Body == nil {
-@@ -3569,6 +4378,7 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
+@@ -3569,6 +4452,7 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
  		p.anonFuncArgs(s, fd)
  	}
  	s.Cmd = fd
@@ -5422,7 +5794,7 @@ index d49602e..d1cf27c 100644
  }
  
  // anonFuncArgs parses the words following a zsh anonymous function body,
-@@ -3589,3 +4399,299 @@ func (p *Parser) anonFuncArgs(s *Stmt, fd *FuncDecl) {
+@@ -3589,3 +4473,299 @@ func (p *Parser) anonFuncArgs(s *Stmt, fd *FuncDecl) {
  		fd.Args = append(fd.Args, w)
  	}
  }
@@ -5723,7 +6095,7 @@ index d49602e..d1cf27c 100644
 +	return names, true
 +}
 diff --git a/syntax/parser_arithm.go b/syntax/parser_arithm.go
-index 4bb0087..93012df 100644
+index 4bb0087..85e4ed1 100644
 --- a/syntax/parser_arithm.go
 +++ b/syntax/parser_arithm.go
 @@ -1,6 +1,9 @@
@@ -5809,7 +6181,7 @@ index 4bb0087..93012df 100644
  	case _LitWord:
  		l := p.getLit()
  		if p.tok == leftParen && !p.spaced && ValidName(l.Value) {
-@@ -214,8 +252,16 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
+@@ -214,8 +252,17 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
  			x = p.wordOne(l)
  			break
  		}
@@ -5818,15 +6190,16 @@ index 4bb0087..93012df 100644
 +		}
  		pe := &ParamExp{Short: true, Param: l}
  		pe.Index = p.eitherIndex()
-+		// Bash, like ksh93, accepts further subscripts as in a[i][j] when
-+		// parsing, and rejects or misreads them only when running.
-+		for p.tok == leftBrack && !p.spaced && p.lang.in(LangKsh93|langBashLike) {
++		// Bash and mksh, like ksh93, accept further subscripts as in
++		// a[i][j] when parsing, and reject or misread them only when
++		// running.
++		for p.tok == leftBrack && !p.spaced && p.lang.in(LangKsh93|langBashLike|LangMirBSDKorn) {
 +			pe.Elems = append(pe.Elems, RefElem{Index: p.eitherIndex()})
 +		}
  		x = p.wordOne(pe)
  	case bckQuote:
  		if p.quote == arithmExprLet && p.openBquotes > 0 {
-@@ -240,7 +286,8 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
+@@ -240,7 +287,8 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
  	// we want real nil, not (*Word)(nil) as that
  	// sets the type to non-nil and then x != nil
  	if p.tok == addAdd || p.tok == subSub {
@@ -5836,7 +6209,7 @@ index 4bb0087..93012df 100644
  			p.curErr("%#q must follow a name", p.tok)
  		}
  		u := &UnaryArithm{
-@@ -255,10 +302,35 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
+@@ -255,10 +303,35 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
  	return x
  }
  
@@ -5873,7 +6246,7 @@ index 4bb0087..93012df 100644
  	ca := &CallArithm{Name: name, Lparen: p.pos}
  	p.enterNode()
  	p.nextArith(false)
-@@ -334,19 +406,52 @@ func (p *Parser) arithmExprBinary(compact bool, nextOp func(bool) ArithmExpr, op
+@@ -334,19 +407,52 @@ func (p *Parser) arithmExprBinary(compact bool, nextOp func(bool) ArithmExpr, op
  	}
  }
  
@@ -5935,7 +6308,7 @@ index 4bb0087..93012df 100644
  }
  
  func (p *Parser) followArithm(ftok token, fpos Pos) ArithmExpr {
-@@ -372,7 +477,7 @@ func (p *Parser) arithmMatchingErr(pos Pos, left, right token) {
+@@ -372,7 +478,7 @@ func (p *Parser) arithmMatchingErr(pos Pos, left, right token) {
  	case rightParen, _EOF:
  		p.matchingErr(pos, left, right)
  	case period:
@@ -5944,7 +6317,7 @@ index 4bb0087..93012df 100644
  	default:
  		if p.quote&allArithmExpr != 0 {
  			p.curErr("not a valid arithmetic operator: %#q", p.tok)
-@@ -389,7 +494,7 @@ func (p *Parser) matchedArithm(lpos Pos, left, right token) {
+@@ -389,7 +495,7 @@ func (p *Parser) matchedArithm(lpos Pos, left, right token) {
  
  func (p *Parser) arithmEnd(ltok token, lpos Pos, old saveState) Pos {
  	if !p.peekArithmEnd() {
@@ -5953,7 +6326,7 @@ index 4bb0087..93012df 100644
  			return recoveredPos
  		}
  		p.arithmMatchingErr(lpos, ltok, dblRightParen)
-@@ -400,3 +505,82 @@ func (p *Parser) arithmEnd(ltok token, lpos Pos, old saveState) Pos {
+@@ -400,3 +506,97 @@ func (p *Parser) arithmEnd(ltok token, lpos Pos, old saveState) Pos {
  	p.next()
  	return pos
  }
@@ -6018,6 +6391,21 @@ index 4bb0087..93012df 100644
 +	return expr != nil && p.err == nil && p.tok == _EOF
 +}
 +
++// parsesBadParamText reports whether body, the text of a parameter expansion
++// between its ${ and }, fails to parse first on text which an expansion
++// cannot hold; see [Parser.unexpandableAhead].
++func (p *Parser) parsesBadParamText(body []byte) bool {
++	p.reset()
++	p.f = &File{}
++	src := make([]byte, 0, len("${")+len(body)+len("}"))
++	src = append(append(append(src, "${"...), body...), '}')
++	p.src = bytes.NewReader(src)
++	p.rune()
++	p.next()
++	p.paramExp()
++	return p.badParamText
++}
++
 +// decimalBefore reports whether the period at offset dot in src ends the
 +// integer part of a decimal number, rather than a name like the `a` in `a.b`.
 +func decimalBefore(src []byte, dot int) bool {
@@ -6037,7 +6425,7 @@ index 4bb0087..93012df 100644
 +	return err == nil && len(f.Stmts) > 0
 +}
 diff --git a/syntax/parser_test.go b/syntax/parser_test.go
-index c6c9684..c917945 100644
+index c6c9684..33e3420 100644
 --- a/syntax/parser_test.go
 +++ b/syntax/parser_test.go
 @@ -21,6 +21,7 @@ import (
@@ -6438,7 +6826,7 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"<<EOF\n`))",
-@@ -1407,6 +1474,7 @@ var errorCases = []errorCase{
+@@ -1407,10 +1474,11 @@ var errorCases = []errorCase{
  		"echo ${à}",
  		langErr("1:8: invalid parameter name"),
  		langErr("1:8: not a valid parameter expansion operator: `à`", LangZsh), // not great, but seems like an edge case
@@ -6446,6 +6834,11 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"echo ${1a}",
+-		langErr("1:8: invalid parameter name"),
++		langErr("1:8: invalid parameter name", LangZsh),
+ 	),
+ 	errCase(
+ 		"echo ${foo-bar",
 @@ -1428,11 +1496,12 @@ var errorCases = []errorCase{
  		"echo ${%",
  		langErr("1:6: `${%foo}` is a mksh feature; tried parsing as LANG"),
@@ -6468,7 +6861,20 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"echo $$(foo)",
-@@ -1471,19 +1541,27 @@ var errorCases = []errorCase{
+@@ -1459,31 +1529,31 @@ var errorCases = []errorCase{
+ 	),
+ 	errCase(
+ 		"echo ${#<}",
+-		langErr("1:9: not a valid parameter expansion operator: `<`"),
+-	),
+-	errCase(
+-		"echo ${%<}",
+-		langErr("1:8: invalid parameter name", LangMirBSDKorn),
+-	),
+-	errCase(
+-		"echo ${!<}",
+-		langErr("1:9: not a valid parameter expansion operator: `<`", LangBash|LangMirBSDKorn),
++		langErr("1:9: not a valid parameter expansion operator: `<`", LangZsh),
  	),
  	errCase(
  		"echo ${@foo}",
@@ -6497,7 +6903,54 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		`echo ${"bad"}`,
-@@ -1552,6 +1630,7 @@ var errorCases = []errorCase{
+@@ -1505,46 +1575,10 @@ var errorCases = []errorCase{
+ 		"echo ${${nested}foo}",
+ 		langErr("1:17: nested parameter expansion cannot be followed by a word", LangZsh),
+ 	),
+-	errCase(
+-		"echo ${@[@]} ${@[*]}",
+-		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
+-	),
+ 	errCase(
+ 		"echo ${${nested}[@]",
+ 		langErr("1:6: reached EOF without matching `${` with `}`", LangZsh),
+ 	),
+-	errCase(
+-		"echo ${*[@]} ${*[*]}",
+-		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
+-	),
+-	errCase(
+-		"echo ${#[x]}",
+-		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
+-	),
+-	errCase(
+-		"echo ${$[0]}",
+-		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
+-	),
+-	errCase(
+-		"echo ${?[@]}",
+-		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
+-	),
+-	errCase(
+-		"echo ${2[@]}",
+-		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
+-	),
+-	errCase(
+-		"echo ${foo*}",
+-		langErr("1:11: not a valid parameter expansion operator: `*`", LangBash|LangMirBSDKorn),
+-	),
+-	errCase(
+-		"echo ${foo;}",
+-		langErr("1:11: not a valid parameter expansion operator: `;`", LangBash|LangMirBSDKorn),
+-	),
+-	errCase(
+-		"echo ${foo!}",
+-		langErr("1:11: not a valid parameter expansion operator: `!`", LangBash|LangMirBSDKorn),
+-	),
+ 	errCase(
+ 		"echo ${#foo:-bar}",
+ 		langErr("1:12: cannot combine multiple parameter expansion operators", LangBash|LangMirBSDKorn),
+@@ -1552,6 +1586,7 @@ var errorCases = []errorCase{
  	errCase(
  		"echo ${%foo:1:3}",
  		langErr("1:12: cannot combine multiple parameter expansion operators", LangMirBSDKorn),
@@ -6505,7 +6958,7 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"echo ${#foo%x}",
-@@ -1607,12 +1686,13 @@ var errorCases = []errorCase{
+@@ -1607,12 +1642,13 @@ var errorCases = []errorCase{
  	),
  	errCase(
  		"case i {",
@@ -6522,7 +6975,7 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"\"`\"",
-@@ -1691,7 +1771,8 @@ var errorCases = []errorCase{
+@@ -1691,7 +1727,8 @@ var errorCases = []errorCase{
  	),
  	errCase(
  		"echo ((foo",
@@ -6532,7 +6985,7 @@ index c6c9684..c917945 100644
  		langErr("1:1: `foo(` must be followed by `)`", LangPOSIX),
  	),
  	errCase(
-@@ -1731,10 +1812,6 @@ var errorCases = []errorCase{
+@@ -1731,10 +1768,6 @@ var errorCases = []errorCase{
  		"let 1++",
  		langErr("1:6: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
  	),
@@ -6543,7 +6996,7 @@ index c6c9684..c917945 100644
  	errCase(
  		"let --(a)",
  		langErr("1:5: `--` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
-@@ -1802,7 +1879,8 @@ var errorCases = []errorCase{
+@@ -1802,7 +1835,8 @@ var errorCases = []errorCase{
  	errCase(
  		"[[ a =~",
  		langErr("1:6: `=~` must be followed by a word", LangBash|LangZsh),
@@ -6553,7 +7006,7 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"[[ -f a",
-@@ -1892,7 +1970,7 @@ var errorCases = []errorCase{
+@@ -1892,7 +1926,7 @@ var errorCases = []errorCase{
  	),
  	errCase(
  		"declare 0=${o}",
@@ -6562,7 +7015,7 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"declare ab=${o})",
-@@ -1940,17 +2018,17 @@ var errorCases = []errorCase{
+@@ -1940,17 +1974,17 @@ var errorCases = []errorCase{
  	),
  	errCase(
  		"a=(x y) foo",
@@ -6583,7 +7036,7 @@ index c6c9684..c917945 100644
  		flipConfirmAll, // stringifies
  	),
  	errCase(
-@@ -1981,12 +2059,28 @@ var errorCases = []errorCase{
+@@ -1981,12 +2015,28 @@ var errorCases = []errorCase{
  		langErr("1:22: `}` can only be used to close a block", LangPOSIX),
  	),
  	errCase(
@@ -6615,7 +7068,7 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"echo <<<",
-@@ -2018,8 +2112,7 @@ var errorCases = []errorCase{
+@@ -2018,8 +2068,7 @@ var errorCases = []errorCase{
  	),
  	errCase(
  		"echo $((a[]))",
@@ -6625,7 +7078,7 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"echo $((x$t[",
-@@ -2076,8 +2169,8 @@ var errorCases = []errorCase{
+@@ -2076,8 +2125,8 @@ var errorCases = []errorCase{
  		langErr("1:16: `declare` must be followed by names or assignments", LangBash),
  	),
  	errCase(
@@ -6636,7 +7089,16 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"echo ${foo[}",
-@@ -2132,7 +2225,7 @@ var errorCases = []errorCase{
+@@ -2090,7 +2139,7 @@ var errorCases = []errorCase{
+ 	),
+ 	errCase(
+ 		"echo ${foo]}",
+-		langErr("1:11: not a valid parameter expansion operator: `]`", LangBash|LangMirBSDKorn|LangZsh),
++		langErr("1:11: not a valid parameter expansion operator: `]`", LangZsh),
+ 	),
+ 	errCase(
+ 		"echo ${foo[]}",
+@@ -2132,7 +2181,7 @@ var errorCases = []errorCase{
  	errCase(
  		// A slice is always arithmetic, unlike a subscript such as ${foo[1,#]}.
  		"echo ${foo:1:#2}",
@@ -6645,7 +7107,7 @@ index c6c9684..c917945 100644
  		flipConfirmAll, // the shells only fail at expansion time
  	),
  	errCase(
-@@ -2157,22 +2250,12 @@ var errorCases = []errorCase{
+@@ -2157,22 +2206,12 @@ var errorCases = []errorCase{
  	),
  	errCase(
  		"foo=force_expansion; echo ${foo@bar}",
@@ -6669,7 +7131,7 @@ index c6c9684..c917945 100644
  	errCase(
  		"for ((;;",
  		langErr("1:5: reached EOF without matching `((` with `))`", LangBash),
-@@ -2184,17 +2267,20 @@ var errorCases = []errorCase{
+@@ -2184,17 +2223,20 @@ var errorCases = []errorCase{
  	errCase(
  		"echo <(",
  		langErr("1:6: `<` must be followed by a word", LangPOSIX|LangMirBSDKorn),
@@ -6691,7 +7153,7 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"echo ;&",
-@@ -2204,27 +2290,29 @@ var errorCases = []errorCase{
+@@ -2204,27 +2246,29 @@ var errorCases = []errorCase{
  	errCase(
  		"echo ;;&",
  		langErr("1:6: `;;` can only be used in a case clause", LangPOSIX|LangMirBSDKorn),
@@ -6725,7 +7187,7 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"a=$c\n'",
-@@ -2232,7 +2320,7 @@ var errorCases = []errorCase{
+@@ -2232,7 +2276,7 @@ var errorCases = []errorCase{
  	),
  	errCase(
  		"echo ${!foo[@]}",
@@ -6734,7 +7196,7 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"foo << < bar",
-@@ -2240,7 +2328,16 @@ var errorCases = []errorCase{
+@@ -2240,7 +2284,16 @@ var errorCases = []errorCase{
  	),
  	errCase(
  		"echo ${foo,bar}",
@@ -6752,7 +7214,7 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"echo ${foo@Q}",
-@@ -2249,38 +2346,47 @@ var errorCases = []errorCase{
+@@ -2249,38 +2302,47 @@ var errorCases = []errorCase{
  	errCase(
  		"echo ${foo@a}",
  		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
@@ -6800,7 +7262,7 @@ index c6c9684..c917945 100644
  	),
  	errCase(
  		"foo=force_expansion; echo ${foo@#}",
-@@ -2463,37 +2569,48 @@ func TestParseInteractiveSeq(t *testing.T) {
+@@ -2463,37 +2525,48 @@ func TestParseInteractiveSeq(t *testing.T) {
  	// Each yield shows the number of statements, followed by ">" if
  	// the parser is waiting for more lines to complete a statement.
  	tests := []struct {
@@ -6866,7 +7328,7 @@ index c6c9684..c917945 100644
  			qt.Assert(t, qt.DeepEquals(got, tc.want))
  		})
  	}
-@@ -2646,6 +2763,57 @@ func TestParseDocumentError(t *testing.T) {
+@@ -2646,6 +2719,57 @@ func TestParseDocumentError(t *testing.T) {
  	}
  }
  
@@ -6924,7 +7386,7 @@ index c6c9684..c917945 100644
  var arithmeticTests = []struct {
  	in   string
  	want ArithmExpr
-@@ -2929,7 +3097,7 @@ func TestLitEndEscapedNewline(t *testing.T) {
+@@ -2929,7 +3053,7 @@ func TestLitEndEscapedNewline(t *testing.T) {
  		{LangBash, "foo \\\n\tbar", "foo", "1:4", 3},
  		{LangBash, "fo\\\no bar", "foo", "2:2", 5},
  		{LangZsh, "a\\\n[(i)b]=x", "i", "2:4", 6},
@@ -6933,7 +7395,7 @@ index c6c9684..c917945 100644
  		{LangBash, "cat <<EOF\n\\\n$foo\nEOF", "", "3:1", 12},
  		{LangBash, "foo\\\n\tbar", "foo", "1:4", 3},
  		{LangBash, "foo\\\r\n\tbar", "foo", "1:4", 3},
-@@ -2975,21 +3143,26 @@ func TestStmtEndHeredoc(t *testing.T) {
+@@ -2975,21 +3099,26 @@ func TestStmtEndHeredoc(t *testing.T) {
  	// A statement ends after the bodies of its heredocs,
  	// even when a separator like `;` follows the redirect.
  	tests := []struct {
@@ -6970,7 +7432,7 @@ index c6c9684..c917945 100644
  			qt.Assert(t, qt.Equals(f.Stmts[0].End().String(), tc.want))
  		})
  	}
-@@ -3055,6 +3228,21 @@ func TestParseHighControlRunes(t *testing.T) {
+@@ -3055,6 +3184,21 @@ func TestParseHighControlRunes(t *testing.T) {
  	}
  }
  

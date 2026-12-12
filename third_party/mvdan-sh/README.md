@@ -99,15 +99,28 @@ set, as CI's nix job does after `go mod download "$(cat UPSTREAM)"`;
   like `x$i` in `$(( x$i = 1 ))`, which only fails when running if it does
   not expand to a name; a word starting with a digit stays an error.
 - Further subscripts in arithmetic, as in `$(( a[1][2] ))`, parsed into
-  `ParamExp.Elems` with bash and ksh93, as they are outside arithmetic; a
-  subscript after something other than a name, as in `$(( 1[2] ))`, is an
-  error, as it is in every shell.
+  `ParamExp.Elems` with bash, mksh and ksh93, which accept them when parsing
+  as they do outside arithmetic; a subscript after something other than a
+  name, as in `$(( 1[2] ))`, is an error, as it is in every shell.
 - A float like `.5` lexed as a number in zsh as it is in ksh93, and reported
   as floating point arithmetic elsewhere rather than as a missing
   expression.
 - In zsh, the operand between `?` and `:` read at the precedence of `?:`
   itself, as zsh reads it, so an assignment or a comma there, as in
   `$(( 1 ? a=1 : 42 ))`, is an error unless it is in parentheses.
+- An expansion which bash, POSIX shells and mksh accept when parsing but
+  can never expand, so that they only reject it with "bad substitution"
+  when it runs, kept as a literal holding its text, as ShellCheck accepts
+  it too: one starting with a rune no parameter can start with, like
+  `${(%):-%x}` or `${.sh.file}`, a special parameter followed by a word,
+  like `${@name@}`, and one holding text no expansion can, like the quotes
+  in `${x"y"}` and `${#"x"}`, the word in `${@ x}` or the pattern in
+  `${a[@](a|b)}`. The text of the last kind is parsed ahead, unless it is
+  a parameter followed by nothing or by an operator, as nearly every
+  expansion is.
+- `${##prefix}` and `${###}` read as `$#` with an operator, as every shell
+  reads them and as upstream reads `${#-default}`, rather than as the
+  length of `$#` followed by a word.
 - `Parser.ExpansionWord`, which parses text as the word of `${name:-word}`,
   so that the text of an expansion which bash, POSIX shells and mksh keep as
   a literal, like `${(f)"$(cmd "$x")"}`, can be read for the expansions

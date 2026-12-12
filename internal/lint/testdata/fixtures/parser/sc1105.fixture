@@ -28,3 +28,9 @@ foo=1
 >>- SC1105 2:1 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
 >>- SC2205 2:2 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
 >>- SC2283 2:10 -- bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead
+
+### mksh reads a second subscript in an arithmetic command as arithmetic
+#!/bin/mksh
+(( a[1][2] = 3 ))
+echo "${a[1]}"
+>>- SC1008 1:1 -- deliberate: we recognise mksh and lint it as a ksh variant, so the shebang is not unrecognised

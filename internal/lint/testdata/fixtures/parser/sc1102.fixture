@@ -78,3 +78,10 @@ echo $(( 1[2] ))
 x=1
 echo $(( 1$x = 2 ))
 >>+ SC1072 2:14 -- 1$x always expands to a word starting with a digit, which bash refuses to assign to (attempted assignment to non-variable), so the parser reports it
+
+### mksh reads a second subscript in arithmetic as arithmetic
+#!/bin/mksh
+a[1]=2
+x=$(( a[1][1] ))
+echo "$x"
+>>- SC1008 1:1 -- deliberate: we recognise mksh and lint it as a ksh variant, so the shebang is not unrecognised

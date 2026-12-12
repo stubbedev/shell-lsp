@@ -1478,7 +1478,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo ${1a}",
-		langErr("1:8: invalid parameter name"),
+		langErr("1:8: invalid parameter name", LangZsh),
 	),
 	errCase(
 		"echo ${foo-bar",
@@ -1529,15 +1529,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo ${#<}",
-		langErr("1:9: not a valid parameter expansion operator: `<`"),
-	),
-	errCase(
-		"echo ${%<}",
-		langErr("1:8: invalid parameter name", LangMirBSDKorn),
-	),
-	errCase(
-		"echo ${!<}",
-		langErr("1:9: not a valid parameter expansion operator: `<`", LangBash|LangMirBSDKorn),
+		langErr("1:9: not a valid parameter expansion operator: `<`", LangZsh),
 	),
 	errCase(
 		"echo ${@foo}",
@@ -1584,44 +1576,8 @@ var errorCases = []errorCase{
 		langErr("1:17: nested parameter expansion cannot be followed by a word", LangZsh),
 	),
 	errCase(
-		"echo ${@[@]} ${@[*]}",
-		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
-	),
-	errCase(
 		"echo ${${nested}[@]",
 		langErr("1:6: reached EOF without matching `${` with `}`", LangZsh),
-	),
-	errCase(
-		"echo ${*[@]} ${*[*]}",
-		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
-	),
-	errCase(
-		"echo ${#[x]}",
-		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
-	),
-	errCase(
-		"echo ${$[0]}",
-		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
-	),
-	errCase(
-		"echo ${?[@]}",
-		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
-	),
-	errCase(
-		"echo ${2[@]}",
-		langErr("1:9: cannot index a special parameter name", LangBash|LangMirBSDKorn),
-	),
-	errCase(
-		"echo ${foo*}",
-		langErr("1:11: not a valid parameter expansion operator: `*`", LangBash|LangMirBSDKorn),
-	),
-	errCase(
-		"echo ${foo;}",
-		langErr("1:11: not a valid parameter expansion operator: `;`", LangBash|LangMirBSDKorn),
-	),
-	errCase(
-		"echo ${foo!}",
-		langErr("1:11: not a valid parameter expansion operator: `!`", LangBash|LangMirBSDKorn),
 	),
 	errCase(
 		"echo ${#foo:-bar}",
@@ -2183,7 +2139,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo ${foo]}",
-		langErr("1:11: not a valid parameter expansion operator: `]`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:11: not a valid parameter expansion operator: `]`", LangZsh),
 	),
 	errCase(
 		"echo ${foo[]}",

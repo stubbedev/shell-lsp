@@ -3873,6 +3873,49 @@ var fileTests = []fileTestCase{
 		langSkip(LangKsh93),
 	),
 	fileTest(
+		[]string{`echo ${@ x} ${a b} ${foo;} ${foo]} ${1a} ${#<} ${foo*} ${%<}`},
+		langFile(call(
+			litWord("echo"),
+			litWord(`${@ x}`),
+			litWord(`${a b}`),
+			litWord(`${foo;}`),
+			litWord(`${foo]}`),
+			litWord(`${1a}`),
+			litWord(`${#<}`),
+			litWord(`${foo*}`),
+			litWord(`${%<}`),
+		), langLazyParamExp),
+	),
+	fileTest(
+		[]string{`echo "${a[@](a|b)}" ${a[1]x} ${#a[1]x} ${@[@]} ${2[@]} ${!<} ${!"x"}`},
+		langFile(call(
+			litWord("echo"),
+			word(dblQuoted(lit(`${a[@](a|b)}`))),
+			litWord(`${a[1]x}`),
+			litWord(`${#a[1]x}`),
+			litWord(`${@[@]}`),
+			litWord(`${2[@]}`),
+			litWord(`${!<}`),
+			litWord(`${!"x"}`),
+		), langBashLike|LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`echo ${x"y"} "${@"x"}" ${#"x"} ${x'y'}`},
+		langFile(call(
+			litWord("echo"),
+			litWord(`${x"y"}`),
+			word(dblQuoted(lit(`${@"x"}`))),
+			litWord(`${#"x"}`),
+			litWord(`${x'y'}`),
+		), langLazyParamExp),
+		flipConfirm2(LangPOSIX), // dash rejects a quote right after the parameter
+	),
+	fileTest(
+		[]string{`echo ${!(a|b)}`},
+		langFile(call(litWord("echo"), litWord(`${!(a|b)}`)), langLazyParamExp),
+		shellBugConfirm2(LangBash, "an extglob makes the check run the input, which fails with bad substitution"),
+	),
+	fileTest(
 		[]string{"if true; then x=${.sh.file}; fi\necho ok"},
 		langFile([]*Stmt{
 			stmt(&IfClause{
@@ -4435,7 +4478,21 @@ var fileTests = []fileTestCase{
 			Param: lit("a"),
 			Index: litWord("1"),
 			Elems: []RefElem{{Index: litWord("2")}},
-		})), LangBash|LangKsh93),
+		})), LangBash|LangMirBSDKorn|LangKsh93),
+	),
+	fileTest(
+		[]string{"((a[1][2] = 3))", "(( a[1][2] = 3 ))"},
+		langFile(arithmCmd(&BinaryArithm{
+			Op: Assgn,
+			X: word(&ParamExp{
+				Short: true,
+				Param: lit("a"),
+				Index: litWord("1"),
+				Elems: []RefElem{{Index: litWord("2")}},
+			}),
+			Y: litWord("3"),
+		}), LangBash|LangMirBSDKorn|LangKsh93),
+		printsAs("((a[1][2] = 3))"),
 	),
 	fileTest(
 		[]string{"$((1[2]))"},
@@ -5113,6 +5170,22 @@ var fileTests = []fileTestCase{
 			}),
 		)),
 		langSkip(LangZsh),
+	),
+	fileTest(
+		[]string{`${##2} ${###}`},
+		langFile(call(
+			word(&ParamExp{
+				Param: lit("#"),
+				Exp: &Expansion{
+					Op:   RemSmallPrefix,
+					Word: litWord("2"),
+				},
+			}),
+			word(&ParamExp{
+				Param: lit("#"),
+				Exp:   &Expansion{Op: RemLargePrefix},
+			}),
+		)),
 	),
 	fileTest(
 		[]string{`"${foo}"`},

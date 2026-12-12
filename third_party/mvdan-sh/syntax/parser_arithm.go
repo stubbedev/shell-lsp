@@ -257,9 +257,10 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 		}
 		pe := &ParamExp{Short: true, Param: l}
 		pe.Index = p.eitherIndex()
-		// Bash, like ksh93, accepts further subscripts as in a[i][j] when
-		// parsing, and rejects or misreads them only when running.
-		for p.tok == leftBrack && !p.spaced && p.lang.in(LangKsh93|langBashLike) {
+		// Bash and mksh, like ksh93, accept further subscripts as in
+		// a[i][j] when parsing, and reject or misread them only when
+		// running.
+		for p.tok == leftBrack && !p.spaced && p.lang.in(LangKsh93|langBashLike|LangMirBSDKorn) {
 			pe.Elems = append(pe.Elems, RefElem{Index: p.eitherIndex()})
 		}
 		x = p.wordOne(pe)
@@ -564,6 +565,21 @@ func (p *Parser) parsesSubscriptArithm(src []byte) bool {
 		return decimalBefore(src, int(p.pos.Offset()))
 	}
 	return expr != nil && p.err == nil && p.tok == _EOF
+}
+
+// parsesBadParamText reports whether body, the text of a parameter expansion
+// between its ${ and }, fails to parse first on text which an expansion
+// cannot hold; see [Parser.unexpandableAhead].
+func (p *Parser) parsesBadParamText(body []byte) bool {
+	p.reset()
+	p.f = &File{}
+	src := make([]byte, 0, len("${")+len(body)+len("}"))
+	src = append(append(append(src, "${"...), body...), '}')
+	p.src = bytes.NewReader(src)
+	p.rune()
+	p.next()
+	p.paramExp()
+	return p.badParamText
 }
 
 // decimalBefore reports whether the period at offset dot in src ends the
