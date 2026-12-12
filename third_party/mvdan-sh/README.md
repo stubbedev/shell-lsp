@@ -65,6 +65,6 @@ set, as CI's nix job does after `go mod download "$(cat UPSTREAM)"`;
 - The printer keeping `$[expr]` as written.
 - `Quote` closing a ksh93 and mksh `$'\xXX'` escape before a following hex
   digit, which those shells would otherwise read as one longer escape.
-- `ExtGlob.Pattern` as a `Word` and `ExtGlob.Rparen`, so that the expansions
+- `ExtGlob.Parts` as word parts and `ExtGlob.Rparen`, so that the expansions
   within an extended glob like `@($alts|x)` are parsed and expanded like those
   in any other word, rather than kept as literal text.

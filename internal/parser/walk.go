@@ -174,7 +174,7 @@ func Walk(node syntax.Node, f func(syntax.Node) bool) {
 			Walk(n.Array, f)
 		}
 	case *syntax.ExtGlob:
-		Walk(n.Pattern, f)
+		walkParts(n.Parts, f)
 	case *syntax.ProcSubst:
 		walkStmts(n.Stmts, f)
 		walkComments(n.Last, f)

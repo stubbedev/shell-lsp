@@ -1289,15 +1289,16 @@ func (a *ArrayElem) End() Pos {
 // parsed independently of whether or not `shopt -s extglob` has been used,
 // as the parser runs statically and independently of any interpreter.
 //
-// Pattern holds everything between the parentheses, including any nested
-// parentheses and the '|' separators, as the parts of a word, so that
-// expansions like the $alts in @($alts|x) are parsed like in any other word.
+// Parts holds everything between the parentheses, including any nested
+// parentheses and the '|' separators, as word parts, so that expansions
+// like the $alts in @($alts|x) are parsed like in any other word. It is
+// empty for an empty pattern, as in *().
 //
 // This node will only appear with [LangBash] and [LangMirBSDKorn].
 type ExtGlob struct {
 	OpPos   Pos
 	Op      GlobOperator
-	Pattern *Word
+	Parts   []WordPart
 	Rparen  Pos
 }
 

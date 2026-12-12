@@ -17,7 +17,7 @@ ksh93 variant and the API the rest of shell-lsp reads from the tree:
 - the printer keeping $[expr] as written, and zsh's braces around a block.
 - Quote closing a ksh93 and mksh $'\xXX' escape before a following hex digit,
   which those shells would otherwise read as one longer escape.
-- ExtGlob.Pattern as a Word and ExtGlob.Rparen, so that the expansions
+- ExtGlob.Parts as word parts and ExtGlob.Rparen, so that the expansions
   within an extended glob like @($alts|x) are parsed and expanded like
   those in any other word, rather than kept as literal text.
 
@@ -82,7 +82,7 @@ index e451eb0..4243f9f 100644
  
  func TestBraces(t *testing.T) {
 diff --git a/expand/expand.go b/expand/expand.go
-index a173291..ab95cdf 100644
+index a173291..7a053db 100644
 --- a/expand/expand.go
 +++ b/expand/expand.go
 @@ -455,6 +455,15 @@ func (e *expander) ansiCQuoted(s string) string {
@@ -160,7 +160,7 @@ index a173291..ab95cdf 100644
 +// as the shell does.
 +func (e *expander) appendExtGlob(field []fieldPart, eg *syntax.ExtGlob) ([]fieldPart, error) {
 +	field = append(field, fieldPart{val: eg.Op.String()})
-+	for _, wp := range eg.Pattern.Parts {
++	for _, wp := range eg.Parts {
 +		if lit, ok := wp.(*syntax.Lit); ok {
 +			var rest string
 +			field, rest = appendUnescaped(field, lit.Value)
@@ -343,10 +343,18 @@ index b5770c8..707eb08 100644
  	// for ((i = 0; i < 5; i++)); do echo $i > f; done
  }
 diff --git a/syntax/filetests_test.go b/syntax/filetests_test.go
-index 213d77d..0bfaf3c 100644
+index 213d77d..e6ab8c8 100644
 --- a/syntax/filetests_test.go
 +++ b/syntax/filetests_test.go
-@@ -136,21 +136,35 @@ type fileTestCase struct {
+@@ -19,6 +19,7 @@ func lits(strs ...string) []*Lit {
+ }
+ func word(ps ...WordPart) *Word { return &Word{Parts: ps} }
+ func litWord(s string) *Word    { return word(lit(s)) }
++func parts(ps ...WordPart) []WordPart { return ps }
+ func litWords(strs ...string) []*Word {
+ 	l := make([]*Word, 0, len(strs))
+ 	for _, s := range strs {
+@@ -136,21 +137,35 @@ type fileTestCase struct {
  
  	// The real shells where testing the input succeeds or fails in the opposite way.
  	flipConfirmSet LangVariant
@@ -382,7 +390,7 @@ index 213d77d..0bfaf3c 100644
  		for lang := range langSets[0].bits() {
  			c.byLangIndex[lang.index()] = val
  		}
-@@ -409,6 +423,7 @@ var fileTests = []fileTestCase{
+@@ -409,6 +424,7 @@ var fileTests = []fileTestCase{
  			Unsigned: true,
  		}, LangMirBSDKorn),
  		langErr2("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", LangBash),
@@ -390,7 +398,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"$((# 1 + 2))", "$(( # 1 + 2 ))"},
-@@ -421,19 +436,44 @@ var fileTests = []fileTestCase{
+@@ -421,19 +437,44 @@ var fileTests = []fileTestCase{
  			Unsigned: true,
  		}, LangMirBSDKorn),
  		langErr2("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", LangBash),
@@ -437,7 +445,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"$((abs(-5)))"},
-@@ -441,7 +481,7 @@ var fileTests = []fileTestCase{
+@@ -441,7 +482,7 @@ var fileTests = []fileTestCase{
  			Name: lit("abs"),
  			Args: []ArithmExpr{&UnaryArithm{Op: Minus, X: litWord("5")}},
  		}), LangZsh),
@@ -446,7 +454,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"$((atan(1.0, x) * 4))", "$(( atan( 1.0 ,x )*4 ))", "$((atan(\n1.0,\nx\n)*4))"},
-@@ -618,6 +658,37 @@ var fileTests = []fileTestCase{
+@@ -618,6 +659,37 @@ var fileTests = []fileTestCase{
  		}, LangZsh),
  		langErr2("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
  	),
@@ -484,7 +492,7 @@ index 213d77d..0bfaf3c 100644
  	fileTest(
  		[]string{
  			"for a b in 1 2 3; do echo $a $b; done",
-@@ -832,6 +903,92 @@ var fileTests = []fileTestCase{
+@@ -832,6 +904,92 @@ var fileTests = []fileTestCase{
  			Cond: stmts(subshell(litStmt("a"))),
  		}, LangZsh),
  	),
@@ -577,7 +585,7 @@ index 213d77d..0bfaf3c 100644
  	fileTest(
  		[]string{"select i (a b); do foo; done", "select i (a b) foo", "select i in a b; foo"},
  		langFile(&ForClause{
-@@ -1007,8 +1164,8 @@ var fileTests = []fileTestCase{
+@@ -1007,8 +1165,8 @@ var fileTests = []fileTestCase{
  				litWord("echo"),
  				word(litParamExp("i")),
  			)),
@@ -588,7 +596,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{
-@@ -1415,9 +1572,79 @@ var fileTests = []fileTestCase{
+@@ -1415,9 +1573,79 @@ var fileTests = []fileTestCase{
  		}, LangZsh),
  		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
  	),
@@ -671,7 +679,7 @@ index 213d77d..0bfaf3c 100644
  	fileTest(
  		[]string{"() {\n\ta\n}"},
  		langFile(&FuncDecl{
-@@ -2210,8 +2437,9 @@ var fileTests = []fileTestCase{
+@@ -2210,8 +2438,9 @@ var fileTests = []fileTestCase{
  			}},
  		}),
  	),
@@ -683,7 +691,7 @@ index 213d77d..0bfaf3c 100644
  	fileTest(
  		[]string{"foo <<EOF", "foo <<EOF\n", "foo <<EOF\n\\\n"},
  		printsAs("foo <<EOF\nEOF"),
-@@ -2222,7 +2450,7 @@ var fileTests = []fileTestCase{
+@@ -2222,7 +2451,7 @@ var fileTests = []fileTestCase{
  				Word: litWord("EOF"),
  			}},
  		}),
@@ -692,7 +700,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"foo <<EOF\nbar", "foo <<EOF\nbar\\\n"},
-@@ -2235,7 +2463,7 @@ var fileTests = []fileTestCase{
+@@ -2235,7 +2464,7 @@ var fileTests = []fileTestCase{
  				Hdoc: litWord("bar"),
  			}},
  		}),
@@ -701,7 +709,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"foo <<EOF\nbar\n"},
-@@ -2248,7 +2476,7 @@ var fileTests = []fileTestCase{
+@@ -2248,7 +2477,7 @@ var fileTests = []fileTestCase{
  				Hdoc: litWord("bar\n"),
  			}},
  		}),
@@ -710,7 +718,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"foo <<EOF\n$bar"},
-@@ -2261,7 +2489,7 @@ var fileTests = []fileTestCase{
+@@ -2261,7 +2490,7 @@ var fileTests = []fileTestCase{
  				Hdoc: word(litParamExp("bar")),
  			}},
  		}),
@@ -719,7 +727,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"foo <<EOF\nbar\\"},
-@@ -2274,7 +2502,7 @@ var fileTests = []fileTestCase{
+@@ -2274,7 +2503,7 @@ var fileTests = []fileTestCase{
  				Hdoc: litWord(`bar\`),
  			}},
  		}),
@@ -728,7 +736,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"foo <<'EOF'\nbar\\"},
-@@ -2287,7 +2515,7 @@ var fileTests = []fileTestCase{
+@@ -2287,7 +2516,7 @@ var fileTests = []fileTestCase{
  				Hdoc: litWord(`bar\`),
  			}},
  		}),
@@ -737,7 +745,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"foo <<-EOF\n\tbar"},
-@@ -2300,7 +2528,7 @@ var fileTests = []fileTestCase{
+@@ -2300,7 +2529,7 @@ var fileTests = []fileTestCase{
  				Hdoc: litWord("\tbar"),
  			}},
  		}),
@@ -746,7 +754,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"foo <<-EOF\n\tbar\n\t"},
-@@ -2313,7 +2541,7 @@ var fileTests = []fileTestCase{
+@@ -2313,7 +2542,7 @@ var fileTests = []fileTestCase{
  				Hdoc: litWord("\tbar\n\t"),
  			}},
  		}),
@@ -755,7 +763,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"foo <<-EOF\n$bar\t"},
-@@ -2326,7 +2554,22 @@ var fileTests = []fileTestCase{
+@@ -2326,7 +2555,22 @@ var fileTests = []fileTestCase{
  				Hdoc: word(litParamExp("bar"), lit("\t")),
  			}},
  		}),
@@ -779,7 +787,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"foo <<EOF || bar <<EOF\nbaz\nEOF"},
-@@ -2349,7 +2592,7 @@ var fileTests = []fileTestCase{
+@@ -2349,7 +2593,7 @@ var fileTests = []fileTestCase{
  				}},
  			},
  		}),
@@ -788,7 +796,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"`foo <<EOF\nbar`"},
-@@ -2362,7 +2605,7 @@ var fileTests = []fileTestCase{
+@@ -2362,7 +2606,7 @@ var fileTests = []fileTestCase{
  				Hdoc: litWord("bar"),
  			}},
  		})),
@@ -797,7 +805,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"`foo <<'EOF'\nbar`"},
-@@ -2375,7 +2618,7 @@ var fileTests = []fileTestCase{
+@@ -2375,7 +2619,7 @@ var fileTests = []fileTestCase{
  				Hdoc: litWord("bar"),
  			}},
  		})),
@@ -806,7 +814,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"`foo <<EOF`"},
-@@ -2387,23 +2630,21 @@ var fileTests = []fileTestCase{
+@@ -2387,23 +2631,21 @@ var fileTests = []fileTestCase{
  				Word: litWord("EOF"),
  			}},
  		})),
@@ -833,7 +841,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{
-@@ -2498,7 +2739,7 @@ var fileTests = []fileTestCase{
+@@ -2498,7 +2740,7 @@ var fileTests = []fileTestCase{
  				{Op: RdrAll, Word: litWord("a")},
  			},
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -842,7 +850,7 @@ index 213d77d..0bfaf3c 100644
  		flipConfirm2(LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
  	),
  	fileTest(
-@@ -2509,7 +2750,7 @@ var fileTests = []fileTestCase{
+@@ -2509,7 +2751,7 @@ var fileTests = []fileTestCase{
  				{Op: AppAll, Word: litWord("b")},
  			},
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -851,7 +859,7 @@ index 213d77d..0bfaf3c 100644
  		flipConfirm2(LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
  	),
  	fileTest(
-@@ -2598,7 +2839,7 @@ var fileTests = []fileTestCase{
+@@ -2598,7 +2840,7 @@ var fileTests = []fileTestCase{
  				Word: litWord("input"),
  			}},
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -860,7 +868,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{
-@@ -3171,12 +3412,14 @@ var fileTests = []fileTestCase{
+@@ -3171,12 +3413,14 @@ var fileTests = []fileTestCase{
  		langErr2("1:1: `if` must be followed by a statement list"),
  		langFile(&IfClause{}, LangZsh|LangMirBSDKorn),
  		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
@@ -875,7 +883,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"while; do exit; done", "while\ndo exit\ndone"},
-@@ -3416,7 +3659,7 @@ var fileTests = []fileTestCase{
+@@ -3416,7 +3660,7 @@ var fileTests = []fileTestCase{
  			Stmts:    litStmts("foo"),
  			TempFile: true,
  		}, LangBash|LangMirBSDKorn),
@@ -884,7 +892,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"${\n\tfoo\n\tbar\n}", "${ foo; bar;}"},
-@@ -3432,6 +3675,7 @@ var fileTests = []fileTestCase{
+@@ -3432,6 +3676,7 @@ var fileTests = []fileTestCase{
  			ReplyVar: true,
  		}, LangBash|LangMirBSDKorn),
  		langErr2("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
@@ -892,7 +900,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"${|\n\tfoo\n\tbar\n}", "${|foo; bar;}"},
-@@ -3439,6 +3683,7 @@ var fileTests = []fileTestCase{
+@@ -3439,6 +3684,7 @@ var fileTests = []fileTestCase{
  			Stmts:    litStmts("foo", "bar"),
  			ReplyVar: true,
  		}, LangBash|LangMirBSDKorn),
@@ -900,7 +908,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`"${ foo;}"`, `"${ foo; }"`},
-@@ -3446,7 +3691,7 @@ var fileTests = []fileTestCase{
+@@ -3446,7 +3692,7 @@ var fileTests = []fileTestCase{
  			Stmts:    litStmts("foo"),
  			TempFile: true,
  		}), LangBash|LangMirBSDKorn),
@@ -909,7 +917,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`"${|foo;}"`, `"${| foo; }"`},
-@@ -3455,6 +3700,7 @@ var fileTests = []fileTestCase{
+@@ -3455,6 +3701,7 @@ var fileTests = []fileTestCase{
  			ReplyVar: true,
  		}), LangBash|LangMirBSDKorn),
  		langErr2("1:2: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
@@ -917,7 +925,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${ foo;}bar`},
-@@ -3462,7 +3708,7 @@ var fileTests = []fileTestCase{
+@@ -3462,7 +3709,7 @@ var fileTests = []fileTestCase{
  			Stmts:    litStmts("foo"),
  			TempFile: true,
  		}, lit("bar")), LangBash|LangMirBSDKorn),
@@ -926,7 +934,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`"$foo"`},
-@@ -3567,6 +3813,32 @@ var fileTests = []fileTestCase{
+@@ -3567,6 +3814,32 @@ var fileTests = []fileTestCase{
  		[]string{`${}`},
  		langErr2("1:3: invalid parameter name"),
  		langFile(&ParamExp{}, LangZsh),
@@ -959,7 +967,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${foo}"bar"`},
-@@ -3855,7 +4127,7 @@ var fileTests = []fileTestCase{
+@@ -3855,7 +4128,7 @@ var fileTests = []fileTestCase{
  			Param: lit("foo"),
  			Index: litWord("1"),
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -968,7 +976,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${foo[ 1 ]}`},
-@@ -3915,7 +4187,7 @@ var fileTests = []fileTestCase{
+@@ -3915,7 +4188,7 @@ var fileTests = []fileTestCase{
  				Y:  litWord("3"),
  			},
  		}, LangBash|LangMirBSDKorn),
@@ -977,7 +985,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${foo[1,3]}`},
-@@ -3938,8 +4210,13 @@ var fileTests = []fileTestCase{
+@@ -3938,8 +4211,13 @@ var fileTests = []fileTestCase{
  			Index:      litWord("1"),
  			Subscripts: []ArithmExpr{litWord("2")},
  		}, LangZsh),
@@ -993,7 +1001,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${var[(r)f*][1,2][-1]:-x}`},
-@@ -3971,7 +4248,7 @@ var fileTests = []fileTestCase{
+@@ -3971,7 +4249,7 @@ var fileTests = []fileTestCase{
  				Length: parenArit(litWord("2")),
  			},
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -1002,7 +1010,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${args[cmd,#]}`},
-@@ -3987,7 +4264,7 @@ var fileTests = []fileTestCase{
+@@ -3987,7 +4265,7 @@ var fileTests = []fileTestCase{
  			Param: lit("args"),
  			Index: litWord("cmd,#"),
  		}, LangZsh),
@@ -1011,7 +1019,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${foo[1,-1]}`},
-@@ -4006,7 +4283,7 @@ var fileTests = []fileTestCase{
+@@ -4006,7 +4284,7 @@ var fileTests = []fileTestCase{
  			Param: lit("foo"),
  			Index: litWord("1,-1"),
  		}, LangZsh),
@@ -1020,7 +1028,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${@[-1]}`},
-@@ -4315,7 +4592,7 @@ var fileTests = []fileTestCase{
+@@ -4315,7 +4593,7 @@ var fileTests = []fileTestCase{
  			Param: lit("foo"),
  			Slice: &Slice{Offset: litWord("1")},
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -1029,7 +1037,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${foo:1:2}`, `${foo: 1 : 2 }`},
-@@ -4402,7 +4679,7 @@ var fileTests = []fileTestCase{
+@@ -4402,7 +4680,7 @@ var fileTests = []fileTestCase{
  			Param: lit("foo"),
  			Repl:  &Replace{Orig: litWord("a"), With: litWord("b")},
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -1038,7 +1046,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"${foo/ /\t}"},
-@@ -4581,6 +4858,7 @@ var fileTests = []fileTestCase{
+@@ -4581,6 +4859,7 @@ var fileTests = []fileTestCase{
  				},
  			}),
  		), LangMirBSDKorn),
@@ -1046,7 +1054,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${#foo}`},
-@@ -4595,6 +4873,7 @@ var fileTests = []fileTestCase{
+@@ -4595,6 +4874,7 @@ var fileTests = []fileTestCase{
  			Width: true,
  			Param: lit("foo"),
  		}, LangMirBSDKorn),
@@ -1054,7 +1062,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${!foo} ${!bar[@]}`},
-@@ -4609,7 +4888,7 @@ var fileTests = []fileTestCase{
+@@ -4609,7 +4889,7 @@ var fileTests = []fileTestCase{
  				Index: litWord("@"),
  			}),
  		), LangBash|LangMirBSDKorn),
@@ -1063,7 +1071,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${!foo*} ${!bar@}`},
-@@ -4624,9 +4903,9 @@ var fileTests = []fileTestCase{
+@@ -4624,9 +4904,9 @@ var fileTests = []fileTestCase{
  				Param: lit("bar"),
  				Names: NamesPrefixWords,
  			}),
@@ -1076,7 +1084,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{`${#?}`},
-@@ -5263,7 +5542,8 @@ var fileTests = []fileTestCase{
+@@ -5263,7 +5543,8 @@ var fileTests = []fileTestCase{
  				Patterns: litWords("1"),
  				Stmts:    litStmts("a"),
  			}},
@@ -1086,7 +1094,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"case i in 1) a ;;& 2) b ;; esac"},
-@@ -5281,7 +5561,7 @@ var fileTests = []fileTestCase{
+@@ -5281,7 +5562,7 @@ var fileTests = []fileTestCase{
  					Stmts:    litStmts("b"),
  				},
  			},
@@ -1095,7 +1103,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"case i in 1) a ;| 2) b ;; esac"},
-@@ -5300,6 +5580,7 @@ var fileTests = []fileTestCase{
+@@ -5300,6 +5581,7 @@ var fileTests = []fileTestCase{
  				},
  			},
  		}, LangMirBSDKorn|LangZsh),
@@ -1103,7 +1111,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"case $i in 1) cat <<EOF ;;\nfoo\nEOF\nesac"},
-@@ -5326,12 +5607,12 @@ var fileTests = []fileTestCase{
+@@ -5326,12 +5608,12 @@ var fileTests = []fileTestCase{
  			Items: []*CaseItem{
  				{
  					Op:       Break,
@@ -1118,7 +1126,7 @@ index 213d77d..0bfaf3c 100644
  					Stmts:    litStmts("bar"),
  				},
  			},
-@@ -5342,17 +5623,102 @@ var fileTests = []fileTestCase{
+@@ -5342,17 +5624,102 @@ var fileTests = []fileTestCase{
  		langFile(&CaseClause{
  			Word: litWord("i"),
  			Items: []*CaseItem{
@@ -1227,7 +1235,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"foo | while read a; do b; done"},
-@@ -5555,6 +5921,47 @@ var fileTests = []fileTestCase{
+@@ -5555,6 +5922,47 @@ var fileTests = []fileTestCase{
  			Y:  litWord("b"),
  		}}, LangBash|LangMirBSDKorn|LangZsh),
  	),
@@ -1275,7 +1283,7 @@ index 213d77d..0bfaf3c 100644
  	fileTest(
  		[]string{"[[ 1 -nt 2 ]]"},
  		langFile(&TestClause{X: &BinaryTest{
-@@ -5879,7 +6286,7 @@ var fileTests = []fileTestCase{
+@@ -5879,7 +6287,7 @@ var fileTests = []fileTestCase{
  			Op: AndTest,
  			X:  &UnaryTest{Op: TsSticky, X: litWord("a")},
  			Y:  &UnaryTest{Op: TsModif, X: litWord("b")},
@@ -1284,7 +1292,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"[[ -G a && -O b ]]"},
-@@ -6044,7 +6451,7 @@ var fileTests = []fileTestCase{
+@@ -6044,7 +6452,7 @@ var fileTests = []fileTestCase{
  			Variant: lit("local"),
  			Args:    litAssigns("bar"),
  		})), LangBash|LangMirBSDKorn|LangZsh),
@@ -1293,7 +1301,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"local {a,b}_c=1"},
-@@ -6052,7 +6459,7 @@ var fileTests = []fileTestCase{
+@@ -6052,7 +6460,7 @@ var fileTests = []fileTestCase{
  			Variant: lit("local"),
  			Args:    []*Assign{{Naked: true, Value: litWord("{a,b}_c=1")}},
  		}, LangBash|LangMirBSDKorn|LangZsh),
@@ -1302,7 +1310,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"typeset"},
-@@ -6219,6 +6626,7 @@ var fileTests = []fileTestCase{
+@@ -6219,6 +6627,7 @@ var fileTests = []fileTestCase{
  			Name:  lit("foo"),
  			Array: arrValues(litWord("[")),
  		}}}, LangMirBSDKorn),
@@ -1310,7 +1318,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{
-@@ -6307,7 +6715,7 @@ var fileTests = []fileTestCase{
+@@ -6307,7 +6716,7 @@ var fileTests = []fileTestCase{
  	fileTest(
  		[]string{"coproc foo bar"},
  		langFile(litStmt("coproc", "foo", "bar")),
@@ -1319,7 +1327,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"coproc name { foo; }"},
-@@ -6774,6 +7182,52 @@ var fileTests = []fileTestCase{
+@@ -6774,6 +7183,52 @@ var fileTests = []fileTestCase{
  			}},
  		}}}, LangBash|LangMirBSDKorn|LangZsh),
  	),
@@ -1372,7 +1380,7 @@ index 213d77d..0bfaf3c 100644
  	fileTest(
  		[]string{"a]b"},
  		langFile(litStmt("a]b")),
-@@ -6856,11 +7310,11 @@ var fileTests = []fileTestCase{
+@@ -6856,11 +7311,11 @@ var fileTests = []fileTestCase{
  	fileTest(
  		[]string{"echo ?(b)*(c)+(d)@(e)!(f)"},
  		langFile(call(litWord("echo"), word(
@@ -1381,48 +1389,48 @@ index 213d77d..0bfaf3c 100644
 -			&ExtGlob{Op: GlobOneOrMore, Pattern: lit("d")},
 -			&ExtGlob{Op: GlobOne, Pattern: lit("e")},
 -			&ExtGlob{Op: GlobExcept, Pattern: lit("f")},
-+			&ExtGlob{Op: GlobZeroOrOne, Pattern: litWord("b")},
-+			&ExtGlob{Op: GlobZeroOrMore, Pattern: litWord("c")},
-+			&ExtGlob{Op: GlobOneOrMore, Pattern: litWord("d")},
-+			&ExtGlob{Op: GlobOne, Pattern: litWord("e")},
-+			&ExtGlob{Op: GlobExcept, Pattern: litWord("f")},
++			&ExtGlob{Op: GlobZeroOrOne, Parts: parts(lit("b"))},
++			&ExtGlob{Op: GlobZeroOrMore, Parts: parts(lit("c"))},
++			&ExtGlob{Op: GlobOneOrMore, Parts: parts(lit("d"))},
++			&ExtGlob{Op: GlobOne, Parts: parts(lit("e"))},
++			&ExtGlob{Op: GlobExcept, Parts: parts(lit("f"))},
  		)), LangBash|LangMirBSDKorn),
  		langFile(call(litWord("echo"), word(
  			lit("?"), lit("(b)"),
-@@ -6874,7 +7328,7 @@ var fileTests = []fileTestCase{
+@@ -6874,7 +7329,7 @@ var fileTests = []fileTestCase{
  		[]string{"echo foo@(b*(c|d))bar"},
  		langFile(call(litWord("echo"), word(
  			lit("foo"),
 -			&ExtGlob{Op: GlobOne, Pattern: lit("b*(c|d)")},
-+			&ExtGlob{Op: GlobOne, Pattern: litWord("b*(c|d)")},
++			&ExtGlob{Op: GlobOne, Parts: parts(lit("b*(c|d)"))},
  			lit("bar"),
  		)), LangBash|LangMirBSDKorn),
  	),
-@@ -6882,18 +7336,59 @@ var fileTests = []fileTestCase{
+@@ -6882,18 +7337,59 @@ var fileTests = []fileTestCase{
  		[]string{"echo $a@(b)$c?(d)$e*(f)$g+(h)$i!(j)$k"},
  		langFile(call(litWord("echo"), word(
  			litParamExp("a"),
 -			&ExtGlob{Op: GlobOne, Pattern: lit("b")},
-+			&ExtGlob{Op: GlobOne, Pattern: litWord("b")},
++			&ExtGlob{Op: GlobOne, Parts: parts(lit("b"))},
  			litParamExp("c"),
 -			&ExtGlob{Op: GlobZeroOrOne, Pattern: lit("d")},
-+			&ExtGlob{Op: GlobZeroOrOne, Pattern: litWord("d")},
++			&ExtGlob{Op: GlobZeroOrOne, Parts: parts(lit("d"))},
  			litParamExp("e"),
 -			&ExtGlob{Op: GlobZeroOrMore, Pattern: lit("f")},
-+			&ExtGlob{Op: GlobZeroOrMore, Pattern: litWord("f")},
++			&ExtGlob{Op: GlobZeroOrMore, Parts: parts(lit("f"))},
  			litParamExp("g"),
 -			&ExtGlob{Op: GlobOneOrMore, Pattern: lit("h")},
-+			&ExtGlob{Op: GlobOneOrMore, Pattern: litWord("h")},
++			&ExtGlob{Op: GlobOneOrMore, Parts: parts(lit("h"))},
  			litParamExp("i"),
 -			&ExtGlob{Op: GlobExcept, Pattern: lit("j")},
-+			&ExtGlob{Op: GlobExcept, Pattern: litWord("j")},
++			&ExtGlob{Op: GlobExcept, Parts: parts(lit("j"))},
  			litParamExp("k"),
  		)), LangBash|LangMirBSDKorn),
  	),
 +	fileTest(
 +		[]string{`echo @(${a}|$b|"c"|'d'|$(e)|f(g)$h)`},
 +		langFile(call(litWord("echo"), word(
-+			&ExtGlob{Op: GlobOne, Pattern: word(
++			&ExtGlob{Op: GlobOne, Parts: parts(
 +				&ParamExp{Param: lit("a")},
 +				lit("|"),
 +				litParamExp("b"),
@@ -1442,7 +1450,7 @@ index 213d77d..0bfaf3c 100644
 +		langFile(&TestClause{X: &BinaryTest{
 +			Op: TsMatch,
 +			X:  word(litParamExp("a")),
-+			Y: word(&ExtGlob{Op: GlobOne, Pattern: word(
++			Y: word(&ExtGlob{Op: GlobOne, Parts: parts(
 +				&ParamExp{Param: lit("b")},
 +			)}),
 +		}}, LangBash|LangMirBSDKorn),
@@ -1453,7 +1461,7 @@ index 213d77d..0bfaf3c 100644
 +			Word: litWord("a"),
 +			Items: []*CaseItem{{
 +				Op: Break,
-+				Patterns: []*Word{word(&ExtGlob{Op: GlobExcept, Pattern: word(
++				Patterns: []*Word{word(&ExtGlob{Op: GlobExcept, Parts: parts(
 +					lit("x|"),
 +					litParamExp("b"),
 +				)})},
@@ -1463,7 +1471,7 @@ index 213d77d..0bfaf3c 100644
  	fileTest(
  		[]string{`"^$1[[:space:]]"`},
  		langFile(dblQuoted(
-@@ -7150,6 +7645,7 @@ var fileTests = []fileTestCase{
+@@ -7150,6 +7646,7 @@ var fileTests = []fileTestCase{
  	fileTest(
  		[]string{`${:-word}`},
  		langErr2("1:3: invalid parameter name"),
@@ -1471,7 +1479,7 @@ index 213d77d..0bfaf3c 100644
  		langFile(&ParamExp{
  			Exp: &Expansion{
  				Op:   DefaultUnsetOrNull,
-@@ -7160,6 +7656,7 @@ var fileTests = []fileTestCase{
+@@ -7160,6 +7657,7 @@ var fileTests = []fileTestCase{
  	fileTest(
  		[]string{`${:+word}`},
  		langErr2("1:3: invalid parameter name"),
@@ -1479,7 +1487,7 @@ index 213d77d..0bfaf3c 100644
  		langFile(&ParamExp{
  			Exp: &Expansion{
  				Op:   AlternateUnsetOrNull,
-@@ -7348,6 +7845,7 @@ var fileTestsKeepComments = []fileTestCase{
+@@ -7348,6 +7846,7 @@ var fileTestsKeepComments = []fileTestCase{
  			Cond:   litStmts("foo"),
  			DoLast: []Comment{{Text: " bar"}},
  		}, LangZsh|LangMirBSDKorn),
@@ -1487,7 +1495,7 @@ index 213d77d..0bfaf3c 100644
  	),
  	fileTest(
  		[]string{"for i; do\n\t# bar\ndone"},
-@@ -7355,18 +7853,21 @@ var fileTestsKeepComments = []fileTestCase{
+@@ -7355,18 +7854,21 @@ var fileTestsKeepComments = []fileTestCase{
  			Loop:   &WordIter{Name: lit("i")},
  			DoLast: []Comment{{Text: " bar"}},
  		}, LangZsh|LangMirBSDKorn),
@@ -1509,7 +1517,7 @@ index 213d77d..0bfaf3c 100644
  	),
  }
  
-@@ -7554,13 +8055,32 @@ func (c sanityChecker) visit(node Node) bool {
+@@ -7554,13 +8056,32 @@ func (c sanityChecker) visit(node Node) bool {
  	case *TryClause:
  		c.checkPos(node, node.AlwaysPos, "always")
  	case *IfClause:
@@ -1545,7 +1553,7 @@ index 213d77d..0bfaf3c 100644
  	case *WhileClause:
  		rsrv := "while"
  		if node.Until {
-@@ -7570,6 +8090,8 @@ func (c sanityChecker) visit(node Node) bool {
+@@ -7570,6 +8091,8 @@ func (c sanityChecker) visit(node Node) bool {
  		c.checkLoopBody(node, node.Braces, false, node.Short, node.DoPos, node.DonePos)
  		// Zero out Braces and Short, to not duplicate all the test cases.
  		node.Braces, node.Short = false, false
@@ -1554,7 +1562,7 @@ index 213d77d..0bfaf3c 100644
  	case *ForClause:
  		switch {
  		case node.Select:
-@@ -7679,7 +8201,11 @@ func (c sanityChecker) visit(node Node) bool {
+@@ -7679,7 +8202,11 @@ func (c sanityChecker) visit(node Node) bool {
  			c.checkPos(node, node.Left, "$[")
  			c.checkPos(node, node.Right, "]")
  		} else {
@@ -1567,7 +1575,7 @@ index 213d77d..0bfaf3c 100644
  			c.checkPos(node, node.Right, "))")
  		}
  	case *ArithmCmd:
-@@ -7745,3 +8271,12 @@ func (c sanityChecker) visit(node Node) bool {
+@@ -7745,3 +8272,12 @@ func (c sanityChecker) visit(node Node) bool {
  	}
  	return true
  }
@@ -2007,7 +2015,7 @@ index f3f26a7..ac7b3c6 100644
  		}
  		lStart := len(p.litBs) - p.w
 diff --git a/syntax/nodes.go b/syntax/nodes.go
-index 89dc1bf..c0c7d71 100644
+index 89dc1bf..a4e612a 100644
 --- a/syntax/nodes.go
 +++ b/syntax/nodes.go
 @@ -264,30 +264,32 @@ func (s *Stmt) End() Pos {
@@ -2377,7 +2385,7 @@ index 89dc1bf..c0c7d71 100644
  }
  
  func (a *ArrayExpr) Pos() Pos { return a.Lparen }
-@@ -1131,43 +1254,55 @@ func (a *ArrayExpr) End() Pos { return posAddCol(a.Rparen, 1) }
+@@ -1131,43 +1254,56 @@ func (a *ArrayExpr) End() Pos { return posAddCol(a.Rparen, 1) }
  // Index can be nil; for example, declare -a x=(value).
  // Value can be nil; for example, declare -A x=([index]=).
  // Finally, neither can be nil; for example, declare -A x=([index]=value)
@@ -2423,16 +2431,17 @@ index 89dc1bf..c0c7d71 100644
  // parsed independently of whether or not `shopt -s extglob` has been used,
  // as the parser runs statically and independently of any interpreter.
  //
-+// Pattern holds everything between the parentheses, including any nested
-+// parentheses and the '|' separators, as the parts of a word, so that
-+// expansions like the $alts in @($alts|x) are parsed like in any other word.
++// Parts holds everything between the parentheses, including any nested
++// parentheses and the '|' separators, as word parts, so that expansions
++// like the $alts in @($alts|x) are parsed like in any other word. It is
++// empty for an empty pattern, as in *().
 +//
  // This node will only appear with [LangBash] and [LangMirBSDKorn].
  type ExtGlob struct {
  	OpPos   Pos
  	Op      GlobOperator
 -	Pattern *Lit
-+	Pattern *Word
++	Parts   []WordPart
 +	Rparen  Pos
  }
  
@@ -2442,7 +2451,7 @@ index 89dc1bf..c0c7d71 100644
  
  // ProcSubst represents a Bash process substitution.
  //
-@@ -1203,7 +1338,8 @@ func (c *TimeClause) End() Pos {
+@@ -1203,7 +1339,8 @@ func (c *TimeClause) End() Pos {
  
  // CoprocClause represents a Bash coproc clause.
  //
@@ -2453,7 +2462,7 @@ index 89dc1bf..c0c7d71 100644
  	Coproc Pos
  	Name   *Word
 diff --git a/syntax/parser.go b/syntax/parser.go
-index d49602e..7392429 100644
+index d49602e..354aad7 100644
 --- a/syntax/parser.go
 +++ b/syntax/parser.go
 @@ -85,6 +85,16 @@ const (
@@ -2937,7 +2946,7 @@ index d49602e..7392429 100644
 -		if lparens != 0 {
 -			p.matchingErr(eg.OpPos, token(eg.Op), rightParen)
 -		}
-+		eg.Pattern = &Word{Parts: p.wordParts(nil)}
++		eg.Parts = p.wordParts(nil)
 +		p.extGlobDepth = oldDepth
 +		p.postNested(old)
 +		eg.Rparen = p.matched(eg.OpPos, token(eg.Op), rightParen)
@@ -5653,7 +5662,7 @@ index c6c9684..36da189 100644
  		})
  	}
 diff --git a/syntax/printer.go b/syntax/printer.go
-index 7455da0..3b853d3 100644
+index 7455da0..f0b9242 100644
 --- a/syntax/printer.go
 +++ b/syntax/printer.go
 @@ -387,10 +387,11 @@ func (p *Printer) wantsNewline(pos Pos, escapingNewline bool) bool {
@@ -5693,7 +5702,7 @@ index 7455da0..3b853d3 100644
  	case *ExtGlob:
  		p.w.WriteString(wp.Op.String())
 -		p.writeLit(wp.Pattern.Value)
-+		p.wordParts(wp.Pattern.Parts, true)
++		p.wordParts(wp.Parts, true)
  		p.w.WriteByte(')')
  	case *ProcSubst:
  		p.w.WriteString(wp.Op.String())
@@ -6008,6 +6017,66 @@ index fcb4b43..f424564 100644
  				want, _ := tc.byLangIndex[lang.index()].(*File)
  				if want == nil {
  					continue
+diff --git a/syntax/quote.go b/syntax/quote.go
+index 757ba7e..33655d0 100644
+--- a/syntax/quote.go
++++ b/syntax/quote.go
+@@ -124,9 +124,9 @@ func Quote(s string, lang LangVariant) (string, error) {
+ 			case r < utf8.RuneSelf, r == utf8.RuneError && size == 1:
+ 				// \xXX, fixed at two hexadecimal characters.
+ 				fmt.Fprintf(&b, "\\x%02x", rem[0])
+-				// Unfortunately, mksh allows \x to consume more hex characters.
+-				// Ensure that we don't allow it to read more than two.
+-				if lang.in(LangMirBSDKorn) {
++				// Unfortunately, mksh and ksh93 allow \x to consume more hex
++				// characters. Ensure that we don't allow it to read more than two.
++				if lang.in(langKshLike) {
+ 					nextRequoteIfHex = true
+ 				}
+ 			case r > utf8.MaxRune:
+diff --git a/syntax/quote_test.go b/syntax/quote_test.go
+index 4ef6524..dc2d7d6 100644
+--- a/syntax/quote_test.go
++++ b/syntax/quote_test.go
+@@ -41,6 +41,11 @@ func TestQuote(t *testing.T) {
+ 		{"mksh16\U00086199", LangMirBSDKorn, &QuoteError{6, quoteErrMksh}},
+ 		{"\x1b\x1caaa", LangBash, `$'\x1b\x1caaa'`},
+ 		{"\x1b\x1caaa", LangMirBSDKorn, `$'\x1b\x1c'$'aaa'`},
++		{"\x1b\x1caaa", LangKsh93, `$'\x1b\x1c'$'aaa'`},
++		{"\xe200", LangKsh93, `$'\xe2'$'00'`},
++		{"\xe70", LangMirBSDKorn, `$'\xe7'$'0'`},
++		{"\xe70", LangKsh93, `$'\xe7'$'0'`},
++		{"\xe7q", LangKsh93, `$'\xe7q'`},
+ 		{"\xff\x00", LangBash, &QuoteError{1, quoteErrNull}},
+ 	}
+ 
+diff --git a/syntax/testdata/fuzz/FuzzQuote/4844427719de0b87 b/syntax/testdata/fuzz/FuzzQuote/4844427719de0b87
+new file mode 100644
+index 0000000..6e1da3d
+--- /dev/null
++++ b/syntax/testdata/fuzz/FuzzQuote/4844427719de0b87
+@@ -0,0 +1,3 @@
++go test fuzz v1
++string("\xe200")
++byte(' ')
+diff --git a/syntax/testdata/fuzz/FuzzQuote/9883b753f8c88bf6 b/syntax/testdata/fuzz/FuzzQuote/9883b753f8c88bf6
+new file mode 100644
+index 0000000..3b5c26c
+--- /dev/null
++++ b/syntax/testdata/fuzz/FuzzQuote/9883b753f8c88bf6
+@@ -0,0 +1,3 @@
++go test fuzz v1
++string("\xe70")
++byte(' ')
+diff --git a/syntax/testdata/fuzz/FuzzQuote/f399c956f1bcb758 b/syntax/testdata/fuzz/FuzzQuote/f399c956f1bcb758
+new file mode 100644
+index 0000000..5a52859
+--- /dev/null
++++ b/syntax/testdata/fuzz/FuzzQuote/f399c956f1bcb758
+@@ -0,0 +1,3 @@
++go test fuzz v1
++string("\x0f0")
++byte(' ')
 diff --git a/syntax/token_string.go b/syntax/token_string.go
 index ef5c8c6..fd8f3de 100644
 --- a/syntax/token_string.go
@@ -6347,7 +6416,7 @@ index e53f7af..bdbf9c3 100644
  		return fmt.Errorf("invalid UnAritOperator: %q", text)
  	}
 diff --git a/syntax/walk.go b/syntax/walk.go
-index 6c93ac4..1d13587 100644
+index 6c93ac4..cd013ee 100644
 --- a/syntax/walk.go
 +++ b/syntax/walk.go
 @@ -37,11 +37,12 @@ func Walk(node Node, f func(Node) bool) {
@@ -6409,7 +6478,7 @@ index 6c93ac4..1d13587 100644
  		walkComments(node.Last, f)
  	case *ArrayElem:
  		for i, c := range node.Comments {
-@@ -177,7 +188,9 @@ func Walk(node Node, f func(Node) bool) {
+@@ -177,9 +188,11 @@ func Walk(node Node, f func(Node) bool) {
  			Walk(&node.Comments[i], f)
  		}
  		walkNilable(node.Index, f)
@@ -6417,8 +6486,11 @@ index 6c93ac4..1d13587 100644
  		walkNilable(node.Value, f)
 +		walkNilable(node.Array, f)
  	case *ExtGlob:
- 		Walk(node.Pattern, f)
+-		Walk(node.Pattern, f)
++		walkList(node.Parts, f)
  	case *ProcSubst:
+ 		walkList(node.Stmts, f)
+ 		walkComments(node.Last, f)
 @@ -223,6 +236,13 @@ type nilableNode interface {
  	comparable // pointer or interface nodes, which can be compared to nil
  }
@@ -6445,63 +6517,3 @@ index 76f3dc3..1c5e767 100644
  		"*syntax.DeclClause",
  		"*syntax.ArrayExpr",
  		"*syntax.ArrayElem",
-diff --git a/syntax/quote.go b/syntax/quote.go
-index 757ba7e..33655d0 100644
---- a/syntax/quote.go
-+++ b/syntax/quote.go
-@@ -124,9 +124,9 @@ func Quote(s string, lang LangVariant) (string, error) {
- 			case r < utf8.RuneSelf, r == utf8.RuneError && size == 1:
- 				// \xXX, fixed at two hexadecimal characters.
- 				fmt.Fprintf(&b, "\\x%02x", rem[0])
--				// Unfortunately, mksh allows \x to consume more hex characters.
--				// Ensure that we don't allow it to read more than two.
--				if lang.in(LangMirBSDKorn) {
-+				// Unfortunately, mksh and ksh93 allow \x to consume more hex
-+				// characters. Ensure that we don't allow it to read more than two.
-+				if lang.in(langKshLike) {
- 					nextRequoteIfHex = true
- 				}
- 			case r > utf8.MaxRune:
-diff --git a/syntax/quote_test.go b/syntax/quote_test.go
-index 4ef6524..dc2d7d6 100644
---- a/syntax/quote_test.go
-+++ b/syntax/quote_test.go
-@@ -41,6 +41,11 @@ func TestQuote(t *testing.T) {
- 		{"mksh16\U00086199", LangMirBSDKorn, &QuoteError{6, quoteErrMksh}},
- 		{"\x1b\x1caaa", LangBash, `$'\x1b\x1caaa'`},
- 		{"\x1b\x1caaa", LangMirBSDKorn, `$'\x1b\x1c'$'aaa'`},
-+		{"\x1b\x1caaa", LangKsh93, `$'\x1b\x1c'$'aaa'`},
-+		{"\xe200", LangKsh93, `$'\xe2'$'00'`},
-+		{"\xe70", LangMirBSDKorn, `$'\xe7'$'0'`},
-+		{"\xe70", LangKsh93, `$'\xe7'$'0'`},
-+		{"\xe7q", LangKsh93, `$'\xe7q'`},
- 		{"\xff\x00", LangBash, &QuoteError{1, quoteErrNull}},
- 	}
- 
-diff --git a/syntax/testdata/fuzz/FuzzQuote/4844427719de0b87 b/syntax/testdata/fuzz/FuzzQuote/4844427719de0b87
-new file mode 100644
-index 0000000..6e1da3d
---- /dev/null
-+++ b/syntax/testdata/fuzz/FuzzQuote/4844427719de0b87
-@@ -0,0 +1,3 @@
-+go test fuzz v1
-+string("\xe200")
-+byte(' ')
-diff --git a/syntax/testdata/fuzz/FuzzQuote/9883b753f8c88bf6 b/syntax/testdata/fuzz/FuzzQuote/9883b753f8c88bf6
-new file mode 100644
-index 0000000..3b5c26c
---- /dev/null
-+++ b/syntax/testdata/fuzz/FuzzQuote/9883b753f8c88bf6
-@@ -0,0 +1,3 @@
-+go test fuzz v1
-+string("\xe70")
-+byte(' ')
-diff --git a/syntax/testdata/fuzz/FuzzQuote/f399c956f1bcb758 b/syntax/testdata/fuzz/FuzzQuote/f399c956f1bcb758
-new file mode 100644
-index 0000000..5a52859
---- /dev/null
-+++ b/syntax/testdata/fuzz/FuzzQuote/f399c956f1bcb758
-@@ -0,0 +1,3 @@
-+go test fuzz v1
-+string("\x0f0")
-+byte(' ')

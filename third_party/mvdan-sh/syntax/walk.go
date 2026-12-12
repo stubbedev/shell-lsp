@@ -192,7 +192,7 @@ func Walk(node Node, f func(Node) bool) {
 		walkNilable(node.Value, f)
 		walkNilable(node.Array, f)
 	case *ExtGlob:
-		Walk(node.Pattern, f)
+		walkList(node.Parts, f)
 	case *ProcSubst:
 		walkList(node.Stmts, f)
 		walkComments(node.Last, f)

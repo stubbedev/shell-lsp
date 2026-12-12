@@ -1177,7 +1177,7 @@ func (e *expander) wordFields(wps []syntax.WordPart) ([][]fieldPart, error) {
 // as the shell does.
 func (e *expander) appendExtGlob(field []fieldPart, eg *syntax.ExtGlob) ([]fieldPart, error) {
 	field = append(field, fieldPart{val: eg.Op.String()})
-	for _, wp := range eg.Pattern.Parts {
+	for _, wp := range eg.Parts {
 		if lit, ok := wp.(*syntax.Lit); ok {
 			var rest string
 			field, rest = appendUnescaped(field, lit.Value)

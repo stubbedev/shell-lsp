@@ -1651,7 +1651,7 @@ func (p *Parser) wordPart() WordPart {
 		old, oldDepth := p.preNested(extGlobPattern), p.extGlobDepth
 		p.extGlobDepth = 0
 		p.next()
-		eg.Pattern = &Word{Parts: p.wordParts(nil)}
+		eg.Parts = p.wordParts(nil)
 		p.extGlobDepth = oldDepth
 		p.postNested(old)
 		eg.Rparen = p.matched(eg.OpPos, token(eg.Op), rightParen)

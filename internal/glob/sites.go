@@ -207,7 +207,7 @@ func (s Sites) site(w *syntax.Word, role Role, exp *syntax.ParamExp, literal boo
 }
 
 func (s Sites) Pattern(w *syntax.Word, role Role, resolve Resolver) (Role, Pattern, bool) {
-	if unusableParts(w) {
+	if unusableParts(w.Parts) {
 		return role, Pattern{}, false
 	}
 	if role == RoleRegex {
@@ -227,10 +227,10 @@ func (s Sites) Pattern(w *syntax.Word, role Role, resolve Resolver) (Role, Patte
 	return role, pattern, true
 }
 
-func unusableParts(w *syntax.Word) bool {
+func unusableParts(parts []syntax.WordPart) bool {
 	end := uint(0)
-	for i, part := range w.Parts {
-		if i < len(w.Parts)-1 && !part.End().IsValid() {
+	for i, part := range parts {
+		if i < len(parts)-1 && !part.End().IsValid() {
 			return true
 		}
 		if start := part.Pos(); start.IsValid() && start.Offset() < end {
@@ -354,7 +354,7 @@ func (s Sites) appendSegments(segments []Segment, parts []syntax.WordPart, resol
 }
 
 func (s Sites) appendExtGlob(segments []Segment, g *syntax.ExtGlob, span parser.Span, resolve Resolver, opts shelloptions.Options) ([]Segment, bool) {
-	if !g.Rparen.IsValid() || unusableParts(g.Pattern) {
+	if !g.Rparen.IsValid() || unusableParts(g.Parts) {
 		return nil, false
 	}
 	text := s.tree.Text()
@@ -364,7 +364,7 @@ func (s Sites) appendExtGlob(segments []Segment, g *syntax.ExtGlob, span parser.
 		return nil, false
 	}
 	segments = append(segments, Segment{Span: open, Kind: SegmentPattern, Text: text[open.Start:open.End]})
-	segments, ok := s.appendSegments(segments, g.Pattern.Parts, resolve, opts)
+	segments, ok := s.appendSegments(segments, g.Parts, resolve, opts)
 	if !ok {
 		return nil, false
 	}

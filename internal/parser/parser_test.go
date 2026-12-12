@@ -339,6 +339,24 @@ func TestPathValueSkipsShellsThatExited(t *testing.T) {
 	}
 }
 
+func TestUnclosedExtendedGlobsParseWithoutAPattern(t *testing.T) {
+	t.Parallel()
+
+	for _, src := range []string{"ls *(", "echo @(", "[[ $x == +(", "echo ?(a|"} {
+		tree := Parse(src, dialect.Bash)
+		globs := 0
+		Walk(tree.File, func(n syntax.Node) bool {
+			if _, ok := n.(*syntax.ExtGlob); ok {
+				globs++
+			}
+			return true
+		})
+		if globs != 1 {
+			t.Errorf("%q: walked %d extended globs, want 1", src, globs)
+		}
+	}
+}
+
 func TestExtendedGlobPatternsReferenceTheirExpansions(t *testing.T) {
 	t.Parallel()
 
