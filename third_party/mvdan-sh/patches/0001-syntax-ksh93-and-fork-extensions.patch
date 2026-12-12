@@ -386,13 +386,15 @@ index b5770c8..707eb08 100644
  	// for ((i = 0; i < 5; i++)); do echo $i > f; done
  }
 diff --git a/syntax/filetests_test.go b/syntax/filetests_test.go
-index 213d77d..fe7c13c 100644
+index 213d77d..4e67af9 100644
 --- a/syntax/filetests_test.go
 +++ b/syntax/filetests_test.go
 @@ -19,6 +19,7 @@ func lits(strs ...string) []*Lit {
  }
- func word(ps ...WordPart) *Word { return &Word{Parts: ps} }
- func litWord(s string) *Word    { return word(lit(s)) }
+-func word(ps ...WordPart) *Word { return &Word{Parts: ps} }
+-func litWord(s string) *Word    { return word(lit(s)) }
++func word(ps ...WordPart) *Word       { return &Word{Parts: ps} }
++func litWord(s string) *Word          { return word(lit(s)) }
 +func parts(ps ...WordPart) []WordPart { return ps }
  func litWords(strs ...string) []*Word {
  	l := make([]*Word, 0, len(strs))
@@ -2660,7 +2662,7 @@ index f3f26a7..0a680a4 100644
  		}
  		lStart := len(p.litBs) - p.w
 diff --git a/syntax/nodes.go b/syntax/nodes.go
-index 89dc1bf..d95ff8c 100644
+index 89dc1bf..13c17ae 100644
 --- a/syntax/nodes.go
 +++ b/syntax/nodes.go
 @@ -264,30 +264,32 @@ func (s *Stmt) End() Pos {
@@ -3092,11 +3094,13 @@ index 89dc1bf..d95ff8c 100644
 +//
  // This node will only appear with [LangBash] and [LangMirBSDKorn].
  type ExtGlob struct {
- 	OpPos   Pos
- 	Op      GlobOperator
+-	OpPos   Pos
+-	Op      GlobOperator
 -	Pattern *Lit
-+	Parts   []WordPart
-+	Rparen  Pos
++	OpPos  Pos
++	Op     GlobOperator
++	Parts  []WordPart
++	Rparen Pos
  }
  
  func (e *ExtGlob) Pos() Pos { return e.OpPos }

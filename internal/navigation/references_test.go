@@ -286,3 +286,58 @@ func TestAProgramVariableWithoutAFlagIsNotLinked(t *testing.T) {
 		t.Errorf("definition = %+v", locations)
 	}
 }
+
+func TestReferencesAndRenameReachInsideZshOnlyExpansionsInOtherDialects(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, map[string]string{"main.sh": "#!/bin/bash\nlist=a\nlister() { :; }\necho ${(f)\"$(lister \"$list\")\"}\n"})
+	main := f.load(t, "main.sh")
+	refs, err := References(t.Context(), main, f.offset(t, "main.sh", "list\"", 0), f.env, f.files, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(render(f, refs), " "), "main.sh:2:list:w main.sh:4:list:r"; got != want {
+		t.Errorf("list references:\n got %s\nwant %s", got, want)
+	}
+	occs, err := Rename(t.Context(), main, f.offset(t, "main.sh", "lister \"", 0), "show", f.env, f.files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(render(f, occs), " "), "main.sh:3:lister:w main.sh:4:lister:r"; got != want {
+		t.Errorf("rename lister occurrences:\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestReferencesAndRenameFindAPlainNameInAnArithmeticSubscript(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, map[string]string{"main.sh": "#!/bin/bash\ni=0\ndeclare -a a\n(( a[i] = 1 ))\necho $(( a[i] ))\n"})
+	main := f.load(t, "main.sh")
+	refs, err := References(t.Context(), main, f.offset(t, "main.sh", "i=0", 0), f.env, f.files, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(render(f, refs), " "), "main.sh:2:i:w main.sh:4:i:r main.sh:5:i:r"; got != want {
+		t.Errorf("i references:\n got %s\nwant %s", got, want)
+	}
+	occs, err := Rename(t.Context(), main, f.offset(t, "main.sh", "i]", 0), "j", f.env, f.files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(render(f, occs), " "), "main.sh:2:i:w main.sh:4:i:r main.sh:5:i:r"; got != want {
+		t.Errorf("rename i occurrences:\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestAKeyOfADeclaredAssociativeArrayIsNotAReference(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, map[string]string{"main.sh": "#!/bin/bash\nkey=0\ndeclare -A m\n(( m[key] = 1 ))\n"})
+	refs, err := References(t.Context(), f.load(t, "main.sh"), f.offset(t, "main.sh", "key=0", 0), f.env, f.files, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(render(f, refs), " "), "main.sh:2:key:w"; got != want {
+		t.Errorf("key references:\n got %s\nwant %s, the m[key] key being a string", got, want)
+	}
+}

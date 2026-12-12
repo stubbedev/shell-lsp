@@ -475,6 +475,20 @@ func TestArithmeticDefinitionsAndReferences(t *testing.T) {
 	}
 }
 
+func TestArithmeticSubscriptsReadTheirPlainNames(t *testing.T) {
+	t.Parallel()
+
+	src := "declare -A m\n(( a[i] = 1 ))\n(( b[j]++ ))\necho $(( c[k] )) ${d:o:l}\n(( m[key] = 1 ))\n(( m[x+1] ))\n"
+	tree := Parse(src, dialect.Bash)
+	var got []string
+	for _, r := range tree.References {
+		got = append(got, src[r.Span.Start:r.Span.End])
+	}
+	if want := []string{"i", "b", "j", "c", "k", "d", "o", "l", "m"}; !slices.Equal(got, want) {
+		t.Errorf("references = %q, want %q: plain subscript names are read, keys of the associative m are not", got, want)
+	}
+}
+
 func TestBatsFilesParseTestBlocks(t *testing.T) {
 	t.Parallel()
 

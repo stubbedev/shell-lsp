@@ -234,6 +234,7 @@ type builder struct {
 	shells      []shellOpening
 	elseClauses map[*syntax.IfClause]bool
 	closedAtEnd map[*syntax.Redirect]bool
+	keys        []subscriptKey
 	compounds   int
 	namespaces  []string
 	lang        syntax.LangVariant
@@ -259,9 +260,34 @@ func buildIndex(file *syntax.File, shell dialect.Shell, text string, closedAtEnd
 	walkExpanding(file, b.visit, b.expansionWord)
 	slices.SortStableFunc(b.index.Keywords, func(x, y Keyword) int { return x.Span.Start - y.Span.Start })
 	slices.SortStableFunc(b.index.Comments, func(x, y Comment) int { return x.Span.Start - y.Span.Start })
-	b.index.tighten()
 	b.index.buildLookups()
+	b.index.dropAssociativeKeys(b.keys)
+	b.index.tighten()
 	return b.index, b.errs
+}
+
+type subscriptKey struct {
+	reference int
+	array     string
+}
+
+func (ix *Index) dropAssociativeKeys(keys []subscriptKey) {
+	drop := map[int]bool{}
+	for _, k := range keys {
+		if ix.AttrsAnywhere(k.array).Has(AttrAssoc) {
+			drop[k.reference] = true
+		}
+	}
+	if len(drop) == 0 {
+		return
+	}
+	kept := ix.References[:0]
+	for i, ref := range ix.References {
+		if !drop[i] {
+			kept = append(kept, ref)
+		}
+	}
+	ix.References = kept
 }
 
 func (ix *Index) tighten() {
@@ -968,9 +994,56 @@ func (b *builder) literalArithmetic(w *syntax.Word) {
 }
 
 func (b *builder) arithmeticWord(w *syntax.Word) {
-	if name, ok := ArithmeticRead(b.parent(), w); ok {
-		b.reference(name, b.span(w), ValueRead)
+	name, ok := ArithmeticRead(b.parent(), w)
+	if !ok {
+		name, ok = subscriptRead(b.parent(), w)
 	}
+	if !ok {
+		return
+	}
+	b.reference(name, b.span(w), ValueRead)
+	if array, keyed := subscriptOwner(b.stack, w); keyed {
+		b.keys = append(b.keys, subscriptKey{reference: len(b.index.References) - 1, array: array})
+	}
+}
+
+func subscriptRead(parent syntax.Node, w *syntax.Word) (string, bool) {
+	pe, ok := parent.(*syntax.ParamExp)
+	if !ok {
+		return "", false
+	}
+	if pe.Index == w && bareElement(pe) || pe.Slice != nil && (pe.Slice.Offset == w || pe.Slice.Length == w) {
+		return ArithmeticName(w)
+	}
+	return "", false
+}
+
+func subscriptOwner(ancestors []syntax.Node, w *syntax.Word) (string, bool) {
+	var child syntax.Node = w
+	for i, n := range slices.Backward(ancestors) {
+		switch n := n.(type) {
+		case *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.ParenArithm:
+			child = n
+			continue
+		case *syntax.ParamExp:
+			if n.Param != nil && n.Index != nil && syntax.Node(n.Index) == child {
+				return n.Param.Value, true
+			}
+		case *syntax.Assign:
+			if n.Name != nil && n.Index != nil && syntax.Node(n.Index) == child {
+				return n.Name.Value, true
+			}
+		case *syntax.ArrayElem:
+			if n.Index == nil || syntax.Node(n.Index) != child || i < 2 {
+				return "", false
+			}
+			if owner, ok := ancestors[i-2].(*syntax.Assign); ok && owner.Name != nil {
+				return owner.Name.Value, true
+			}
+		}
+		return "", false
+	}
+	return "", false
 }
 
 func ArithmeticRead(parent syntax.Node, w *syntax.Word) (string, bool) {
@@ -1017,10 +1090,14 @@ func ArithmeticElement(expr syntax.ArithmExpr) (*syntax.ParamExp, bool) {
 		return nil, false
 	}
 	pe, ok := w.Parts[0].(*syntax.ParamExp)
-	if !ok || !pe.Short || pe.Index == nil || pe.Dollar.IsValid() || pe.Param == nil || !IsName(pe.Param.Value) {
+	if !ok || !bareElement(pe) {
 		return nil, false
 	}
 	return pe, true
+}
+
+func bareElement(pe *syntax.ParamExp) bool {
+	return pe.Short && pe.Index != nil && !pe.Dollar.IsValid() && pe.Param != nil && IsName(pe.Param.Value)
 }
 
 func ArithmeticTarget(expr syntax.ArithmExpr) (*syntax.Lit, bool) {

@@ -638,7 +638,7 @@ func paramDocLine(line string) (string, string, bool) {
 }
 
 func FunctionSignature(tree *parser.Tree, fn parser.Function) Signature {
-	highest, variadic := positionalUse(fn)
+	highest, variadic := positionalUse(tree, fn)
 	names := parameterNames(tree, fn)
 	for index := range names {
 		highest = max(highest, index)
@@ -699,12 +699,12 @@ func positionalValue(w *syntax.Word) (int, bool) {
 	return n, err == nil
 }
 
-func positionalUse(fn parser.Function) (int, bool) {
+func positionalUse(tree *parser.Tree, fn parser.Function) (int, bool) {
 	highest, variadic := 0, false
 	if fn.Decl == nil || fn.Decl.Body == nil {
 		return 0, false
 	}
-	parser.Walk(fn.Decl.Body, func(node syntax.Node) bool {
+	tree.WalkExpanding(fn.Decl.Body, func(node syntax.Node) bool {
 		if _, nested := node.(*syntax.FuncDecl); nested {
 			return false
 		}

@@ -86,7 +86,7 @@ func (f *nameFlow) seed(tree *parser.Tree) {
 			f.need(tree, def.Value, def.Within)
 		}
 	}
-	parser.Walk(tree.File, func(n syntax.Node) bool {
+	tree.WalkExpanding(tree.File, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.ParamExp:
 			f.indirect(tree, n)

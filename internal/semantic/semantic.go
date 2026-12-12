@@ -227,7 +227,7 @@ func (g *generator) commandModifiers(name string) Modifier {
 func (g *generator) walk() {
 	tree := g.tree
 	var stack []syntax.Node
-	parser.Walk(tree.File, func(node syntax.Node) bool {
+	tree.WalkExpanding(tree.File, func(node syntax.Node) bool {
 		if node == nil {
 			stack = stack[:len(stack)-1]
 			return true

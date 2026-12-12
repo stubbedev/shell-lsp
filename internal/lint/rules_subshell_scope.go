@@ -61,7 +61,7 @@ func changesDirectory(args []*syntax.Word) bool {
 
 func (p *pass) popsElsewhere() bool {
 	pops := false
-	parser.Walk(p.tree.File, func(n syntax.Node) bool {
+	p.tree.WalkExpanding(p.tree.File, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.FuncDecl:
 			return !p.callsCommand(n.Body, "pushd")

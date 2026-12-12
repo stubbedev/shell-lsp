@@ -159,7 +159,7 @@ func (p *pass) checkBashVariable(name string, span parser.Span) {
 func (p *pass) implicitlyAssigned(name string) bool {
 	if p.implicitAssignments == nil {
 		p.implicitAssignments = map[string]bool{}
-		parser.Walk(p.tree.File, func(n syntax.Node) bool {
+		p.tree.WalkExpanding(p.tree.File, func(n syntax.Node) bool {
 			switch n := n.(type) {
 			case *syntax.ParamExp:
 				if n.Param != nil && assignsParameter(n) {

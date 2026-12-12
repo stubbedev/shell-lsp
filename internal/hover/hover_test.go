@@ -206,6 +206,16 @@ func TestHoverExpansionOperators(t *testing.T) {
 	}
 }
 
+func TestHoverReachesInsideZshOnlyExpansionsInOtherDialects(t *testing.T) {
+	t.Parallel()
+
+	src := "echo ${(f)\"${name/x/y}\"}\n"
+	got := hoverAt(t, src, dialect.Bash, "name/", 0)
+	if want := "`${name/pattern/string}`: Replaces the first match"; !strings.Contains(got.Markdown, want) {
+		t.Errorf("hover name/ = %q, want it to contain %q", got.Markdown, want)
+	}
+}
+
 func TestHoverShellVocabulary(t *testing.T) {
 	t.Parallel()
 
@@ -500,6 +510,16 @@ func TestFunctionSignature(t *testing.T) {
 	}
 	if len(sig.Params) != 2 || sig.Params[0].Doc != "source path" || sig.Params[1].Doc != "where to copy" {
 		t.Errorf("params = %+v", sig.Params)
+	}
+}
+
+func TestFunctionSignatureCountsPositionalsInsideZshOnlyExpansions(t *testing.T) {
+	t.Parallel()
+
+	src := "show() {\n\techo ${(f)\"$2\"}\n}\n"
+	tree := parser.Parse(src, dialect.Bash)
+	if got := FunctionSignature(tree, tree.Functions[0]).Label(); got != "show $1 $2" {
+		t.Errorf("signature = %q, want %q, counting the $2 bash cannot expand", got, "show $1 $2")
 	}
 }
 

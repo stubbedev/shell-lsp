@@ -6,8 +6,8 @@ export CGO_ENABLED := "0"
 default:
     @just --list
 
-# Run every release gate in order: vet, lint, test, build.
-check: vet lint test build
+# Run every release gate in order: vet, format, lint, test, build.
+check: vet fmt-check lint test build
 
 # Static analysis of every package with go vet, the forked parser included.
 vet:
@@ -32,6 +32,16 @@ build:
 # Format every Go source in place with gofmt.
 fmt:
     gofmt -w .
+
+# Fail when gofmt would change any Go source, the forked parser included, which golangci-lint does not check; hidden directories such as .worktrees are left out.
+fmt-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    unformatted="$(gofmt -l -- *.go */)"
+    if [[ -n "$unformatted" ]]; then
+        printf 'gofmt would reformat these files; run just fmt:\n%s\n' "$unformatted" >&2
+        exit 1
+    fi
 
 # Compare diagnostics and completion recall with bash-language-server; rewrites docs/crosscheck.md.
 crosscheck:

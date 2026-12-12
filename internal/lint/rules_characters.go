@@ -110,7 +110,7 @@ func (p *pass) carriageReturnOffsets() []int {
 
 func (p *pass) verbatimRegions() []parser.Span {
 	var out []parser.Span
-	parser.Walk(p.tree.File, func(n syntax.Node) bool {
+	p.tree.WalkExpanding(p.tree.File, func(n syntax.Node) bool {
 		switch n.(type) {
 		case *syntax.SglQuoted, *syntax.DblQuoted:
 			if span, ok := p.span(n); ok {

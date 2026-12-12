@@ -17,8 +17,8 @@ func lits(strs ...string) []*Lit {
 	}
 	return l
 }
-func word(ps ...WordPart) *Word { return &Word{Parts: ps} }
-func litWord(s string) *Word    { return word(lit(s)) }
+func word(ps ...WordPart) *Word       { return &Word{Parts: ps} }
+func litWord(s string) *Word          { return word(lit(s)) }
 func parts(ps ...WordPart) []WordPart { return ps }
 func litWords(strs ...string) []*Word {
 	l := make([]*Word, 0, len(strs))

@@ -225,7 +225,7 @@ func captureMessage(d dialect.Dialect, name string) string {
 
 func (p *pass) matchesRegex() bool {
 	found := false
-	parser.Walk(p.tree.File, func(n syntax.Node) bool {
+	p.tree.WalkExpanding(p.tree.File, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.BinaryTest:
 			found = found || n.Op == syntax.TsReMatch

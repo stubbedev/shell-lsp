@@ -1296,10 +1296,10 @@ func (a *ArrayElem) End() Pos {
 //
 // This node will only appear with [LangBash] and [LangMirBSDKorn].
 type ExtGlob struct {
-	OpPos   Pos
-	Op      GlobOperator
-	Parts   []WordPart
-	Rparen  Pos
+	OpPos  Pos
+	Op     GlobOperator
+	Parts  []WordPart
+	Rparen Pos
 }
 
 func (e *ExtGlob) Pos() Pos { return e.OpPos }

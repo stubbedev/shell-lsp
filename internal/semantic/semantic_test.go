@@ -176,6 +176,18 @@ func TestNumbersInZshSubscriptFlagsAreNumbers(t *testing.T) {
 	}
 }
 
+func TestTokensReachInsideZshOnlyExpansionsInOtherDialects(t *testing.T) {
+	t.Parallel()
+
+	text := "echo ${(f)\"$(cat 'list' | sort)\"}\n"
+	got := strings.Join(describe(text, Tokens(parser.Parse(text, dialect.Bash), nil, nil, nil)), " ")
+	for _, want := range []string{"'list':string", "|:operator"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("tokens = %s, want %s from the words bash cannot expand", got, want)
+		}
+	}
+}
+
 func TestZshRegexTokensAfterAnEscapeCoverTheirOwnSource(t *testing.T) {
 	t.Parallel()
 

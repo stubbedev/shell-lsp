@@ -202,7 +202,7 @@ type Located struct {
 
 func (t *Tree) PathAt(offset int) []Located {
 	var path []Located
-	Walk(t.File, func(node syntax.Node) bool {
+	t.WalkExpanding(t.File, func(node syntax.Node) bool {
 		if node == nil {
 			return false
 		}
