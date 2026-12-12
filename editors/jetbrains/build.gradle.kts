@@ -79,15 +79,32 @@ val pluginIcons = tasks.register("pluginIcons") {
     inputs.file(source)
     outputs.dir(target)
     doLast {
-        val svg = source.asFile.readText()
-        val size = """width="256" height="256""""
-        if (size !in svg) {
-            throw GradleException("${source.asFile} no longer declares $size; update the icon sizes in build.gradle.kts")
+        val icon = source.asFile
+        val svg = icon.readText()
+        val root = Regex("<svg\\b[^>]*>").find(svg)
+            ?: throw GradleException("$icon has no <svg> element to scale the plugin icons from")
+        fun attribute(name: String): String? =
+            Regex("""\s$name\s*=\s*(["'])(.*?)\1""").find(root.value)?.groupValues?.get(2)?.trim()
+        fun number(value: String?): String? = value?.removeSuffix("px")?.takeIf { it.toDoubleOrNull() != null }
+        val viewBox = attribute("viewBox")?.also {
+            val parts = it.split(Regex("[\\s,]+"))
+            if (parts.size != 4 || parts.any { part -> part.toDoubleOrNull() == null }) {
+                throw GradleException("$icon has the viewBox \"$it\", not four numbers, so the plugin icons cannot be scaled from it")
+            }
+        } ?: run {
+            val width = number(attribute("width"))
+            val height = number(attribute("height"))
+            if (width == null || height == null) {
+                throw GradleException("$icon declares neither a viewBox nor a width and height in pixels on its <svg> element, so the plugin icons cannot be scaled from it")
+            }
+            "0 0 $width $height"
         }
+        val attributes = root.value.removePrefix("<svg").replace(Regex("""\s(width|height|viewBox)\s*=\s*(["']).*?\2"""), "")
         listOf("META-INF/pluginIcon.svg" to 40, "icons/shellLsp.svg" to 16).forEach { (path, pixels) ->
             val file = target.get().file(path).asFile
             file.parentFile.mkdirs()
-            file.writeText(svg.replace(size, """width="$pixels" height="$pixels""""))
+            val sized = """<svg width="$pixels" height="$pixels" viewBox="$viewBox"$attributes"""
+            file.writeText(svg.replaceRange(root.range, sized))
         }
     }
 }
