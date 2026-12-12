@@ -91,7 +91,12 @@ Every case of the Oils spec tests is compared too, once for each shell its
 file lists in `compare_shells` that ShellCheck supports (`mksh` as ksh,
 `ash` as BusyBox), split into cases exactly as for the parser conformance
 check below; such a case is named `FILE#N@SHELL` and its lines count from
-the case's first line of code. A finding agrees when both
+the case's first line of code. The linter checks each script or case
+through the same entry point as `shell-lsp check` on standard input, with
+the full shell it was detected or listed as, flavor included: a `mksh`
+case is linted as mksh, with its grammar and features, while ShellCheck,
+which has no mksh, checks it as ksh. Sourced files are not followed, as
+ShellCheck reading standard input does not follow them. A finding agrees when both
 report the same code at the same line and column; findings with codes the
 linter does not implement are ignored.
 

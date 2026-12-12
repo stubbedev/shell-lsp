@@ -6,10 +6,10 @@ import (
 )
 
 type unit struct {
-	id     string
-	text   string
-	shell  dialect.Shell
-	listed string
+	id        string
+	text      string
+	detection dialect.Detection
+	listed    string
 }
 
 func (u unit) forced() bool { return u.listed != "" }
@@ -45,7 +45,7 @@ func specUnits(cases []corpus.SpecCase) []unit {
 	for _, c := range cases {
 		for _, name := range c.Shells {
 			if shell, ok := oilsShell(name); ok {
-				out = append(out, unit{id: c.ID(), text: c.Code, shell: realShells[shell].ours, listed: shell.String()})
+				out = append(out, unit{id: c.ID(), text: c.Code, detection: dialect.Detection{Shell: realShells[shell].ours, Source: dialect.SourceOverride, Evidence: shell.String()}, listed: shell.String()})
 			}
 		}
 	}
@@ -55,7 +55,7 @@ func specUnits(cases []corpus.SpecCase) []unit {
 func scriptUnits(listing corpus.Listing) unitListing {
 	out := unitListing{units: make([]unit, 0, len(listing.Scripts)), skipped: listing.Skipped}
 	for _, s := range listing.Scripts {
-		out.units = append(out.units, unit{id: s.Path, text: s.Text, shell: s.Shell})
+		out.units = append(out.units, unit{id: s.Path, text: s.Text, detection: s.Detection})
 	}
 	return out
 }

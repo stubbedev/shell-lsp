@@ -27,8 +27,8 @@ func TestSpecUnitsSplitEachCaseByListedShell(t *testing.T) {
 	if units[0].text != "echo 1\n\n" || units[0].id != "oils/spec/a.test.sh#1" || !units[0].forced() {
 		t.Errorf("first unit = %+v", units[0])
 	}
-	if units[1].shell != dialect.FlavorMksh.Shell() {
-		t.Errorf("the mksh unit parses as %+v", units[1].shell)
+	if units[1].detection.Shell != dialect.FlavorMksh.Shell() {
+		t.Errorf("the mksh unit parses as %+v", units[1].detection.Shell)
 	}
 }
 
@@ -37,7 +37,7 @@ func TestScriptUnitsKeepTheDetectedShell(t *testing.T) {
 
 	listing := corpus.Listing{Skipped: 2, Scripts: []corpus.Script{{Path: "r/x.sh", Text: "echo\n", Shell: dialect.Posix.Shell()}}}
 	got := scriptUnits(listing)
-	if got.skipped != 2 || len(got.units) != 1 || got.units[0].name() != "r/x.sh" || got.units[0].forced() || got.units[0].shell != dialect.Posix.Shell() {
+	if got.skipped != 2 || len(got.units) != 1 || got.units[0].name() != "r/x.sh" || got.units[0].forced() || got.units[0].detection.Shell != dialect.Posix.Shell() {
 		t.Errorf("scriptUnits = %+v", got)
 	}
 }

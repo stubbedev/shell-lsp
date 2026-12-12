@@ -192,8 +192,8 @@ func readShellsBaseline(file string, missingOK bool) (shellsBaseline, error) {
 func parseItems(units []unit) []parseItem {
 	items := make([]parseItem, 0, len(units))
 	for _, u := range units {
-		if shell, ok := realShellFor(u.shell); ok {
-			items = append(items, parseItem{id: u.id, text: u.text, shell: shell, ours: u.shell})
+		if shell, ok := realShellFor(u.detection.Shell); ok {
+			items = append(items, parseItem{id: u.id, text: u.text, shell: shell, ours: u.detection.Shell})
 		}
 	}
 	return items

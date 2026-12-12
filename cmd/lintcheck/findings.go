@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os/exec"
 	"slices"
 	"strings"
@@ -13,9 +14,11 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
+	"github.com/stubbedev/shell-lsp/internal/filelint"
 	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/navigation"
 	"github.com/stubbedev/shell-lsp/internal/parallel"
-	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/workspace"
 )
 
 const shellcheckTimeout = 5 * time.Minute
@@ -139,7 +142,7 @@ func compareWithShellcheck(ctx context.Context, listing unitListing) (comparison
 }
 
 func check(ctx context.Context, u unit) checkResult {
-	shell, ok := shellcheckShell(u.shell.Dialect)
+	shell, ok := shellcheckShell(u.detection.Dialect)
 	if !ok {
 		return checkResult{outcome: unsupported}
 	}
@@ -224,15 +227,24 @@ func keep(findings []finding, known map[lint.Code]bool) map[finding]bool {
 	return out
 }
 
+type noSources struct{}
+
+func (noSources) Load(path string) (*workspace.File, error) {
+	return nil, fmt.Errorf("following %s from a corpus unit, which is linted alone like shellcheck reading standard input: %w", path, fs.ErrNotExist)
+}
+
+func (noSources) Generation() uint64 { return 0 }
+
 func ours(u unit) []finding {
-	tree := parser.Parse(u.text, u.shell.Dialect)
-	at := docstore.NewDocument("", "", 0, u.text).Positions(docstore.EncodingUTF32)
-	source := lint.DialectDetected
+	doc := docstore.NewDocument("", "", 0, u.text)
+	file := workspace.Parse("", doc, nil, func(dialect.Input) dialect.Detection { return u.detection })
+	var settings filelint.Settings
 	if u.forced() {
-		source = lint.DialectForced
+		settings.Shell = &u.detection.Dialect
 	}
+	at := doc.Positions(docstore.EncodingUTF32)
 	var out []finding
-	for _, f := range lint.Check(tree, nil, lint.Options{DialectSource: source}) {
+	for _, f := range filelint.Check(file, navigation.Env{Loader: noSources{}}, settings).Findings {
 		p := at.Position(f.Span.Start)
 		out = append(out, finding{code: f.Code, line: int(p.Line) + 1, col: int(p.Character) + 1})
 	}
