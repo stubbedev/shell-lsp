@@ -28,7 +28,7 @@ func checkArithmeticDollar(p *pass, pe *syntax.ParamExp) {
 		return
 	}
 	word, ok := p.parent().(*syntax.Word)
-	if !ok || len(word.Parts) != 1 || !isArithmeticOperandOf(p.ancestor(1), word) || !p.inArithmeticContext() {
+	if !ok || len(word.Parts) != 1 || !isArithmeticOperandOf(p.ancestor(1), word) || !p.inArithmeticContext(1) {
 		return
 	}
 	span, ok := p.span(pe)
@@ -47,8 +47,8 @@ func checkArithmeticDollar(p *pass, pe *syntax.ParamExp) {
 		reviewFix("Write "+inner, textedit.Edit{Start: span.Start, End: span.End, NewText: inner}))
 }
 
-func (p *pass) inArithmeticContext() bool {
-	for depth := 1; ; depth++ {
+func (p *pass) inArithmeticContext(depth int) bool {
+	for ; ; depth++ {
 		switch n := p.ancestor(depth).(type) {
 		case nil, *syntax.LetClause, *syntax.CallExpr:
 			return false

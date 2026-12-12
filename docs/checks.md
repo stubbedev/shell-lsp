@@ -49,8 +49,11 @@ marks the checks the `minimal` profile keeps; see [Profiles](linting.md#profiles
 | <a name="sc1099"></a>[SC1099](https://www.shellcheck.net/wiki/SC1099) | error |  | yes | A # glued to a keyword makes one word, so the keyword is not recognised. |
 | <a name="sc1100"></a>[SC1100](https://www.shellcheck.net/wiki/SC1100) | error |  | yes | A Unicode dash is used where a hyphen-minus test operator was meant. |
 | <a name="sc1101"></a>[SC1101](https://www.shellcheck.net/wiki/SC1101) | error |  | yes | A backslash escapes trailing whitespace instead of the line break, so the command ends there. |
+| <a name="sc1102"></a>[SC1102](https://www.shellcheck.net/wiki/SC1102) | error |  | yes | $(( opening a command substitution whose first command is a subshell is read differently by different shells. |
 | <a name="sc1103"></a>[SC1103](https://www.shellcheck.net/wiki/SC1103) | error |  | yes | A shell directive names a shell this linter does not know. |
 | <a name="sc1104"></a>[SC1104](https://www.shellcheck.net/wiki/SC1104) | error |  | yes | A first line that looks like a shebang is missing its #. |
+| <a name="sc1105"></a>[SC1105](https://www.shellcheck.net/wiki/SC1105) | error |  | yes | (( opening a subshell whose first command is a subshell is read differently by different shells. |
+| <a name="sc1106"></a>[SC1106](https://www.shellcheck.net/wiki/SC1106) | error |  | yes | A test operator like -lt in arithmetic subtracts a variable instead of comparing. |
 | <a name="sc1107"></a>[SC1107](https://www.shellcheck.net/wiki/SC1107) | warning |  | yes | A directive uses a key that does not exist. |
 | <a name="sc1108"></a>[SC1108](https://www.shellcheck.net/wiki/SC1108) | error |  | yes | A test operator glued to its operand is part of the word, not a comparison. |
 | <a name="sc1109"></a>[SC1109](https://www.shellcheck.net/wiki/SC1109) | error |  | yes | An HTML entity copied from a web page is used instead of the character itself. |

@@ -1,7 +1,23 @@
 ### nested subshells written as double parentheses
 ((cd /tmp && ls) || echo failed)
->>- SC1105 1:1 -- shell-lsp reads these parentheses as a subshell like ShellCheck does, but has no check yet that reports the ambiguity
+>>> SC1105 1:1
 
 ### arithmetic command that parses
 (( (count + 1) > 3 )) && echo big
 >>> SC2154 1:5
+
+### double parentheses that open three subshells
+(((a -lt b)))
+>>> SC1105 1:1
+>>> SC1105 1:2
+>>> SC1106 1:6
+>>> SC2205 1:3
+
+### function body written with double parentheses
+f() ((cmd) )
+f
+>>> none
+
+### subshells with a space between them
+( (cmd) )
+>>> none

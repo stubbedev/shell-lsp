@@ -71,6 +71,7 @@ var families = []family{
 	testLogicFamily,
 	testGroupingFamily,
 	arithmeticStyleFamily,
+	ambiguousParensFamily,
 	parameterSyntaxFamily,
 	subshellFamily,
 	wordsFamily,

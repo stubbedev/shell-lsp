@@ -1,13 +1,13 @@
 ### test-style greater-than inside an arithmetic command
 if (( count -gt 3 )); then echo big; fi
->>- SC1105 1:4 -- shell-lsp reads these parentheses as a subshell like ShellCheck does, but has no check yet that reports the ambiguity
->>- SC1106 1:13 -- shell-lsp reads these parentheses as a subshell like ShellCheck does, but has no check yet for a test operator inside arithmetic
+>>> SC1105 1:4
+>>> SC1106 1:13
 >>> SC2205 1:5
 
 ### test-style less-than inside an arithmetic expansion
 echo $(( count -lt 3 ))
->>- SC1102 1:6 -- shell-lsp reads these parentheses as a subshell like ShellCheck does, but has no check yet that reports the ambiguity
->>- SC1106 1:16 -- shell-lsp reads these parentheses as a subshell like ShellCheck does, but has no check yet for a test operator inside arithmetic
+>>> SC1102 1:6
+>>> SC1106 1:16
 >>> SC2005 1:6
 >>> SC2046 1:6
 >>> SC2205 1:8
@@ -21,3 +21,90 @@ echo $(( total -length ))
 (( total -= 3 ))
 echo "$total"
 >>> none
+
+### test operator in an arithmetic command that parses
+(( count -lt + 1 ))
+>>> SC1106 1:10
+>>> SC2154 1:11
+>>> SC2154 1:4
+
+### test operator without a blank before it
+(( count-lt 3 ))
+>>> SC1105 1:1
+>>> SC1106 1:9
+
+### test operator followed by a newline
+(( count -lt
+3 ))
+>>> SC1105 1:1
+
+### test operator where a unary minus is expected
+(( -lt count ))
+>>> SC1105 1:1
+>>> SC2215 1:4
+
+### test operator after the arithmetic already failed
+(( count total -gt 3 ))
+>>> SC1105 1:1
+
+### test operator inside a parenthesised group
+(( (count -lt 3) ))
+>>> SC1105 1:1
+>>> SC1106 1:11
+>>> SC2205 1:4
+
+### only the first test operator before the arithmetic fails
+(( a -lt b -gt c ))
+>>> SC1105 1:1
+>>> SC1106 1:6
+>>> SC2205 1:2
+
+### test operator in the last quoted argument of let
+count=1
+let "count -lt 3"
+echo "$count"
+>>> SC1106 2:12
+>>> SC2219 2:1
+
+### test operator in an earlier argument of let
+count=1
+let 'count -lt 3' x
+echo "$count"
+>>> SC2154 2:19
+>>> SC2219 2:1
+
+### test operator in an array index
+x[count -lt + 1]=1
+echo "${x[@]}"
+>>> SC1106 1:9
+>>> SC2154 1:10
+>>> SC2154 1:3
+
+### test operator in an associative array key
+declare -A m
+m[count -lt + 1]=1
+echo "${m[@]}"
+>>> none
+
+### test operator in the index of an expansion
+echo "${x[count -lt + 1]}"
+>>> SC2154 1:7
+
+### test operator in an arithmetic function body
+f() (( count -lt + 1 ))
+f
+>>- SC2205 1:6 -- shell-lsp reads a function body written as (( )) as the arithmetic command bash runs, where ShellCheck reads it as two subshells
+>>+ SC2154 1:15 -- shell-lsp reads a function body written as (( )) as the arithmetic command bash runs, where ShellCheck reads it as two subshells
+>>+ SC2154 1:8 -- shell-lsp reads a function body written as (( )) as the arithmetic command bash runs, where ShellCheck reads it as two subshells
+
+### test operator in a C-style for loop
+for ((i = 0; i -lt + 3; i++)); do echo "$i"; done
+>>> SC1106 1:16
+>>> SC2154 1:17
+
+### test operator in obsolete bracket arithmetic
+echo $[count -lt + 1]
+>>> SC1106 1:14
+>>> SC2007 1:6
+>>> SC2154 1:15
+>>> SC2154 1:8

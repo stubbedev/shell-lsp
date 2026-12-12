@@ -1,0 +1,283 @@
+package lint
+
+import (
+	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
+)
+
+var ambiguousParensFamily = family{
+	codes: map[Code]meta{
+		1102: {severity: SeverityError, summary: "$(( opening a command substitution whose first command is a subshell is read differently by different shells."},
+		1105: {severity: SeverityError, summary: "(( opening a subshell whose first command is a subshell is read differently by different shells."},
+		1106: {severity: SeverityError, summary: "A test operator like -lt in arithmetic subtracts a variable instead of comparing."},
+	},
+	nodes: []nodeRule{
+		onNode(checkAmbiguousSubshell),
+		onNode(checkAmbiguousCommandSubstitution),
+		onNode(checkTestOperatorInArithmetic),
+		onNode(checkTestOperatorInLet),
+	},
+}
+
+var arithmeticComparisons = map[string]string{
+	"lt": "<",
+	"gt": ">",
+	"le": "<=",
+	"ge": ">=",
+	"eq": "==",
+	"ne": "!=",
+}
+
+func checkAmbiguousSubshell(p *pass, sub *syntax.Subshell) {
+	start := parser.Offset(sub.Lparen)
+	if !startsWithParenthesizedAt(sub.Stmts, start+len("(")) || p.isFunctionBody(0) {
+		return
+	}
+	p.report(1105, parser.Span{Start: start, End: start + len("((")}, "Shells disagree on whether (( opens arithmetic or a subshell in a subshell; for subshells write ( ( with a space, for arithmetic fix the expression so it parses.")
+	p.reportTestOperatorsIn(start+len("(("), sub.Rparen)
+}
+
+func checkAmbiguousCommandSubstitution(p *pass, cs *syntax.CmdSubst) {
+	start := parser.Offset(cs.Left)
+	if cs.Backquotes || cs.TempFile || cs.ReplyVar || !startsWithParenthesizedAt(cs.Stmts, start+len("$(")) {
+		return
+	}
+	p.report(1102, parser.Span{Start: start, End: start + len("$((")}, "Shells disagree on whether $(( opens arithmetic or a command substitution starting with a subshell; for the command substitution write $( ( with a space, for arithmetic fix the expression so it parses.")
+	p.reportTestOperatorsIn(start+len("$(("), cs.Right)
+}
+
+func startsWithParenthesizedAt(stmts []*syntax.Stmt, offset int) bool {
+	if len(stmts) == 0 {
+		return false
+	}
+	cmd := stmts[0].Cmd
+	for {
+		binary, ok := cmd.(*syntax.BinaryCmd)
+		if !ok {
+			break
+		}
+		cmd = binary.X.Cmd
+	}
+	switch cmd := cmd.(type) {
+	case *syntax.Subshell:
+		return parser.Offset(cmd.Lparen) == offset
+	case *syntax.ArithmCmd:
+		return parser.Offset(cmd.Left) == offset
+	}
+	return false
+}
+
+func (p *pass) isFunctionBody(depth int) bool {
+	stmt, ok := p.ancestor(depth).(*syntax.Stmt)
+	if !ok {
+		return false
+	}
+	fn, ok := p.ancestor(depth + 1).(*syntax.FuncDecl)
+	return ok && fn.Body == stmt
+}
+
+func checkTestOperatorInArithmetic(p *pass, bin *syntax.BinaryArithm) {
+	if bin.Op != syntax.Sub || !p.inArithmeticContext(0) || p.inFunctionBodyArithmetic() {
+		return
+	}
+	p.reportTestOperator(parser.Offset(bin.OpPos))
+}
+
+func (p *pass) inFunctionBodyArithmetic() bool {
+	for depth := 0; ; depth++ {
+		switch p.ancestor(depth).(type) {
+		case *syntax.ArithmCmd:
+			return p.isFunctionBody(depth + 1)
+		case nil, *syntax.ArithmExp, *syntax.CStyleLoop, *syntax.Assign:
+			return false
+		}
+	}
+}
+
+func checkTestOperatorInLet(p *pass, let *syntax.LetClause) {
+	w, ok := let.Exprs[len(let.Exprs)-1].(*syntax.Word)
+	if !ok || len(w.Parts) != 1 {
+		return
+	}
+	switch part := w.Parts[0].(type) {
+	case *syntax.SglQuoted:
+		p.reportTestOperatorsIn(parser.Offset(part.Left)+len("'"), part.Right)
+	case *syntax.DblQuoted:
+		p.reportTestOperatorsIn(parser.Offset(part.Left)+len(`"`), part.Right)
+	}
+}
+
+func (p *pass) reportTestOperatorsIn(start int, closer syntax.Pos) {
+	if !closer.IsValid() || closer.IsRecovered() {
+		return
+	}
+	for _, minus := range testOperatorsReached(p.text[start:parser.Offset(closer)]) {
+		p.reportTestOperator(start + minus)
+	}
+}
+
+func (p *pass) reportTestOperator(minus int) {
+	name, ok := testOperatorAt(p.text, minus)
+	if !ok {
+		return
+	}
+	p.report(1106, parser.Span{Start: minus, End: minus + len("-") + len(name)}, "-"+name+" compares only in [ ] and [[ ]]; in arithmetic it subtracts "+name+", so write "+arithmeticComparisons[name]+" instead.")
+}
+
+func testOperatorAt(text string, minus int) (string, bool) {
+	end := minus + len("-lt")
+	if end >= len(text) || text[minus] != '-' || text[end] != ' ' && text[end] != '\t' {
+		return "", false
+	}
+	name := text[minus+1 : end]
+	_, ok := arithmeticComparisons[name]
+	return name, ok
+}
+
+var arithmeticBinaryOperators = []string{
+	"<<=", ">>=", "**=",
+	"**", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
+	"*", "/", "%", "+", "-", "<", ">", "&", "|", "^", "=", "?", ":", ",",
+}
+
+func testOperatorsReached(expr string) []int {
+	var found []int
+	operand, depth := true, 0
+	for i := skipArithmeticBlanks(expr, 0); i < len(expr); i = skipArithmeticBlanks(expr, i) {
+		if operand {
+			switch {
+			case expr[i] == '(':
+				depth++
+				i++
+			case incrementAt(expr, i):
+				i += len("++")
+			case expr[i] == '+' || expr[i] == '-' || expr[i] == '!' || expr[i] == '~':
+				i++
+			default:
+				end := arithmeticOperandEnd(expr, i)
+				if end < 0 {
+					return found
+				}
+				i, operand = end, false
+			}
+			continue
+		}
+		switch {
+		case expr[i] == ')':
+			if depth == 0 {
+				return found
+			}
+			depth--
+			i++
+		case incrementAt(expr, i):
+			i += len("++")
+		default:
+			op, ok := arithmeticOperatorAt(expr, i)
+			if !ok {
+				return found
+			}
+			if _, test := testOperatorAt(expr, i); op == "-" && test {
+				found = append(found, i)
+			}
+			i, operand = i+len(op), true
+		}
+	}
+	return found
+}
+
+func arithmeticOperatorAt(expr string, i int) (string, bool) {
+	for _, op := range arithmeticBinaryOperators {
+		if strings.HasPrefix(expr[i:], op) {
+			return op, true
+		}
+	}
+	return "", false
+}
+
+func incrementAt(expr string, i int) bool {
+	return strings.HasPrefix(expr[i:], "++") || strings.HasPrefix(expr[i:], "--")
+}
+
+func skipArithmeticBlanks(expr string, i int) int {
+	for i < len(expr) {
+		switch {
+		case expr[i] == ' ' || expr[i] == '\t' || expr[i] == '\n':
+			i++
+		case strings.HasPrefix(expr[i:], "\\\n"):
+			i += len("\\\n")
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+func arithmeticOperandEnd(expr string, i int) int {
+	switch b := expr[i]; {
+	case isArithmeticWordByte(b):
+		for i < len(expr) && isArithmeticWordByte(expr[i]) {
+			i++
+		}
+		if i < len(expr) && expr[i] == '[' {
+			return groupEnd(expr, i)
+		}
+		return i
+	case b == '"' || b == '\'' || b == '`':
+		return groupEnd(expr, i)
+	case b == '$':
+		return dollarOperandEnd(expr, i+1)
+	}
+	return -1
+}
+
+func dollarOperandEnd(expr string, i int) int {
+	if i >= len(expr) {
+		return -1
+	}
+	switch b := expr[i]; {
+	case b == '(' || b == '{' || b == '[':
+		return groupEnd(expr, i)
+	case strings.IndexByte("@*#?$!-", b) >= 0:
+		return i + 1
+	case isArithmeticWordByte(b):
+		for i < len(expr) && isArithmeticWordByte(expr[i]) {
+			i++
+		}
+		return i
+	}
+	return -1
+}
+
+func isArithmeticWordByte(b byte) bool {
+	return b == '_' || b == '#' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+}
+
+var groupClosers = map[byte]byte{'(': ')', '{': '}', '[': ']', '"': '"', '\'': '\'', '`': '`'}
+
+func groupEnd(s string, i int) int {
+	closers := []byte{groupClosers[s[i]]}
+	for i++; i < len(s); i++ {
+		b, top := s[i], closers[len(closers)-1]
+		switch {
+		case b == top:
+			if closers = closers[:len(closers)-1]; len(closers) == 0 {
+				return i + 1
+			}
+		case top == '\'':
+		case b == '\\':
+			i++
+		case top == '"' || top == '`':
+			if b == '$' && i+1 < len(s) && (s[i+1] == '(' || s[i+1] == '{') {
+				i++
+				closers = append(closers, groupClosers[s[i]])
+			}
+		default:
+			if closer, ok := groupClosers[b]; ok {
+				closers = append(closers, closer)
+			}
+		}
+	}
+	return -1
+}
