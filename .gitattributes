@@ -1,3 +1,4 @@
 * text=auto eol=lf
 *.png binary
 internal/yaml/testdata/valid/crlf.yaml -text
+editors/jetbrains/gradlew.bat eol=crlf

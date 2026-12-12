@@ -1,0 +1,59 @@
+<idea-plugin>
+    <id>dev.stubbedev.shell-lsp</id>
+    <name>Shell LSP</name>
+    <vendor url="https://github.com/stubbedev/shell-lsp">stubbedev</vendor>
+
+    <description><![CDATA[
+<p>Runs <a href="https://github.com/stubbedev/shell-lsp">shell-lsp</a>, a language server for bash, zsh, POSIX sh, dash
+and ksh scripts, Bats tests, Makefiles, justfiles, Dockerfiles, Nix and HCL files, through the IDE's built-in LSP support.</p>
+<ul>
+  <li>Diagnostics with ShellCheck-compatible codes and quick fixes, completion, hover documentation, go to definition,
+    find usages, formatting, code actions, semantic highlighting and inlay hints.</li>
+  <li>Uses <code>shell-lsp</code> from <code>PATH</code> or a configured path, or downloads the release binary for its own
+    version and verifies it against the release's <code>SHA256SUMS</code>.</li>
+  <li>Settings for the shell to lint as, the lint profile, excluded and optional checks, formatting style and Nix
+    evaluation under Settings | Tools | Shell LSP.</li>
+  <li>Tools | Shell LSP has Restart Server, Show Output, Fix All Auto-Fixable Problems, Choose the Shell to Lint As and
+    Run Bats File.</li>
+</ul>
+<p>Turn off other inspections for the same files, such as the bundled Shell Script plugin's ShellCheck inspection, so
+problems are not reported twice.</p>
+]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.lsp</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <platform.lsp.serverSupportProvider implementation="dev.stubbedev.shelllsp.ShellLspServerSupportProvider"/>
+        <projectConfigurable
+                parentId="tools"
+                id="dev.stubbedev.shelllsp"
+                displayName="Shell LSP"
+                instance="dev.stubbedev.shelllsp.ShellLspConfigurable"/>
+        <notificationGroup id="Shell LSP" displayType="BALLOON"/>
+        <toolWindow
+                id="Shell LSP"
+                anchor="bottom"
+                secondary="true"
+                canCloseContents="false"
+                doNotActivateOnStart="true"
+                icon="/icons/shellLsp.svg"
+                factoryClass="dev.stubbedev.shelllsp.ShellLspOutputToolWindowFactory"/>
+    </extensions>
+
+    <actions>
+        <group id="ShellLsp.Tools" text="Shell LSP" popup="true">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <action id="ShellLsp.Restart" class="dev.stubbedev.shelllsp.RestartServerAction"
+                    text="Restart Server" description="Restart the Shell LSP server"/>
+            <action id="ShellLsp.ShowOutput" class="dev.stubbedev.shelllsp.ShowOutputAction"
+                    text="Show Output" description="Show the Shell LSP server log"/>
+            <action id="ShellLsp.FixAll" class="dev.stubbedev.shelllsp.FixAllAction"
+                    text="Fix All Auto-Fixable Problems" description="Apply every automatic fix shell-lsp offers in this file"/>
+            <action id="ShellLsp.ChooseShell" class="dev.stubbedev.shelllsp.ChooseShellAction"
+                    text="Choose the Shell to Lint As" description="Choose the shell this file is linted as"/>
+            <action id="ShellLsp.RunBats" class="dev.stubbedev.shelllsp.RunBatsAction"
+                    text="Run Bats File" description="Run this Bats file and show failing tests as problems"/>
+        </group>
+    </actions>
+</idea-plugin>

@@ -301,6 +301,11 @@ with its severity in [docs/checks.md](docs/checks.md).
   (`stubbedev.shell-lsp` on the Visual Studio Marketplace and Open VSX, and a
   `.vsix` on every release) runs the server, exposes its settings, and offers to
   download and verify the release binary.
+- **JetBrains IDEs** 2025.2.1 and later, including the free IntelliJ IDEA: the
+  [Shell LSP plugin](editors/jetbrains) (`dev.stubbedev.shell-lsp` on the
+  JetBrains Marketplace, and a signed zip on every release) does the same
+  through the IDE's built-in LSP client; see
+  [docs/editors.md](docs/editors.md#jetbrains-ides).
 
 ## Editor setup
 
@@ -316,12 +321,14 @@ vim.lsp.config("shell_lsp", {
 vim.lsp.enable("shell_lsp")
 ```
 
-[docs/editors.md](docs/editors.md) covers Helix, Zed, older Neovim, any other
-client, and Windows.
+[docs/editors.md](docs/editors.md) covers Helix, Zed, older Neovim, JetBrains
+IDEs, any other client, and Windows.
 
 > [!NOTE]
 > Run it alone on the files it handles. With bash-language-server, nixd, nil or a
 > Dockerfile language server on the same files, the editor gets every answer twice.
+> In JetBrains IDEs the same goes for the bundled Shell Script plugin's ShellCheck
+> inspection and any Makefile, Dockerfile, Nix or HCL plugin inspections.
 
 ## Command line
 

@@ -3,7 +3,7 @@
 shell-lsp speaks LSP over stdio and needs no arguments. Put the binary on
 `PATH` (release binaries, `nix profile install github:stubbedev/shell-lsp`, or
 `go install github.com/stubbedev/shell-lsp@latest`) and point your editor at
-`shell-lsp`; the VS Code extension can also download it for you. Settings go into `initializationOptions` or the `shellLsp`
+`shell-lsp`; the VS Code extension and the JetBrains plugin can also download it for you. Settings go into `initializationOptions` or the `shellLsp`
 configuration section; the [README](../README.md#configuration) lists the keys.
 
 ## Neovim
@@ -155,6 +155,56 @@ in the command palette; reference-count code lenses open the references peek.
 The status bar shows the shell the active script is linted as and what
 decided it, and clicking it chooses another. More in the extension's
 [README](../editors/vscode/README.md).
+
+## JetBrains IDEs
+
+The Shell LSP plugin, `dev.stubbedev.shell-lsp`, runs the server through the
+IDE's built-in LSP client in IntelliJ IDEA, GoLand, PyCharm, WebStorm, CLion,
+RubyMine, PhpStorm, RustRover, Rider and DataGrip 2025.2.1 and later. That is
+the first release whose LSP client is available without a subscription; the
+free IntelliJ IDEA since 2025.3 has it, while IntelliJ IDEA Community 2025.2
+and earlier, open-source builds of IntelliJ IDEA and Android Studio do not and
+cannot install the plugin. Install it in either of these ways:
+
+- from the JetBrains Marketplace: Settings | Plugins | Marketplace, search for
+  "Shell LSP";
+- from a release: download `shell-lsp-jetbrains-<version>-signed.zip` from the
+  [release page](https://github.com/stubbedev/shell-lsp/releases) and pick
+  "Install Plugin from Disk..." in the gear menu of Settings | Plugins.
+
+The plugin starts the server for shell scripts (`.sh`, `.bash`, `.zsh`,
+`.ksh`, `.dash`, startup files such as `.bashrc`, and files without an
+extension whose shebang names a shell), `.bats` files and `bats` shebangs,
+Makefiles, justfiles, Dockerfiles, `.nix` files and `.hcl` files, by file
+name like the server. It runs the binary named in its path setting, else
+`shell-lsp` on `PATH`, else a binary it downloaded earlier. When it finds none
+it offers to download the release binary for its own version, verifies it
+against the release's `SHA256SUMS` before saving it, and keeps it in the IDE's
+system directory. Prebuilt binaries cover the same platforms as the VS Code
+extension.
+
+Settings | Tools | Shell LSP holds the binary path, for every project, and
+the server's settings for the current project: the shell to lint as, the lint
+profile, excluded and optional checks, the formatting style and Nix
+evaluation. Formatting options left at "Default" are not sent, so
+`.editorconfig` still decides them. The plugin has no protocol trace setting;
+the IDE logs the LSP traffic when `#com.intellij.platform.lsp` is added in
+Help | Diagnostic Tools | Debug Log Settings. Tools | Shell LSP has "Restart
+Server", "Show Output" (the server's log in the Shell LSP tool window), "Fix
+All Auto-Fixable Problems", "Choose the Shell to Lint As" and "Run Bats File";
+running Bats tests and recipes is refused in untrusted projects. The IDE's
+Language Services status bar widget shows the server and restarts it.
+
+Turn off other analysis of the same files, or the IDE reports every problem
+twice: the ShellCheck inspection of the bundled Shell Script plugin
+(Settings | Editor | Inspections | Shell Script), and the inspections of
+Makefile, Dockerfile, Nix or HCL plugins you have installed.
+
+Tagged releases publish the plugin from `.github/workflows/jetbrains.yml`
+once the release workflow has finished: it builds and checks the plugin with
+the IntelliJ Plugin Verifier against the oldest and newest supported IDEs,
+signs it, attaches the signed zip to the GitHub release and uploads it to the
+Marketplace. Pre-release tags go to the Marketplace's `eap` channel.
 
 ## Any other client
 
