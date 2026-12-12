@@ -295,6 +295,28 @@ type testOperand struct {
 
 func (o testOperand) binary() bool { return o.shape == shapeLeft || o.shape == shapeRight }
 
+func (o testOperand) checksEmptiness() bool {
+	return o.shape == shapeNullary || o.shape == shapeUnary && (o.op == "-n" || o.op == "-z")
+}
+
+func checkedParams(w *syntax.Word, visit func(*syntax.ParamExp)) {
+	for _, part := range w.Parts {
+		if dq, ok := part.(*syntax.DblQuoted); ok {
+			for _, inner := range dq.Parts {
+				checkedParam(inner, visit)
+			}
+			continue
+		}
+		checkedParam(part, visit)
+	}
+}
+
+func checkedParam(part syntax.WordPart, visit func(*syntax.ParamExp)) {
+	if pe, ok := part.(*syntax.ParamExp); ok && pe.Param != nil && pe.Names == 0 {
+		visit(pe)
+	}
+}
+
 func (p *pass) testOperands(t testCommand, visit func(testOperand)) {
 	walkTest(t.expr, func(e syntax.TestExpr, negation *syntax.UnaryTest) {
 		o := testOperand{double: t.style == doubleBracket}

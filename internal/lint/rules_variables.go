@@ -592,7 +592,7 @@ func (p *pass) collectTest(t testCommand) {
 
 func (p *pass) collectTestOperand(o testOperand) {
 	switch {
-	case o.shape == shapeNullary, o.shape == shapeUnary && (o.op == "-n" || o.op == "-z"):
+	case o.checksEmptiness():
 		p.checkedOperand(o.word)
 	case o.shape == shapeUnary && o.op == "-v":
 		if name := leadingName(leadingLiteral(o.word)); name != "" {
@@ -627,21 +627,7 @@ func leadingLiteral(w *syntax.Word) string {
 }
 
 func (p *pass) checkedOperand(w *syntax.Word) {
-	for _, part := range w.Parts {
-		if dq, ok := part.(*syntax.DblQuoted); ok {
-			for _, inner := range dq.Parts {
-				p.checkedPart(inner)
-			}
-			continue
-		}
-		p.checkedPart(part)
-	}
-}
-
-func (p *pass) checkedPart(part syntax.WordPart) {
-	if pe, ok := part.(*syntax.ParamExp); ok && pe.Param != nil && pe.Names == 0 {
-		p.variables.assign(pe.Param.Value)
-	}
+	checkedParams(w, func(pe *syntax.ParamExp) { p.variables.assign(pe.Param.Value) })
 }
 
 func (p *pass) comparedName(w *syntax.Word) {

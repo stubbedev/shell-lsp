@@ -82,7 +82,11 @@ commit the manifest with the baselines.
 
 `lintcheck shellcheck` lints every script that ShellCheck supports (bash,
 sh, dash, ksh and BusyBox) and runs the pinned ShellCheck on it with the same
-shell, in parallel and largest script first. A finding agrees when both
+shell, in parallel and largest script first. ShellCheck reads the script on
+standard input with `--shell` set to the dialect shell-lsp detected, so the
+two never disagree about the shell: a script without a shebang that
+ShellCheck would lint as bash from its file name (it treats `.sh` as no
+evidence and falls back to bash) is compared as the sh shell-lsp detects. A finding agrees when both
 report the same code at the same line and column; findings with codes the
 linter does not implement are ignored. [corpus/shellcheck.md](../corpus/shellcheck.md)
 records, for every implemented code, how many findings agree, how many only
@@ -136,7 +140,8 @@ those messages.
 Every entry carries one of these categories:
 
 - `posix-extension`: the script is POSIX sh, dash or BusyBox ash (a `.sh`
-  file without a shebang is sh, as for ShellCheck) and uses bash, ksh or zsh
+  file without a shebang is sh for shell-lsp; ShellCheck would lint it as
+  bash) and uses bash, ksh or zsh
   syntax that the shell rejects, such as arrays, `function`, `[[` or names
   with `-`. The parser reads every POSIX dialect with the bash grammar, so the
   rest of the file still gets a syntax tree, and the linter reports each such

@@ -41,6 +41,7 @@ type pass struct {
 	parameters          shelldocs.ParameterTable
 	dialectGuessed      bool
 	emptinessTests      map[int]bool
+	implicitAssignments map[string]bool
 	maskWalked          map[syntax.Node]bool
 	braceScan           *braceScanner
 	executed            *bool

@@ -436,7 +436,7 @@ ShellCheck fails with an internal error on these scripts, which are left out:
 | SC3024 | 520 | 38 | 0 |
 | SC3025 | 0 | 0 | 0 |
 | SC3026 | 1 | 1 | 3 |
-| SC3028 | 60 | 77 | 2 |
+| SC3028 | 60 | 72 | 2 |
 | SC3029 | 2 | 24 | 0 |
 | SC3030 | 470 | 186 | 64 |
 | SC3031 | 0 | 1 | 0 |

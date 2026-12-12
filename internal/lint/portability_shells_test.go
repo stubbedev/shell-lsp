@@ -40,7 +40,7 @@ var portabilityProbes = map[Code][]string{
 	3023: {`exec 10> f; echo x >&10; [ "$(cat f)" = x ]`},
 	3024: {`v=a; v+=b; [ "$v" = ab ]`},
 	3026: {`case b in [^a]) ;; *) false ;; esac && case a in [^a]) false ;; esac`},
-	3028: {`[ "$RANDOM" != "$RANDOM" ] || [ "$RANDOM" != "$RANDOM" ]`, `[ "$EPOCHSECONDS" -gt 1000000000 ]`, `[ -n "$BASHPID" ] && [ "$BASHPID" != "$$" ]`},
+	3028: {`[ "$RANDOM" != "$RANDOM" ] || [ "$RANDOM" != "$RANDOM" ]`, `[ "$EPOCHSECONDS" -gt 1000000000 ]`, `[ "${#BASHPID}" -gt 0 ] && [ "$BASHPID" != "$$" ]`},
 	3029: {`[ "$( { echo x >&2; } |& cat)" = x ]`},
 	3030: {`a=(x y); [ "${#a[@]}" = 2 ]`},
 	3031: {`echo x > prob*; [ "$(cat probe)" = x ]`},

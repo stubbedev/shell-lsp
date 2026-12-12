@@ -55,3 +55,86 @@ echo "$SRANDOM" "$HISTCMD" "$BASH_MONOSECONDS" "${COMP_WORDS}" "$COPROC"
 #!/bin/sh
 if [ -n "${BASH-}" ]; then echo bash; fi
 >>> none
+
+### BASH outside a detection test is undefined in sh
+#!/bin/sh
+echo "$BASH"
+>>> SC3028 2:7
+
+### BASH_SOURCE checked with -n
+#!/bin/sh
+[ -n "$BASH_SOURCE" ]
+>>> none
+
+### BASH_SOURCE read after an -n check elsewhere
+#!/bin/sh
+if [ -n "${BASH_SOURCE-}" ]; then
+  src="${BASH_SOURCE}"
+  echo "$src"
+fi
+>>> none
+
+### BASH_SOURCE read before a later -z check
+#!/bin/sh
+echo "$BASH_SOURCE"
+[ -z "$BASH_SOURCE" ]
+>>> none
+
+### BASH_SOURCE checked without an operator
+#!/bin/sh
+[ "x$BASH_SOURCE" ]
+>>> SC2157 2:4
+
+### BASH_SOURCE checked with -n in double brackets
+#!/bin/sh
+[[ -n "$BASH_SOURCE" ]]
+>>> SC3010 2:1
+
+### BASH_SOURCE checked by the test command still warns
+#!/bin/sh
+test -n "$BASH_SOURCE"
+>>> SC3028 2:10
+
+### BASH_SOURCE compared to a string still warns
+#!/bin/sh
+[ "x$BASH_SOURCE" = x ]
+>>> SC2268 2:3
+>>> SC3028 2:5
+
+### RANDOM checked with -n still warns
+#!/bin/sh
+[ -n "$RANDOM" ]
+>>> SC3028 2:7
+
+### BASH_SOURCE given a default with :=
+#!/bin/sh
+: "${BASH_SOURCE:=x}"
+echo "$BASH_SOURCE"
+>>> none
+
+### BASH_SOURCE checked with -v
+#!/bin/sh
+[ -v BASH_SOURCE ]
+echo "$BASH_SOURCE"
+>>> SC3016 2:3
+
+### a bash variable in arithmetic inside a braced subscript is not parsed
+#!/bin/sh
+prev="${COMP_WORDS[COMP_CWORD-1]}"
+echo "$prev"
+>>> SC3028 2:7
+>>> SC3054 2:7
+
+### a bash variable in arithmetic inside a braced substring offset is not parsed
+#!/bin/sh
+x=abc
+echo "${x:SECONDS-1}"
+>>> SC3057 3:7
+
+### a bash variable in an arithmetic expansion inside a subscript is parsed
+#!/bin/sh
+prev="${COMP_WORDS[$((COMP_CWORD-1))]}"
+echo "$prev"
+>>> SC3028 2:23
+>>> SC3028 2:7
+>>> SC3054 2:7

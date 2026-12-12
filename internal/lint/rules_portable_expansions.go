@@ -37,7 +37,7 @@ var (
 	dynamicBashVariables = setOf("BASH_MONOSECONDS", "EPOCHREALTIME", "EPOCHSECONDS", "RANDOM", "SECONDS", "SRANDOM")
 	busyboxBashVariables = setOf("RANDOM", "HOSTNAME", "SHLVL", "EPOCHREALTIME", "EPOCHSECONDS", "FUNCNAME")
 	staticBashVariables  = setOf(
-		"OSTYPE", "MACHTYPE", "HOSTTYPE", "HOSTNAME", "DIRSTACK", "EUID", "UID", "SHLVL", "PIPESTATUS", "SHELLOPTS", "_",
+		"OSTYPE", "MACHTYPE", "HOSTTYPE", "HOSTNAME", "DIRSTACK", "EUID", "UID", "SHLVL", "PIPESTATUS", "SHELLOPTS", "_", "BASH",
 		"BASHOPTS", "BASHPID", "BASH_ALIASES", "BASH_ARGC", "BASH_ARGV", "BASH_ARGV0", "BASH_CMDS", "BASH_COMMAND",
 		"BASH_EXECUTION_STRING", "BASH_LINENO", "BASH_LOADABLES_PATH", "BASH_REMATCH", "BASH_SOURCE", "BASH_SUBSHELL",
 		"BASH_VERSINFO", "COMP_CWORD", "COMP_KEY", "COMP_LINE", "COMP_POINT", "COMP_TYPE", "COMP_WORDBREAKS", "COMP_WORDS",
@@ -120,7 +120,7 @@ func checkArithmeticOperand(p *pass, w *syntax.Word) {
 		return
 	}
 	if len(w.Parts) == 1 && parser.IsName(lit.Value) {
-		if span, ok := p.span(lit); ok {
+		if span, ok := p.span(lit); ok && !p.inBracedExpansion() {
 			p.checkBashVariable(lit.Value, span)
 		}
 		return
@@ -131,17 +131,64 @@ func checkArithmeticOperand(p *pass, w *syntax.Word) {
 	}
 }
 
+func (p *pass) inBracedExpansion() bool {
+	for depth := 0; ; depth++ {
+		switch n := p.ancestor(depth).(type) {
+		case *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.ParenArithm:
+		case *syntax.ParamExp:
+			return !n.Short
+		default:
+			return false
+		}
+	}
+}
+
 func (p *pass) checkBashVariable(name string, span parser.Span) {
 	switch {
 	case p.busyboxProvides(busyboxBashVariables, name):
 		return
 	case dynamicBashVariables[name]:
-	case !staticBashVariables[name], p.tree.Defines(name):
+	case !staticBashVariables[name], p.tree.Defines(name), p.implicitlyAssigned(name):
 		return
 	case name == "_" && p.dialect != dialect.Posix:
 		return
 	}
 	p.nonPortable(portabilityIssue{code: 3028, feature: "The bash variable " + name}, span)
+}
+
+func (p *pass) implicitlyAssigned(name string) bool {
+	if p.implicitAssignments == nil {
+		p.implicitAssignments = map[string]bool{}
+		parser.Walk(p.tree.File, func(n syntax.Node) bool {
+			switch n := n.(type) {
+			case *syntax.ParamExp:
+				if n.Param != nil && assignsParameter(n) {
+					p.implicitAssignments[n.Param.Value] = true
+				}
+			case syntax.Command:
+				p.conditionAssignments(n)
+			}
+			return true
+		})
+	}
+	return p.implicitAssignments[name]
+}
+
+func (p *pass) conditionAssignments(cmd syntax.Command) {
+	t, ok := testCommandOf(cmd)
+	if !ok || t.style == testBuiltin || !t.complete {
+		return
+	}
+	p.testOperands(t, func(o testOperand) {
+		switch {
+		case o.checksEmptiness():
+			checkedParams(o.word, func(pe *syntax.ParamExp) { p.implicitAssignments[pe.Param.Value] = true })
+		case o.shape == shapeUnary && o.op == "-v":
+			if name := leadingName(leadingLiteral(o.word)); name != "" {
+				p.implicitAssignments[name] = true
+			}
+		}
+	})
 }
 
 func checkBashParamExp(p *pass, pe *syntax.ParamExp) {
