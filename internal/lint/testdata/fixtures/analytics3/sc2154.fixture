@@ -326,3 +326,23 @@ run_cmd true
 #!/usr/bin/env bats
 @test 'foo' { run_wrapper; echo "$status $stderr"; }
 >>> none
+
+### a prefix assignment before a declaration builtin does not outlive it
+f() {
+  tmp1= local x
+  echo "$tmp1"
+}
+f
+>>> SC1007 2:8
+>>> SC2034 2:15
+>>> SC2154 3:9
+
+### a prefix assignment before a declaration builtin is not seen by its own operands
+f() {
+  tmp=1 local x=$tmp
+  echo "$x"
+}
+f
+>>> SC2097 2:3
+>>> SC2098 2:17
+>>> SC2154 2:17

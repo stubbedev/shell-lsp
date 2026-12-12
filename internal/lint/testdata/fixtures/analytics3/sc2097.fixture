@@ -7,3 +7,9 @@ LANG=C printf '%s\n' "$LANG"
 total=0
 total=$(echo "$total") sort data.txt
 >>> SC2116 2:7
+
+### prefix assignment before a declaration builtin read in its operand
+level=debug export LOG="$level"
+>>> SC2097 1:1
+>>> SC2098 1:25
+>>> SC2154 1:25

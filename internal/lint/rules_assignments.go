@@ -39,15 +39,11 @@ func checkPrefixAssignmentUse(p *pass, pe *syntax.ParamExp) {
 	if pe.Param == nil || pe.Names != 0 {
 		return
 	}
-	call := p.enclosingCommand()
-	if call == nil {
-		return
-	}
 	span, ok := p.span(pe)
 	if !ok {
 		return
 	}
-	for _, a := range call.Assigns {
+	for _, a := range p.enclosingPrefixAssigns() {
 		if a.Name == nil || a.Name.Value != pe.Param.Value || a.Index != nil {
 			continue
 		}
@@ -61,10 +57,15 @@ func checkPrefixAssignmentUse(p *pass, pe *syntax.ParamExp) {
 	}
 }
 
-func (p *pass) enclosingCommand() *syntax.CallExpr {
+func (p *pass) enclosingPrefixAssigns() []*syntax.Assign {
 	for _, n := range slices.Backward(p.stack) {
-		if call, ok := n.(*syntax.CallExpr); ok && len(call.Args) > 0 {
-			return call
+		switch n := n.(type) {
+		case *syntax.CallExpr:
+			if len(n.Args) > 0 {
+				return n.Assigns
+			}
+		case *syntax.DeclClause:
+			return n.Assigns
 		}
 	}
 	return nil

@@ -848,6 +848,23 @@ func TestDefinitionsRecordTheirWriter(t *testing.T) {
 	}
 }
 
+func TestPrefixAssignmentsDefineCommandEnvironment(t *testing.T) {
+	t.Parallel()
+
+	for _, src := range []string{"f() { tmp=1 cmd; }\n", "f() { tmp=1 local x; }\n", "tmp=1 export x\n", "tmp=1 declare -r x=2\n"} {
+		tree := Parse(src, dialect.Bash)
+		var kinds []DefinitionKind
+		for _, d := range tree.Definitions {
+			if d.Name == "tmp" {
+				kinds = append(kinds, d.Kind)
+			}
+		}
+		if want := []DefinitionKind{DefCommandEnv}; !slices.Equal(kinds, want) {
+			t.Errorf("%q: definitions of tmp = %v, want %v", src, kinds, want)
+		}
+	}
+}
+
 func TestAssignmentsToALocalBindToIt(t *testing.T) {
 	t.Parallel()
 

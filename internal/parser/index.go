@@ -535,9 +535,7 @@ func (b *builder) call(n *syntax.CallExpr) {
 		kind = DefCommandEnv
 	}
 	if b.compounds == 0 {
-		for _, assign := range n.Assigns {
-			b.assign(assign, kind, declFlags{}, false)
-		}
+		b.assigns(n.Assigns, kind)
 	}
 	if len(n.Args) == 0 {
 		return
@@ -679,6 +677,12 @@ var declVariants = map[string]declVariant{
 	"enum":     {types: true},
 }
 
+func (b *builder) assigns(assigns []*syntax.Assign, kind DefinitionKind) {
+	for _, assign := range assigns {
+		b.assign(assign, kind, declFlags{}, false)
+	}
+}
+
 func (b *builder) declaration(n *syntax.DeclClause) {
 	variant := declVariants[n.Variant.Value]
 	b.index.Commands = append(b.index.Commands, Command{
@@ -690,6 +694,7 @@ func (b *builder) declaration(n *syntax.DeclClause) {
 	if b.compounds > 0 {
 		return
 	}
+	b.assigns(n.Assigns, DefCommandEnv)
 	flags := variant.flags()
 	for _, arg := range n.Args {
 		if arg.Name == nil {
