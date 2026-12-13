@@ -47,6 +47,19 @@ jobs:
           name: jetbrains-plugin
           path: editors/jetbrains/build/distributions/*.zip
           if-no-files-found: error
+      - name: Sign with a throwaway key
+        run: |
+          set -euo pipefail
+          key_dir="$RUNNER_TEMP/signing"
+          mkdir -p "$key_dir"
+          JETBRAINS_PRIVATE_KEY_PASSWORD="$(openssl rand -hex 16)"
+          export JETBRAINS_PRIVATE_KEY_PASSWORD
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -aes-256-cbc -pass env:JETBRAINS_PRIVATE_KEY_PASSWORD -out "$key_dir/private_encrypted.pem"
+          openssl req -new -x509 -days 1 -subj "/CN=ci" -key "$key_dir/private_encrypted.pem" -passin env:JETBRAINS_PRIVATE_KEY_PASSWORD -out "$key_dir/chain.crt"
+          JETBRAINS_CERTIFICATE_CHAIN="$(cat "$key_dir/chain.crt")"
+          JETBRAINS_PRIVATE_KEY="$(cat "$key_dir/private_encrypted.pem")"
+          export JETBRAINS_CERTIFICATE_CHAIN JETBRAINS_PRIVATE_KEY
+          ./gradlew signPlugin verifyPluginSignature
 
   publish:
     if: >-
