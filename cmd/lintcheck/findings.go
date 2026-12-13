@@ -165,7 +165,11 @@ func check(ctx context.Context, u unit) checkResult {
 	if !ok {
 		return checkResult{outcome: unsupported}
 	}
-	theirs, err := shellcheck(ctx, shell, u.text)
+	var args []string
+	if u.detection.Named() {
+		args = append(args, "--shell="+shell)
+	}
+	theirs, err := shellcheck(ctx, args, u.text)
 	if errors.Is(err, errShellcheckCrashed) {
 		return checkResult{outcome: crashed}
 	}
@@ -290,17 +294,17 @@ func ours(u unit) []finding {
 	return out
 }
 
-func shellcheck(ctx context.Context, shell, text string) ([]finding, error) {
+func shellcheck(ctx context.Context, args []string, text string) ([]finding, error) {
 	ctx, cancel := context.WithTimeout(ctx, shellcheckTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "shellcheck", "--format=json1", "--norc", "--shell="+shell, "-") //nolint:gosec
+	cmd := exec.CommandContext(ctx, "shellcheck", slices.Concat([]string{"--format=json1", "--norc"}, args, []string{"-"})...) //nolint:gosec
 	cmd.Stdin = strings.NewReader(text)
 	cmd.Env = isolatedEnv()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		if exitErr, ok := errors.AsType[*exec.ExitError](err); !ok || exitErr.ExitCode() != 1 {
-			return nil, fmt.Errorf("shellcheck --shell=%s: %w: %s", shell, err, strings.TrimSpace(stderr.String()))
+			return nil, fmt.Errorf("shellcheck %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 		}
 		if stdout.Len() == 0 && strings.HasPrefix(stderr.String(), "shellcheck: ") {
 			return nil, fmt.Errorf("%w: %s", errShellcheckCrashed, strings.TrimSpace(stderr.String()))

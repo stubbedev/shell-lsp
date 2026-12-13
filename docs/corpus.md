@@ -84,7 +84,9 @@ commit the manifest with the baselines.
 sh, dash, ksh and BusyBox) and runs the pinned ShellCheck on it with the same
 shell, in parallel and largest script first. ShellCheck reads the script on
 standard input with `--shell` set to the dialect shell-lsp detected, so the
-two never disagree about the shell.
+two never disagree about the shell. A script that names no shell, such as a
+`.sh` file without a shebang, is given without `--shell`: ShellCheck then
+falls back to bash and reports SC2148, as shell-lsp does.
 Every case of the Oils spec tests is compared too, once for each shell its
 file lists in `compare_shells` that ShellCheck supports (`mksh` as ksh,
 `ash` as BusyBox), split into cases exactly as for the parser conformance
