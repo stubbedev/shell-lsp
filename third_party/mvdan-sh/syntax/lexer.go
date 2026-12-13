@@ -215,7 +215,8 @@ func (p *Parser) escapedNewline(w, bquotes int) rune {
 
 // fill reads more bytes from the input src into readBuf.
 // Any bytes that had not yet been used at the end of the buffer
-// are slid into the beginning of the buffer.
+// are slid into the beginning of the buffer, along with the bytes of the
+// current rune, which newLit reads back.
 // The number of read bytes is returned, which is at least one
 // unless a read error occurred, such as [io.EOF].
 func (p *Parser) fill() (n int) {
@@ -224,9 +225,10 @@ func (p *Parser) fill() (n int) {
 		// If we decided to stop for any reason, do not bother reading either.
 		return 0
 	}
-	p.offs += int64(p.bsp)
-	left := len(p.bs) - int(p.bsp)
-	copy(p.readBuf[:left], p.readBuf[p.bsp:])
+	start := int(p.bsp) - p.retained()
+	p.offs += int64(start)
+	left := len(p.bs) - start
+	copy(p.readBuf[:left], p.readBuf[start:])
 readAgain:
 	n, err := 0, p.readErr
 	if err == nil {
@@ -252,8 +254,20 @@ readAgain:
 	} else {
 		p.bs = p.readBuf[:left+n]
 	}
-	p.bsp = 0
+	p.bsp = uint(int(p.bsp) - start)
 	return n
+}
+
+// retained is the number of bytes before bsp which fill keeps: those of the
+// current rune.
+func (p *Parser) retained() int {
+	return min(int(p.bsp), p.w)
+}
+
+// fits reports whether the buffer can hold the i bytes after the current
+// rune, along with the bytes fill keeps, and still read one more.
+func (p *Parser) fits(i int) bool {
+	return p.retained()+i < len(p.readBuf)
 }
 
 func (p *Parser) nextKeepSpaces() {
@@ -675,7 +689,7 @@ func closingAhead(closer byte, byteAt func(int) int) (int, bool) {
 // first.
 func (p *Parser) byteAhead(i int) int {
 	for int(p.bsp)+i >= len(p.bs) {
-		if len(p.bs)-int(p.bsp) == len(p.readBuf) {
+		if !p.fits(len(p.bs) - int(p.bsp)) {
 			p.readBuf = append(p.readBuf, make([]byte, len(p.readBuf))...)
 		}
 		if p.fill() == 0 {
@@ -1565,7 +1579,7 @@ func (p *Parser) indexAssign() bool {
 	)
 	byteAt := func(i int) int {
 		for int(p.bsp)+i >= len(p.bs) {
-			if i >= len(p.readBuf) {
+			if !p.fits(i) {
 				return peekFull
 			}
 			if p.fill() == 0 {

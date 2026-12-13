@@ -85,6 +85,9 @@ ksh93 variant and the API the rest of shell-lsp reads from the tree:
 - A closing backquote ending a word in [[ ]], as in `[[ -n $x ]]`.
 - In mksh and ksh93, the end word of a heredoc in a subshell or $( closing
   it when the ) follows it on the same line, as in $(cat <<EOF ... EOF).
+- The read buffer keeping the current rune's bytes when a lookahead refills
+  it, so that a lookahead which reaches the end of the input, as after the
+  [ in A[æ, no longer leaves newLit slicing before the buffer's start.
 
 diff --git a/expand/arith.go b/expand/arith.go
 index 45efa89..91f7f73 100644
@@ -2402,7 +2405,7 @@ index 213d77d..475d63a 100644
 +	)
 +}
 diff --git a/syntax/lexer.go b/syntax/lexer.go
-index f3f26a7..8f0e663 100644
+index f3f26a7..1c7910e 100644
 --- a/syntax/lexer.go
 +++ b/syntax/lexer.go
 @@ -56,6 +56,44 @@ func letMetaRune(r rune) bool {
@@ -2450,8 +2453,51 @@ index f3f26a7..8f0e663 100644
  func bquoteEscaped(b byte) bool {
  	switch b {
  	case '$', '`', '\\':
-@@ -220,7 +258,7 @@ readAgain:
+@@ -177,7 +215,8 @@ func (p *Parser) escapedNewline(w, bquotes int) rune {
  
+ // fill reads more bytes from the input src into readBuf.
+ // Any bytes that had not yet been used at the end of the buffer
+-// are slid into the beginning of the buffer.
++// are slid into the beginning of the buffer, along with the bytes of the
++// current rune, which newLit reads back.
+ // The number of read bytes is returned, which is at least one
+ // unless a read error occurred, such as [io.EOF].
+ func (p *Parser) fill() (n int) {
+@@ -186,9 +225,10 @@ func (p *Parser) fill() (n int) {
+ 		// If we decided to stop for any reason, do not bother reading either.
+ 		return 0
+ 	}
+-	p.offs += int64(p.bsp)
+-	left := len(p.bs) - int(p.bsp)
+-	copy(p.readBuf[:left], p.readBuf[p.bsp:])
++	start := int(p.bsp) - p.retained()
++	p.offs += int64(start)
++	left := len(p.bs) - start
++	copy(p.readBuf[:left], p.readBuf[start:])
+ readAgain:
+ 	n, err := 0, p.readErr
+ 	if err == nil {
+@@ -214,13 +254,25 @@ readAgain:
+ 	} else {
+ 		p.bs = p.readBuf[:left+n]
+ 	}
+-	p.bsp = 0
++	p.bsp = uint(int(p.bsp) - start)
+ 	return n
+ }
+ 
++// retained is the number of bytes before bsp which fill keeps: those of the
++// current rune.
++func (p *Parser) retained() int {
++	return min(int(p.bsp), p.w)
++}
++
++// fits reports whether the buffer can hold the i bytes after the current
++// rune, along with the bytes fill keeps, and still read one more.
++func (p *Parser) fits(i int) bool {
++	return p.retained()+i < len(p.readBuf)
++}
++
  func (p *Parser) nextKeepSpaces() {
  	r := p.r
 -	if p.quote != hdocBody && p.quote != hdocBodyTabs {
@@ -2459,7 +2505,7 @@ index f3f26a7..8f0e663 100644
  		// Heredocs handle escaped newlines in a special way, but others do not.
  		for r == escNewl {
  			r = p.rune()
-@@ -247,13 +285,32 @@ func (p *Parser) nextKeepSpaces() {
+@@ -247,13 +299,32 @@ func (p *Parser) nextKeepSpaces() {
  		default:
  			p.advanceLitZshSubscript(r)
  		}
@@ -2493,7 +2539,7 @@ index f3f26a7..8f0e663 100644
  	case paramExpRepl:
  		if r == '/' {
  			p.rune()
-@@ -278,6 +335,7 @@ func (p *Parser) nextKeepSpaces() {
+@@ -278,6 +349,7 @@ func (p *Parser) nextKeepSpaces() {
  
  func (p *Parser) next() {
  	p.lineCom = Pos{}
@@ -2501,7 +2547,7 @@ index f3f26a7..8f0e663 100644
  	if p.zshSplit {
  		p.zshSplit, p.zshKeptRbrace = false, Pos{}
  	}
-@@ -300,6 +358,13 @@ func (p *Parser) next() {
+@@ -300,6 +372,13 @@ func (p *Parser) next() {
  	for r == escNewl {
  		r = p.rune()
  	}
@@ -2515,7 +2561,7 @@ index f3f26a7..8f0e663 100644
  skipSpace:
  	for {
  		switch r {
-@@ -359,39 +424,7 @@ skipSpace:
+@@ -359,39 +438,7 @@ skipSpace:
  				p.advanceLitNone(r)
  				return
  			}
@@ -2556,7 +2602,7 @@ index f3f26a7..8f0e663 100644
  		case '[':
  			// `[` only starts an `[idx]=val` element when it begins a new word;
  			// otherwise it continues a glob like `foo[0-9]`.
-@@ -434,15 +467,28 @@ skipSpace:
+@@ -434,15 +481,28 @@ skipSpace:
  		default:
  			p.advanceLitNone(r)
  		}
@@ -2585,7 +2631,7 @@ index f3f26a7..8f0e663 100644
  	case p.quote&allArithmExpr != 0 && arithmOps(r):
  		p.tok = p.arithmToken(r)
  	case p.quote&allParamExp != 0 && paramOps(r):
-@@ -491,17 +537,152 @@ func (p *Parser) extendedGlob() bool {
+@@ -491,17 +551,152 @@ func (p *Parser) extendedGlob() bool {
  		// We don't support e.g. `function @() { ... }` at the moment, but we could.
  		return false
  	}
@@ -2608,7 +2654,8 @@ index f3f26a7..8f0e663 100644
 +func (p *Parser) anonFuncAhead() bool {
 +	if !p.lang.in(LangZsh) {
 +		return false
-+	}
+ 	}
+-	return false
 +	next, after := p.peekTwo()
 +	return next == ')' && after != ')'
 +}
@@ -2628,8 +2675,7 @@ index f3f26a7..8f0e663 100644
 +func (p *Parser) dblParenArithm(left token) bool {
 +	if !p.lang.in(langBashLike | langKshLike | LangZsh) {
 +		return true
- 	}
--	return false
++	}
 +	if left == dblLeftParen && (p.forHeader || p.quote&(noState|subCmd|subCmdBckquo|subCmdBraces) == 0) {
 +		return true
 +	}
@@ -2737,7 +2783,7 @@ index f3f26a7..8f0e663 100644
 +// first.
 +func (p *Parser) byteAhead(i int) int {
 +	for int(p.bsp)+i >= len(p.bs) {
-+		if len(p.bs)-int(p.bsp) == len(p.readBuf) {
++		if !p.fits(len(p.bs) - int(p.bsp)) {
 +			p.readBuf = append(p.readBuf, make([]byte, len(p.readBuf))...)
 +		}
 +		if p.fill() == 0 {
@@ -2748,7 +2794,7 @@ index f3f26a7..8f0e663 100644
  }
  
  func (p *Parser) peek() byte {
-@@ -588,7 +769,7 @@ func (p *Parser) regToken(r rune) token {
+@@ -588,7 +783,7 @@ func (p *Parser) regToken(r rune) token {
  			p.rune()
  			return orOr
  		case '&':
@@ -2757,7 +2803,7 @@ index f3f26a7..8f0e663 100644
  				break
  			}
  			p.rune()
-@@ -598,13 +779,13 @@ func (p *Parser) regToken(r rune) token {
+@@ -598,13 +793,13 @@ func (p *Parser) regToken(r rune) token {
  	case '$':
  		switch p.rune() {
  		case '\'':
@@ -2773,7 +2819,7 @@ index f3f26a7..8f0e663 100644
  				break
  			}
  			p.rune()
-@@ -620,7 +801,7 @@ func (p *Parser) regToken(r rune) token {
+@@ -620,7 +815,7 @@ func (p *Parser) regToken(r rune) token {
  			p.rune()
  			return dollBrack
  		case '(':
@@ -2782,7 +2828,7 @@ index f3f26a7..8f0e663 100644
  				p.rune()
  				return dollDblParen
  			}
-@@ -628,7 +809,7 @@ func (p *Parser) regToken(r rune) token {
+@@ -628,7 +823,7 @@ func (p *Parser) regToken(r rune) token {
  		}
  		return dollar
  	case '(':
@@ -2791,7 +2837,7 @@ index f3f26a7..8f0e663 100644
  			p.rune()
  			return dblLeftParen
  		}
-@@ -639,13 +820,13 @@ func (p *Parser) regToken(r rune) token {
+@@ -639,13 +834,13 @@ func (p *Parser) regToken(r rune) token {
  	case ';':
  		switch p.rune() {
  		case ';':
@@ -2807,7 +2853,7 @@ index f3f26a7..8f0e663 100644
  				break
  			}
  			p.rune()
-@@ -668,16 +849,33 @@ func (p *Parser) regToken(r rune) token {
+@@ -668,16 +863,33 @@ func (p *Parser) regToken(r rune) token {
  			case '<':
  				p.rune()
  				return wordHdoc
@@ -2843,7 +2889,7 @@ index f3f26a7..8f0e663 100644
  				break
  			}
  			p.rune()
-@@ -732,8 +930,18 @@ func (p *Parser) regToken(r rune) token {
+@@ -732,8 +944,18 @@ func (p *Parser) regToken(r rune) token {
  				p.rune()
  				return rdrClob
  			}
@@ -2863,7 +2909,7 @@ index f3f26a7..8f0e663 100644
  				break
  			}
  			p.rune()
-@@ -765,7 +973,7 @@ func (p *Parser) dqToken(r rune) token {
+@@ -765,7 +987,7 @@ func (p *Parser) dqToken(r rune) token {
  			p.rune()
  			return dollBrack
  		case '(':
@@ -2872,7 +2918,7 @@ index f3f26a7..8f0e663 100644
  				p.rune()
  				return dollDblParen
  			}
-@@ -804,6 +1012,21 @@ func (p *Parser) paramToken(r rune) token {
+@@ -804,6 +1026,21 @@ func (p *Parser) paramToken(r rune) token {
  		case '*':
  			p.rune()
  			return colStar
@@ -2894,7 +2940,7 @@ index f3f26a7..8f0e663 100644
  		}
  		return colon
  	case '+':
-@@ -1019,6 +1242,10 @@ func (p *Parser) arithmToken(r rune) token {
+@@ -1019,6 +1256,10 @@ func (p *Parser) arithmToken(r rune) token {
  		p.rune()
  		return colon
  	case '#':
@@ -2905,7 +2951,7 @@ index f3f26a7..8f0e663 100644
  		p.rune()
  		return hash
  	case '.':
-@@ -1028,6 +1255,30 @@ func (p *Parser) arithmToken(r rune) token {
+@@ -1028,6 +1269,30 @@ func (p *Parser) arithmToken(r rune) token {
  	panic("unreachable")
  }
  
@@ -2936,7 +2982,7 @@ index f3f26a7..8f0e663 100644
  func (p *Parser) newLit(r rune) {
  	switch {
  	case r < utf8.RuneSelf:
-@@ -1104,7 +1355,7 @@ loop:
+@@ -1104,7 +1369,7 @@ loop:
  				rbraceEnd, rbrace = len(p.litBs), p.nextPos()
  			}
  		case '/':
@@ -2945,7 +2991,7 @@ index f3f26a7..8f0e663 100644
  				break loop
  			}
  		case ':', '=', '%', '^', ',', '?', '!', '~', '*':
-@@ -1112,11 +1363,17 @@ loop:
+@@ -1112,11 +1377,17 @@ loop:
  				break loop
  			}
  		case '.':
@@ -2965,7 +3011,7 @@ index f3f26a7..8f0e663 100644
  				break loop
  			}
  			fallthrough
-@@ -1236,7 +1493,8 @@ loop:
+@@ -1236,7 +1507,8 @@ loop:
  			}
  			break loop
  		case '`':
@@ -2975,7 +3021,7 @@ index f3f26a7..8f0e663 100644
  				tok = _Lit
  			}
  			break loop
-@@ -1259,6 +1517,10 @@ loop:
+@@ -1259,6 +1531,10 @@ loop:
  				p.rune()
  				break loop
  			}
@@ -2986,7 +3032,7 @@ index f3f26a7..8f0e663 100644
  			switch {
  			case !p.zshBraces():
  			case p.zshBraceDepth > 0:
-@@ -1275,7 +1537,7 @@ loop:
+@@ -1275,7 +1551,7 @@ loop:
  			// as arithmetic, unless the word cannot be an assignment.
  			// Words like `{a[i]}` are kept whole to prefix a redirect operator.
  			// Only the first '[' can follow a name.
@@ -2995,7 +3041,7 @@ index f3f26a7..8f0e663 100644
  				validName(p.litBs[:len(p.litBs)-1]) &&
  				(p.nakedIndex || p.indexAssign()) {
  				tok = _Lit
-@@ -1292,9 +1554,10 @@ loop:
+@@ -1292,9 +1568,10 @@ loop:
  	p.tok, p.val = tok, val
  }
  
@@ -3009,7 +3055,16 @@ index f3f26a7..8f0e663 100644
  func (p *Parser) indexAssign() bool {
  	const (
  		peekEOF  = -1
-@@ -1312,15 +1575,22 @@ func (p *Parser) indexAssign() bool {
+@@ -1302,7 +1579,7 @@ func (p *Parser) indexAssign() bool {
+ 	)
+ 	byteAt := func(i int) int {
+ 		for int(p.bsp)+i >= len(p.bs) {
+-			if i >= len(p.readBuf) {
++			if !p.fits(i) {
+ 				return peekFull
+ 			}
+ 			if p.fill() == 0 {
+@@ -1312,15 +1589,22 @@ func (p *Parser) indexAssign() bool {
  		return int(p.bs[int(p.bsp)+i])
  	}
  	i := 0
@@ -3039,7 +3094,7 @@ index f3f26a7..8f0e663 100644
  	}
  	// next returns the following byte, skipping line continuations like bash.
  	next := func() int {
-@@ -1391,6 +1661,40 @@ loop:
+@@ -1391,6 +1675,40 @@ loop:
  	p.tok, p.val = tok, p.endLit()
  }
  
@@ -3080,7 +3135,7 @@ index f3f26a7..8f0e663 100644
  func (p *Parser) advanceLitHdoc(r rune) {
  	// Unlike the rest of nextKeepSpaces quote states, we handle escaped
  	// newlines here. If lastTok==_Lit, then we know we're following an
-@@ -1404,7 +1708,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
+@@ -1404,7 +1722,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
  
  	p.tok = _Lit
  	p.newLit(r)
@@ -3089,7 +3144,7 @@ index f3f26a7..8f0e663 100644
  		r = p.rune()
  	}
  	lStart := len(p.litBs) - p.w
-@@ -1422,6 +1726,11 @@ func (p *Parser) advanceLitHdoc(r rune) {
+@@ -1422,6 +1740,11 @@ func (p *Parser) advanceLitHdoc(r rune) {
  			return
  		case '\\': // escaped byte follows
  			p.rune()
@@ -3101,7 +3156,7 @@ index f3f26a7..8f0e663 100644
  		case '`':
  			if !p.backquoteEnd() {
  				p.val = p.endLit()
-@@ -1441,17 +1750,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
+@@ -1441,17 +1764,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
  					line = line[:len(line)-1] // minus trailing character
  				}
  				if bytes.Equal(line, stop) {
@@ -3120,7 +3175,7 @@ index f3f26a7..8f0e663 100644
  					return
  				}
  			}
-@@ -1463,8 +1762,10 @@ func (p *Parser) advanceLitHdoc(r rune) {
+@@ -1463,8 +1776,10 @@ func (p *Parser) advanceLitHdoc(r rune) {
  				}
  				return
  			}
@@ -3133,7 +3188,7 @@ index f3f26a7..8f0e663 100644
  			}
  			lStart = len(p.litBs)
  			atLineStart = true
-@@ -1472,13 +1773,30 @@ func (p *Parser) advanceLitHdoc(r rune) {
+@@ -1472,13 +1787,30 @@ func (p *Parser) advanceLitHdoc(r rune) {
  	}
  }
  
@@ -3165,7 +3220,7 @@ index f3f26a7..8f0e663 100644
  			r = p.rune()
  		}
  		lStart := len(p.litBs) - p.w
-@@ -1492,6 +1810,10 @@ func (p *Parser) quotedHdocWord() *Word {
+@@ -1492,6 +1824,10 @@ func (p *Parser) quotedHdocWord() *Word {
  				if p.backquoteEnd() {
  					break runeLoop
  				}
