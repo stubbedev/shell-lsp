@@ -668,6 +668,10 @@ type Parser struct {
 	heredocs    []*Redirect
 
 	hdocStops [][]byte // stack of end words for open heredocs
+	// hdocParenEnds is whether the end word of the heredocs being read may
+	// be followed by the `)` which closes a subshell or `$(`, as in
+	// `$(cat <<EOF` ... `EOF)`, like in mksh and ksh93.
+	hdocParenEnds bool
 
 	hdocClosePos Pos // position of the last closing heredoc word
 
@@ -1003,6 +1007,7 @@ func (p *Parser) doHeredocs() {
 	}
 	p.rune() // consume '\n', since we know p.tok == _Newl
 	old := p.quote
+	p.hdocParenEnds = old == subCmd && p.lang.in(langKshLike)
 	p.heredocs = p.heredocs[:p.buriedHdocs]
 	for i, r := range hdocs {
 		if p.err != nil {
@@ -1620,7 +1625,8 @@ func (p *Parser) wordPart() WordPart {
 		for p.newLit(r); ; r = p.rune() {
 			switch r {
 			case '\\':
-				if sq.Dollar {
+				if sq.Dollar && p.rune() == 'c' && p.lang.in(LangMirBSDKorn) {
+					// mksh's \c takes the next character as is, even ' or \.
 					p.rune()
 				}
 			case '\'':
@@ -2179,16 +2185,28 @@ func (p *Parser) refElems() []RefElem {
 // followed by any further subscripts and members, like the [j] in a[i][j]=x or
 // [i][j]=x, and then lexes the next token.
 func (p *Parser) reference(name *Lit) (ArithmExpr, []RefElem) {
+	index, elems, _ := p.elemReference(name, false)
+	return index, elems
+}
+
+// elemReference parses a reference like [Parser.reference]. If appendable,
+// it also consumes the '+' of a "+=" which follows the reference, as in the
+// array element [i]+=x, and reports whether it did.
+func (p *Parser) elemReference(name *Lit, appendable bool) (ArithmExpr, []RefElem, bool) {
 	if !p.lang.in(LangKsh93 | langBashLike) {
-		return p.subscript(name), nil
+		return p.subscript(name), nil, false
 	}
 	old := p.quote
 	p.quote = runeByRune
 	index := p.subscript(name)
 	elems := p.refElems()
 	p.quote = old
+	appended := appendable && p.r == '+' && p.peek() == '='
+	if appended {
+		p.rune()
+	}
 	p.next()
-	return index, elems
+	return index, elems, appended
 }
 
 // kshCountNames reports whether the current token is the "@" or "*" of
@@ -2801,7 +2819,7 @@ func (p *Parser) arrayExpr(name *Lit) *ArrayExpr {
 		el.Comments, p.accComs = p.accComs, nil
 		if p.tok == leftBrack {
 			left := p.pos
-			el.Index, el.Elems = p.reference(name)
+			el.Index, el.Elems, el.Append = p.elemReference(name, true)
 			switch {
 			case p.tok != assgnParen:
 				p.follow(left, `[x]`, assgn)
@@ -4349,7 +4367,7 @@ loop:
 				p.declClause(s, ce.Assigns)
 				return
 			}
-			if p.stopToken() {
+			if p.stopToken() || p.funsubEnd() {
 				break loop
 			}
 			w := p.wordOne(p.lit(p.pos, p.val))
@@ -4415,6 +4433,13 @@ loop:
 		p.checkInlineAssigns(ce.Assigns)
 	}
 	s.Cmd = ce
+}
+
+// funsubEnd reports whether the current word is a `}` which closes a
+// `${ stmts;}` even as an argument, as in `${ echo foo }`, like in mksh and
+// ksh93; bash needs a separator before it.
+func (p *Parser) funsubEnd() bool {
+	return p.quote == subCmdBraces && p.lang.in(langKshLike) && p.val == "}"
 }
 
 func (p *Parser) checkInlineAssigns(assigns []*Assign) {

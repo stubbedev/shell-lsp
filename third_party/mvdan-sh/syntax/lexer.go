@@ -56,6 +56,44 @@ func letMetaRune(r rune) bool {
 	return false
 }
 
+// comment lexes a comment from its '#' to the end of the line, then the
+// token which follows it.
+func (p *Parser) comment() {
+	r := p.rune()
+	p.newLit(r)
+runeLoop:
+	for {
+		switch r {
+		case '\n', runeEOF:
+			break runeLoop
+		case escNewl:
+			// A backslash has no meaning in a comment, so treat the
+			// escaped newline as a backslash and a plain newline.
+			p.litBs = append(p.litBs, '\\', '\n')
+			p.r, p.w = '\n', 1
+			break runeLoop
+		case '`':
+			if p.backquoteEnd() {
+				break runeLoop
+			}
+		}
+		r = p.rune()
+	}
+	if p.keepComments {
+		*p.curComs = append(*p.curComs, Comment{
+			Hash: p.pos,
+			Text: p.endLit(),
+		})
+	} else {
+		p.litBs = nil
+	}
+	hash, trailing := p.pos, p.tok != _Newl
+	p.next()
+	if trailing {
+		p.lineCom = hash
+	}
+}
+
 func bquoteEscaped(b byte) bool {
 	switch b {
 	case '$', '`', '\\':
@@ -386,39 +424,7 @@ skipSpace:
 				p.advanceLitNone(r)
 				return
 			}
-			r = p.rune()
-			p.newLit(r)
-		runeLoop:
-			for {
-				switch r {
-				case '\n', runeEOF:
-					break runeLoop
-				case escNewl:
-					// A backslash has no meaning in a comment, so treat the
-					// escaped newline as a backslash and a plain newline.
-					p.litBs = append(p.litBs, '\\', '\n')
-					p.r, p.w = '\n', 1
-					break runeLoop
-				case '`':
-					if p.backquoteEnd() {
-						break runeLoop
-					}
-				}
-				r = p.rune()
-			}
-			if p.keepComments {
-				*p.curComs = append(*p.curComs, Comment{
-					Hash: p.pos,
-					Text: p.endLit(),
-				})
-			} else {
-				p.litBs = nil
-			}
-			hash, trailing := p.pos, p.tok != _Newl
-			p.next()
-			if trailing {
-				p.lineCom = hash
-			}
+			p.comment()
 		case '[':
 			// `[` only starts an `[idx]=val` element when it begins a new word;
 			// otherwise it continues a glob like `foo[0-9]`.
@@ -470,6 +476,9 @@ skipSpace:
 		// can represent, so in a subscript it starts a literal instead;
 		// it can be part of an associative array key, like in ${args[cmd,#]}.
 		p.advanceLitOther(r)
+	case p.quote == arithmExprLet && r == '#' && p.spaced:
+		// Like in any other command, a '#' after a blank starts a comment.
+		p.comment()
 	case p.quote == arithmExprLet && letMetaRune(r):
 		// Like a blank, a shell metacharacter ends a let argument.
 		p.spaced = true
@@ -811,7 +820,7 @@ func (p *Parser) regToken(r rune) token {
 	case ';':
 		switch p.rune() {
 		case ';':
-			if p.rune() == '&' && p.lang.in(langBashLike|LangKsh93) {
+			if p.rune() == '&' && p.lang.in(langBashLike|langKshLike) {
 				p.rune()
 				return dblSemiAnd
 			}
@@ -1484,7 +1493,8 @@ loop:
 			}
 			break loop
 		case '`':
-			if p.quote != subCmdBckquo {
+			// A closing backquote ends the word, also in `[[ x ]]`.
+			if p.quote != subCmdBckquo && (p.quote != testExpr || !p.backquoteEnd()) {
 				tok = _Lit
 			}
 			break loop
@@ -1505,6 +1515,10 @@ loop:
 				// A word-initial `}` closes the substitution even if
 				// more characters follow, as in `${ foo;}bar`.
 				p.rune()
+				break loop
+			}
+			if p.quote == subCmdBraces && p.lang.in(LangMirBSDKorn) {
+				// mksh closes it at any `}`, as in `${ echo foo}`.
 				break loop
 			}
 			switch {
@@ -1712,6 +1726,11 @@ func (p *Parser) advanceLitHdoc(r rune) {
 			return
 		case '\\': // escaped byte follows
 			p.rune()
+		case ')':
+			if p.hdocParenEnds && lStart >= 0 && !(lStart == 0 && lastTok == _Lit) && bytes.Equal(p.litBs[lStart:len(p.litBs)-1], stop) {
+				p.closeHdoc(lStart, lPos)
+				return
+			}
 		case '`':
 			if !p.backquoteEnd() {
 				p.val = p.endLit()
@@ -1731,17 +1750,7 @@ func (p *Parser) advanceLitHdoc(r rune) {
 					line = line[:len(line)-1] // minus trailing character
 				}
 				if bytes.Equal(line, stop) {
-					p.tok = _LitWord
-					p.val = p.endLit()[:lStart]
-					if p.val == "" {
-						p.tok = _Newl
-					}
-					if stop != nil {
-						// Not the newline lexed right after the closing word,
-						// which matches as an empty line with a nil stop word.
-						p.hdocClosePos = lPos
-					}
-					p.hdocStops[len(p.hdocStops)-1] = nil
+					p.closeHdoc(lStart, lPos)
 					return
 				}
 			}
@@ -1764,6 +1773,23 @@ func (p *Parser) advanceLitHdoc(r rune) {
 	}
 }
 
+// closeHdoc ends the heredoc body being lexed at its end word, which
+// starts at lStart in the literal and at lPos in the source.
+func (p *Parser) closeHdoc(lStart int, lPos Pos) {
+	stop := p.hdocStops[len(p.hdocStops)-1]
+	p.tok = _LitWord
+	p.val = p.endLit()[:lStart]
+	if p.val == "" {
+		p.tok = _Newl
+	}
+	if stop != nil {
+		// Not the newline lexed right after the closing word,
+		// which matches as an empty line with a nil stop word.
+		p.hdocClosePos = lPos
+	}
+	p.hdocStops[len(p.hdocStops)-1] = nil
+}
+
 func (p *Parser) quotedHdocWord() *Word {
 	r := p.r
 	p.newLit(r)
@@ -1782,6 +1808,10 @@ func (p *Parser) quotedHdocWord() *Word {
 				break runeLoop
 			case '`':
 				if p.backquoteEnd() {
+					break runeLoop
+				}
+			case ')':
+				if p.hdocParenEnds && lStart >= 0 && bytes.Equal(p.litBs[lStart:len(p.litBs)-1], stop) {
 					break runeLoop
 				}
 			case escNewl:

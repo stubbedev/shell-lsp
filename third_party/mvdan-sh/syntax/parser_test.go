@@ -607,7 +607,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		`${ foo }`,
-		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
+		langErr("1:1: reached EOF without matching `${` with `}`", LangBash),
 	),
 	errCase(
 		`${|`,
@@ -621,7 +621,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		`${|foo }`,
-		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
+		langErr("1:1: reached EOF without matching `${` with `}`", LangBash),
 		langErr("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangKsh93),
 	),
 	errCase(
@@ -1956,6 +1956,10 @@ var errorCases = []errorCase{
 		langErr("1:4: reached EOF without matching `[` with `]`", LangZsh),
 	),
 	errCase(
+		"a=([i]+=x)",
+		langErr("1:4: `[x]` must be followed by `=`", LangZsh),
+	),
+	errCase(
 		"a=([i])",
 		langErr("1:4: `[x]` must be followed by `=`", LangBash|LangZsh),
 		flipConfirmAll, // TODO: why is this valid?
@@ -2245,8 +2249,8 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo ;;&",
-		langErr("1:6: `;;` can only be used in a case clause", LangPOSIX|LangMirBSDKorn),
-		langErr("1:6: `;;&` can only be used in a case clause", LangKsh93),
+		langErr("1:6: `;;` can only be used in a case clause", LangPOSIX),
+		langErr("1:6: `;;&` can only be used in a case clause", LangMirBSDKorn|LangKsh93),
 	),
 	errCase(
 		"echo ;|",

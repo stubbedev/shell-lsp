@@ -3069,6 +3069,27 @@ var fileTests = []fileTestCase{
 		}, LangBash|LangMirBSDKorn),
 	),
 	fileTest(
+		[]string{"${ foo bar;}", "${ foo bar }", "${\nfoo bar }"},
+		langFile(&CmdSubst{
+			Stmts:    stmts(call(litWord("foo"), litWord("bar"))),
+			TempFile: true,
+		}, langKshLike),
+	),
+	fileTest(
+		[]string{"${ foo bar;}", "${ foo bar}"},
+		langFile(&CmdSubst{
+			Stmts:    stmts(call(litWord("foo"), litWord("bar"))),
+			TempFile: true,
+		}, LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"${ foo a}b;}", "${ foo a}b }"},
+		langFile(&CmdSubst{
+			Stmts:    stmts(call(litWord("foo"), litWord("a}b"))),
+			TempFile: true,
+		}, LangKsh93),
+	),
+	fileTest(
 		[]string{"a=($foo#bar b)"},
 		langFile(&CallExpr{Assigns: []*Assign{{
 			Name: lit("a"),
@@ -5848,7 +5869,7 @@ var fileTests = []fileTestCase{
 					Stmts:    litStmts("b"),
 				},
 			},
-		}, LangBash|LangKsh93),
+		}, LangBash|LangMirBSDKorn|LangKsh93),
 	),
 	fileTest(
 		[]string{"case i in 1) a ;| 2) b ;; esac"},
@@ -7105,6 +7126,15 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("/dev/null")}},
 		}, LangBash|LangMirBSDKorn|LangZsh),
 	),
+	// A blank and a '#' start a comment after let arguments, as after any words.
+	fileTest(
+		[]string{"let a\nc", "let a # b\nc", "let a  #b\nc", "let a #b # c\nc"},
+		langFile([]*Stmt{stmt(letClause(litWord("a"))), litStmt("c")}, LangBash|LangMirBSDKorn|LangZsh),
+	),
+	fileTest(
+		[]string{"let a#b"},
+		langFile(letClause(litWord("a#b")), LangBash|LangMirBSDKorn|LangZsh),
+	),
 	// let arguments are regular words, so unquoted shell metacharacters end them.
 	fileTest(
 		[]string{"let a|b"},
@@ -7545,6 +7575,43 @@ var fileTests = []fileTestCase{
 				{Index: litWord("3"), Value: litWord("y")},
 			}},
 		}}}, langBashLike|LangKsh93),
+	),
+	fileTest(
+		[]string{"a=([1]+=x [1][2]+=y [3]=z)"},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name: lit("a"),
+			Array: &ArrayExpr{Elems: []*ArrayElem{
+				{Index: litWord("1"), Append: true, Value: litWord("x")},
+				{Index: litWord("1"), Elems: []RefElem{{Index: litWord("2")}}, Append: true, Value: litWord("y")},
+				{Index: litWord("3"), Value: litWord("z")},
+			}},
+		}}}, langBashLike|LangKsh93),
+	),
+	fileTest(
+		[]string{"a=(x+=y \"b\"+=c)"},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name: lit("a"),
+			Array: &ArrayExpr{Elems: []*ArrayElem{
+				{Value: litWord("x+=y")},
+				{Value: word(dblQuoted(lit("b")), lit("+=c"))},
+			}},
+		}}}, langBashLike),
+	),
+	fileTest(
+		[]string{"echo $'\\c'' $'\\c\\x'"},
+		langFile(call(litWord("echo"), word(sglDQuoted(`\c'`)), word(sglDQuoted(`\c\x`))), LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"echo $'\\c\\' x'"},
+		langFile(call(litWord("echo"), word(sglDQuoted(`\c\' x`))), LangBash|LangKsh93|LangZsh),
+	),
+	fileTest(
+		[]string{"echo $([[ x ]])", "echo `[[ x ]]`"},
+		langFile(call(litWord("echo"), word(cmdSubst(stmt(&TestClause{X: litWord("x")})))), langBashLike|LangMirBSDKorn|LangKsh93|LangZsh),
+	),
+	fileTest(
+		[]string{"echo \"$([[ x ]])\"", "echo \"`[[ x ]]`\""},
+		langFile(call(litWord("echo"), word(dblQuoted(cmdSubst(stmt(&TestClause{X: litWord("x")}))))), langBashLike|LangMirBSDKorn|LangKsh93|LangZsh),
 	),
 	fileTest(
 		[]string{"a]b"},
@@ -8125,6 +8192,38 @@ var fileTests = []fileTestCase{
 // these don't have a canonical format with the same syntax tree
 var fileTestsNoPrint = []fileTestCase{
 	fileTest(
+		[]string{"$(<<EOF\nfoo\nEOF)", "$(<<EOF\nfoo\nEOF\n)"},
+		langFile(cmdSubst(&Stmt{Redirs: []*Redirect{{
+			Op:   Hdoc,
+			Word: litWord("EOF"),
+			Hdoc: litWord("foo\n"),
+		}}}), langKshLike),
+	),
+	fileTest(
+		[]string{"$(<<'EOF'\nfoo\nEOF)"},
+		langFile(cmdSubst(&Stmt{Redirs: []*Redirect{{
+			Op:   Hdoc,
+			Word: word(sglQuoted("EOF")),
+			Hdoc: litWord("foo\n"),
+		}}}), langKshLike),
+	),
+	fileTest(
+		[]string{"(<<EOF\nfoo\nEOF)"},
+		langFile(subshell(&Stmt{Redirs: []*Redirect{{
+			Op:   Hdoc,
+			Word: litWord("EOF"),
+			Hdoc: litWord("foo\n"),
+		}}}), langKshLike),
+	),
+	fileTest(
+		[]string{"$(<<EOF\nfoo\n EOF)\nEOF\n)"},
+		langFile(cmdSubst(&Stmt{Redirs: []*Redirect{{
+			Op:   Hdoc,
+			Word: litWord("EOF"),
+			Hdoc: litWord("foo\n EOF)\n"),
+		}}}), langBashLike|langKshLike),
+	),
+	fileTest(
 		[]string{`$[foo]`},
 		langFile(word(lit("$"), lit("[foo]")), LangPOSIX),
 	),
@@ -8426,6 +8525,8 @@ func (c sanityChecker) visit(node Node) bool {
 				// ended by an escaped newline
 			case end == '}' && c.lang.in(LangZsh):
 				// ended by a zsh closing brace, as in `{ foo}`
+			case end == '}' && c.lang.in(LangMirBSDKorn):
+				// ended by an mksh closing brace, as in `${ foo}`
 			default:
 				c.tb.Errorf("Unexpected Stmt.End() %d %q in %q",
 					endOff, end, c.src)
@@ -8484,6 +8585,9 @@ func (c sanityChecker) visit(node Node) bool {
 		case end < len(c.src) && (c.src[end] == '\n' || c.src[end] == '`'):
 			// heredoc literals that end with the
 			// stop word and a newline or closing backquote
+		case end < len(c.src) && c.src[end] == ')' && c.lang.in(langKshLike):
+			// heredoc literals that end with the stop word and
+			// the closing parenthesis, like in mksh and ksh93
 		case end == len(c.src):
 			// same as above, but with word and EOF
 		case end != want:

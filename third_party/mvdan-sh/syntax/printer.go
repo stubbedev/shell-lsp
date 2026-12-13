@@ -1565,6 +1565,9 @@ func (p *Printer) elemJoin(elems []*ArrayElem, last []Comment) {
 		p.heldSeparate(el.Pos(), nil)
 		if p.wroteIndex(el.Index) {
 			p.refElems(el.Elems)
+			if el.Append {
+				p.w.WriteByte('+')
+			}
 			p.w.WriteByte('=')
 		}
 		switch {

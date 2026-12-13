@@ -1260,6 +1260,7 @@ func (a *ArrayExpr) End() Pos { return posAddCol(a.Rparen, 1) }
 type ArrayElem struct {
 	Index    ArithmExpr
 	Elems    []RefElem // [j] in [i][j]=x with [LangBash] and [LangKsh93]
+	Append   bool      // [i]+=x with [LangBash] and [LangKsh93]
 	Value    *Word
 	Array    *ArrayExpr
 	Comments []Comment
