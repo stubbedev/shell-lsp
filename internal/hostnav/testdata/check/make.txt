@@ -973,6 +973,19 @@ $(OBJS): %.o: %.c
 	@install -m 755 $(TARGET) $(DESTDIR)$(PREFIX)/bin
 PREFIX = $(PREFIX) -O2
 $(OBJS): %.o: %.c ; @echo ${CC}
+-- static-pattern-recipe-replaced-for-a-target-from-the-environment --
+OBJS ?= ${DESTDIR} \
+	README.md
+$(OBJS): %.o: %.c
+	@install -m 755 $(TARGET) $(DESTDIR)$(PREFIX)/bin
+PREFIX = $(PREFIX) -O2
+$(OBJS): %.o: %.c ; @echo ${CC}
+-- recipe-for-a-target-from-the-environment-reassigned-before-the-next-rule-runs --
+X = $(X)
+DESTDIR ?= a
+$(DESTDIR): ; @echo $(X)
+DESTDIR = b
+$(DESTDIR): ; @echo b
 -- recipe-replaced-for-one-of-two-targets-still-runs --
 X = $(X)
 OBJS = a b

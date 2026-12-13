@@ -639,6 +639,11 @@ accepted
 -- static-pattern-recipe-replaced-for-a-variable-target --
 accepted
 6:1 SL6009 warning this recipe for `cc` replaces the one on line 3
+-- static-pattern-recipe-replaced-for-a-target-from-the-environment --
+accepted
+-- recipe-for-a-target-from-the-environment-reassigned-before-the-next-rule-runs --
+rejected 1:1 Recursive variable 'X' references itself (eventually)
+1:7 SL6007 error variable `X` depends on itself
 -- recipe-replaced-for-one-of-two-targets-still-runs --
 rejected 1:1 Recursive variable 'X' references itself (eventually)
 1:7 SL6007 error variable `X` depends on itself

@@ -68,9 +68,10 @@ func fileName(w string) string {
 }
 
 type namedFile struct {
-	word    Word
-	name    string
-	assumed bool
+	word     Word
+	name     string
+	assumed  bool
+	symbolic bool
 }
 
 func (f *File) evaluator() *reader { return &reader{text: f.Text, file: f} }
@@ -105,6 +106,80 @@ func (p *reader) namedFiles(words []Word) ([]namedFile, bool) {
 		}
 	}
 	return out, known
+}
+
+func (p *reader) recipeTargets(words []Word) ([]namedFile, bool) {
+	var resolvable, symbolic []Word
+	for _, w := range words {
+		if w.Expr.Dynamic() && !hasPercent(w.Text) && !p.exprValue(w.Expr, w.Span.Start, nil).known {
+			symbolic = append(symbolic, w)
+			continue
+		}
+		resolvable = append(resolvable, w)
+	}
+	out, known := p.namedFiles(resolvable)
+	seen := make(map[string]bool, len(symbolic))
+	for _, w := range symbolic {
+		if !seen[w.Text] {
+			seen[w.Text] = true
+			out = append(out, namedFile{word: w, name: w.Text, symbolic: true})
+		}
+	}
+	return out, known
+}
+
+func (p *reader) sameExpansion(w Word, from, to int) bool {
+	names, ok := p.dependencies(w.Expr)
+	if !ok {
+		return false
+	}
+	between := func(s Span) bool { return from < s.End && s.End <= to }
+	if slices.ContainsFunc(p.file.Assignments, func(a *Assignment) bool {
+		return len(a.Targets) == 0 && between(a.Span) && names[a.Name.Text]
+	}) {
+		return false
+	}
+	return !slices.ContainsFunc(p.file.Directives, func(d *Directive) bool {
+		return between(d.Span) && slices.ContainsFunc(d.Names, func(n Word) bool { return n.Expr.Dynamic() || names[n.Text] })
+	})
+}
+
+func (p *reader) dependencies(e Expr) (map[string]bool, bool) {
+	if slices.ContainsFunc(p.file.Assignments, func(a *Assignment) bool { return len(a.Targets) == 0 && a.Name.Expr.Dynamic() }) {
+		return nil, false
+	}
+	names := map[string]bool{}
+	var walk func(e Expr) bool
+	walk = func(e Expr) bool {
+		for _, n := range e.Nodes {
+			switch n.Kind {
+			case NodeText:
+			case NodeCall:
+				name, _ := n.Name.Literal(p.text)
+				if _, ok := textFunctions[name]; !ok {
+					return false
+				}
+			case NodeReference, NodeSubstitution:
+				name, ok := p.resolvedName(n.Name)
+				if !ok {
+					return false
+				}
+				if !names[name] {
+					names[name] = true
+					if slices.ContainsFunc(p.file.Assignments, func(a *Assignment) bool {
+						return a.Name.Text == name && len(a.Targets) == 0 && !walk(a.Value)
+					}) {
+						return false
+					}
+				}
+			}
+			if slices.ContainsFunc(n.Args, func(arg Expr) bool { return !walk(arg) }) {
+				return false
+			}
+		}
+		return true
+	}
+	return names, walk(e)
 }
 
 type expansion struct {

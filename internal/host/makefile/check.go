@@ -155,23 +155,34 @@ func (f *File) replacements() []replacement {
 		target namedFile
 		rule   *Rule
 	}
+	type key struct {
+		name     string
+		symbolic bool
+	}
 	var out []replacement
 	alternatives := f.alternatives()
 	evaluator := f.evaluator()
-	earlier := map[string][]recipe{}
+	earlier := map[key][]recipe{}
+	replaces := func(prior, later namedFile) bool {
+		if alternatives.Exclusive(prior.word.Span.Start, later.word.Span.Start) {
+			return false
+		}
+		return !later.symbolic || evaluator.sameExpansion(later.word, prior.word.Span.Start, later.word.Span.Start)
+	}
 	for _, r := range f.Rules {
 		if r.DoubleColon || len(r.Recipe) == 0 {
 			continue
 		}
-		named, _ := evaluator.namedFiles(r.Targets)
+		named, _ := evaluator.recipeTargets(r.Targets)
 		for _, n := range named {
-			prior := slices.IndexFunc(earlier[n.name], func(e recipe) bool { return !alternatives.Exclusive(e.target.word.Span.Start, n.word.Span.Start) })
+			k := key{n.name, n.symbolic}
+			prior := slices.IndexFunc(earlier[k], func(e recipe) bool { return replaces(e.target, n) })
 			if prior < 0 {
-				earlier[n.name] = append(earlier[n.name], recipe{n, r})
+				earlier[k] = append(earlier[k], recipe{n, r})
 				continue
 			}
-			out = append(out, replacement{prior: earlier[n.name][prior].target, later: n, rule: earlier[n.name][prior].rule})
-			earlier[n.name][prior] = recipe{n, r}
+			out = append(out, replacement{prior: earlier[k][prior].target, later: n, rule: earlier[k][prior].rule})
+			earlier[k][prior] = recipe{n, r}
 		}
 	}
 	return out
@@ -180,7 +191,7 @@ func (f *File) replacements() []replacement {
 func (f *File) duplicateRecipes(replacements []replacement) []lint.Finding {
 	out := make([]lint.Finding, 0, len(replacements))
 	for _, r := range replacements {
-		if r.prior.assumed || r.later.assumed {
+		if r.prior.assumed || r.later.assumed || r.later.symbolic {
 			continue
 		}
 		out = append(out, lint.HostFinding(lint.CodeMakeDuplicateRecipe, r.later.word.Span, fmt.Sprintf("this recipe for `%s` replaces the one on line %d", r.later.name, f.line(r.prior.word.Span.Start))))
@@ -196,7 +207,7 @@ func (f *File) overridden(replacements []replacement) map[*Rule]bool {
 	evaluator := f.evaluator()
 	out := make(map[*Rule]bool, len(replaced))
 	for r, n := range replaced {
-		named, known := evaluator.namedFiles(r.Targets)
+		named, known := evaluator.recipeTargets(r.Targets)
 		out[r] = known && n == len(named)
 	}
 	return out
