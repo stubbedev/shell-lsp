@@ -1,6 +1,8 @@
 package host
 
 import (
+	"errors"
+	"io/fs"
 	"path"
 	"path/filepath"
 	"slices"
@@ -21,6 +23,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/projection"
+	"github.com/stubbedev/shell-lsp/internal/regularfile"
 )
 
 type Language uint8
@@ -36,20 +39,21 @@ const (
 func (l Language) String() string { return definitions[l].name }
 
 type definition struct {
-	name        string
-	languageIDs []string
-	names       []string
-	extensions  []string
-	prefixes    []string
-	companions  []string
-	analyze     func(name, text string) analysis
-	builtins    model.Builtins
-	checks      model.Checks
-	validName   func(kind model.Kind, name string) bool
-	fence       string
-	invocation  func(path, name string) []string
-	recursion   Recursion
-	formatter   func(text string) (string, error)
+	name             string
+	languageIDs      []string
+	names            []string
+	extensions       []string
+	prefixes         []string
+	companions       []string
+	analyze          func(name, text string) analysis
+	builtins         model.Builtins
+	checks           model.Checks
+	validName        func(kind model.Kind, name string) bool
+	fence            string
+	invocation       func(path, name string) []string
+	recursion        Recursion
+	formatter        func(text string) (string, error)
+	nonRegularAbsent bool
 }
 
 type Recursion struct {
@@ -162,8 +166,9 @@ var definitions = [...]definition{
 		invocation: func(path, name string) []string {
 			return []string{"just", "--justfile", path, "--working-directory", filepath.Dir(path), name}
 		},
-		formatter: func(text string) (string, error) { return justfile.Format(justfile.Parse(text)) },
-		recursion: Recursion{Command: "just", Ref: model.Ref{Name: "just_executable", Kind: model.KindFunction}, FileFlags: []string{"-f", "--justfile", "-d", "--working-directory"}, Kind: model.KindRecipe, Separator: "::"},
+		formatter:        func(text string) (string, error) { return justfile.Format(justfile.Parse(text)) },
+		nonRegularAbsent: true,
+		recursion:        Recursion{Command: "just", Ref: model.Ref{Name: "just_executable", Kind: model.KindFunction}, FileFlags: []string{"-f", "--justfile", "-d", "--working-directory"}, Kind: model.KindRecipe, Separator: "::"},
 	},
 	Nix: {
 		name:        "Nix file",
@@ -338,6 +343,10 @@ func (n *Native) MoveTogether() []parser.Span {
 func (l Language) Builtins() model.Builtins { return definitions[l].builtins }
 
 func (l Language) Checks() model.Checks { return definitions[l].checks }
+
+func (l Language) Absent(loadErr error) bool {
+	return errors.Is(loadErr, fs.ErrNotExist) || definitions[l].nonRegularAbsent && errors.Is(loadErr, regularfile.ErrNotRegular)
+}
 
 func (l Language) ValidName(kind model.Kind, name string) bool {
 	return definitions[l].validName(kind, name)

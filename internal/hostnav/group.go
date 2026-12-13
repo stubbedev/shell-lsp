@@ -538,7 +538,7 @@ func (b *builder) find(dir string, candidates []string) (*workspace.File, error)
 			switch {
 			case err == nil && target.Native != nil:
 				return b.canonical(target), nil
-			case err != nil && !errors.Is(err, fs.ErrNotExist) && unreadable == nil:
+			case err != nil && !b.language.Absent(err) && unreadable == nil:
 				unreadable = err
 			}
 		}

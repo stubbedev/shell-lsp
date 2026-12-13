@@ -707,3 +707,8 @@ rejected 2:1 variable `x` depends on its own value: `x -> y -> x`
 accepted
 -- function-parameter-shadows-variable --
 accepted
+-- optional-import-of-a-directory --
+accepted
+-- import-of-a-directory --
+rejected 1:8 could not find source file for import
+1:8 SL5018 error `` is not found
