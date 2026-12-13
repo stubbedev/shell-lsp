@@ -375,7 +375,7 @@ func (p *reader) directive(start, end int) {
 		return
 	}
 	i, rule := operator(s)
-	if i >= 0 && !rule && escapesSeparator(s[:i]) && !slices.ContainsFunc(mods, exports) {
+	if i >= 0 && !rule && escapesAssignmentName(s, i) && !slices.ContainsFunc(mods, exports) {
 		i, rule = topLevel(s, 0, ":"), true
 		if i == len(s) {
 			p.fail(ErrSyntax, Span{Start: from, End: at + len(s)}, "missing separator: make reads no assignment from a line with a `\\#` or `\\:` before its operator")
@@ -916,6 +916,11 @@ func assignmentName(s string, i int) (string, int) {
 		}
 	}
 	return trimContinued(s[:opStart]), opStart
+}
+
+func escapesAssignmentName(s string, i int) bool {
+	name, _ := assignmentName(s, i)
+	return escapesSeparator(name)
 }
 
 func escapesSeparator(name string) bool {
