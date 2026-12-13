@@ -205,10 +205,12 @@ func decide(override *Detection, in Input) Detection {
 		}
 		return Detection{Shell: sh, Source: SourceDirective, Evidence: name}
 	}
-	if name, ok := Interpreter(in.Text); ok {
-		if d, known := FromInterpreter(name); known {
-			first, _, _ := strings.Cut(in.Text, "\n")
-			return Detection{Dialect: d, Source: SourceShebang, Evidence: strings.TrimSpace(first)}
+	for _, line := range shebangLines(in.Text) {
+		if name, ok := Interpreter(line); ok {
+			if d, known := FromInterpreter(name); known {
+				first, _, _ := strings.Cut(line, "\n")
+				return Detection{Dialect: d, Source: SourceShebang, Evidence: strings.TrimSpace(first)}
+			}
 		}
 	}
 	if tag, ok := completionTag(in.Text); ok {
@@ -224,6 +226,27 @@ func decide(override *Detection, in Input) Detection {
 		return Detection{Dialect: d, Source: SourceModeline, Evidence: value}
 	}
 	return Detection{Dialect: Bash, Source: SourceDefault}
+}
+
+// shebangLines returns the text from its first line, and from a shebang which
+// only comments and blank lines precede, as ShellCheck reads the shell from
+// it while reporting it as misplaced (SC1128).
+func shebangLines(text string) []string {
+	out := []string{text}
+	for rest := text; ; {
+		_, after, found := strings.Cut(rest, "\n")
+		if !found {
+			return out
+		}
+		rest = after
+		switch trimmed := strings.TrimLeft(rest, " \t\r"); {
+		case strings.HasPrefix(rest, "#!"):
+			return append(out, rest)
+		case trimmed == "" || trimmed[0] == '\n' || trimmed[0] == '#':
+		default:
+			return out
+		}
+	}
 }
 
 func FromShebang(text string) (Dialect, bool) {

@@ -14,7 +14,9 @@ Each document is linted as one shell. The first of these that applies decides wh
 4. a `# shellcheck shell=` directive in the comment header before the first
    command;
 5. the shebang, also behind `env`, `busybox` and `nix-shell -i`, and with
-   the interpreter's version in its name (`bash5`, `zsh-5.9`);
+   the interpreter's version in its name (`bash5`, `zsh-5.9`), or, as in
+   ShellCheck, a shebang which only comments and blank lines precede, which
+   SC1128 reports as misplaced;
 6. a zsh completion tag (`#compdef`, `#autoload`) on the first line;
 7. the file name (`.bashrc`, `.zshrc`, `.profile` and the other rc files,
    and direnv's `.envrc` as bash) or its extension (`.bash`, `.bats`, `.zsh`,

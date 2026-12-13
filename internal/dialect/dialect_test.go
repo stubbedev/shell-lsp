@@ -41,6 +41,8 @@ func TestDetectPrecedence(t *testing.T) {
 		{name: "zshrc by name", in: Input{URI: "file:///home/u/.zshrc"}, want: Zsh},
 		{name: "extension zsh", in: Input{URI: "file:///w/setup.zsh"}, want: Zsh},
 		{name: "extension sh names no shell", in: Input{URI: "file:///w/lib.sh"}, want: Bash},
+		{name: "a shebang after comments names the shell", in: Input{URI: "file:///w/lib.sh", Text: "# SPDX\n\n#!/bin/sh\necho\n"}, want: Posix},
+		{name: "a shebang after a command names nothing", in: Input{URI: "file:///w/lib.sh", Text: "# SPDX\necho\n#!/bin/sh\n"}, want: Bash},
 		{name: "extension ksh", in: Input{URI: "file:///w/old.ksh"}, want: Ksh},
 		{name: "extension beats languageId", in: Input{URI: "file:///w/x.ksh", LanguageID: "zsh"}, want: Ksh},
 		{name: "languageId names the shell of a .sh file", in: Input{URI: "file:///w/x.sh", LanguageID: "zsh"}, want: Zsh},
