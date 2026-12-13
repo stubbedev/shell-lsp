@@ -190,3 +190,7 @@ tasks.test {
     useJUnitPlatform()
     systemProperty("java.awt.headless", "true")
 }
+
+tasks.verifyPluginSignature {
+    inputArchiveFile = tasks.signPlugin.flatMap { it.signedArchiveFile }
+}
