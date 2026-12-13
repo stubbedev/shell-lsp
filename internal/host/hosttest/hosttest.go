@@ -344,7 +344,20 @@ func makeVerdict(t *testing.T, text string, vars ...string) oracle.Verdict {
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	goals := slices.Concat(vars, []string{"--"}, makeTargets(t, dir, vars))
+	targets := makeTargets(t, dir, vars)
+	if len(targets) == 0 {
+		return makeGoalVerdict(t, dir, slices.Concat(vars, []string{"--"}))
+	}
+	for _, target := range targets {
+		if v := makeGoalVerdict(t, dir, slices.Concat(vars, []string{"--", target})); !v.Accepted {
+			return v
+		}
+	}
+	return oracle.Verdict{Accepted: true}
+}
+
+func makeGoalVerdict(t *testing.T, dir string, goals []string) oracle.Verdict {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), oracle.MakeTimeout)
 	defer cancel()
 	cmd := oracle.BoundedMake(ctx, append([]string{"--dry-run", "--no-builtin-rules", "--no-print-directory", "-f", "Makefile"}, goals...)...)
