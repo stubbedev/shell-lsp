@@ -96,6 +96,27 @@ func TestShebangRewriteKeepsSlashes(t *testing.T) {
 	}
 }
 
+func TestShebangRewriteFollowsTheNewExtension(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		shebang, from, to, want string
+	}{
+		{"#!/bin/zsh", "x.zsh", "x.bash", "#!/bin/bash"},
+		{"#!/bin/sh", "x", "x.bash", "#!/bin/bash"},
+		{"#!/bin/bash", "x.sh", "x.ksh", "#!/bin/ksh"},
+		{"#!/bin/zsh", "x.bash", "x.dash", ""},
+		{"#!/bin/bash", "x.sh", "x.bash", ""},
+		{"#!/bin/bash", "x.bash", "x.sh", ""},
+		{"echo", "x.sh", "x.bash", ""},
+	} {
+		edit, ok := shebangRewrite(parser.Parse(c.shebang+"\n", dialect.Bash), c.from, c.to)
+		if got := map[bool]string{true: edit.NewText}[ok]; got != c.want {
+			t.Errorf("rename %s to %s with %q rewrites the shebang to %q, want %q", c.from, c.to, c.shebang, got, c.want)
+		}
+	}
+}
+
 func TestWillRenameFilesRewritesSources(t *testing.T) {
 	t.Parallel()
 

@@ -252,9 +252,9 @@ command line differs as follows:
 - The messages are shell-lsp's own, and the set of checks is the one in
   [rules.md](rules.md), including the native `SL` checks and zsh.
 - A shell is named by a shebang, a `shell=` directive, the file name
-  (`.sh` is POSIX sh, `.zsh` is zsh), `.editorconfig`'s `shell_variant`, or
-  `--shell`. ShellCheck ignores `.sh` and does not lint zsh, so it reports
-  SC2148 for scripts that shell-lsp lints as sh or zsh.
+  (`.zsh` is zsh; `.sh`, as in ShellCheck, names none), `.editorconfig`'s
+  `shell_variant`, or `--shell`. ShellCheck does not lint zsh, so it reports
+  SC2148 for scripts that shell-lsp lints as zsh.
 - Sourced files are always followed (`-x` is implied), from the script's
   directory, the working directory and the `-P` directories.
 - Directories on the command line are searched instead of rejected.

@@ -40,9 +40,10 @@ func TestDetectPrecedence(t *testing.T) {
 		{name: "bashrc by name", in: Input{URI: "file:///home/u/.bashrc"}, want: Bash},
 		{name: "zshrc by name", in: Input{URI: "file:///home/u/.zshrc"}, want: Zsh},
 		{name: "extension zsh", in: Input{URI: "file:///w/setup.zsh"}, want: Zsh},
-		{name: "extension sh is posix", in: Input{URI: "file:///w/lib.sh"}, want: Posix},
+		{name: "extension sh names no shell", in: Input{URI: "file:///w/lib.sh"}, want: Bash},
 		{name: "extension ksh", in: Input{URI: "file:///w/old.ksh"}, want: Ksh},
-		{name: "extension beats languageId", in: Input{URI: "file:///w/x.sh", LanguageID: "zsh"}, want: Posix},
+		{name: "extension beats languageId", in: Input{URI: "file:///w/x.ksh", LanguageID: "zsh"}, want: Ksh},
+		{name: "languageId names the shell of a .sh file", in: Input{URI: "file:///w/x.sh", LanguageID: "zsh"}, want: Zsh},
 		{name: "languageId bash", in: Input{URI: "file:///w/untitled", LanguageID: "bash"}, want: Bash},
 		{name: "languageId shellscript", in: Input{URI: "file:///w/untitled", LanguageID: "shellscript"}, want: Bash},
 		{name: "languageId unknown falls through to shellcheck", in: Input{
@@ -110,7 +111,8 @@ func TestResolveReportsWhatDecided(t *testing.T) {
 		{nil, Input{Text: "echo\n"}, Detection{Dialect: Bash, Source: SourceDefault}, true},
 		{nil, Input{URI: "file:///w/run", Text: "echo\n"}, Detection{Dialect: Bash, Source: SourceDefault}, true},
 		{nil, Input{Text: "#!/usr/bin/env -S sh -e\r\necho\n"}, Detection{Dialect: Posix, Source: SourceShebang, Evidence: "#!/usr/bin/env -S sh -e"}, false},
-		{nil, Input{Text: "#!/usr/bin/python3\n", URI: "file:///w/a.sh"}, Detection{Dialect: Posix, Source: SourceExtension, Evidence: ".sh"}, true},
+		{nil, Input{Text: "#!/usr/bin/python3\n", URI: "file:///w/a.ksh"}, Detection{Dialect: Ksh, Source: SourceExtension, Evidence: ".ksh"}, true},
+		{nil, Input{URI: "file:///w/a.sh", Text: "echo\n"}, Detection{Dialect: Bash, Source: SourceDefault}, true},
 		{nil, Input{Text: "# shellcheck shell=fish\necho\n"}, Detection{Dialect: Bash, Source: SourceDirective, Evidence: "fish"}, false},
 		{nil, Input{Text: "#!/bin/bash\n# shellcheck shell=dash\necho\n"}, Detection{Dialect: Dash, Source: SourceDirective, Evidence: "dash"}, false},
 		{nil, Input{Text: "#compdef git\n"}, Detection{Dialect: Zsh, Source: SourceCompletionTag, Evidence: "#compdef"}, false},
@@ -155,7 +157,7 @@ func TestDescribeSaysWhyAndWhenItGuessed(t *testing.T) {
 		want string
 	}{
 		{Detection{Dialect: Bash, Source: SourceShebang, Evidence: "#!/usr/bin/env bash"}, "from the shebang #!/usr/bin/env bash"},
-		{Detection{Dialect: Posix, Source: SourceExtension, Evidence: ".sh"}, "guessed from the .sh extension"},
+		{Detection{Dialect: Ksh, Source: SourceExtension, Evidence: ".ksh"}, "guessed from the .ksh extension"},
 		{Detection{Dialect: Bash, Source: SourceDefault}, "guessed: nothing names the shell, so bash is assumed"},
 		{Detection{Dialect: Bash, Source: SourceDirective, Evidence: "fish"}, "from the directive # shellcheck shell=fish; fish is not a shell shell-lsp knows, so it is checked as bash"},
 		{Detection{Dialect: Posix, Source: SourceDirective, Evidence: "posix"}, "from the directive # shellcheck shell=posix"},

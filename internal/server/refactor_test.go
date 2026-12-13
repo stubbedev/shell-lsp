@@ -185,7 +185,7 @@ func TestCrossFileMoveAsksForConfirmation(t *testing.T) {
 			}
 		}
 	}
-	single, ok := titled(codeActions(t, c, rangeParams(mainURI, 1, 0, "source.shebang")), "Add #!/bin/sh")
+	single, ok := titled(codeActions(t, c, rangeParams(mainURI, 1, 0, "source.shebang")), "Add #!/usr/bin/env bash")
 	if !ok || single.Edit == nil || single.Edit.ChangeAnnotations != nil {
 		t.Errorf("a single-file action was annotated: %+v (%t)", single, ok)
 	}

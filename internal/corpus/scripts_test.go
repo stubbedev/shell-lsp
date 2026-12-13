@@ -8,7 +8,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 )
 
-func TestClassifyKeepsOnlyScriptsThatNameTheirShell(t *testing.T) {
+func TestClassifyKeepsOnlyShellScripts(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -16,7 +16,7 @@ func TestClassifyKeepsOnlyScriptsThatNameTheirShell(t *testing.T) {
 		want       dialect.Dialect
 		ok         bool
 	}{
-		{"r/a.sh", "echo hi\n", dialect.Posix, true},
+		{"r/a.sh", "echo hi\n", dialect.Bash, true},
 		{"r/bin/tool", "#!/usr/bin/env bash\necho hi\n", dialect.Bash, true},
 		{"r/_git", "#compdef git\n_arguments\n", dialect.Zsh, true},
 		{"r/lib/x", "# shellcheck shell=dash\necho hi\n", dialect.Dash, true},

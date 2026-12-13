@@ -108,8 +108,8 @@
         ".zsh",
         ".zsh-theme",
         ".dash",
-        ".sh",
-        ".ksh"
+        ".ksh",
+        ".sh"
       ],
       "prefixes": [
         ".bash"

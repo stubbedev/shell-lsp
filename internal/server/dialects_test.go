@@ -41,7 +41,7 @@ func TestDocumentDialectSaysWhatDecidedIt(t *testing.T) {
 		want      dialectAnswer
 	}{
 		{"file:///w/a.sh", "#!/usr/bin/env bash\necho\n", selectable(false, dialectAnswer{Dialect: "bash", Source: "shebang", Evidence: "#!/usr/bin/env bash", Description: "from the shebang #!/usr/bin/env bash"})},
-		{"file:///w/b.sh", "echo\n", selectable(false, dialectAnswer{Dialect: "sh", Source: "extension", Evidence: ".sh", Guessed: true, Description: "guessed from the .sh extension"})},
+		{"file:///w/b.sh", "echo\n", selectable(false, dialectAnswer{Dialect: "bash", Source: "default", Guessed: true, Description: "guessed: nothing names the shell, so bash is assumed"})},
 		{"file:///w/run", "echo\n", selectable(false, dialectAnswer{Dialect: "bash", Source: "default", Guessed: true, Description: "guessed: nothing names the shell, so bash is assumed"})},
 		{"file:///w/c.sh", "#!/bin/sh\n# shellcheck shell=dash\necho\n", selectable(true, dialectAnswer{Dialect: "dash", Source: "directive", Evidence: "dash", Description: "from the directive # shellcheck shell=dash"})},
 		{"file:///w/m.sh", "#!/bin/mksh\necho\n", selectable(false, dialectAnswer{Dialect: "mksh", Source: "shebang", Evidence: "#!/bin/mksh", Description: "from the shebang #!/bin/mksh"})},

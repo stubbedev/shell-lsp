@@ -441,15 +441,17 @@ type extension struct {
 }
 
 var extensions = []extension{
-	{".bash", Bash}, {BatsExtension, Bash}, {".zsh", Zsh}, {".zsh-theme", Zsh}, {".dash", Dash}, {".sh", Posix}, {".ksh", Ksh},
+	{".bash", Bash}, {BatsExtension, Bash}, {".zsh", Zsh}, {".zsh-theme", Zsh}, {".dash", Dash}, {".ksh", Ksh},
 }
 
+const unnamedExtension = ".sh"
+
 func Extensions() []string {
-	out := make([]string, len(extensions))
-	for i, ext := range extensions {
-		out[i] = ext.suffix
+	out := make([]string, 0, len(extensions)+1)
+	for _, ext := range extensions {
+		out = append(out, ext.suffix)
 	}
-	return out
+	return append(out, unnamedExtension)
 }
 
 func IsShellFileName(path string) bool {
@@ -458,7 +460,7 @@ func IsShellFileName(path string) bool {
 		return true
 	}
 	_, ok := extensionOf(base)
-	return ok
+	return ok || strings.HasSuffix(base, unnamedExtension)
 }
 
 func extensionOf(base string) (extension, bool) {

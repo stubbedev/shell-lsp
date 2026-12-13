@@ -68,8 +68,8 @@ written: as one long path, as nested sets, inside `flake.modules.x.y`,
 - **Named files:** the text of `writeText`, `writeTextDir`, `builtins.toFile`,
   `writeTextFile`, `home.file.*`, `xdg.configFile.*`, `xdg.dataFile.*`,
   `xdg.stateFile.*` and `environment.etc.*`, when its shebang names a shell, or else
-  when its file name does (`.sh`, `.bash`, `.zsh`, `.dash`, `.ksh`, a shell's rc
-  file). The name is `destination`, then `target`, then the attribute or argument
+  when its file name does (`.bash`, `.zsh`, `.dash`, `.ksh`, a shell's rc
+  file), or else as bash when it ends in `.sh`. The name is `destination`, then `target`, then the attribute or argument
   that names the file.
 - **By hand:** a `/* bash */` (or `sh`, `dash`, `zsh`, `ksh`, `shell`) comment right
   before it.

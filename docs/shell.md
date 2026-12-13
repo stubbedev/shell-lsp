@@ -18,7 +18,8 @@ Each document is linted as one shell. The first of these that applies decides wh
 6. a zsh completion tag (`#compdef`, `#autoload`) on the first line;
 7. the file name (`.bashrc`, `.zshrc`, `.profile` and the other rc files,
    and direnv's `.envrc` as bash) or its extension (`.bash`, `.bats`, `.zsh`,
-   `.zsh-theme`, `.dash`, `.sh`, `.ksh`);
+   `.zsh-theme`, `.dash`, `.ksh`; `.sh` names no shell, as in ShellCheck,
+   since bash and POSIX sh scripts both use it);
 8. the editor's language identifier, unless it is the generic `shellscript`;
 9. a vim modeline (`# vim: ft=zsh`);
 10. otherwise bash.
@@ -156,9 +157,9 @@ defined in the document, open editor buffers win over the copy on disk, and
 the linter follows them. Paths built from `$0`, `${BASH_SOURCE[0]}`,
 `dirname`, `cd ... && pwd` and earlier assignments are resolved, as are
 `# shellcheck source=` directives. Renaming or moving a script in the editor
-rewrites the `source` paths that point at it, and a rename that changes its
-extension from one shell to another (`.sh` to `.bash`) updates its shebang
-to match.
+rewrites the `source` paths that point at it, and a rename to an extension
+that names a shell (`.sh` to `.bash`, `.zsh` to `.bash`) updates its shebang
+to match, unless the old extension named another shell than the shebang.
 
 ## Embedded languages
 

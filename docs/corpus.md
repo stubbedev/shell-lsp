@@ -84,9 +84,7 @@ commit the manifest with the baselines.
 sh, dash, ksh and BusyBox) and runs the pinned ShellCheck on it with the same
 shell, in parallel and largest script first. ShellCheck reads the script on
 standard input with `--shell` set to the dialect shell-lsp detected, so the
-two never disagree about the shell: a script without a shebang that
-ShellCheck would lint as bash from its file name (it treats `.sh` as no
-evidence and falls back to bash) is compared as the sh shell-lsp detects.
+two never disagree about the shell.
 Every case of the Oils spec tests is compared too, once for each shell its
 file lists in `compare_shells` that ShellCheck supports (`mksh` as ksh,
 `ash` as BusyBox), split into cases exactly as for the parser conformance
@@ -113,8 +111,8 @@ so the findings up to the first such token, its own position included, are
 compared, and only ours after it are set aside. Scripts not compared are
 counted on their own line, those compared up to a stray token on another,
 and the findings of ours that are set aside count in the Ours in unparsed
-column, which a ksh or zsh file detected as sh by its `.sh` extension, or
-an Oils case that tests a syntax error on purpose, fills instead of Ours
+column, which a ksh or zsh file without a shebang, linted as bash, or an
+Oils case that tests a syntax error on purpose, fills instead of Ours
 only. Our own parse failures count as SC1072, as `shell-lsp check` reports
 them: in a compared script each is Ours only, a script ShellCheck parses
 and shell-lsp does not, and ShellCheck only counts the SC1072s ShellCheck
@@ -188,11 +186,9 @@ those messages.
 
 Every entry carries one of these categories:
 
-- `posix-extension`: the script is POSIX sh, dash or BusyBox ash (a `.sh`
-  file without a shebang is sh for shell-lsp; ShellCheck would lint it as
-  bash) and uses bash, ksh or zsh
-  syntax that the shell rejects, such as arrays, `function`, `[[` or names
-  with `-`. The parser reads every POSIX dialect with the bash grammar, so the
+- `posix-extension`: the script is POSIX sh, dash or BusyBox ash and uses
+  bash, ksh or zsh syntax that the shell rejects, such as arrays, `function`,
+  `[[` or names with `-`. The parser reads every POSIX dialect with the bash grammar, so the
   rest of the file still gets a syntax tree, and the linter reports each such
   construct as a portability finding (SC3xxx) instead.
 - `other-dialect`: the parser reports a construct of another dialect, such as

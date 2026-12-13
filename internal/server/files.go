@@ -261,15 +261,16 @@ func requote(raw, value string) string {
 }
 
 func shebangRewrite(tree *parser.Tree, oldPath, newPath string) (textedit.Edit, bool) {
-	oldDialect, okOld := dialect.FromFileName(oldPath)
 	newDialect, okNew := dialect.FromFileName(newPath)
-	if !okOld || !okNew || oldDialect == newDialect {
+	if !okNew {
 		return textedit.Edit{}, false
 	}
-	text := tree.Text()
-	firstLine, _, _ := strings.Cut(text, "\n")
+	firstLine, _, _ := strings.Cut(tree.Text(), "\n")
 	current, ok := dialect.FromShebang(firstLine)
-	if !ok || current != oldDialect {
+	if !ok || current == newDialect {
+		return textedit.Edit{}, false
+	}
+	if oldDialect, okOld := dialect.FromFileName(oldPath); okOld && oldDialect != current {
 		return textedit.Edit{}, false
 	}
 	fields := strings.Fields(strings.TrimPrefix(firstLine, "#!"))

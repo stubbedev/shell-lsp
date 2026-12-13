@@ -111,5 +111,5 @@ func Classify(name, text string) (dialect.Detection, bool) {
 		}
 	}
 	found := dialect.Resolve(nil, dialect.Input{URI: fileuri.FromPath("/" + strings.TrimPrefix(name, "/")), Text: text})
-	return found, found.Source != dialect.SourceDefault && !found.Bats()
+	return found, (found.Named() || dialect.IsShellFileName(name)) && !found.Bats()
 }

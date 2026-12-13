@@ -12,7 +12,7 @@ func servedBy(t *testing.T, name string) string {
 	if l, ok := host.FromName(name); ok {
 		return l.LanguageID()
 	}
-	if _, ok := dialect.FromFileName(name); !ok {
+	if _, named := dialect.FromFileName(name); !named && !dialect.IsShellFileName(name) {
 		return ""
 	}
 	if dialect.ShellOf(dialect.Bash, dialect.Input{URI: name}).Bats() {

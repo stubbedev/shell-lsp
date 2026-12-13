@@ -611,11 +611,13 @@ func (f *file) namedText(s shellString, via call) (shellString, bool) {
 	if _, _, _, has := f.shebangOf(s.str); has {
 		return f.withShebang(s)
 	}
-	d, named := dialect.FromFileName(name)
-	if name == "" || !named {
+	if name == "" || !dialect.IsShellFileName(name) {
 		return shellString{}, false
 	}
-	s.detection = dialect.Detection{Dialect: d, Source: dialect.SourceHostSetting, Evidence: name}
+	s.detection = dialect.Detection{Dialect: dialect.Bash, Source: dialect.SourceDefault}
+	if d, named := dialect.FromFileName(name); named {
+		s.detection = dialect.Detection{Dialect: d, Source: dialect.SourceHostSetting, Evidence: name}
+	}
 	s.directive = sourcedDirective
 	return s, true
 }
