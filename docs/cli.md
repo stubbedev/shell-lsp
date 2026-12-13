@@ -348,7 +348,7 @@ shell-lsp from source:
 ```yaml
 repos:
   - repo: https://github.com/stubbedev/shell-lsp
-    rev: v0.5.32
+    rev: v0.5.33
     hooks:
       - id: shell-lsp-check
       - id: shell-lsp-fmt
