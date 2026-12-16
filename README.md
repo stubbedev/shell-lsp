@@ -50,8 +50,9 @@ release.sh:5:1: warning: If cd fails, the following commands run in the wrong di
 ```
 
 In an editor, put the binary on `PATH` and [point the editor at it](#editor-setup).
-In VS Code, `code --install-extension stubbedev.shell-lsp` is enough: the
-extension offers to download the binary.
+In VS Code, `code --install-extension stubbedev.shell-lsp` is enough, and in a
+JetBrains IDE installing the [Shell LSP plugin](https://plugins.jetbrains.com/plugin/37323-shell-lsp) is: both offer to
+download the binary.
 
 > [!TIP]
 > The URL above names the version this README was released with. The
@@ -302,8 +303,8 @@ with its severity in [docs/checks.md](docs/checks.md).
   `.vsix` on every release) runs the server, exposes its settings, and offers to
   download and verify the release binary.
 - **JetBrains IDEs** 2025.2.1 and later, including the free IntelliJ IDEA: the
-  [Shell LSP plugin](editors/jetbrains) (`dev.stubbedev.shell-lsp` on the
-  JetBrains Marketplace, and a signed zip on every release) does the same
+  [Shell LSP plugin](editors/jetbrains) ([on the JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37323-shell-lsp),
+  and a signed zip on every release) does the same
   through the IDE's built-in LSP client; see
   [docs/editors.md](docs/editors.md#jetbrains-ides).
 
@@ -464,7 +465,7 @@ The documentation is also a [searchable site](https://stubbedev.github.io/shell-
 | Nix | [docs/nix.md](docs/nix.md) |
 | LSP methods | [docs/lsp-methods.md](docs/lsp-methods.md) |
 | Comparisons with the reference tools | [docs/corpus.md](docs/corpus.md), [docs/crosscheck.md](docs/crosscheck.md) |
-| Working on shell-lsp | [docs/development.md](docs/development.md), [docs/vscode-publishing.md](docs/vscode-publishing.md) |
+| Working on shell-lsp | [docs/development.md](docs/development.md), [docs/vscode-publishing.md](docs/vscode-publishing.md), [docs/jetbrains-publishing.md](docs/jetbrains-publishing.md) |
 | Release notes | [Releases](https://github.com/stubbedev/shell-lsp/releases) |
 
 ## How it was built

@@ -75,23 +75,18 @@ to create the certificate and can be deleted afterwards.
 ### Marketplace token
 
 Sign in at <https://plugins.jetbrains.com> with the JetBrains account that
-should own the plugin, open your profile, My Tokens, and generate a token.
+owns the plugin, open your profile, My Tokens, and generate a token.
 
-### First upload
+### Marketplace listing
 
-The Marketplace cannot create a plugin from `publishPlugin`; the first
-version has to be uploaded by hand:
-
-1. Build and sign a version locally, with the secrets below exported as
-   environment variables:
-   `./gradlew -PpluginVersion=<version> buildPlugin signPlugin` from
-   `editors/jetbrains` (the version needs release notes in `docs/releases`).
-2. At <https://plugins.jetbrains.com/plugin/add>, upload
-   `build/distributions/shell-lsp-jetbrains-<version>-signed.zip`, choose the
-   vendor `stubbedev` and the MIT license, and submit it for review.
-3. Once JetBrains has approved it, later tags publish on their own through
-   the workflow. The plugin ID `dev.stubbedev.shell-lsp` in `plugin.xml` must
-   never change, or the Marketplace treats it as a new plugin.
+The plugin is listed at <https://plugins.jetbrains.com/plugin/37323-shell-lsp>
+under the vendor `stubbedev`. The Marketplace cannot create a plugin from
+`publishPlugin`, so its first version (0.5.33) was built with
+`./gradlew -PpluginVersion=<version> buildPlugin signPlugin` from
+`editors/jetbrains`, with the signing secrets below exported, and uploaded by
+hand at <https://plugins.jetbrains.com/plugin/add>. Every later tag publishes
+on its own through the workflow. The plugin ID `dev.stubbedev.shell-lsp` in
+`plugin.xml` must never change, or the Marketplace treats it as a new plugin.
 
 ### Repository secrets
 

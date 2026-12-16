@@ -204,8 +204,9 @@ free IntelliJ IDEA since 2025.3 has it, while IntelliJ IDEA Community 2025.2
 and earlier, open-source builds of IntelliJ IDEA and Android Studio do not and
 cannot install the plugin. Install it in either of these ways:
 
-- from the JetBrains Marketplace: Settings | Plugins | Marketplace, search for
-  "Shell LSP";
+- from the [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37323-shell-lsp): Settings | Plugins |
+  Marketplace, search for "Shell LSP", or click "Install" on the listing with
+  the IDE open;
 - from a release: download `shell-lsp-jetbrains-<version>-signed.zip` from the
   [release page](https://github.com/stubbedev/shell-lsp/releases) and pick
   "Install Plugin from Disk..." in the gear menu of Settings | Plugins.
