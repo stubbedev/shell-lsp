@@ -4,13 +4,13 @@ import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.options.BoundSearchableConfigurable
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogPanel
-import com.intellij.ui.SimpleListCellRenderer
 import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.Panel
 import com.intellij.ui.dsl.builder.bindItem
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
+import com.intellij.ui.dsl.listCellRenderer.textListCellRenderer
 import javax.swing.ListCellRenderer
 import kotlin.reflect.KMutableProperty0
 
@@ -116,7 +116,7 @@ private fun pathProblem(path: String): String? {
 }
 
 private fun <T> labelRenderer(label: (T) -> String): ListCellRenderer<T?> =
-    SimpleListCellRenderer.create<T?>("") { label(requireNotNull(it)) }
+    textListCellRenderer { it?.let(label) }
 
 private fun Panel.toggleRow(label: String, comment: String, property: KMutableProperty0<Toggle>) {
     row(label) {
