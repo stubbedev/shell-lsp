@@ -3,24 +3,24 @@ package dev.stubbedev.shelllsp
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.IconLoader
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.platform.lsp.api.LspServer
-import com.intellij.platform.lsp.api.LspServerSupportProvider
-import com.intellij.platform.lsp.api.lsWidget.LspServerWidgetItem
+import com.intellij.platform.lsp.api.LspClient
+import com.intellij.platform.lsp.api.LspIntegrationProvider
+import com.intellij.platform.lsp.api.lsWidget.LspClientWidgetItem
 import javax.swing.Icon
 
 internal object ShellLspIcons {
     val server: Icon = IconLoader.getIcon("/icons/shellLsp.svg", ShellLspIcons::class.java)
 }
 
-internal class ShellLspServerSupportProvider : LspServerSupportProvider {
-    override fun fileOpened(project: Project, file: VirtualFile, serverStarter: LspServerSupportProvider.LspServerStarter) {
+internal class ShellLspIntegrationProvider : LspIntegrationProvider {
+    override fun fileOpened(project: Project, file: VirtualFile, clientStarter: LspIntegrationProvider.LspClientStarter) {
         if (servedLanguage(file) == null) {
             return
         }
         val binary = ServerSetup.getInstance().locate(project) ?: return
-        serverStarter.ensureServerStarted(ShellLspServerDescriptor(project, binary))
+        clientStarter.ensureClientStarted(ShellLspClientDescriptor(project, binary))
     }
 
-    override fun createLspServerWidgetItem(lspServer: LspServer, currentFile: VirtualFile?): LspServerWidgetItem =
-        LspServerWidgetItem(lspServer, currentFile, ShellLspIcons.server, ShellLspConfigurable::class.java)
+    override fun createWidgetItem(lspClient: LspClient, currentFile: VirtualFile?): LspClientWidgetItem =
+        LspClientWidgetItem(lspClient, currentFile, ShellLspIcons.server, ShellLspConfigurable::class.java)
 }

@@ -3,8 +3,8 @@ package dev.stubbedev.shelllsp
 import com.google.gson.JsonElement
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.platform.lsp.api.LspServer
-import com.intellij.platform.lsp.api.LspServerManager
+import com.intellij.platform.lsp.api.LspClient
+import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspServerState
 import org.eclipse.lsp4j.DidChangeConfigurationParams
 import org.eclipse.lsp4j.ExecuteCommandParams
@@ -33,7 +33,7 @@ internal const val BATS_TIMEOUT_MS = 31 * 60 * 1000
 
 private class Reply<T>(val value: T?, val error: Throwable?)
 
-internal fun <T> LspServer.request(what: String, timeoutMs: Int, send: (ShellLspLanguageServer) -> CompletableFuture<T>): T? {
+internal fun <T> LspClient.request(what: String, timeoutMs: Int, send: (ShellLspLanguageServer) -> CompletableFuture<T>): T? {
     val reply = sendRequestSync(timeoutMs) { server ->
         send(server as ShellLspLanguageServer).handle { value, error -> Reply(value, error) }
     } ?: throw ShellLspException("$what: the server did not answer within ${timeoutMs / 1000} seconds or stopped")
@@ -43,21 +43,21 @@ internal fun <T> LspServer.request(what: String, timeoutMs: Int, send: (ShellLsp
     throw ShellLspException("$what: $message", cause)
 }
 
-internal fun LspServer.executeCommand(command: String, arguments: List<Any>, timeoutMs: Int = REQUEST_TIMEOUT_MS): Any? =
+internal fun LspClient.executeCommand(command: String, arguments: List<Any>, timeoutMs: Int = REQUEST_TIMEOUT_MS): Any? =
     request(command, timeoutMs) { it.workspaceService.executeCommand(ExecuteCommandParams(command, arguments)) }
 
-internal fun serversOf(project: Project): Collection<LspServer> =
-    LspServerManager.getInstance(project).getServersForProvider(ShellLspServerSupportProvider::class.java)
+internal fun clientsOf(project: Project): Collection<LspClient> =
+    LspClientManager.getInstance(project).getClients(ShellLspIntegrationProvider::class.java)
 
-internal fun runningServer(project: Project, file: VirtualFile): LspServer? =
-    serversOf(project).firstOrNull { it.state == LspServerState.Running && it.descriptor.isSupportedFile(file) }
+internal fun runningClient(project: Project, file: VirtualFile): LspClient? =
+    clientsOf(project).firstOrNull { it.state == LspServerState.Running && it.descriptor.isSupportedFile(file) }
 
 internal fun restartServers(project: Project) {
-    LspServerManager.getInstance(project).stopAndRestartIfNeeded(ShellLspServerSupportProvider::class.java)
+    LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(ShellLspIntegrationProvider::class.java)
 }
 
 internal fun announceConfigurationChange(project: Project) {
-    serversOf(project).filter { it.state == LspServerState.Running }.forEach { server ->
-        server.sendNotification { it.workspaceService.didChangeConfiguration(DidChangeConfigurationParams(emptyMap<String, Any>())) }
+    clientsOf(project).filter { it.state == LspServerState.Running }.forEach { client ->
+        client.sendNotification { it.workspaceService.didChangeConfiguration(DidChangeConfigurationParams(emptyMap<String, Any>())) }
     }
 }

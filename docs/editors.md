@@ -198,11 +198,12 @@ decided it, and clicking it chooses another. More in the extension's
 
 The Shell LSP plugin, `dev.stubbedev.shell-lsp`, runs the server through the
 IDE's built-in LSP client in IntelliJ IDEA, GoLand, PyCharm, WebStorm, CLion,
-RubyMine, PhpStorm, RustRover, Rider and DataGrip 2025.2.1 and later. That is
-the first release whose LSP client is available without a subscription; the
-free IntelliJ IDEA since 2025.3 has it, while IntelliJ IDEA Community 2025.2
-and earlier, open-source builds of IntelliJ IDEA and Android Studio do not and
-cannot install the plugin. Install it in either of these ways:
+RubyMine, PhpStorm, RustRover, Rider and DataGrip 2026.2 and later, the
+first release with the platform's current LSP API (`LspClient`). The free
+IntelliJ IDEA has the LSP client; open-source builds of IntelliJ IDEA and
+Android Studio do not and cannot install the plugin. Plugin versions up to
+0.5.33 also run in 2025.2.1 to 2026.1, and the Marketplace keeps offering the
+last of those to IDEs older than 2026.2. Install it in either of these ways:
 
 - from the [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37323-shell-lsp): Settings | Plugins |
   Marketplace, search for "Shell LSP", or click "Install" on the listing with

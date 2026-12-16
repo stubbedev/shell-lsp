@@ -16,21 +16,21 @@ import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.platform.lsp.api.LspServer
+import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.customization.LspCommandsSupport
 import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.Position
 
 internal class ShellLspCommands : LspCommandsSupport() {
-    override fun executeCommand(server: LspServer, contextFile: VirtualFile, command: Command) {
+    override fun executeCommand(lspClient: LspClient, contextFile: VirtualFile, command: Command) {
         when (command.command) {
             ServerCommands.RUN_RECIPE, ServerCommands.RUN_BATS -> {
-                if (requireTrusted(server.project, "Running recipes and Bats tests")) {
-                    super.executeCommand(server, contextFile, command)
+                if (requireTrusted(lspClient.project, "Running recipes and Bats tests")) {
+                    super.executeCommand(lspClient, contextFile, command)
                 }
             }
-            ServerCommands.SHOW_REFERENCES -> showReferences(server, command)
-            else -> super.executeCommand(server, contextFile, command)
+            ServerCommands.SHOW_REFERENCES -> showReferences(lspClient, command)
+            else -> super.executeCommand(lspClient, contextFile, command)
         }
     }
 }
@@ -55,12 +55,12 @@ private data class ReferenceTarget(val file: VirtualFile, val position: Position
     override fun toString(): String = label
 }
 
-private fun showReferences(server: LspServer, command: Command) {
-    val project = server.project
+private fun showReferences(client: LspClient, command: Command) {
+    val project = client.project
     runInBackground(project, "Finding references") {
-        val result = server.executeCommand(ServerCommands.SHOW_REFERENCES, command.arguments.orEmpty())
+        val result = client.executeCommand(ServerCommands.SHOW_REFERENCES, command.arguments.orEmpty())
         val targets = parseLocations(result).map { (uri, position) ->
-            val file = server.descriptor.findFileByUri(uri)
+            val file = client.descriptor.findFileByUri(uri)
                 ?: throw ShellLspException("${ServerCommands.SHOW_REFERENCES} returned $uri, which is not a file the IDE can open")
             ReferenceTarget(file, position, "${file.presentableUrl}:${position.line + 1}")
         }

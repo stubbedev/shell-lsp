@@ -27,7 +27,7 @@ repositories {
 
 dependencies {
     intellijPlatform {
-        intellijIdeaUltimate(providers.gradleProperty("platformVersion"))
+        intellijIdea(providers.gradleProperty("platformVersion"))
     }
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
@@ -36,10 +36,10 @@ dependencies {
 }
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(providers.fileContents(layout.projectDirectory.file(".java-version")).asText.get().trim().toInt())
     compilerOptions {
-        apiVersion = KotlinVersion.KOTLIN_2_1
-        languageVersion = KotlinVersion.KOTLIN_2_2
+        apiVersion = KotlinVersion.KOTLIN_2_4
+        languageVersion = KotlinVersion.KOTLIN_2_4
         jvmDefault = JvmDefaultMode.NO_COMPATIBILITY
     }
 }
@@ -66,8 +66,7 @@ intellijPlatform {
     }
     pluginVerification {
         ides {
-            create(IntelliJPlatformType.IntellijIdeaUltimate, providers.gradleProperty("platformVersion"))
-            create(IntelliJPlatformType.IntellijIdea, "2025.3")
+            create(IntelliJPlatformType.IntellijIdea, providers.gradleProperty("platformVersion"))
             create(IntelliJPlatformType.IntellijIdea, "2026.3.1")
             create(IntelliJPlatformType.GoLand, "2026.3.1")
         }

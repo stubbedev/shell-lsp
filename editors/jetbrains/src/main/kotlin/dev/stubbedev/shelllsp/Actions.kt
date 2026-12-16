@@ -12,7 +12,7 @@ import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.platform.lsp.api.LspServer
+import com.intellij.platform.lsp.api.LspClient
 
 internal class RestartServerAction : DumbAwareAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
@@ -44,7 +44,7 @@ internal class ServedTarget(
     val project: Project,
     val file: VirtualFile,
     val language: ServedLanguage,
-    val server: LspServer,
+    val client: LspClient,
     val editor: Editor?,
 )
 
@@ -68,16 +68,16 @@ internal abstract class ServedFileAction : DumbAwareAction() {
         val project = e.project ?: return null
         val file = e.getData(CommonDataKeys.VIRTUAL_FILE) ?: return null
         val language = servedLanguage(file) ?: return null
-        val server = runningServer(project, file) ?: return null
-        return ServedTarget(project, file, language, server, e.getData(CommonDataKeys.EDITOR))
+        val client = runningClient(project, file) ?: return null
+        return ServedTarget(project, file, language, client, e.getData(CommonDataKeys.EDITOR))
     }
 }
 
 internal class FixAllAction : ServedFileAction() {
     override fun perform(target: ServedTarget) {
-        val uri = target.server.getDocumentIdentifier(target.file).uri
+        val uri = target.client.getDocumentIdentifier(target.file).uri
         runInBackground(target.project, "Fixing auto-fixable problems in ${target.file.name}") {
-            target.server.executeCommand(ServerCommands.FIX_ALL, listOf(uri))
+            target.client.executeCommand(ServerCommands.FIX_ALL, listOf(uri))
         }
     }
 }
@@ -90,20 +90,20 @@ internal class RunBatsAction : ServedFileAction() {
         if (!requireTrusted(target.project, "Running Bats tests")) {
             return
         }
-        val uri = target.server.getDocumentIdentifier(target.file).uri
+        val uri = target.client.getDocumentIdentifier(target.file).uri
         runInBackground(target.project, "Running bats ${target.file.name}") {
-            target.server.executeCommand(ServerCommands.RUN_BATS, listOf(mapOf("uri" to uri)), BATS_TIMEOUT_MS)
+            target.client.executeCommand(ServerCommands.RUN_BATS, listOf(mapOf("uri" to uri)), BATS_TIMEOUT_MS)
         }
     }
 }
 
 internal class ChooseShellAction : ServedFileAction() {
     override fun perform(target: ServedTarget) {
-        val textDocument = target.server.getDocumentIdentifier(target.file)
+        val textDocument = target.client.getDocumentIdentifier(target.file)
         val position = target.editor?.let { positionOf(it.document, it.caretModel.offset) }
         runInBackground(target.project, "Asking which shell ${target.file.name} is linted as") {
             val found = parseDocumentDialect(
-                target.server.request(ServerMethods.DOCUMENT_DIALECT, REQUEST_TIMEOUT_MS) {
+                target.client.request(ServerMethods.DOCUMENT_DIALECT, REQUEST_TIMEOUT_MS) {
                     it.documentDialect(DocumentDialectParams(textDocument, position))
                 },
             )
@@ -140,13 +140,13 @@ internal class ChooseShellAction : ServedFileAction() {
     }
 
     private fun setDialect(target: ServedTarget, dialect: String?) {
-        val textDocument = target.server.getDocumentIdentifier(target.file)
+        val textDocument = target.client.getDocumentIdentifier(target.file)
         runInBackground(target.project, "Writing the shell directive") {
-            val edit = target.server.request(ServerMethods.SET_DIALECT, REQUEST_TIMEOUT_MS) {
+            val edit = target.client.request(ServerMethods.SET_DIALECT, REQUEST_TIMEOUT_MS) {
                 it.setDialect(SetDialectParams(textDocument, dialect))
             }
             if (edit != null && !edit.isJsonNull) {
-                target.server.executeCommand(ServerCommands.APPLY_EDIT, listOf(edit))
+                target.client.executeCommand(ServerCommands.APPLY_EDIT, listOf(edit))
             }
         }
     }

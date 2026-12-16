@@ -6,7 +6,8 @@ built-in LSP client.
 
 ## Building and testing
 
-From `editors/jetbrains`, inside `nix develop` (which provides JDK 21):
+From `editors/jetbrains`, inside `nix develop` (which provides JDK 25, the version in
+`editors/jetbrains/.java-version`):
 
 | Command | What it does |
 | --- | --- |

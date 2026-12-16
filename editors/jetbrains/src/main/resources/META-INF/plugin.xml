@@ -24,7 +24,7 @@ problems are not reported twice.</p>
     <depends>com.intellij.modules.lsp</depends>
 
     <extensions defaultExtensionNs="com.intellij">
-        <platform.lsp.serverSupportProvider implementation="dev.stubbedev.shelllsp.ShellLspServerSupportProvider"/>
+        <platform.lsp.integrationProvider implementation="dev.stubbedev.shelllsp.ShellLspIntegrationProvider"/>
         <projectConfigurable
                 parentId="tools"
                 id="dev.stubbedev.shelllsp"

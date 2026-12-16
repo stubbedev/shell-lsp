@@ -1,7 +1,7 @@
 package dev.stubbedev.shelllsp
 
 import com.intellij.execution.configurations.GeneralCommandLine
-import com.intellij.execution.process.OSProcessHandler
+import com.intellij.execution.process.BaseProcessHandler
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessListener
 import com.intellij.execution.process.ProcessOutputTypes
@@ -10,15 +10,15 @@ import com.intellij.openapi.util.Key
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.Lsp4jClient
 import com.intellij.platform.lsp.api.LspServerNotificationsHandler
-import com.intellij.platform.lsp.api.ProjectWideLspServerDescriptor
+import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
 import com.intellij.platform.lsp.api.customization.LspCommandsCustomizer
 import com.intellij.platform.lsp.api.customization.LspCustomization
 import org.eclipse.lsp4j.ConfigurationItem
 import org.eclipse.lsp4j.MessageParams
 import org.eclipse.lsp4j.services.LanguageServer
 
-internal class ShellLspServerDescriptor(project: Project, private val binary: ServerBinary) :
-    ProjectWideLspServerDescriptor(project, DISPLAY_NAME) {
+internal class ShellLspClientDescriptor(project: Project, private val binary: ServerBinary) :
+    ProjectWideLspClientDescriptor(project, DISPLAY_NAME) {
     private val output = ShellLspOutput.getInstance(project)
 
     override fun isSupportedFile(file: VirtualFile): Boolean = servedLanguage(file) != null
@@ -31,7 +31,7 @@ internal class ShellLspServerDescriptor(project: Project, private val binary: Se
         return GeneralCommandLine(binary.path.toString()).withWorkDirectory(project.basePath)
     }
 
-    override fun startServerProcess(): OSProcessHandler = super.startServerProcess().also { handler ->
+    override fun startServerProcess(): BaseProcessHandler<*> = super.startServerProcess().also { handler ->
         handler.addProcessListener(object : ProcessListener {
             override fun onTextAvailable(event: ProcessEvent, outputType: Key<*>) {
                 if (outputType == ProcessOutputTypes.STDERR) {

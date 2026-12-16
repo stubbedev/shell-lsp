@@ -49,7 +49,7 @@
             golangci-lint # Linter behind `just lint`, config in .golangci.yml
             delve # Go debugger
             nodejs_24
-            jdk21_headless # JDK for the JetBrains plugin's Gradle wrapper in editors/jetbrains
+            jdk25_headless # JDK for the JetBrains plugin's Gradle wrapper in editors/jetbrains
             rustup
 
             # Cross-checking the language server under development
