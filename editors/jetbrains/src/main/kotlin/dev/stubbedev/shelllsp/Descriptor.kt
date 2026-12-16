@@ -5,6 +5,7 @@ import com.intellij.execution.process.BaseProcessHandler
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessListener
 import com.intellij.execution.process.ProcessOutputTypes
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.vfs.VirtualFile
@@ -16,6 +17,7 @@ import com.intellij.platform.lsp.api.customization.LspCustomization
 import org.eclipse.lsp4j.ConfigurationItem
 import org.eclipse.lsp4j.MessageParams
 import org.eclipse.lsp4j.services.LanguageServer
+import java.util.concurrent.CompletableFuture
 
 internal class ShellLspClientDescriptor(project: Project, private val binary: ServerBinary) :
     ProjectWideLspClientDescriptor(project, DISPLAY_NAME) {
@@ -77,4 +79,7 @@ private class LoggingNotificationsHandler(
         output.info("[${params.type}] ${params.message}")
         delegate.showMessage(params)
     }
+
+    override fun refreshDiagnostics(): CompletableFuture<Void> =
+        ReadAction.computeBlocking<CompletableFuture<Void>, Throwable> { delegate.refreshDiagnostics() }
 }
