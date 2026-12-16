@@ -31,7 +31,7 @@ func skipLoneCarriageReturns(t *testing.T, text string) {
 	}
 }
 
-var shellExpandedString = regexp.MustCompile(`x(?:'|")[^\n]*[$~]`)
+var shellExpandedString = regexp.MustCompile(`x(?:'''(?:'{0,2}[^'])*|"""(?:"{0,2}(?:[^"\\]|\\(?s:.)))*|'[^']*|"(?:[^"\\]|\\(?s:.))*)[$~]`)
 
 func FuzzJustChecksAgreeWithJust(f *testing.F) {
 	checkSeeds(f, "just.txt")
