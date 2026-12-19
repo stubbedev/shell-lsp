@@ -138,3 +138,20 @@ jobs:
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         run: npx ovsx publish --packagePath "shell-lsp-${VERSION#v}.vsix"
+
+  jetbrains:
+    needs: [perf-notes, vscode]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/jetbrains.yml
+    secrets:
+      JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
+      JETBRAINS_CERTIFICATE_CHAIN: ${{ secrets.JETBRAINS_CERTIFICATE_CHAIN }}
+      JETBRAINS_PRIVATE_KEY: ${{ secrets.JETBRAINS_PRIVATE_KEY }}
+      JETBRAINS_PRIVATE_KEY_PASSWORD: ${{ secrets.JETBRAINS_PRIVATE_KEY_PASSWORD }}
+
+  zed:
+    needs: [perf-notes, vscode]
+    uses: ./.github/workflows/zed.yml
+    secrets:
+      ZED_EXTENSIONS_TOKEN: ${{ secrets.ZED_EXTENSIONS_TOKEN }}

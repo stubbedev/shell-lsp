@@ -38,10 +38,10 @@ changes it.
 
 ## Releases
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`. When it has
-finished successfully, the `publish` job of `zed.yml` runs (a `workflow_run`
-trigger on the `release` workflow; pre-release tags are skipped, since the
-extension only downloads non-pre-release servers). It reads the extension
+Pushing a `v*` tag runs `.github/workflows/release.yml`. Once its other jobs
+have succeeded, it calls `zed.yml` as a reusable workflow, whose `publish` job
+runs for every tag but pre-releases, since the extension only downloads
+non-pre-release servers. It reads the extension
 version at the tag and compares it with the `shell-lsp` entry of
 [`zed-industries/extensions`](https://github.com/zed-industries/extensions)'
 `extensions.toml`:

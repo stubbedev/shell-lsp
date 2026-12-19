@@ -14,20 +14,27 @@ on:
       - "editors/vscode/icon.svg"
       - "editors/languages.json"
       - ".github/workflows/jetbrains.yml"
-  workflow_run:
-    workflows: ["release"]
-    types: [completed]
+  workflow_call:
+    secrets:
+      JETBRAINS_MARKETPLACE_TOKEN:
+        required: false
+      JETBRAINS_CERTIFICATE_CHAIN:
+        required: false
+      JETBRAINS_PRIVATE_KEY:
+        required: false
+      JETBRAINS_PRIVATE_KEY_PASSWORD:
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: jetbrains-${{ github.event.pull_request.number || github.event.workflow_run.head_branch || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_run' }}
+  group: jetbrains-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   build:
-    if: github.event_name != 'workflow_run'
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -62,23 +69,18 @@ jobs:
           ./gradlew signPlugin verifyPluginSignature
 
   publish:
-    if: >-
-      github.event_name == 'workflow_run' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      startsWith(github.event.workflow_run.head_branch, 'v')
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      VERSION: ${{ github.event.workflow_run.head_branch }}
+      VERSION: ${{ github.ref_name }}
     defaults:
       run:
         working-directory: editors/jetbrains
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:

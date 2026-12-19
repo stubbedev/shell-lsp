@@ -31,11 +31,9 @@ that touches the plugin, and keeps the zip as the `jetbrains-plugin` artifact.
 
 ## Releases
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`. When that workflow
-finishes successfully, its completion triggers the `publish` job of
-`jetbrains.yml` (a `workflow_run` trigger on the `release` workflow; the job
-only runs for a tag push whose release run succeeded). The job checks out the
-tagged commit and:
+Pushing a `v*` tag runs `.github/workflows/release.yml`. Once its other jobs
+have succeeded, it calls `jetbrains.yml` as a reusable workflow, whose
+`publish` job checks out the tagged commit and:
 
 1. sets the plugin version to the tag without the `v`
    (`-PpluginVersion=1.2.3`); the build refuses a version without release

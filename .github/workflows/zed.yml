@@ -12,16 +12,17 @@ on:
       - "editors/zed/**"
       - "editors/languages.json"
       - ".github/workflows/zed.yml"
-  workflow_run:
-    workflows: ["release"]
-    types: [completed]
+  workflow_call:
+    secrets:
+      ZED_EXTENSIONS_TOKEN:
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: zed-${{ github.event.pull_request.number || github.event.workflow_run.head_branch || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_run' }}
+  group: zed-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
   EXTENSION_ID: shell-lsp
@@ -29,7 +30,7 @@ env:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_run'
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -55,20 +56,17 @@ jobs:
 
   publish:
     if: >-
-      github.event_name == 'workflow_run' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      startsWith(github.event.workflow_run.head_branch, 'v') &&
-      !contains(github.event.workflow_run.head_branch, '-')
+      github.ref_type == 'tag' &&
+      startsWith(github.ref_name, 'v') &&
+      !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     env:
-      VERSION: ${{ github.event.workflow_run.head_branch }}
-      COMMIT: ${{ github.event.workflow_run.head_sha }}
+      VERSION: ${{ github.ref_name }}
+      COMMIT: ${{ github.sha }}
       FORK: ${{ github.repository_owner }}/extensions
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
       - name: Decide whether the registry needs a new version
         id: bump
