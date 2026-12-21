@@ -7,7 +7,7 @@ ignore ./editors/vscode/node_modules
 require (
 	github.com/go-quicktest/qt v1.102.0
 	github.com/google/go-cmp v0.7.0
-	github.com/stubbedev/fsd v0.0.0-20261221093726-ed5612bcb757
+	github.com/stubbedev/fsd v0.0.0-20261221112942-886e21732d64
 )
 
 require (

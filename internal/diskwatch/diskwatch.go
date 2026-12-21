@@ -27,7 +27,7 @@ func drainQuietWindow() time.Duration {
 
 func drainTimings() (firstWait, maxWait time.Duration) {
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-		return 250 * time.Millisecond, time.Second
+		return 50 * time.Millisecond, 500 * time.Millisecond
 	}
 	return 2 * time.Millisecond, 10 * time.Millisecond
 }
