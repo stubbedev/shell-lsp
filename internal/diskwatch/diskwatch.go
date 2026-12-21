@@ -1,6 +1,7 @@
 package diskwatch
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,14 +16,13 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/platform"
 )
 
-const drainQuiet = 500 * time.Microsecond
+const (
+	settleFirstWait = 50 * time.Millisecond
+	settleMaxWait   = 500 * time.Millisecond
+	settleQuiet     = 25 * time.Millisecond
+)
 
-func drainTimings() (firstWait, maxWait, quiet time.Duration) {
-	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-		return 50 * time.Millisecond, 500 * time.Millisecond, 25 * time.Millisecond
-	}
-	return 2 * time.Millisecond, 10 * time.Millisecond, drainQuiet
-}
+const flushLagsTheKernel = runtime.GOOS == "darwin"
 
 type Stamp struct {
 	generation uint64
@@ -30,7 +30,8 @@ type Stamp struct {
 }
 
 type Watcher struct {
-	source     *fsd.Watcher
+	listings   *fsd.Watcher
+	contents   *fsd.Watcher
 	immutable  func(path string) bool
 	generation atomic.Uint64
 	partial    atomic.Bool
@@ -40,20 +41,27 @@ type Watcher struct {
 	dirs      map[string]struct{}
 	ancestors map[string]struct{}
 	watched   map[string]struct{}
+	literal   map[string]struct{}
 	closed    bool
 }
 
 func New() (*Watcher, error) {
-	source, err := fsd.New()
+	listings, err := newSource(fsd.WithKinds(fsd.Create, fsd.Delete))
 	if err != nil {
 		return nil, err
 	}
+	contents, err := newSource()
+	if err != nil {
+		return nil, errors.Join(err, listings.Close())
+	}
 	return &Watcher{
-		source:    source,
+		listings:  listings,
+		contents:  contents,
 		files:     map[string]struct{}{},
 		dirs:      map[string]struct{}{},
 		ancestors: map[string]struct{}{},
 		watched:   map[string]struct{}{},
+		literal:   map[string]struct{}{},
 	}, nil
 }
 
@@ -61,6 +69,13 @@ func (w *Watcher) TrustImmutable(immutable func(path string) bool) {
 	if w != nil {
 		w.immutable = immutable
 	}
+}
+
+func newSource(opts ...fsd.Option) (*fsd.Watcher, error) {
+	if !flushLagsTheKernel {
+		opts = append(opts, fsd.WithFlushOnly())
+	}
+	return fsd.New(opts...)
 }
 
 func (w *Watcher) Close() {
@@ -73,7 +88,8 @@ func (w *Watcher) Close() {
 		return
 	}
 	w.closed = true
-	_ = w.source.Close()
+	_ = w.listings.Close()
+	_ = w.contents.Close()
 }
 
 func (w *Watcher) Unchanged(s Stamp) bool {
@@ -94,6 +110,15 @@ func (s Stamp) And(other Stamp) Stamp {
 	return Stamp{generation: min(s.generation, other.generation), tracked: true}
 }
 
+type feeds struct {
+	listingEvents, contentEvents <-chan fsd.Event
+	listingErrs, contentErrs     <-chan error
+}
+
+func (f *feeds) open() bool {
+	return f.listingEvents != nil || f.contentEvents != nil || f.listingErrs != nil || f.contentErrs != nil
+}
+
 func (w *Watcher) Drain() {
 	if w == nil {
 		return
@@ -104,77 +129,111 @@ func (w *Watcher) Drain() {
 	if closed {
 		return
 	}
-	events := w.source.Events()
-	errs := w.source.Errors()
-	firstWait, maxWait, quiet := drainTimings()
-	start := time.Now()
-	deadline := start.Add(maxWait)
-	quietUntil := start.Add(firstWait)
-	sawEvent := false
+	w.flush(w.listings)
+	w.flush(w.contents)
+	if flushLagsTheKernel {
+		w.settle()
+	}
+}
+
+func (w *Watcher) flush(source *fsd.Watcher) {
+	if err := source.Flush(w.handle); err != nil {
+		w.invalidate()
+		return
+	}
 	for {
-		for {
-			select {
-			case ev, ok := <-events:
-				if !ok {
-					events = nil
-				} else {
-					w.handle(ev)
-					sawEvent = true
-					quietUntil = time.Now().Add(quiet)
-				}
-				if time.Now().After(deadline) {
-					return
-				}
-				continue
-			case _, ok := <-errs:
-				if !ok {
-					errs = nil
-				} else {
-					w.invalidate()
-					sawEvent = true
-				}
-				if time.Now().After(deadline) {
-					return
-				}
-				continue
-			default:
+		select {
+		case _, ok := <-source.Errors():
+			if !ok {
+				return
 			}
-			break
-		}
-		if events == nil && errs == nil {
+			w.invalidate()
+		default:
 			return
 		}
+	}
+}
+
+func (w *Watcher) settle() {
+	f := &feeds{
+		listingEvents: w.listings.Events(),
+		contentEvents: w.contents.Events(),
+		listingErrs:   w.listings.Errors(),
+		contentErrs:   w.contents.Errors(),
+	}
+	start := time.Now()
+	deadline := start.Add(settleMaxWait)
+	quietUntil := start.Add(settleFirstWait)
+	sawEvent := false
+	timer := time.NewTimer(settleFirstWait)
+	defer timer.Stop()
+	for f.open() {
 		until := deadline
 		if !sawEvent || quietUntil.Before(until) {
 			until = quietUntil
 		}
-		now := time.Now()
-		if !now.Before(until) {
+		wait := time.Until(until)
+		var timeout <-chan time.Time
+		if wait > 0 {
+			timer.Reset(wait)
+			timeout = timer.C
+		}
+		if !w.receive(f, timeout) {
 			return
 		}
-		timer := time.NewTimer(until.Sub(now))
-		select {
-		case ev, ok := <-events:
-			timer.Stop()
-			if !ok {
-				events = nil
-				continue
-			}
-			w.handle(ev)
-			sawEvent = true
-			quietUntil = time.Now().Add(quiet)
-		case _, ok := <-errs:
-			timer.Stop()
-			if !ok {
-				errs = nil
-				continue
-			}
-			w.invalidate()
-			sawEvent = true
-		case <-timer.C:
+		sawEvent = true
+		quietUntil = time.Now().Add(settleQuiet)
+		if time.Now().After(deadline) {
 			return
 		}
 	}
+}
+
+func (w *Watcher) receive(f *feeds, timeout <-chan time.Time) bool {
+	if timeout == nil {
+		select {
+		case ev, ok := <-f.listingEvents:
+			w.take(ev, ok, &f.listingEvents)
+		case ev, ok := <-f.contentEvents:
+			w.take(ev, ok, &f.contentEvents)
+		case _, ok := <-f.listingErrs:
+			w.fail(ok, &f.listingErrs)
+		case _, ok := <-f.contentErrs:
+			w.fail(ok, &f.contentErrs)
+		default:
+			return false
+		}
+		return true
+	}
+	select {
+	case ev, ok := <-f.listingEvents:
+		w.take(ev, ok, &f.listingEvents)
+	case ev, ok := <-f.contentEvents:
+		w.take(ev, ok, &f.contentEvents)
+	case _, ok := <-f.listingErrs:
+		w.fail(ok, &f.listingErrs)
+	case _, ok := <-f.contentErrs:
+		w.fail(ok, &f.contentErrs)
+	case <-timeout:
+		return false
+	}
+	return true
+}
+
+func (w *Watcher) take(ev fsd.Event, ok bool, ch *<-chan fsd.Event) {
+	if !ok {
+		*ch = nil
+		return
+	}
+	w.handle(ev)
+}
+
+func (w *Watcher) fail(ok bool, ch *<-chan error) {
+	if !ok {
+		*ch = nil
+		return
+	}
+	w.invalidate()
 }
 
 func (w *Watcher) handle(ev fsd.Event) {
@@ -246,7 +305,7 @@ func (w *Watcher) track(path string, trackLocked func(*Watcher, string) bool) St
 }
 
 func (w *Watcher) trackLocked(path string) bool {
-	if !w.watchAncestorsLocked(path) {
+	if !w.watchAncestorsLocked(path) || !w.watchFileLocked(path) {
 		return false
 	}
 	w.files[key(path)] = struct{}{}
@@ -310,7 +369,7 @@ func (w *Watcher) watchAncestorsLocked(path string) bool {
 	for i, dir := range slices.Backward(chain) {
 		patterns[len(chain)-1-i] = fsd.Literal(dir) + "/*"
 	}
-	if err := w.source.Add(patterns...); err != nil {
+	if err := w.listings.Add(patterns...); err != nil {
 		return false
 	}
 	for _, dir := range chain {
@@ -324,10 +383,22 @@ func (w *Watcher) watchDirLocked(dir string) bool {
 	if _, ok := w.watched[k]; ok {
 		return true
 	}
-	if err := w.source.Add(fsd.Literal(dir) + "/*"); err != nil {
+	if err := w.listings.Add(fsd.Literal(dir) + "/*"); err != nil {
 		return false
 	}
 	w.watched[k] = struct{}{}
+	return true
+}
+
+func (w *Watcher) watchFileLocked(path string) bool {
+	k := key(path)
+	if _, ok := w.literal[k]; ok {
+		return true
+	}
+	if err := w.contents.Add(fsd.Literal(path)); err != nil {
+		return false
+	}
+	w.literal[k] = struct{}{}
 	return true
 }
 
