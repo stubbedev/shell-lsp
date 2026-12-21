@@ -1,5 +1,3 @@
-//go:build linux
-
 package diskwatch
 
 import (
@@ -7,13 +5,15 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/stubbedev/fsd"
 )
 
 func newTestWatcher(t *testing.T) *Watcher {
 	t.Helper()
 	w, err := New()
 	if err != nil {
-		t.Skipf("no inotify here: %v", err)
+		t.Skipf("cannot watch files here: %v", err)
 	}
 	t.Cleanup(w.Close)
 	return w
@@ -23,7 +23,7 @@ func watchableDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	if !newTestWatcher(t).TrackDir(dir).tracked {
-		t.Skipf("inotify cannot watch every ancestor of %s", dir)
+		t.Skipf("cannot watch every ancestor of %s", dir)
 	}
 	return dir
 }
@@ -214,10 +214,67 @@ func TestAnOverflowForgetsEverything(t *testing.T) {
 	write(t, path, "1")
 	w := newTestWatcher(t)
 	stamp := w.Track(path)
-	w.mu.Lock()
-	w.handle(kernelEvent{wd: -1, mask: eventOverflow})
-	w.mu.Unlock()
+	w.handleError(fsd.ErrOverflow)
 	if w.Unchanged(stamp) {
 		t.Fatal("a lost event queue must invalidate every stamp")
+	}
+}
+
+func TestAMissingDirectoryIsSeenWhenItAppears(t *testing.T) {
+	root := watchableDir(t)
+	dir := filepath.Join(root, "later")
+	w := newTestWatcher(t)
+	stamp := w.TrackDir(dir)
+	w.Drain()
+	if !w.Unchanged(stamp) {
+		t.Fatal("nothing changed yet")
+	}
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.Drain()
+	if w.Unchanged(stamp) {
+		t.Fatal("the appearing directory went unseen")
+	}
+	stamp = w.TrackDir(dir)
+	write(t, filepath.Join(dir, "a.nix"), "1")
+	w.Drain()
+	if w.Unchanged(stamp) {
+		t.Fatal("a file added to the appearing directory went unseen")
+	}
+}
+
+func TestPathsWithGlobCharactersAreTrackedLiterally(t *testing.T) {
+	root := watchableDir(t)
+	dir := filepath.Join(root, "odd[1]{x}")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "a*.nix")
+	write(t, path, "1")
+	w := newTestWatcher(t)
+	stamp := w.Track(path)
+	w.Drain()
+	if !w.Unchanged(stamp) {
+		t.Fatal("a quiet file reads as changed")
+	}
+	write(t, path, "2")
+	w.Drain()
+	if w.Unchanged(stamp) {
+		t.Fatal("an edit to a tracked file with glob characters went unseen")
+	}
+}
+
+func TestImmutablePathsAreNotWatched(t *testing.T) {
+	dir := watchableDir(t)
+	path := filepath.Join(dir, "a.nix")
+	write(t, path, "1")
+	w := newTestWatcher(t)
+	w.TrustImmutable(func(p string) bool { return p == path })
+	stamp := w.Track(path)
+	write(t, path, "2")
+	w.Drain()
+	if !w.Unchanged(stamp) {
+		t.Fatal("an immutable path should keep its stamp")
 	}
 }

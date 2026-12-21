@@ -10,7 +10,7 @@ func New(t testing.TB) *diskwatch.Watcher {
 	t.Helper()
 	w, err := diskwatch.New()
 	if err != nil {
-		t.Skipf("no inotify here: %v", err)
+		t.Skipf("cannot watch files here: %v", err)
 	}
 	t.Cleanup(w.Close)
 	return w
@@ -21,7 +21,7 @@ func Dir(t testing.TB) string {
 	dir := t.TempDir()
 	probe := New(t)
 	if !probe.Unchanged(probe.TrackDir(dir)) {
-		t.Skipf("inotify cannot watch every ancestor of %s", dir)
+		t.Skipf("cannot watch every ancestor of %s", dir)
 	}
 	return dir
 }
