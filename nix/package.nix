@@ -28,7 +28,7 @@
             );
           };
 
-          vendorHash = "sha256-XN740qo4ju3DkexSkqihx4t5Fjtelv4Dcc4s1Vot0/0=";
+          vendorHash = "sha256-W+ECaq+LfsEETPtunhpQSoqTsq/7FUxAgT56gM+fC6I=";
 
           excludedPackages = [
             "third_party"

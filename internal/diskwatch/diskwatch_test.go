@@ -6,8 +6,6 @@ import (
 	"runtime"
 	"testing"
 	"time"
-
-	"github.com/stubbedev/fsd"
 )
 
 func newTestWatcher(t *testing.T) *Watcher {
@@ -215,7 +213,7 @@ func TestAnOverflowForgetsEverything(t *testing.T) {
 	write(t, path, "1")
 	w := newTestWatcher(t)
 	stamp := w.Track(path)
-	w.handleError(fsd.ErrOverflow)
+	w.invalidate()
 	if w.Unchanged(stamp) {
 		t.Fatal("a lost event queue must invalidate every stamp")
 	}
