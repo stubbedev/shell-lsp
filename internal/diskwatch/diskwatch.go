@@ -81,14 +81,14 @@ type Watcher struct {
 	mu        sync.Mutex
 	files     map[string]fileState
 	dirs      map[string]dirState
-	ancestors map[string]dirState
+	ancestors map[string]struct{}
 	treeDirs  map[string]struct{}
 	patterns  map[string]struct{}
 	closed    bool
 }
 
 func New() (*Watcher, error) {
-	source, err := fsd.New()
+	source, err := fsd.New(fsd.WithBuffer(16))
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func New() (*Watcher, error) {
 		source:    source,
 		files:     map[string]fileState{},
 		dirs:      map[string]dirState{},
-		ancestors: map[string]dirState{},
+		ancestors: map[string]struct{}{},
 		treeDirs:  map[string]struct{}{},
 		patterns:  map[string]struct{}{},
 	}, nil
@@ -258,13 +258,8 @@ func (w *Watcher) bumpsLocked(path string, kind fsd.EventKind) bool {
 			return true
 		}
 	}
-	if state, ancestor := w.ancestors[path]; ancestor {
-		if current := readDirState(path); current.same(state) {
-			return false
-		} else {
-			w.ancestors[path] = current
-			return true
-		}
+	if _, ancestor := w.ancestors[path]; ancestor {
+		return true
 	}
 	parent := filepath.Dir(path)
 	if state, parentListed := w.dirs[parent]; parentListed {
@@ -381,14 +376,13 @@ func (w *Watcher) trackLocked(path string) bool {
 
 func (w *Watcher) trackDirLocked(dir string) bool {
 	if !w.coveredByTreeLocked(dir) {
-		if !w.ensureAncestorPatternsLocked(dir) {
-			return false
-		}
 		if info, err := os.Stat(dir); err == nil && info.IsDir() {
 			if !w.ensurePatternsLocked(treePattern(dir)) {
 				return false
 			}
 			w.treeDirs[dir] = struct{}{}
+		} else if !w.ensureAncestorPatternsLocked(dir) {
+			return false
 		}
 	}
 	w.dirs[dir] = readDirState(dir)
@@ -425,7 +419,7 @@ func (w *Watcher) coveredByTreeLocked(path string) bool {
 
 func (w *Watcher) addAncestorsLocked(path string) {
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		w.ancestors[dir] = readDirState(dir)
+		w.ancestors[dir] = struct{}{}
 		parent := filepath.Dir(dir)
 		if parent == dir {
 			return
@@ -434,6 +428,9 @@ func (w *Watcher) addAncestorsLocked(path string) {
 }
 
 func (w *Watcher) ensureAncestorPatternsLocked(path string) bool {
+	if w.coveredByTreeLocked(path) {
+		return true
+	}
 	var dirs []string
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
 		parent := filepath.Dir(dir)
@@ -511,12 +508,24 @@ func absClean(path string) (string, bool) {
 	return filepath.Clean(abs), true
 }
 
+var resolvedDirs sync.Map
+
 func normalize(path string) (string, bool) {
 	abs, ok := absClean(path)
 	if !ok {
 		return "", false
 	}
-	if resolved := resolveDir(filepath.Dir(abs)); resolved != "" {
+	if runtime.GOOS != "windows" {
+		return abs, true
+	}
+	parent := filepath.Dir(abs)
+	if cached, ok := resolvedDirs.Load(parent); ok {
+		if resolved, ok := cached.(string); ok {
+			return platform.Native.Fold(filepath.Join(resolved, filepath.Base(abs))), true
+		}
+	}
+	if resolved := resolveDir(parent); resolved != "" {
+		resolvedDirs.Store(parent, resolved)
 		abs = filepath.Join(resolved, filepath.Base(abs))
 	}
 	return platform.Native.Fold(abs), true
