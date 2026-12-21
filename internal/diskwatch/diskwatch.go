@@ -4,6 +4,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,11 +14,14 @@ import (
 	"github.com/stubbedev/fsd"
 )
 
-const (
-	drainFirstWait = 2 * time.Millisecond
-	drainQuiet     = 500 * time.Microsecond
-	drainMax       = 10 * time.Millisecond
-)
+const drainQuiet = 500 * time.Microsecond
+
+func drainTimings() (firstWait, maxWait time.Duration) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		return 250 * time.Millisecond, time.Second
+	}
+	return 2 * time.Millisecond, 10 * time.Millisecond
+}
 
 type Stamp struct {
 	generation uint64
@@ -100,9 +105,10 @@ func (w *Watcher) Drain() {
 	}
 	events := w.source.Events()
 	errs := w.source.Errors()
+	firstWait, maxWait := drainTimings()
 	start := time.Now()
-	deadline := start.Add(drainMax)
-	quietUntil := start.Add(drainFirstWait)
+	deadline := start.Add(maxWait)
+	quietUntil := start.Add(firstWait)
 	sawEvent := false
 	for {
 		for {
@@ -326,17 +332,19 @@ func (w *Watcher) addAncestorsLocked(path string) {
 func (w *Watcher) ensureAncestorPatternsLocked(path string) bool {
 	var dirs []string
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		if info, err := os.Stat(dir); err == nil && info.IsDir() {
-			dirs = append(dirs, dir)
-		}
 		parent := filepath.Dir(dir)
+		if parent != dir {
+			if info, err := os.Stat(dir); err == nil && info.IsDir() {
+				dirs = append(dirs, dir)
+			}
+		}
 		if parent == dir {
 			break
 		}
 	}
 	patterns := make([]string, 0, len(dirs))
-	for i := len(dirs) - 1; i >= 0; i-- {
-		patterns = append(patterns, dirPattern(dirs[i]))
+	for _, dir := range slices.Backward(dirs) {
+		patterns = append(patterns, dirPattern(dir))
 	}
 	return w.ensurePatternsLocked(patterns...)
 }
