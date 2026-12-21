@@ -12,9 +12,18 @@ import (
 	"time"
 
 	"github.com/stubbedev/fsd"
+
+	"github.com/stubbedev/shell-lsp/internal/platform"
 )
 
 const drainQuiet = 500 * time.Microsecond
+
+func drainQuietWindow() time.Duration {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		return 25 * time.Millisecond
+	}
+	return drainQuiet
+}
 
 func drainTimings() (firstWait, maxWait time.Duration) {
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
@@ -28,6 +37,41 @@ type Stamp struct {
 	tracked    bool
 }
 
+type fileState struct {
+	exists  bool
+	modTime time.Time
+	size    int64
+}
+
+func readFileState(path string) fileState {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fileState{}
+	}
+	return fileState{exists: true, modTime: info.ModTime(), size: info.Size()}
+}
+
+func (s fileState) same(other fileState) bool {
+	return s.exists == other.exists && s.size == other.size && s.modTime.Equal(other.modTime)
+}
+
+type dirState struct {
+	exists  bool
+	modTime time.Time
+}
+
+func readDirState(path string) dirState {
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return dirState{}
+	}
+	return dirState{exists: true, modTime: info.ModTime()}
+}
+
+func (s dirState) same(other dirState) bool {
+	return s.exists == other.exists && s.modTime.Equal(other.modTime)
+}
+
 type Watcher struct {
 	source     *fsd.Watcher
 	immutable  func(path string) bool
@@ -35,9 +79,10 @@ type Watcher struct {
 	partial    atomic.Bool
 
 	mu        sync.Mutex
-	files     map[string]struct{}
-	dirs      map[string]struct{}
-	ancestors map[string]struct{}
+	files     map[string]fileState
+	dirs      map[string]dirState
+	ancestors map[string]dirState
+	treeDirs  map[string]struct{}
 	patterns  map[string]struct{}
 	closed    bool
 }
@@ -49,9 +94,10 @@ func New() (*Watcher, error) {
 	}
 	return &Watcher{
 		source:    source,
-		files:     map[string]struct{}{},
-		dirs:      map[string]struct{}{},
-		ancestors: map[string]struct{}{},
+		files:     map[string]fileState{},
+		dirs:      map[string]dirState{},
+		ancestors: map[string]dirState{},
+		treeDirs:  map[string]struct{}{},
 		patterns:  map[string]struct{}{},
 	}, nil
 }
@@ -106,6 +152,7 @@ func (w *Watcher) Drain() {
 	events := w.source.Events()
 	errs := w.source.Errors()
 	firstWait, maxWait := drainTimings()
+	quiet := drainQuietWindow()
 	start := time.Now()
 	deadline := start.Add(maxWait)
 	quietUntil := start.Add(firstWait)
@@ -119,7 +166,7 @@ func (w *Watcher) Drain() {
 				} else {
 					w.handle(ev)
 					sawEvent = true
-					quietUntil = time.Now().Add(drainQuiet)
+					quietUntil = time.Now().Add(quiet)
 				}
 				if time.Now().After(deadline) {
 					return
@@ -161,7 +208,7 @@ func (w *Watcher) Drain() {
 			}
 			w.handle(ev)
 			sawEvent = true
-			quietUntil = time.Now().Add(drainQuiet)
+			quietUntil = time.Now().Add(quiet)
 		case err, ok := <-errs:
 			timer.Stop()
 			if !ok {
@@ -178,6 +225,9 @@ func (w *Watcher) Drain() {
 
 func (w *Watcher) handle(ev fsd.Event) {
 	path := filepath.Clean(ev.Path)
+	if normalized, ok := normalize(path); ok {
+		path = normalized
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
@@ -189,20 +239,43 @@ func (w *Watcher) handle(ev fsd.Event) {
 }
 
 func (w *Watcher) bumpsLocked(path string, kind fsd.EventKind) bool {
-	if _, tracked := w.files[path]; tracked {
-		return true
+	if state, tracked := w.files[path]; tracked {
+		if current := readFileState(path); current.same(state) {
+			return false
+		} else {
+			w.files[path] = current
+			return true
+		}
 	}
 	if kind == fsd.Modify {
 		return false
 	}
-	if _, listed := w.dirs[path]; listed {
-		return true
+	if state, listed := w.dirs[path]; listed {
+		if current := readDirState(path); current.same(state) {
+			return false
+		} else {
+			w.dirs[path] = current
+			return true
+		}
 	}
-	if _, ancestor := w.ancestors[path]; ancestor {
-		return true
+	if state, ancestor := w.ancestors[path]; ancestor {
+		if current := readDirState(path); current.same(state) {
+			return false
+		} else {
+			w.ancestors[path] = current
+			return true
+		}
 	}
-	_, parentListed := w.dirs[filepath.Dir(path)]
-	return parentListed
+	parent := filepath.Dir(path)
+	if state, parentListed := w.dirs[parent]; parentListed {
+		if current := readDirState(parent); current.same(state) {
+			return false
+		} else {
+			w.dirs[parent] = current
+			return true
+		}
+	}
+	return false
 }
 
 func (w *Watcher) handleError(error) {
@@ -219,7 +292,15 @@ func (w *Watcher) Track(path string) Stamp {
 		return Stamp{}
 	}
 	stamp := Stamp{generation: w.generation.Load(), tracked: true}
-	path, ok := absClean(path)
+	raw, ok := absClean(path)
+	if !ok {
+		w.partial.Store(true)
+		return Stamp{}
+	}
+	if w.immutable != nil && w.immutable(raw) {
+		return stamp
+	}
+	path, ok = normalize(raw)
 	if !ok {
 		w.partial.Store(true)
 		return Stamp{}
@@ -245,7 +326,15 @@ func (w *Watcher) TrackDir(dir string) Stamp {
 		return Stamp{}
 	}
 	stamp := Stamp{generation: w.generation.Load(), tracked: true}
-	dir, ok := absClean(dir)
+	raw, ok := absClean(dir)
+	if !ok {
+		w.partial.Store(true)
+		return Stamp{}
+	}
+	if w.immutable != nil && w.immutable(raw) {
+		return stamp
+	}
+	dir, ok = normalize(raw)
 	if !ok {
 		w.partial.Store(true)
 		return Stamp{}
@@ -270,7 +359,7 @@ func (w *Watcher) trackLocked(path string) bool {
 	if !w.ensureAncestorPatternsLocked(path) {
 		return false
 	}
-	w.files[path] = struct{}{}
+	w.files[path] = readFileState(path)
 	w.addAncestorsLocked(path)
 	info, err := os.Lstat(path)
 	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
@@ -280,7 +369,7 @@ func (w *Watcher) trackLocked(path string) bool {
 	if err != nil {
 		return false
 	}
-	target, ok := absClean(target)
+	target, ok := normalize(target)
 	if !ok {
 		return false
 	}
@@ -291,15 +380,18 @@ func (w *Watcher) trackLocked(path string) bool {
 }
 
 func (w *Watcher) trackDirLocked(dir string) bool {
-	if !w.ensureAncestorPatternsLocked(dir) {
-		return false
-	}
-	if info, err := os.Stat(dir); err == nil && info.IsDir() {
-		if !w.ensurePatternsLocked(dirPattern(dir)) {
+	if !w.coveredByTreeLocked(dir) {
+		if !w.ensureAncestorPatternsLocked(dir) {
 			return false
 		}
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			if !w.ensurePatternsLocked(treePattern(dir)) {
+				return false
+			}
+			w.treeDirs[dir] = struct{}{}
+		}
 	}
-	w.dirs[dir] = struct{}{}
+	w.dirs[dir] = readDirState(dir)
 	w.addAncestorsLocked(dir)
 	info, err := os.Lstat(dir)
 	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
@@ -309,7 +401,7 @@ func (w *Watcher) trackDirLocked(dir string) bool {
 	if err != nil {
 		return false
 	}
-	target, ok := absClean(target)
+	target, ok := normalize(target)
 	if !ok {
 		return false
 	}
@@ -319,9 +411,21 @@ func (w *Watcher) trackDirLocked(dir string) bool {
 	return w.trackDirLocked(target)
 }
 
+func (w *Watcher) coveredByTreeLocked(path string) bool {
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if _, ok := w.treeDirs[dir]; ok {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+	}
+}
+
 func (w *Watcher) addAncestorsLocked(path string) {
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		w.ancestors[dir] = struct{}{}
+		w.ancestors[dir] = readDirState(dir)
 		parent := filepath.Dir(dir)
 		if parent == dir {
 			return
@@ -344,6 +448,9 @@ func (w *Watcher) ensureAncestorPatternsLocked(path string) bool {
 	}
 	patterns := make([]string, 0, len(dirs))
 	for _, dir := range slices.Backward(dirs) {
+		if w.coveredByTreeLocked(dir) {
+			continue
+		}
 		patterns = append(patterns, dirPattern(dir))
 	}
 	return w.ensurePatternsLocked(patterns...)
@@ -371,8 +478,16 @@ func (w *Watcher) ensurePatternsLocked(patterns ...string) bool {
 }
 
 func dirPattern(dir string) string {
+	return escapedDir(dir) + "/*"
+}
+
+func treePattern(dir string) string {
+	return escapedDir(dir) + "/**"
+}
+
+func escapedDir(dir string) string {
 	slashed := strings.TrimSuffix(filepath.ToSlash(dir), "/")
-	return escapePattern(slashed) + "/*"
+	return escapePattern(slashed)
 }
 
 func escapePattern(s string) string {
@@ -394,4 +509,33 @@ func absClean(path string) (string, bool) {
 		return "", false
 	}
 	return filepath.Clean(abs), true
+}
+
+func normalize(path string) (string, bool) {
+	abs, ok := absClean(path)
+	if !ok {
+		return "", false
+	}
+	if resolved := resolveDir(filepath.Dir(abs)); resolved != "" {
+		abs = filepath.Join(resolved, filepath.Base(abs))
+	}
+	return platform.Native.Fold(abs), true
+}
+
+func resolveDir(dir string) string {
+	var suffix []string
+	for cur := dir; ; {
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			for _, part := range slices.Backward(suffix) {
+				resolved = filepath.Join(resolved, part)
+			}
+			return resolved
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return ""
+		}
+		suffix = append(suffix, filepath.Base(cur))
+		cur = parent
+	}
 }

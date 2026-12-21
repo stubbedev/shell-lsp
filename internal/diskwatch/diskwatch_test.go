@@ -3,6 +3,7 @@ package diskwatch
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -250,7 +251,11 @@ func TestPathsWithGlobCharactersAreTrackedLiterally(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "a*.nix")
+	name := "a.nix"
+	if runtime.GOOS != "windows" {
+		name = "a*.nix"
+	}
+	path := filepath.Join(dir, name)
 	write(t, path, "1")
 	w := newTestWatcher(t)
 	stamp := w.Track(path)
