@@ -23,6 +23,7 @@ type Stamp struct {
 
 type ancestor struct {
 	generation uint64
+	real       string
 	present    bool
 }
 
@@ -205,7 +206,7 @@ func (w *Watcher) track(path string, tracked map[string]uint64, trackLocked trac
 		w.partial.Store(true)
 		return Stamp{}
 	}
-	if w.immutable != nil && w.immutable(path) {
+	if w.trusted(path) {
 		return stamp
 	}
 	w.mu.Lock()
@@ -220,14 +221,15 @@ func (w *Watcher) track(path string, tracked map[string]uint64, trackLocked trac
 }
 
 func (w *Watcher) trackLocked(path string, generation uint64) bool {
-	parent := filepath.Dir(path)
-	present, ok := w.ancestorLocked(parent, generation)
+	parent, ok := w.ancestorLocked(filepath.Dir(path), generation)
 	if !ok {
 		return false
 	}
-	if present && !w.trackPresentLocked(path, parent, generation) {
+	real := filepath.Join(parent.real, filepath.Base(path))
+	if parent.present && !w.trusted(real) && !w.trackPresentLocked(real, parent.real, generation) {
 		return false
 	}
+	w.files[key(real)] = generation
 	w.files[key(path)] = generation
 	return true
 }
@@ -250,64 +252,72 @@ func (w *Watcher) followLocked(link string, generation uint64) bool {
 	if err != nil {
 		return false
 	}
-	return w.immutable != nil && w.immutable(target) || w.trackLocked(target, generation)
+	return w.trusted(target) || w.trackLocked(target, generation)
 }
 
 func (w *Watcher) trackDirLocked(dir string, generation uint64) bool {
-	present, ok := w.ancestorLocked(dir, generation)
-	if !ok || present && !w.watchDirLocked(dir) {
+	at, ok := w.ancestorLocked(dir, generation)
+	if !ok || at.present && !w.trusted(at.real) && !w.watchDirLocked(at.real) {
 		return false
 	}
+	w.dirs[key(at.real)] = generation
 	w.dirs[key(dir)] = generation
 	return true
 }
 
-func (w *Watcher) ancestorLocked(dir string, generation uint64) (present, ok bool) {
-	k := key(dir)
-	if known, seen := w.ancestors[k]; seen && known.generation == generation {
-		return known.present, true
-	}
-	parent := filepath.Dir(dir)
-	present = true
-	if parent != dir {
-		if present, ok = w.ancestorLocked(parent, generation); !ok {
-			return false, false
-		}
-		if present {
-			if present, ok = w.enterLocked(dir, generation); !ok {
-				return false, false
-			}
-		}
-	}
-	w.ancestors[k] = ancestor{generation: generation, present: present}
-	return present, true
+func (w *Watcher) trusted(path string) bool {
+	return w.immutable != nil && w.immutable(path)
 }
 
-func (w *Watcher) enterLocked(dir string, generation uint64) (present, ok bool) {
+func (w *Watcher) ancestorLocked(dir string, generation uint64) (ancestor, bool) {
+	if known, seen := w.ancestors[key(dir)]; seen && known.generation == generation {
+		return known, true
+	}
+	at := ancestor{generation: generation, real: dir, present: true}
+	if parent := filepath.Dir(dir); parent != dir {
+		above, ok := w.ancestorLocked(parent, generation)
+		if !ok {
+			return ancestor{}, false
+		}
+		entry := filepath.Join(above.real, filepath.Base(dir))
+		at.real, at.present = entry, above.present
+		if above.present && !w.trusted(entry) {
+			if at, ok = w.enterLocked(entry, generation); !ok {
+				return ancestor{}, false
+			}
+		}
+		w.ancestors[key(entry)] = at
+	}
+	w.ancestors[key(dir)] = at
+	return at, true
+}
+
+func (w *Watcher) enterLocked(dir string, generation uint64) (ancestor, bool) {
+	absent := ancestor{generation: generation, real: dir}
 	info, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, true
+		return absent, true
 	}
 	if err != nil {
-		return false, false
+		return ancestor{}, false
 	}
 	if info.Mode()&fs.ModeSymlink != 0 {
 		target, err := filepath.EvalSymlinks(dir)
 		if errors.Is(err, fs.ErrNotExist) {
-			return false, true
+			return absent, true
 		}
 		if err != nil {
-			return false, false
+			return ancestor{}, false
 		}
-		if w.immutable == nil || !w.immutable(target) {
-			if present, ok := w.ancestorLocked(target, generation); !ok || !present {
-				return false, ok
-			}
+		if w.trusted(target) {
+			return ancestor{generation: generation, real: target, present: true}, true
 		}
-	} else if !info.IsDir() {
-		return false, true
+		return w.ancestorLocked(target, generation)
 	}
-	return true, w.watchDirLocked(dir)
+	if !info.IsDir() {
+		return absent, true
+	}
+	return ancestor{generation: generation, real: dir, present: true}, w.watchDirLocked(dir)
 }
 
 func (w *Watcher) watchDirLocked(dir string) bool {
