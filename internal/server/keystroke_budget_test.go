@@ -224,6 +224,7 @@ func TestQuietFilesCostNoStatPerRequest(t *testing.T) {
 			break
 		}
 	}
+	time.Sleep(workspace.DiskRecheck)
 	if err := os.WriteFile(filepath.Join(root, "lib.sh"), []byte("\ngreet() { echo hello; }\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
