@@ -6,27 +6,24 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/stubbedev/fsd"
 
 	"github.com/stubbedev/shell-lsp/internal/platform"
 )
 
-const (
-	settleFirstWait = 50 * time.Millisecond
-	settleMaxWait   = 500 * time.Millisecond
-	settleQuiet     = 25 * time.Millisecond
-)
-
-const flushLagsTheKernel = runtime.GOOS == "darwin"
+const handlesPinAncestors = runtime.GOOS == "windows"
 
 type Stamp struct {
 	generation uint64
 	tracked    bool
+}
+
+type ancestor struct {
+	generation uint64
+	present    bool
 }
 
 type Watcher struct {
@@ -37,29 +34,32 @@ type Watcher struct {
 	partial    atomic.Bool
 
 	mu        sync.Mutex
-	files     map[string]struct{}
-	dirs      map[string]struct{}
-	ancestors map[string]struct{}
+	files     map[string]uint64
+	dirs      map[string]uint64
+	ancestors map[string]ancestor
 	watched   map[string]struct{}
 	literal   map[string]struct{}
 	closed    bool
 }
 
 func New() (*Watcher, error) {
-	listings, err := newSource(fsd.WithKinds(fsd.Create, fsd.Delete))
+	contents, err := fsd.New(fsd.WithFlushOnly())
 	if err != nil {
 		return nil, err
 	}
-	contents, err := newSource()
-	if err != nil {
-		return nil, errors.Join(err, listings.Close())
+	listings := contents
+	if !handlesPinAncestors {
+		listings, err = fsd.New(fsd.WithFlushOnly(), fsd.WithKinds(fsd.Create, fsd.Delete))
+		if err != nil {
+			return nil, errors.Join(err, contents.Close())
+		}
 	}
 	return &Watcher{
 		listings:  listings,
 		contents:  contents,
-		files:     map[string]struct{}{},
-		dirs:      map[string]struct{}{},
-		ancestors: map[string]struct{}{},
+		files:     map[string]uint64{},
+		dirs:      map[string]uint64{},
+		ancestors: map[string]ancestor{},
 		watched:   map[string]struct{}{},
 		literal:   map[string]struct{}{},
 	}, nil
@@ -69,13 +69,6 @@ func (w *Watcher) TrustImmutable(immutable func(path string) bool) {
 	if w != nil {
 		w.immutable = immutable
 	}
-}
-
-func newSource(opts ...fsd.Option) (*fsd.Watcher, error) {
-	if !flushLagsTheKernel {
-		opts = append(opts, fsd.WithFlushOnly())
-	}
-	return fsd.New(opts...)
 }
 
 func (w *Watcher) Close() {
@@ -88,8 +81,9 @@ func (w *Watcher) Close() {
 		return
 	}
 	w.closed = true
-	_ = w.listings.Close()
-	_ = w.contents.Close()
+	for _, source := range w.sources() {
+		_ = source.Close()
+	}
 }
 
 func (w *Watcher) Unchanged(s Stamp) bool {
@@ -110,13 +104,11 @@ func (s Stamp) And(other Stamp) Stamp {
 	return Stamp{generation: min(s.generation, other.generation), tracked: true}
 }
 
-type feeds struct {
-	listingEvents, contentEvents <-chan fsd.Event
-	listingErrs, contentErrs     <-chan error
-}
-
-func (f *feeds) open() bool {
-	return f.listingEvents != nil || f.contentEvents != nil || f.listingErrs != nil || f.contentErrs != nil
+func (w *Watcher) sources() []*fsd.Watcher {
+	if w.listings == w.contents {
+		return []*fsd.Watcher{w.contents}
+	}
+	return []*fsd.Watcher{w.listings, w.contents}
 }
 
 func (w *Watcher) Drain() {
@@ -129,10 +121,8 @@ func (w *Watcher) Drain() {
 	if closed {
 		return
 	}
-	w.flush(w.listings)
-	w.flush(w.contents)
-	if flushLagsTheKernel {
-		w.settle()
+	for _, source := range w.sources() {
+		w.flush(source)
 	}
 }
 
@@ -152,88 +142,6 @@ func (w *Watcher) flush(source *fsd.Watcher) {
 			return
 		}
 	}
-}
-
-func (w *Watcher) settle() {
-	f := &feeds{
-		listingEvents: w.listings.Events(),
-		contentEvents: w.contents.Events(),
-		listingErrs:   w.listings.Errors(),
-		contentErrs:   w.contents.Errors(),
-	}
-	start := time.Now()
-	deadline := start.Add(settleMaxWait)
-	quietUntil := start.Add(settleFirstWait)
-	sawEvent := false
-	timer := time.NewTimer(settleFirstWait)
-	defer timer.Stop()
-	for f.open() {
-		until := deadline
-		if !sawEvent || quietUntil.Before(until) {
-			until = quietUntil
-		}
-		wait := time.Until(until)
-		var timeout <-chan time.Time
-		if wait > 0 {
-			timer.Reset(wait)
-			timeout = timer.C
-		}
-		if !w.receive(f, timeout) {
-			return
-		}
-		sawEvent = true
-		quietUntil = time.Now().Add(settleQuiet)
-		if time.Now().After(deadline) {
-			return
-		}
-	}
-}
-
-func (w *Watcher) receive(f *feeds, timeout <-chan time.Time) bool {
-	if timeout == nil {
-		select {
-		case ev, ok := <-f.listingEvents:
-			w.take(ev, ok, &f.listingEvents)
-		case ev, ok := <-f.contentEvents:
-			w.take(ev, ok, &f.contentEvents)
-		case _, ok := <-f.listingErrs:
-			w.fail(ok, &f.listingErrs)
-		case _, ok := <-f.contentErrs:
-			w.fail(ok, &f.contentErrs)
-		default:
-			return false
-		}
-		return true
-	}
-	select {
-	case ev, ok := <-f.listingEvents:
-		w.take(ev, ok, &f.listingEvents)
-	case ev, ok := <-f.contentEvents:
-		w.take(ev, ok, &f.contentEvents)
-	case _, ok := <-f.listingErrs:
-		w.fail(ok, &f.listingErrs)
-	case _, ok := <-f.contentErrs:
-		w.fail(ok, &f.contentErrs)
-	case <-timeout:
-		return false
-	}
-	return true
-}
-
-func (w *Watcher) take(ev fsd.Event, ok bool, ch *<-chan fsd.Event) {
-	if !ok {
-		*ch = nil
-		return
-	}
-	w.handle(ev)
-}
-
-func (w *Watcher) fail(ok bool, ch *<-chan error) {
-	if !ok {
-		*ch = nil
-		return
-	}
-	w.invalidate()
 }
 
 func (w *Watcher) handle(ev fsd.Event) {
@@ -275,17 +183,22 @@ func (w *Watcher) invalidate() {
 }
 
 func (w *Watcher) Track(path string) Stamp {
-	return w.track(path, (*Watcher).trackLocked)
-}
-
-func (w *Watcher) TrackDir(dir string) Stamp {
-	return w.track(dir, (*Watcher).trackDirLocked)
-}
-
-func (w *Watcher) track(path string, trackLocked func(*Watcher, string) bool) Stamp {
 	if w == nil {
 		return Stamp{}
 	}
+	return w.track(path, w.files, w.trackLocked)
+}
+
+func (w *Watcher) TrackDir(dir string) Stamp {
+	if w == nil {
+		return Stamp{}
+	}
+	return w.track(dir, w.dirs, w.trackDirLocked)
+}
+
+type trackFunc func(path string, generation uint64) bool
+
+func (w *Watcher) track(path string, tracked map[string]uint64, trackLocked trackFunc) Stamp {
 	stamp := Stamp{generation: w.generation.Load(), tracked: true}
 	path, ok := absClean(path)
 	if !ok {
@@ -297,85 +210,104 @@ func (w *Watcher) track(path string, trackLocked func(*Watcher, string) bool) St
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.closed || !trackLocked(w, path) {
-		w.partial.Store(true)
-		return Stamp{}
+	if !w.closed {
+		if at, known := tracked[key(path)]; known && at == stamp.generation || trackLocked(path, stamp.generation) {
+			return stamp
+		}
 	}
-	return stamp
+	w.partial.Store(true)
+	return Stamp{}
 }
 
-func (w *Watcher) trackLocked(path string) bool {
-	if !w.watchAncestorsLocked(path) || !w.watchFileLocked(path) {
-		return false
-	}
-	w.files[key(path)] = struct{}{}
-	w.addAncestorsLocked(path)
-	return w.followLocked(path, (*Watcher).trackLocked)
-}
-
-func (w *Watcher) trackDirLocked(dir string) bool {
-	if !w.watchAncestorsLocked(dir) || !w.watchDirLocked(dir) {
-		return false
-	}
-	w.dirs[key(dir)] = struct{}{}
-	w.addAncestorsLocked(dir)
-	return w.followLocked(dir, (*Watcher).trackDirLocked)
-}
-
-func (w *Watcher) followLocked(path string, trackLocked func(*Watcher, string) bool) bool {
-	info, err := os.Lstat(path)
-	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
-		return true
-	}
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return false
-	}
-	target, ok := absClean(target)
+func (w *Watcher) trackLocked(path string, generation uint64) bool {
+	parent := filepath.Dir(path)
+	present, ok := w.ancestorLocked(parent, generation)
 	if !ok {
 		return false
 	}
-	if target == path || w.immutable != nil && w.immutable(target) {
-		return true
-	}
-	return trackLocked(w, target)
-}
-
-func (w *Watcher) addAncestorsLocked(path string) {
-	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		k := key(dir)
-		if _, known := w.ancestors[k]; known {
-			return
-		}
-		w.ancestors[k] = struct{}{}
-		if filepath.Dir(dir) == dir {
-			return
-		}
-	}
-}
-
-func (w *Watcher) watchAncestorsLocked(path string) bool {
-	var chain []string
-	for dir := filepath.Dir(path); filepath.Dir(dir) != dir; dir = filepath.Dir(dir) {
-		if _, ok := w.watched[key(dir)]; ok {
-			break
-		}
-		chain = append(chain, dir)
-	}
-	if len(chain) == 0 {
-		return true
-	}
-	patterns := make([]string, len(chain))
-	for i, dir := range slices.Backward(chain) {
-		patterns[len(chain)-1-i] = fsd.Literal(dir) + "/*"
-	}
-	if err := w.listings.Add(patterns...); err != nil {
+	if present && !w.trackPresentLocked(path, parent, generation) {
 		return false
 	}
-	for _, dir := range chain {
-		w.watched[key(dir)] = struct{}{}
-	}
+	w.files[key(path)] = generation
 	return true
+}
+
+func (w *Watcher) trackPresentLocked(path, parent string, generation uint64) bool {
+	info, err := os.Lstat(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	holdsContents := err == nil && !info.IsDir()
+	_, listed := w.watched[key(parent)]
+	if (holdsContents || !listed) && !w.watchFileLocked(path) {
+		return false
+	}
+	return !holdsContents || info.Mode()&fs.ModeSymlink == 0 || w.followLocked(path, generation)
+}
+
+func (w *Watcher) followLocked(link string, generation uint64) bool {
+	target, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		return false
+	}
+	return w.immutable != nil && w.immutable(target) || w.trackLocked(target, generation)
+}
+
+func (w *Watcher) trackDirLocked(dir string, generation uint64) bool {
+	present, ok := w.ancestorLocked(dir, generation)
+	if !ok || present && !w.watchDirLocked(dir) {
+		return false
+	}
+	w.dirs[key(dir)] = generation
+	return true
+}
+
+func (w *Watcher) ancestorLocked(dir string, generation uint64) (present, ok bool) {
+	k := key(dir)
+	if known, seen := w.ancestors[k]; seen && known.generation == generation {
+		return known.present, true
+	}
+	parent := filepath.Dir(dir)
+	present = true
+	if parent != dir {
+		if present, ok = w.ancestorLocked(parent, generation); !ok {
+			return false, false
+		}
+		if present {
+			if present, ok = w.enterLocked(dir, generation); !ok {
+				return false, false
+			}
+		}
+	}
+	w.ancestors[k] = ancestor{generation: generation, present: present}
+	return present, true
+}
+
+func (w *Watcher) enterLocked(dir string, generation uint64) (present, ok bool) {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, true
+	}
+	if err != nil {
+		return false, false
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		target, err := filepath.EvalSymlinks(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, true
+		}
+		if err != nil {
+			return false, false
+		}
+		if w.immutable == nil || !w.immutable(target) {
+			if present, ok := w.ancestorLocked(target, generation); !ok || !present {
+				return false, ok
+			}
+		}
+	} else if !info.IsDir() {
+		return false, true
+	}
+	return true, w.watchDirLocked(dir)
 }
 
 func (w *Watcher) watchDirLocked(dir string) bool {

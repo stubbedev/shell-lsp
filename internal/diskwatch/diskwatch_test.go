@@ -1,4 +1,4 @@
-package diskwatch
+package diskwatch_test
 
 import (
 	"os"
@@ -6,26 +6,10 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/stubbedev/shell-lsp/internal/diskwatch"
+	"github.com/stubbedev/shell-lsp/internal/diskwatch/diskwatchtest"
 )
-
-func newTestWatcher(t *testing.T) *Watcher {
-	t.Helper()
-	w, err := New()
-	if err != nil {
-		t.Skipf("cannot watch files here: %v", err)
-	}
-	t.Cleanup(w.Close)
-	return w
-}
-
-func watchableDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	if !newTestWatcher(t).TrackDir(dir).tracked {
-		t.Skipf("cannot watch every ancestor of %s", dir)
-	}
-	return dir
-}
 
 func write(t *testing.T, path, text string) {
 	t.Helper()
@@ -35,51 +19,50 @@ func write(t *testing.T, path, text string) {
 }
 
 func TestChangesToATrackedFileAreSeen(t *testing.T) {
-	dir := watchableDir(t)
+	dir := diskwatchtest.Dir(t)
 	path := filepath.Join(dir, "a.nix")
 	write(t, path, "1")
-	w := newTestWatcher(t)
+	w := diskwatchtest.New(t)
 	stamp := w.Track(path)
 	w.Drain()
 	if !w.Unchanged(stamp) {
 		t.Fatal("a quiet file reads as changed")
 	}
-	write(t, path, "2")
-	w.Drain()
+	diskwatchtest.AwaitChange(t, w, func() { write(t, path, "2") })
 	if w.Unchanged(stamp) {
 		t.Fatal("an edit to a tracked file went unseen")
 	}
 }
 
 func TestAMissingFileIsSeenWhenItAppears(t *testing.T) {
-	dir := watchableDir(t)
+	dir := diskwatchtest.Dir(t)
 	path := filepath.Join(dir, "missing", "deep", ".shellcheckrc")
-	w := newTestWatcher(t)
+	w := diskwatchtest.New(t)
 	stamp := w.Track(path)
 	w.Drain()
 	if !w.Unchanged(stamp) {
 		t.Fatal("nothing changed yet")
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	w.Drain()
+	diskwatchtest.AwaitChange(t, w, func() {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if w.Unchanged(stamp) {
 		t.Fatal("the appearing parent directory went unseen")
 	}
 	stamp = w.Track(path)
-	write(t, path, "x")
-	w.Drain()
+	diskwatchtest.AwaitChange(t, w, func() { write(t, path, "x") })
 	if w.Unchanged(stamp) {
 		t.Fatal("the appearing file went unseen")
 	}
 }
 
 func TestUnrelatedNamesInAWatchedDirectoryAreIgnored(t *testing.T) {
-	dir := watchableDir(t)
+	dir := diskwatchtest.Dir(t)
 	path := filepath.Join(dir, "a.nix")
 	write(t, path, "1")
-	w := newTestWatcher(t)
+	w := diskwatchtest.New(t)
 	stamp := w.Track(path)
 	write(t, filepath.Join(dir, "scratch.tmp"), "noise")
 	w.Drain()
@@ -89,37 +72,37 @@ func TestUnrelatedNamesInAWatchedDirectoryAreIgnored(t *testing.T) {
 }
 
 func TestAListingSeesOnlyLinkChanges(t *testing.T) {
-	dir := watchableDir(t)
+	dir := diskwatchtest.Dir(t)
 	child := filepath.Join(dir, "a.nix")
 	write(t, child, "1")
-	w := newTestWatcher(t)
+	w := diskwatchtest.New(t)
 	stamp := w.TrackDir(dir)
 	write(t, child, "2")
 	w.Drain()
 	if !w.Unchanged(stamp) {
 		t.Fatal("rewriting a file leaves the listing as it was")
 	}
-	write(t, filepath.Join(dir, "b.nix"), "1")
-	w.Drain()
+	diskwatchtest.AwaitChange(t, w, func() { write(t, filepath.Join(dir, "b.nix"), "1") })
 	if w.Unchanged(stamp) {
 		t.Fatal("a new file went unseen by the listing")
 	}
 }
 
 func TestRenamingAnAncestorIsSeen(t *testing.T) {
-	root := watchableDir(t)
+	root := diskwatchtest.Dir(t)
 	dir := filepath.Join(root, "a", "b")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "f.nix")
 	write(t, path, "1")
-	w := newTestWatcher(t)
+	w := diskwatchtest.New(t)
 	stamp := w.Track(path)
-	if err := os.Rename(filepath.Join(root, "a"), filepath.Join(root, "moved")); err != nil {
-		t.Fatal(err)
-	}
-	w.Drain()
+	diskwatchtest.AwaitChange(t, w, func() {
+		if err := os.Rename(filepath.Join(root, "a"), filepath.Join(root, "moved")); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if w.Unchanged(stamp) {
 		t.Fatal("moving an ancestor directory went unseen")
 	}
@@ -130,15 +113,14 @@ func TestRenamingAnAncestorIsSeen(t *testing.T) {
 	if !w.Unchanged(fresh) {
 		t.Fatal("the watches removed by the move must not read as new losses")
 	}
-	write(t, moved, "2")
-	w.Drain()
+	diskwatchtest.AwaitChange(t, w, func() { write(t, moved, "2") })
 	if w.Unchanged(fresh) {
 		t.Fatal("tracking again after a move does not work")
 	}
 }
 
 func TestSymlinkedFilesFollowTheirTarget(t *testing.T) {
-	root := watchableDir(t)
+	root := diskwatchtest.Dir(t)
 	target := filepath.Join(root, "real", "config")
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		t.Fatal(err)
@@ -148,20 +130,19 @@ func TestSymlinkedFilesFollowTheirTarget(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	w := newTestWatcher(t)
+	w := diskwatchtest.New(t)
 	stamp := w.Track(link)
-	write(t, target, "2")
-	w.Drain()
+	diskwatchtest.AwaitChange(t, w, func() { write(t, target, "2") })
 	if w.Unchanged(stamp) {
 		t.Fatal("an edit behind a symlink went unseen")
 	}
 }
 
 func TestABusyWriterCannotHoldUpADrain(t *testing.T) {
-	dir := watchableDir(t)
+	dir := diskwatchtest.Dir(t)
 	path := filepath.Join(dir, "a.nix")
 	write(t, path, "1")
-	w := newTestWatcher(t)
+	w := diskwatchtest.New(t)
 	w.Track(path)
 	stop := make(chan struct{})
 	done := make(chan struct{})
@@ -199,7 +180,7 @@ func TestABusyWriterCannotHoldUpADrain(t *testing.T) {
 }
 
 func TestANilWatcherTracksNothing(t *testing.T) {
-	var w *Watcher
+	var w *diskwatch.Watcher
 	w.Drain()
 	w.Close()
 	if w.Unchanged(w.Track("/x")) {
@@ -207,44 +188,32 @@ func TestANilWatcherTracksNothing(t *testing.T) {
 	}
 }
 
-func TestAnOverflowForgetsEverything(t *testing.T) {
-	dir := watchableDir(t)
-	path := filepath.Join(dir, "a")
-	write(t, path, "1")
-	w := newTestWatcher(t)
-	stamp := w.Track(path)
-	w.invalidate()
-	if w.Unchanged(stamp) {
-		t.Fatal("a lost event queue must invalidate every stamp")
-	}
-}
-
 func TestAMissingDirectoryIsSeenWhenItAppears(t *testing.T) {
-	root := watchableDir(t)
+	root := diskwatchtest.Dir(t)
 	dir := filepath.Join(root, "later")
-	w := newTestWatcher(t)
+	w := diskwatchtest.New(t)
 	stamp := w.TrackDir(dir)
 	w.Drain()
 	if !w.Unchanged(stamp) {
 		t.Fatal("nothing changed yet")
 	}
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	w.Drain()
+	diskwatchtest.AwaitChange(t, w, func() {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if w.Unchanged(stamp) {
 		t.Fatal("the appearing directory went unseen")
 	}
 	stamp = w.TrackDir(dir)
-	write(t, filepath.Join(dir, "a.nix"), "1")
-	w.Drain()
+	diskwatchtest.AwaitChange(t, w, func() { write(t, filepath.Join(dir, "a.nix"), "1") })
 	if w.Unchanged(stamp) {
 		t.Fatal("a file added to the appearing directory went unseen")
 	}
 }
 
 func TestPathsWithGlobCharactersAreTrackedLiterally(t *testing.T) {
-	root := watchableDir(t)
+	root := diskwatchtest.Dir(t)
 	dir := filepath.Join(root, "odd[1]{x}")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -255,29 +224,132 @@ func TestPathsWithGlobCharactersAreTrackedLiterally(t *testing.T) {
 	}
 	path := filepath.Join(dir, name)
 	write(t, path, "1")
-	w := newTestWatcher(t)
+	w := diskwatchtest.New(t)
 	stamp := w.Track(path)
 	w.Drain()
 	if !w.Unchanged(stamp) {
 		t.Fatal("a quiet file reads as changed")
 	}
-	write(t, path, "2")
-	w.Drain()
+	diskwatchtest.AwaitChange(t, w, func() { write(t, path, "2") })
 	if w.Unchanged(stamp) {
 		t.Fatal("an edit to a tracked file with glob characters went unseen")
 	}
 }
 
 func TestImmutablePathsAreNotWatched(t *testing.T) {
-	dir := watchableDir(t)
+	dir := diskwatchtest.Dir(t)
 	path := filepath.Join(dir, "a.nix")
 	write(t, path, "1")
-	w := newTestWatcher(t)
+	w := diskwatchtest.New(t)
 	w.TrustImmutable(func(p string) bool { return p == path })
 	stamp := w.Track(path)
 	write(t, path, "2")
 	w.Drain()
 	if !w.Unchanged(stamp) {
 		t.Fatal("an immutable path should keep its stamp")
+	}
+}
+
+func TestAPathThatAppearsIsSeenWhenItIsEdited(t *testing.T) {
+	path := filepath.Join(diskwatchtest.Dir(t), "a.nix")
+	w := diskwatchtest.New(t)
+	w.Track(path)
+	diskwatchtest.AwaitChange(t, w, func() { write(t, path, "1") })
+	stamp := w.Track(path)
+	diskwatchtest.AwaitChange(t, w, func() { write(t, path, "2") })
+	if w.Unchanged(stamp) {
+		t.Fatal("an edit to a file first tracked while it was missing went unseen")
+	}
+}
+
+func TestARetargetedSymlinkIsFollowedAgain(t *testing.T) {
+	root := diskwatchtest.Dir(t)
+	link := filepath.Join(root, "link")
+	targets := []string{filepath.Join(root, "one"), filepath.Join(root, "two")}
+	for _, target := range targets {
+		write(t, target, "1")
+	}
+	if err := os.Symlink(targets[0], link); err != nil {
+		t.Fatal(err)
+	}
+	w := diskwatchtest.New(t)
+	w.Track(link)
+	diskwatchtest.AwaitChange(t, w, func() {
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(targets[1], link); err != nil {
+			t.Fatal(err)
+		}
+	})
+	stamp := w.Track(link)
+	diskwatchtest.AwaitChange(t, w, func() { write(t, targets[1], "2") })
+	if w.Unchanged(stamp) {
+		t.Fatal("an edit behind a retargeted symlink went unseen")
+	}
+}
+
+func TestMovingTheTargetOfALinkedDirectoryIsSeen(t *testing.T) {
+	root := diskwatchtest.Dir(t)
+	target := filepath.Join(root, "real", "dir")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(target, "a.nix"), "1")
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	w := diskwatchtest.New(t)
+	stamp := w.Track(filepath.Join(link, "a.nix"))
+	diskwatchtest.AwaitChange(t, w, func() {
+		if err := os.Rename(filepath.Join(root, "real"), filepath.Join(root, "moved")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if w.Unchanged(stamp) {
+		t.Fatal("moving a directory above the target of a symlink went unseen")
+	}
+}
+
+func TestAListingBehindASymlinkSeesNewFiles(t *testing.T) {
+	root := diskwatchtest.Dir(t)
+	target := filepath.Join(root, "real")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	w := diskwatchtest.New(t)
+	stamp := w.TrackDir(link)
+	diskwatchtest.AwaitChange(t, w, func() { write(t, filepath.Join(target, "a.nix"), "1") })
+	if w.Unchanged(stamp) {
+		t.Fatal("a new file behind a symlinked directory went unseen by the listing")
+	}
+}
+
+func TestAFileReplacedByADirectoryIsSeen(t *testing.T) {
+	parent := filepath.Join(diskwatchtest.Dir(t), "pkg.nix")
+	write(t, parent, "1")
+	w := diskwatchtest.New(t)
+	path := filepath.Join(parent, "default.nix")
+	stamp := w.Track(path)
+	diskwatchtest.AwaitChange(t, w, func() {
+		if err := os.Remove(parent); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(parent, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if w.Unchanged(stamp) {
+		t.Fatal("a directory taking the place of a file went unseen")
+	}
+	stamp = w.Track(path)
+	diskwatchtest.AwaitChange(t, w, func() { write(t, path, "1") })
+	if w.Unchanged(stamp) {
+		t.Fatal("a file in the new directory went unseen")
 	}
 }

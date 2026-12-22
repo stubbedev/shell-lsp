@@ -108,10 +108,11 @@ func TestAWatchedCacheSkipsReadsUntilTheFileChanges(t *testing.T) {
 	if n, _, _ := c.Load(path); n != 1 || reads != 1 {
 		t.Errorf("a quiet file reread: value %d after %d reads", n, reads)
 	}
-	if err := os.WriteFile(path, []byte("2"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	disk.Drain()
+	diskwatchtest.AwaitChange(t, disk, func() {
+		if err := os.WriteFile(path, []byte("2"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if n, _, _ := c.Load(path); n != 2 {
 		t.Errorf("an edit outside the editor went unseen: %d", n)
 	}

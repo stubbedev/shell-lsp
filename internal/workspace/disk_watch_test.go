@@ -55,9 +55,8 @@ func TestAWatchedFileNeedsNoStatUntilItChanges(t *testing.T) {
 	if n := w.stats.Load(); n != 0 {
 		t.Errorf("%d stats of a quiet file, want none", n)
 	}
-	rewrite(t, path, "two() { :; }\n", time.Now().Add(time.Hour))
+	diskwatchtest.AwaitChange(t, w.disk, func() { rewrite(t, path, "two() { :; }\n", time.Now().Add(time.Hour)) })
 	w.pastTheRecheck()
-	w.disk.Drain()
 	if got := firstFunction(t, w.Workspace, path); got != "two" {
 		t.Errorf("after an edit outside the editor, first function = %q", got)
 	}
@@ -78,9 +77,8 @@ func TestAWatchedMissingFileIsSeenWhenCreated(t *testing.T) {
 	if n := w.stats.Load(); n != 0 {
 		t.Errorf("%d stats of a file known to be absent, want none", n)
 	}
-	rewrite(t, path, "made() { :; }\n", time.Now())
+	diskwatchtest.AwaitChange(t, w.disk, func() { rewrite(t, path, "made() { :; }\n", time.Now()) })
 	w.pastTheRecheck()
-	w.disk.Drain()
 	if got := firstFunction(t, w.Workspace, path); got != "made" {
 		t.Errorf("after creating it, first function = %q", got)
 	}
@@ -104,7 +102,7 @@ func TestAWatchedScanSeesNewFilesAndIgnoreRules(t *testing.T) {
 	if got := scan(); !slices.Equal(got, []string{filepath.Join(root, "a.sh")}) {
 		t.Fatalf("first scan = %v", got)
 	}
-	rewrite(t, filepath.Join(root, "b.sh"), "b() { :; }\n", time.Now())
+	diskwatchtest.AwaitChange(t, w.disk, func() { rewrite(t, filepath.Join(root, "b.sh"), "b() { :; }\n", time.Now()) })
 	if got := scan(); !slices.Equal(got, []string{filepath.Join(root, "a.sh"), filepath.Join(root, "b.sh")}) {
 		t.Errorf("after adding a file, scan = %v", got)
 	}
@@ -113,15 +111,15 @@ func TestAWatchedScanSeesNewFilesAndIgnoreRules(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rewrite(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n", time.Now())
+	diskwatchtest.AwaitChange(t, w.disk, func() { rewrite(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n", time.Now()) })
 	if got := scan(); len(got) != 2 {
 		t.Errorf("after creating a repository, scan = %v", got)
 	}
-	rewrite(t, filepath.Join(root, ".gitignore"), "b.sh\n", time.Now())
+	diskwatchtest.AwaitChange(t, w.disk, func() { rewrite(t, filepath.Join(root, ".gitignore"), "b.sh\n", time.Now()) })
 	if got := scan(); !slices.Equal(got, []string{filepath.Join(root, "a.sh")}) {
 		t.Errorf("after ignoring b.sh, scan = %v", got)
 	}
-	rewrite(t, filepath.Join(root, ".gitignore"), "a.sh\n", time.Now().Add(time.Hour))
+	diskwatchtest.AwaitChange(t, w.disk, func() { rewrite(t, filepath.Join(root, ".gitignore"), "a.sh\n", time.Now().Add(time.Hour)) })
 	if got := scan(); !slices.Equal(got, []string{filepath.Join(root, "b.sh")}) {
 		t.Errorf("after changing the ignore rules, scan = %v", got)
 	}
@@ -143,8 +141,7 @@ func TestWatchedNixIncludesFollowAnEdit(t *testing.T) {
 	if n := w.stats.Load(); n != 0 {
 		t.Errorf("%d stats of quiet includes, want none", n)
 	}
-	rewrite(t, path, "{ imports = [ ./one.nix ./two.nix ]; }\n", time.Now().Add(time.Hour))
-	w.disk.Drain()
+	diskwatchtest.AwaitChange(t, w.disk, func() { rewrite(t, path, "{ imports = [ ./one.nix ./two.nix ]; }\n", time.Now().Add(time.Hour)) })
 	second, _, err := w.NixIncludes(path)
 	if err != nil || len(second) != 2 {
 		t.Errorf("after an edit, includes = %v, %v", second, err)
@@ -258,8 +255,7 @@ func TestAQuietWorkspaceIsNotWalkedAgain(t *testing.T) {
 		t.Errorf("second listing = %q, want %q", again, first)
 	}
 	second := filepath.Join(root, "b.sh")
-	rewrite(t, second, "two() { :; }\n", time.Now())
-	w.disk.Drain()
+	diskwatchtest.AwaitChange(t, w.disk, func() { rewrite(t, second, "two() { :; }\n", time.Now()) })
 	after, err := w.ShellFiles(t.Context())
 	if err != nil {
 		t.Fatal(err)

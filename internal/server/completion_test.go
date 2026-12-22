@@ -377,14 +377,15 @@ func TestAWatchedExecutableListSeesAnInstall(t *testing.T) {
 	if got := cache.list(later); !slices.Equal(got, []string{"tool"}) || !disk.Unchanged(stamp) {
 		t.Errorf("a quiet PATH = %v, unchanged %v", got, disk.Unchanged(stamp))
 	}
-	if err := os.WriteFile(filepath.Join(dir, executableName("newtool")), nil, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	moved := later.Add(time.Hour)
-	if err := os.Chtimes(dir, moved, moved); err != nil {
-		t.Fatal(err)
-	}
-	disk.Drain()
+	diskwatchtest.AwaitChange(t, disk, func() {
+		if err := os.WriteFile(filepath.Join(dir, executableName("newtool")), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(dir, moved, moved); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if got := cache.list(moved); !slices.Equal(got, []string{"newtool", "tool"}) {
 		t.Errorf("executables after installing a tool = %v", got)
 	}
