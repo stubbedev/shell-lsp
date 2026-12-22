@@ -210,6 +210,7 @@ func (r *Resolver) tree(repo gitrepo.Repository) (tree, error) {
 		return tree{}, err
 	}
 	pending := []pendingDir{{path: root, ignores: excluded}}
+	var names []string
 	for visited := 0; len(pending) > 0; visited++ {
 		if visited == r.limit {
 			fresh.cut = true
@@ -232,11 +233,14 @@ func (r *Resolver) tree(repo gitrepo.Repository) (tree, error) {
 			}
 			ignores = ignores.Push(at.rel, rules)
 		}
+		names = names[:0]
 		for _, sub := range l.dirs {
 			if rel := workspace.JoinRel(at.rel, sub); !ignores.Ignored(rel, true) {
+				names = append(names, sub)
 				pending = append(pending, pendingDir{path: filepath.Join(at.path, sub), rel: rel, ignores: ignores})
 			}
 		}
+		r.disk.EnterListed(l.stamp, at.path, names)
 	}
 	slices.Sort(fresh.dirs)
 	fresh.stamp = start.And(r.disk.Current())

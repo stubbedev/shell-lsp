@@ -688,7 +688,7 @@ func (w *Workspace) scan(ctx context.Context, limit int) ([]string, error) {
 }
 
 func (w *Workspace) walkRoots(ctx context.Context, roots []string, limit int) ([]string, error) {
-	var out []string
+	var out, names []string
 	for _, root := range roots {
 		rel, ignores, err := w.enclosingIgnores(root)
 		if err != nil {
@@ -721,11 +721,15 @@ func (w *Workspace) walkRoots(ctx context.Context, roots []string, limit int) ([
 					out = append(out, file)
 				}
 			}
+			names = names[:0]
 			for _, sub := range listing.dirs {
-				if rel := JoinRel(dir.rel, filepath.Base(sub)); !ignores.Ignored(rel, true) {
+				name := filepath.Base(sub)
+				if rel := JoinRel(dir.rel, name); !ignores.Ignored(rel, true) {
+					names = append(names, name)
 					pending = append(pending, pendingDir{path: sub, rel: rel, ignores: ignores})
 				}
 			}
+			w.disk.EnterListed(listing.stamp, dir.path, names)
 		}
 	}
 	slices.Sort(out)

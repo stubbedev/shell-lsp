@@ -88,6 +88,63 @@ func TestAListingSeesOnlyLinkChanges(t *testing.T) {
 	}
 }
 
+func TestListedDirectoriesAreSeenLikeTrackedOnes(t *testing.T) {
+	cases := map[string]func(t *testing.T, dir string){
+		"new file": func(t *testing.T, dir string) { write(t, filepath.Join(dir, "sub", "a.nix"), "1") },
+		"replaced by a file": func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, "sub")); err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(dir, "sub"), "1")
+		},
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := diskwatchtest.Dir(t)
+			for _, sub := range []string{"sub", "other"} {
+				if err := os.Mkdir(filepath.Join(dir, sub), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w := diskwatchtest.New(t)
+			w.EnterListed(w.TrackDir(dir), dir, []string{"sub", "other"})
+			stamp := w.TrackDir(filepath.Join(dir, "sub"))
+			if !w.Unchanged(stamp) {
+				t.Fatal("a listed directory is not tracked")
+			}
+			diskwatchtest.AwaitChange(t, w, func() { change(t, dir) })
+			if w.Unchanged(stamp) {
+				t.Fatal("a change went unseen by the listing")
+			}
+		})
+	}
+}
+
+func TestAListingFromBeforeAChangeIsNotTrusted(t *testing.T) {
+	dir := diskwatchtest.Dir(t)
+	elsewhere := diskwatchtest.Dir(t)
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w := diskwatchtest.New(t)
+	listed := w.TrackDir(dir)
+	diskwatchtest.AwaitChange(t, w, func() {
+		if err := os.Remove(sub); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(elsewhere, sub); err != nil {
+			t.Skipf("cannot create a symlink: %v", err)
+		}
+	})
+	w.EnterListed(listed, dir, []string{"sub"})
+	stamp := w.TrackDir(sub)
+	diskwatchtest.AwaitChange(t, w, func() { write(t, filepath.Join(elsewhere, "a.nix"), "1") })
+	if w.Unchanged(stamp) {
+		t.Fatal("a file behind the new link went unseen")
+	}
+}
+
 func TestRenamingAnAncestorIsSeen(t *testing.T) {
 	root := diskwatchtest.Dir(t)
 	dir := filepath.Join(root, "a", "b")

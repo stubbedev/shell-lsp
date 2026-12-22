@@ -38,6 +38,7 @@ type Watcher struct {
 	files     map[string]uint64
 	dirs      map[string]uint64
 	ancestors map[string]ancestor
+	entered   map[string]uint64
 	watched   map[string]struct{}
 	literal   map[string]struct{}
 	closed    bool
@@ -61,6 +62,7 @@ func New() (*Watcher, error) {
 		files:     map[string]uint64{},
 		dirs:      map[string]uint64{},
 		ancestors: map[string]ancestor{},
+		entered:   map[string]uint64{},
 		watched:   map[string]struct{}{},
 		literal:   map[string]struct{}{},
 	}, nil
@@ -197,6 +199,45 @@ func (w *Watcher) TrackDir(dir string) Stamp {
 	return w.track(dir, w.dirs, w.trackDirLocked)
 }
 
+func (w *Watcher) EnterListed(listed Stamp, dir string, subdirs []string) {
+	dir, ok := absClean(dir)
+	if len(subdirs) == 0 || !ok || !w.Unchanged(listed) {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if last, seen := w.entered[key(dir)]; seen && last == listed.generation {
+		return
+	}
+	at, known := w.ancestors[key(dir)]
+	if w.closed || !known || !at.present || at.generation != listed.generation {
+		return
+	}
+	entered := make([]string, 0, len(subdirs))
+	patterns := make([]string, 0, len(subdirs))
+	for _, name := range subdirs {
+		real := filepath.Join(at.real, name)
+		if w.trusted(real) {
+			continue
+		}
+		entered = append(entered, name)
+		if _, ok := w.watched[key(real)]; !ok {
+			patterns = append(patterns, childrenOf(real))
+		}
+	}
+	if err := w.listings.Add(patterns...); err != nil {
+		return
+	}
+	for _, name := range entered {
+		real := filepath.Join(at.real, name)
+		present := ancestor{generation: listed.generation, real: real, present: true}
+		w.watched[key(real)] = struct{}{}
+		w.ancestors[key(real)] = present
+		w.ancestors[key(filepath.Join(dir, name))] = present
+	}
+	w.entered[key(dir)] = listed.generation
+}
+
 type trackFunc func(path string, generation uint64) bool
 
 func (w *Watcher) track(path string, tracked map[string]uint64, trackLocked trackFunc) Stamp {
@@ -325,7 +366,7 @@ func (w *Watcher) watchDirLocked(dir string) bool {
 	if _, ok := w.watched[k]; ok {
 		return true
 	}
-	if err := w.listings.Add(fsd.Literal(dir) + "/*"); err != nil {
+	if err := w.listings.Add(childrenOf(dir)); err != nil {
 		return false
 	}
 	w.watched[k] = struct{}{}
@@ -342,6 +383,10 @@ func (w *Watcher) watchFileLocked(path string) bool {
 	}
 	w.literal[k] = struct{}{}
 	return true
+}
+
+func childrenOf(dir string) string {
+	return fsd.Literal(dir) + "/*"
 }
 
 func absClean(path string) (string, bool) {
