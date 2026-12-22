@@ -1,29 +1,13 @@
 import { isFields } from "./fields.ts";
 import { section } from "./settings.ts";
 
-export interface Manifest {
-  readonly version: string;
-  readonly serverKeys: readonly string[];
-}
-
-const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const serverScope = "resource";
 
-export function parseManifest(manifest: unknown): Manifest {
+export function serverSettingKeys(manifest: unknown): readonly string[] {
   if (!isFields(manifest)) {
     throw new Error(`the extension manifest is ${JSON.stringify(manifest)}, not an object`);
   }
-  return { version: releaseVersion(manifest["version"]), serverKeys: serverKeys(manifest["contributes"]) };
-}
-
-function releaseVersion(version: unknown): string {
-  if (typeof version !== "string" || !versionPattern.test(version)) {
-    throw new Error(`extension version ${JSON.stringify(version)} is not a release version like 1.2.3`);
-  }
-  return version;
-}
-
-function serverKeys(contributes: unknown): readonly string[] {
+  const contributes = manifest["contributes"];
   const configuration = isFields(contributes) ? contributes["configuration"] : undefined;
   if (!Array.isArray(configuration)) {
     throw new Error("the extension manifest has no contributes.configuration list");

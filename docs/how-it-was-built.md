@@ -88,7 +88,7 @@ anyone can rerun, rather than on line-by-line review of the code:
   configuration, the test suite on Linux, macOS and Windows (with the seed
   corpora of its fuzz tests, whose targets are also fuzzed every night),
   headless Neovim and VS Code integration tests, a check that release
-  binaries match the names the VS Code extension downloads, the Nix build,
+  binaries match the ones the VS Code extension bundles, the Nix build,
   the test suite again in the Nix dev shell, where
   the lint fixtures are checked against ShellCheck and the parser against
   bash, dash, mksh, zsh and ksh93, and CodeQL, govulncheck and Grype scans.

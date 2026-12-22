@@ -3,3 +3,5 @@
 /out/
 /.vscode-test/
 /*.vsix
+/server/
+/server-dist/

@@ -45,16 +45,14 @@ The extension runs the `shell-lsp` binary it finds first:
 1. the path in `shellLsp.path`, which must be an absolute path to an
    executable;
 2. `shell-lsp` on `PATH`;
-3. a binary this extension downloaded earlier.
+3. the binary that ships inside the extension.
 
-When none is found, a notification offers to download the release binary
-matching the extension's version from
-[GitHub](https://github.com/stubbedev/shell-lsp/releases). The download is
-checked against the release's `SHA256SUMS` before it is saved and made
-executable, and it is refused if the checksum does not match. Prebuilt
-binaries exist for Linux and Windows on x64 and arm64 and macOS on arm64.
+The extension is packaged separately for Linux (Alpine included) and Windows on
+x64 and arm64 and macOS on arm64, each with its server inside, and VS Code
+picks the right package. On other platforms the extension comes without a
+server and asks you to install one.
 
-To install the server yourself instead, use the release binaries,
+To install the server yourself, use the release binaries,
 `nix profile install github:stubbedev/shell-lsp` or
 `go install github.com/stubbedev/shell-lsp@latest`.
 

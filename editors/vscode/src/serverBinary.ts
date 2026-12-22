@@ -1,11 +1,11 @@
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
-import { posix, win32, type PlatformPath } from "node:path";
+import { join, posix, win32, type PlatformPath } from "node:path";
 import { pathSetting } from "./settings.ts";
 
 export const serverName = "shell-lsp";
 
-export type ServerSource = "setting" | "PATH" | "download";
+export type ServerSource = "setting" | "PATH" | "bundle";
 
 export interface ServerBinary {
   readonly path: string;
@@ -16,11 +16,15 @@ export function serverExecutable(platform: NodeJS.Platform): string {
   return platform === "win32" ? `${serverName}.exe` : serverName;
 }
 
+export function bundledServer(extensionRoot: string, platform: NodeJS.Platform): string {
+  return join(extensionRoot, "server", serverExecutable(platform));
+}
+
 export interface Lookup {
   readonly platform: NodeJS.Platform;
   readonly configuredPath: string;
   readonly pathEnv: string | undefined;
-  readonly downloaded: string | undefined;
+  readonly bundled: string;
 }
 
 export type ExecutableProbe = (path: string) => Promise<boolean>;
@@ -40,8 +44,8 @@ export async function findServer(lookup: Lookup, isExecutable: ExecutableProbe):
       return { path: candidate, source: "PATH" };
     }
   }
-  if (lookup.downloaded !== undefined && (await isExecutable(lookup.downloaded))) {
-    return { path: lookup.downloaded, source: "download" };
+  if (await isExecutable(lookup.bundled)) {
+    return { path: lookup.bundled, source: "bundle" };
   }
   return undefined;
 }

@@ -1,7 +1,6 @@
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readdir } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { releaseAssetProblems } from "../src/release.ts";
+import { releaseBinaryProblems } from "./packages.ts";
 
 const {
   positionals: [dir, version, ...extra],
@@ -10,7 +9,7 @@ if (dir === undefined || version === undefined || extra.length > 0) {
   throw new Error("usage: node scripts/checkReleaseAssets.ts <directory just dist wrote> <version without the leading v>");
 }
 
-const problems = releaseAssetProblems(version, await readdir(dir), await readFile(join(dir, "SHA256SUMS"), "utf8"));
+const problems = releaseBinaryProblems(version, await readdir(dir));
 if (problems.length > 0) {
-  throw new Error(`the release in ${dir} does not match what the VS Code extension downloads:\n${problems.join("\n")}`);
+  throw new Error(`the release in ${dir} does not match what the VS Code extension bundles:\n${problems.join("\n")}`);
 }

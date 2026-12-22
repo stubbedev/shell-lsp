@@ -331,7 +331,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test 'test/unit/*.test.ts'",
     "test:integration": "node scripts/build.ts --tests && go -C ../.. build -o editors/vscode/out/shell-lsp . && node test/integration/run.ts out/shell-lsp",
-    "package": "vsce package --no-dependencies",
+    "package": "node scripts/package.ts",
     "vscode:prepublish": "node scripts/build.ts --production"
   },
   "dependencies": {

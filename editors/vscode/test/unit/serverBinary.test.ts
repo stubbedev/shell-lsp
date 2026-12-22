@@ -16,7 +16,7 @@ function probeOf(executables: readonly string[]): { probe: (path: string) => Pro
   };
 }
 
-const none: Lookup = { platform: "linux", configuredPath: "", pathEnv: undefined, downloaded: undefined };
+const none: Lookup = { platform: "linux", configuredPath: "", pathEnv: undefined, bundled: "/ext/server/shell-lsp" };
 
 describe("findServer", () => {
   test("uses the configured path without searching PATH", async () => {
@@ -51,25 +51,19 @@ describe("findServer", () => {
     const { probe, probed } = probeOf(["shell-lsp", "bin/shell-lsp"]);
     const found = await findServer({ ...none, pathEnv: ["", ".", "bin", "/z"].join(delimiter) }, probe);
     assert.equal(found, undefined);
-    assert.deepEqual(probed, ["/z/shell-lsp"]);
+    assert.deepEqual(probed, ["/z/shell-lsp", "/ext/server/shell-lsp"]);
   });
 
-  test("prefers PATH over a downloaded binary", async () => {
-    const { probe } = probeOf(["/usr/bin/shell-lsp", "/storage/shell-lsp-v1.0.0-linux-amd64"]);
-    const found = await findServer(
-      { ...none, pathEnv: "/usr/bin", downloaded: "/storage/shell-lsp-v1.0.0-linux-amd64" },
-      probe,
-    );
+  test("prefers PATH over the bundled binary", async () => {
+    const { probe } = probeOf(["/usr/bin/shell-lsp", "/ext/server/shell-lsp"]);
+    const found = await findServer({ ...none, pathEnv: "/usr/bin" }, probe);
     assert.deepEqual(found, { path: "/usr/bin/shell-lsp", source: "PATH" });
   });
 
-  test("falls back to the downloaded binary when PATH has none", async () => {
-    const { probe } = probeOf(["/storage/shell-lsp-v1.0.0-linux-amd64"]);
-    const found = await findServer(
-      { ...none, pathEnv: "/usr/bin", downloaded: "/storage/shell-lsp-v1.0.0-linux-amd64" },
-      probe,
-    );
-    assert.deepEqual(found, { path: "/storage/shell-lsp-v1.0.0-linux-amd64", source: "download" });
+  test("falls back to the bundled binary when PATH has none", async () => {
+    const { probe } = probeOf(["/ext/server/shell-lsp"]);
+    const found = await findServer({ ...none, pathEnv: "/usr/bin" }, probe);
+    assert.deepEqual(found, { path: "/ext/server/shell-lsp", source: "bundle" });
   });
 
   test("looks for shell-lsp.exe in Windows PATH entries", async () => {
@@ -87,7 +81,7 @@ describe("findServer", () => {
 
   test("finds nothing when no candidate is executable", async () => {
     const { probe } = probeOf([]);
-    assert.equal(await findServer({ ...none, pathEnv: "/usr/bin", downloaded: "/storage/x" }, probe), undefined);
+    assert.equal(await findServer({ ...none, pathEnv: "/usr/bin" }, probe), undefined);
   });
 });
 

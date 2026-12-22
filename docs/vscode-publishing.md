@@ -12,9 +12,9 @@ From `editors/vscode`, inside `nix develop` (which provides Node.js):
 | `npm ci` | Installs the locked dependencies |
 | `npm run lint` | ESLint with the strict type-checked rules |
 | `npm run typecheck` | `tsc --noEmit` over the sources, tests and build script |
-| `npm test` | Unit tests (binary lookup, download, checksum verification, settings) |
+| `npm test` | Unit tests (binary lookup, packaged binaries, settings) |
 | `npm run test:integration` | Builds `shell-lsp`, downloads VS Code, and drives it with the extension: diagnostics, hover, references lens, settings, fix-all, formatting with `.editorconfig` and Bats file detection |
-| `npm run package` | Builds `shell-lsp-<version>.vsix` |
+| `npm run package -- <dist>` | Builds one `shell-lsp-<platform>-<version>.vsix` per platform from the binaries `just dist` wrote, and `shell-lsp-<version>.vsix` without a server for every other platform |
 
 The integration test needs a display; on a headless Linux machine run it as
 `xvfb-run -a npm run test:integration`, as CI does. The VS Code it downloads
@@ -26,25 +26,26 @@ export SHELL_LSP_VSCODE_EXECUTABLE="$(NIXPKGS_ALLOW_UNFREE=1 nix build --impure 
 nix shell nixpkgs#xvfb-run -c xvfb-run -a npm run test:integration
 ```
 
-CI runs all of the above in the `vscode` job and keeps the `.vsix` as the
-`vscode-extension` artifact of every run.
+CI packages the extension in the `release-assets` job, which keeps the `.vsix`
+files as the `vscode-extension` artifact of every run, and runs the rest in the
+`vscode` job.
 
 ## Releases
 
 Pushing a `v*` tag runs `.github/workflows/release.yml`. After the server
 binaries are released, the `vscode` job sets the extension version to the
-tag (without the `v`), packages `shell-lsp-<version>.vsix`, and attaches it to
-the GitHub release. The extension downloads the server from the release that
-matches its own version, so the two always ship together. Before the release
-is created, `scripts/checkReleaseAssets.ts` checks that `just dist` built and
-summed exactly the binaries the extension downloads, one per platform it
-supports; CI runs the same check on every push, so a renamed binary or a
-platform added on one side only fails there instead of as a 404 for users.
+tag (without the `v`), checks the released binaries against `SHA256SUMS`,
+packages one `.vsix` per platform with its server inside and one without a
+server, and attaches them all to the GitHub release. VS Code installs the
+package for its platform and falls back to the one without a server. Before the
+release is created, `scripts/checkReleaseAssets.ts` checks that `just dist`
+built exactly the binaries `scripts/packages.ts` bundles; CI runs the same check
+on every push.
 
 It then publishes to the Visual Studio Marketplace if the repository secret
 `VSCE_PAT` is set, and to Open VSX if `OVSX_PAT` is set. A missing secret
 skips that registry with a notice in the run summary instead of failing.
-Pre-release tags such as `v1.0.0-rc.1` get their `.vsix` on the GitHub
+Pre-release tags such as `v1.0.0-rc.1` get their `.vsix` files on the GitHub
 release but are not published to either registry, since the Marketplace only
 takes plain `major.minor.patch` versions.
 
@@ -89,4 +90,4 @@ In the GitHub repository, Settings, Secrets and variables, Actions, add:
 
 The tokens are only handed to two steps of the `vscode` job: the one that
 checks which of them are set, and the one that publishes with each. Without
-them, releases still attach the `.vsix` to the GitHub release.
+them, releases still attach the `.vsix` files to the GitHub release.

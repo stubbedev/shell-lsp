@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The server ships inside the extension, so there is nothing to download after an
+  install or an update. `shellLsp.path` and a `shell-lsp` on `PATH` still come first.
 - The shell picker and the `shellLsp.dialect` setting offer `ksh93`, which keeps
   ksh93 even on a file whose shebang or name says mksh, and the status bar shows
   such a file as ksh93.

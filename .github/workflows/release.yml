@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - name: Check the binaries against what the VS Code extension downloads
+      - name: Check the binaries against what the VS Code extension bundles
         run: node editors/vscode/scripts/checkReleaseAssets.ts dist "${VERSION#v}"
       - name: Publish release
         env:
@@ -102,11 +102,17 @@ jobs:
       - run: npm version --no-git-tag-version "${VERSION#v}"
       - run: npm run typecheck
       - run: npm test
-      - run: npm run package
+      - name: Fetch the released servers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --pattern 'shell-lsp-v*-amd64*' --pattern 'shell-lsp-v*-arm64*' --dir server-dist
+          cd server-dist && sha256sum --check --strict SHA256SUMS
+      - run: npm run package -- server-dist
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$VERSION" "shell-lsp-${VERSION#v}.vsix" --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$VERSION" ./*.vsix --repo "$GITHUB_REPOSITORY"
       - name: Decide where to publish
         id: registries
         env:
@@ -132,12 +138,12 @@ jobs:
         if: steps.registries.outputs.marketplace == 'true'
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: npx vsce publish --packagePath "shell-lsp-${VERSION#v}.vsix"
+        run: npx vsce publish --skip-duplicate --packagePath ./*.vsix
       - name: Publish to Open VSX
         if: steps.registries.outputs.openvsx == 'true'
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: npx ovsx publish --packagePath "shell-lsp-${VERSION#v}.vsix"
+        run: npx ovsx publish --skip-duplicate --packagePath ./*.vsix
 
   jetbrains:
     needs: [perf-notes, vscode]
