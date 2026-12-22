@@ -11,7 +11,7 @@ github.com/pkg/diff v0.0.0-20210226163009-20ebb0f2a09e/go.mod h1:pJLUxLENpZxwdsK
 github.com/rogpeppe/go-internal v1.9.0/go.mod h1:WtVeX8xhTBvf0smdhujwtBcq4Qrzq/fJaraNFVN+nFs=
 github.com/rogpeppe/go-internal v1.16.0 h1:O9DK+vNMDVGLr2BeZqmpLeMjiMNkuXfcqntWbZV6S5g=
 github.com/rogpeppe/go-internal v1.16.0/go.mod h1:DrUVZyrJU+txYW5/1kwtXQSMFio52ZOxX7yM1VHvnxs=
-github.com/stubbedev/fsd v0.0.0-20261222065444-c5217b0c5b33 h1:Cp3380joNV7F1hG1wengTyPc7n7Blp947iInAHJxPuk=
-github.com/stubbedev/fsd v0.0.0-20261222065444-c5217b0c5b33/go.mod h1:rb9nm2Y7EclVymrAfW2q5Y7DQgKR0BrPrRA2C7DwpGk=
+github.com/stubbedev/fsd v0.0.0-20261222072350-a3598fb14562 h1:wOSfRdETlygS8Uqur/1svqe2EGMy/IoUo1+G7J25h+M=
+github.com/stubbedev/fsd v0.0.0-20261222072350-a3598fb14562/go.mod h1:rb9nm2Y7EclVymrAfW2q5Y7DQgKR0BrPrRA2C7DwpGk=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
 golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
