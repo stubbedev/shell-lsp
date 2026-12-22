@@ -31,7 +31,7 @@ internal class ShellLspConfigurable(private val project: Project) :
                         .validationOnApply { field -> pathProblem(field.text.trim())?.let { error(it) } }
                         .comment(
                             "Absolute path of the $SERVER_NAME binary, for every project. When empty, $SERVER_NAME is looked up on PATH, " +
-                                "then among the binaries this plugin downloaded.",
+                                "then taken from this plugin.",
                         )
                 }
                 row("Shell:") {

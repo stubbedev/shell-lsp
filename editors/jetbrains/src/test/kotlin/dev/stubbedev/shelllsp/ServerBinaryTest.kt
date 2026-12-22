@@ -7,10 +7,10 @@ import org.junit.jupiter.api.Test
 import java.nio.file.Path
 
 class ServerBinaryTest {
-    private val downloaded = Path.of("/storage/shell-lsp-v1.2.3-linux-amd64")
+    private val bundled = Path.of("/system/shell-lsp-v1.2.3-linux-amd64")
 
     private fun lookup(configured: String = "", pathEnv: String? = "relative:/usr/bin:/opt/bin") =
-        Lookup(configured, pathEnv, ':', "shell-lsp", downloaded)
+        Lookup(configured, pathEnv, ':', "shell-lsp") { bundled }
 
     @Test
     fun `prefers the configured path`() {
@@ -25,10 +25,10 @@ class ServerBinaryTest {
     }
 
     @Test
-    fun `searches absolute PATH entries before the download`() {
+    fun `searches absolute PATH entries before the bundled server`() {
         val onPath = Path.of("/opt/bin/shell-lsp")
-        assertEquals(ServerBinary(onPath, ServerSource.PATH), findServer(lookup()) { it == onPath || it == downloaded })
-        assertEquals(ServerBinary(downloaded, ServerSource.DOWNLOAD), findServer(lookup(pathEnv = null)) { it == downloaded })
-        assertNull(findServer(lookup()) { it == Path.of("relative/shell-lsp").toAbsolutePath() })
+        assertEquals(ServerBinary(onPath, ServerSource.PATH), findServer(lookup()) { it == onPath })
+        assertEquals(ServerBinary(bundled, ServerSource.BUNDLE), findServer(lookup(pathEnv = null)) { false })
+        assertNull(findServer(lookup().copy(bundled = { null })) { it == Path.of("relative/shell-lsp").toAbsolutePath() })
     }
 }

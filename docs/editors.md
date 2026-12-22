@@ -166,20 +166,18 @@ Install the Shell LSP extension, `stubbedev.shell-lsp`, in any of these ways:
   Extensions view, or run `code --install-extension stubbedev.shell-lsp`;
 - from [Open VSX](https://open-vsx.org) in VSCodium and other editors that use
   it, under the same name;
-- from a release: download `shell-lsp-<version>.vsix` from the
+- from a release: download `shell-lsp-<platform>-<version>.vsix` for your
+  platform from the
   [release page](https://github.com/stubbedev/shell-lsp/releases) and run
-  `code --install-extension shell-lsp-<version>.vsix`, or pick "Install from
+  `code --install-extension shell-lsp-<platform>-<version>.vsix`, or pick "Install from
   VSIX..." in the Extensions view's `...` menu.
 
 The extension starts the server for Shell Script documents and for `.bats`
 files and `bats` shebangs. It runs the binary named by `shellLsp.path` (an
-absolute path, set in user settings), else `shell-lsp` on `PATH`, else a
-binary it downloaded earlier. When it finds none it offers to download the
-release binary for its own version, verifies it against the release's
-`SHA256SUMS` before saving it, and keeps it in the extension's storage.
-Prebuilt binaries cover Linux and Windows on x64 and arm64 and macOS on
-arm64; on other platforms install the server yourself and set
-`shellLsp.path`.
+absolute path, set in user settings), else `shell-lsp` on `PATH`, else the
+one inside the extension. The packages for Linux (Alpine included) and Windows
+on x64 and arm64 and macOS on arm64 carry the server; on other platforms
+install it yourself and set `shellLsp.path`.
 
 The server's settings are VS Code settings under `shellLsp`
 (`shellLsp.dialect`, `shellLsp.lint.exclude`, `shellLsp.format.indent`, and
@@ -218,11 +216,9 @@ extension whose shebang names a shell), `.bats` files and `bats` shebangs,
 Makefiles, justfiles, Dockerfiles, `.nix` files and `.hcl` files, by file
 name like the server: the build generates the list from
 `shell-lsp languages --json`. It runs the binary named in its path setting, else
-`shell-lsp` on `PATH`, else a binary it downloaded earlier. When it finds none
-it offers to download the release binary for its own version, verifies it
-against the release's `SHA256SUMS` before saving it, and keeps it in the IDE's
-system directory. Prebuilt binaries cover the same platforms as the VS Code
-extension.
+`shell-lsp` on `PATH`, else the one that ships with the plugin, which it copies
+into the IDE's system directory. The plugin carries servers for the same
+platforms as the VS Code extension.
 
 Settings | Tools | Shell LSP holds the binary path, for every project, and
 the server's settings for the current project: the shell to lint as, the lint

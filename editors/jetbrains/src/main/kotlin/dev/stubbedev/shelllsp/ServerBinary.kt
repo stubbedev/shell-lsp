@@ -7,7 +7,7 @@ import java.nio.file.Path
 internal enum class ServerSource(val label: String) {
     SETTING("the path setting"),
     PATH("PATH"),
-    DOWNLOAD("the downloaded release"),
+    BUNDLE("the plugin"),
 }
 
 internal data class ServerBinary(val path: Path, val source: ServerSource)
@@ -17,7 +17,7 @@ internal data class Lookup(
     val pathEnv: String?,
     val pathSeparator: Char,
     val executableName: String,
-    val downloaded: Path?,
+    val bundled: () -> Path?,
 )
 
 internal fun executableName(windows: Boolean): String = if (windows) "$SERVER_NAME.exe" else SERVER_NAME
@@ -34,7 +34,7 @@ internal fun findServer(lookup: Lookup, isExecutable: (Path) -> Boolean): Server
     if (onPath != null) {
         return ServerBinary(onPath, ServerSource.PATH)
     }
-    return lookup.downloaded?.takeIf(isExecutable)?.let { ServerBinary(it, ServerSource.DOWNLOAD) }
+    return lookup.bundled()?.let { ServerBinary(it, ServerSource.BUNDLE) }
 }
 
 private fun absoluteDirectory(entry: String): Path? = try {

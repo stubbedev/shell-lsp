@@ -1,5 +1,6 @@
 import org.jetbrains.changelog.markdownToHTML
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
+import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
@@ -14,6 +15,15 @@ val pluginVersion = providers.gradleProperty("pluginVersion").get()
 val releaseNotes = layout.projectDirectory.file("../../docs/releases/v$pluginVersion.md")
 if (pluginVersion != developmentVersion && !releaseNotes.asFile.isFile) {
     throw GradleException("version $pluginVersion has no release notes at ${releaseNotes.asFile}")
+}
+
+val serverDist = providers.gradleProperty("serverDist").map { layout.projectDirectory.dir(it) }
+val servers = serverDist.map { it.asFileTree.matching { include("shell-lsp-v$pluginVersion-*") } }
+if (serverDist.isPresent && servers.get().isEmpty) {
+    throw GradleException("${serverDist.get()} holds no shell-lsp-v$pluginVersion-* binaries; run `just dist v$pluginVersion` first")
+}
+if (pluginVersion != developmentVersion && !serverDist.isPresent) {
+    throw GradleException("version $pluginVersion needs -PserverDist=<directory just dist wrote> to bundle the servers")
 }
 
 version = pluginVersion
@@ -41,6 +51,7 @@ kotlin {
         apiVersion = KotlinVersion.KOTLIN_2_4
         languageVersion = KotlinVersion.KOTLIN_2_4
         jvmDefault = JvmDefaultMode.NO_COMPATIBILITY
+        allWarningsAsErrors = true
     }
 }
 
@@ -65,6 +76,7 @@ intellijPlatform {
         channels = listOf(if ('-' in pluginVersion) "eap" else "default")
     }
     pluginVerification {
+        failureLevel = VerifyPluginTask.FailureLevel.ALL
         ides {
             create(IntelliJPlatformType.IntellijIdea, providers.gradleProperty("platformVersion"))
             create(IntelliJPlatformType.IntellijIdea, "2026.3.1")
@@ -183,6 +195,14 @@ kotlin.sourceSets.main {
 
 sourceSets.main {
     resources.srcDir(pluginIcons)
+}
+
+tasks.processResources {
+    if (serverDist.isPresent) {
+        from(servers) {
+            into("server")
+        }
+    }
 }
 
 tasks.test {

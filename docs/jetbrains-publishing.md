@@ -11,9 +11,9 @@ From `editors/jetbrains`, inside `nix develop` (which provides JDK 25, the versi
 
 | Command | What it does |
 | --- | --- |
-| `./gradlew test` | Unit tests (served files, binary lookup, download, checksum verification, settings) |
-| `./gradlew buildPlugin` | Builds `build/distributions/shell-lsp-jetbrains-<version>.zip` |
-| `./gradlew verifyPluginStructure verifyPlugin` | Checks `plugin.xml` and runs the IntelliJ Plugin Verifier against the IDEs listed in `build.gradle.kts` |
+| `./gradlew test` | Unit tests (served files, binary lookup, installing the bundled server, settings) |
+| `./gradlew buildPlugin` | Builds `build/distributions/shell-lsp-jetbrains-<version>.zip`; with `-PserverDist=../../dist` it carries the servers `just dist v0.0.0` built, which a release version requires |
+| `./gradlew verifyPluginStructure verifyPlugin` | Checks `plugin.xml` and runs the IntelliJ Plugin Verifier against the IDEs listed in `build.gradle.kts`, failing on deprecated, internal and experimental API |
 | `./gradlew runIde` | Starts a sandbox IDE with the plugin installed |
 
 The build generates two inputs instead of keeping copies:
@@ -51,8 +51,10 @@ Pre-release tags such as `v1.2.3-rc.1` (any version with a `-`) go to the
 `https://plugins.jetbrains.com/plugins/eap/list` under Settings | Plugins |
 gear menu | Manage Plugin Repositories.
 
-The plugin downloads the server from the release matching its own version,
-so it ships with the binaries of the same tag.
+The plugin zip carries the release's binaries for every platform, checked
+against `SHA256SUMS`. On first use the plugin copies the one for its platform
+into the IDE's system directory and runs it there, so an update can replace the
+plugin while a server runs.
 
 ## One-time setup
 

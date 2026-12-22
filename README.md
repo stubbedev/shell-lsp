@@ -300,11 +300,10 @@ with its severity in [docs/checks.md](docs/checks.md).
   or try it with `nix run github:stubbedev/shell-lsp -- --version`
 - **VS Code** and VSCodium: the [Shell LSP extension](editors/vscode)
   (`stubbedev.shell-lsp` on the Visual Studio Marketplace and Open VSX, and a
-  `.vsix` on every release) runs the server, exposes its settings, and offers to
-  download and verify the release binary.
+  `.vsix` on every release) carries the server and exposes its settings.
 - **JetBrains IDEs** 2026.2 and later, including the free IntelliJ IDEA: the
   [Shell LSP plugin](editors/jetbrains) ([on the JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37323-shell-lsp),
-  and a signed zip on every release) does the same
+  and a signed zip on every release) carries the server too and runs it
   through the IDE's built-in LSP client; see
   [docs/editors.md](docs/editors.md#jetbrains-ides).
 

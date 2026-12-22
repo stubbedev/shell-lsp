@@ -1,7 +1,6 @@
 package dev.stubbedev.shelllsp
 
 internal const val DISPLAY_NAME = "Shell LSP"
-internal const val PLUGIN_ID = "dev.stubbedev.shell-lsp"
 internal const val REPOSITORY = "https://github.com/stubbedev/shell-lsp"
 internal const val SERVER_NAME = "shell-lsp"
 internal const val SETTINGS_SECTION = "shellLsp"

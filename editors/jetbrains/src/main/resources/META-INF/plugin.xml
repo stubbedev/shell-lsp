@@ -9,8 +9,8 @@ and ksh scripts, Bats tests, Makefiles, justfiles, Dockerfiles, Nix and HCL file
 <ul>
   <li>Diagnostics with ShellCheck-compatible codes and quick fixes, completion, hover documentation, go to definition,
     find usages, formatting, code actions, semantic highlighting and inlay hints.</li>
-  <li>Uses <code>shell-lsp</code> from <code>PATH</code> or a configured path, or downloads the release binary for its own
-    version and verifies it against the release's <code>SHA256SUMS</code>.</li>
+  <li>Uses <code>shell-lsp</code> from <code>PATH</code> or a configured path, or the one that ships with the plugin for
+    Linux and Windows on x64 and arm64 and macOS on arm64.</li>
   <li>Settings for the shell to lint as, the lint profile, excluded and optional checks, formatting style and Nix
     evaluation under Settings | Tools | Shell LSP.</li>
   <li>Tools | Shell LSP has Restart Server, Show Output, Fix All Auto-Fixable Problems, Choose the Shell to Lint As and
