@@ -8,6 +8,7 @@ require (
 	github.com/go-quicktest/qt v1.102.0
 	github.com/google/go-cmp v0.7.0
 	github.com/stubbedev/fsd v0.0.0-20261222085421-3f0d59f7baab
+	github.com/stubbedev/memory-go v0.9.0
 )
 
 require (

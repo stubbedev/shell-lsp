@@ -1,18 +1,20 @@
 package perf
 
 import (
+	"bytes"
 	"runtime"
-	"strings"
 	"time"
-	"unsafe"
 	"weak"
+
+	memory "github.com/stubbedev/memory-go"
 )
 
 const collectionsBeforePinned = 10
 
 func PinsSource(suffix string, use func(sliced string)) bool {
-	source := strings.Repeat("#", 1<<20) + suffix
-	probe := weak.Make(unsafe.StringData(source)) //nolint:gosec // the pointer only feeds a weak reference that observes when the bytes are collected
+	buf := append(bytes.Repeat([]byte("#"), 1<<20), suffix...)
+	probe := weak.Make(&buf[0])
+	source := memory.BorrowString(buf)
 	use(source[len(source)-len(suffix):])
 	for range collectionsBeforePinned {
 		runtime.GC()
