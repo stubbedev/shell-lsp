@@ -3265,6 +3265,19 @@ func TestNodeEndPos(t *testing.T) {
 		qt.Assert(t, qt.IsNil(err))
 		qt.Check(t, qt.Equals(f.Stmts[0].Cmd.End().Offset(), tc.want), qt.Commentf("%q", tc.src))
 	}
+
+	// A braced expansion ends after its "}", whatever follows it.
+	for _, src := range []string{
+		"${a:/b/c}", "${a:/b}", "${:/b/c}", "${:/}", "${a/b/c}", "${a//b}",
+		"${a:1}", "${a:1:2}", "${a:h:t}", "${a:-b}", "${a#b}", "${a[1]}",
+	} {
+		for _, rest := range []string{"", " d", "d", "\"d\"", "\nd"} {
+			f, err = p.Parse(strings.NewReader(src+rest), "")
+			qt.Assert(t, qt.IsNil(err))
+			pe := f.Stmts[0].Cmd.(*CallExpr).Args[0].Parts[0]
+			qt.Check(t, qt.Equals(pe.End().Offset(), uint(len(src))), qt.Commentf("%q", src+rest))
+		}
+	}
 }
 
 func TestParseRecoverErrors(t *testing.T) {
@@ -3361,6 +3374,11 @@ func TestParseRecoverErrors(t *testing.T) {
 		},
 		{
 			src:         "${incomp",
+			wantMissing: 1,
+		},
+		{
+			src:         "${incomp:/foo",
+			lang:        LangZsh,
 			wantMissing: 1,
 		},
 		{

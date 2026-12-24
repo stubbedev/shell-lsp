@@ -2059,10 +2059,7 @@ zshPrefixLoop:
 			p.rune()
 			pe.Repl = &Replace{Whole: true}
 			p.paramExpReplace(pe.Repl)
-			p.quote = old
-			p.matchedArithm(pe.Dollar, dollBrace, rightBrace)
-			pe.Rbrace = p.pos
-			return pe
+			break
 		}
 		if p.lang.in(LangZsh) && (p.r == '&' || asciiLetter(p.r)) {
 			pos := p.nextPos()
