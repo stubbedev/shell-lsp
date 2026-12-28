@@ -1216,7 +1216,9 @@ all:
 makes make expand the variable forever and stop as soon as something uses it;
 use `+=` or `:=` instead. A reference after an `$(eval VAR := ...)` that
 redefines the variable reads the new definition, and definitions in different
-branches of one conditional never meet, so neither is circular.
+branches of one conditional never meet, so neither is circular. Nor is a
+reference inside another one that is not closed: `+=` joins the value to the
+text before it, and make expands what is inside only once an append closes it.
 
 ```make
 CFLAGS = $(CFLAGS) -O2    # SL6007

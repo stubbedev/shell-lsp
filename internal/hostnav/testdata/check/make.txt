@@ -483,6 +483,46 @@ X = $(Y -O2
 X += a)
 W := $(X)
 all: ; @:
+-- append-swallows-a-self-reference --
+CC = $(CC -O2
+CC += ${CC}
+CC += $(strip $(CC)) \
+	README.md
+CC := ${CC} \
+	main.c
+-- append-to-an-unbalanced-reference-is-never-expanded --
+A = $(A $(strip x)
+A += ${A}
+X := $(A)
+-- append-swallows-an-unterminated-reference --
+X = $(A
+X += $(strip ${Y )
+W := $(X)
+-- self-reference-after-the-append-that-closes-a-reference --
+X = $(Y -O2
+X += ) $(X)
+W := $(X)
+-- self-reference-inside-a-reference-an-append-closes --
+A = $(B ${A}
+A += x)
+X := $(A)
+-- expanded-before-an-append-balances-a-self-reference --
+A = $(B $(strip x)
+A += ${A}
+X := $(A)
+A += )
+-- expanded-after-an-append-balances-a-self-reference --
+A = $(B $(strip x)
+A += ${A}
+A += )
+X := $(A)
+-- self-reference-inside-an-unterminated-reference --
+A = $(B ${A}
+X := $(A)
+-- append-closes-a-reference-under-another-name --
+A = $(A
+A += )
+X := $(A)
 -- prerequisites-inherit-target-variables --
 dist:
 	@$(CC) -o $@

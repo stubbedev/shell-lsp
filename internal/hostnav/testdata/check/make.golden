@@ -317,6 +317,40 @@ accepted
 1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `X`
 1:7 SL6010 warning unknown function `Y`
 3:1 SL6014 info variable `W` is never used
+-- append-swallows-a-self-reference --
+accepted
+1:6 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `CC`
+1:8 SL6010 warning unknown function `CC`
+-- append-to-an-unbalanced-reference-is-never-expanded --
+accepted
+-- append-swallows-an-unterminated-reference --
+accepted
+1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `X`
+2:14 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `X`
+2:16 SL6006 info unknown variable `Y `
+3:1 SL6014 info variable `W` is never used
+-- self-reference-after-the-append-that-closes-a-reference --
+rejected 2:1 Recursive variable 'X' references itself (eventually)
+1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `X`
+1:7 SL6010 warning unknown function `Y`
+2:10 SL6007 error variable `X` depends on itself
+3:1 SL6014 info variable `W` is never used
+-- self-reference-inside-a-reference-an-append-closes --
+rejected 2:1 Recursive variable 'A' references itself (eventually)
+1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `A`
+1:11 SL6007 error variable `A` depends on itself
+-- expanded-before-an-append-balances-a-self-reference --
+accepted
+-- expanded-after-an-append-balances-a-self-reference --
+rejected 3:1 Recursive variable 'A' references itself (eventually)
+2:8 SL6007 error variable `A` depends on itself
+-- self-reference-inside-an-unterminated-reference --
+rejected 1:1 unterminated variable reference
+1:5 SL6012 error this variable reference is not closed on the same logical line; make fails when it expands `A`
+-- append-closes-a-reference-under-another-name --
+accepted
+1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `A`
+3:1 SL6014 info variable `X` is never used
 -- prerequisites-inherit-target-variables --
 rejected 4:1 Recursive variable 'CC' references itself (eventually)
 4:13 SL6007 error variable `CC` depends on itself
@@ -328,7 +362,6 @@ rejected 2:1 Recursive variable 'CC' references itself (eventually)
 rejected 2:1 unterminated variable reference
 1:5 SL6012 error this variable reference is not closed on the same logical line; make fails when it expands `X`
 1:7 SL6010 warning unknown function `Y`
-2:8 SL6006 info unknown variable `Z`
 3:1 SL6014 info variable `W` is never used
 -- target-append-expands-the-global-value --
 rejected 1:1 unterminated variable reference

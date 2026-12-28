@@ -207,11 +207,9 @@ func (in *indexer) deferred() {
 		if owner < 0 {
 			panic(fmt.Sprintf("makefile: no assignment holds the deferred reference at %d", e.Span.Start))
 		}
-		until := 0
-		if i := slices.IndexFunc(in.f.Assignments, func(a *Assignment) bool { return a.Span.Start <= e.Span.Start && e.Span.End <= a.Span.End }); i >= 0 {
-			until = in.f.Assignments[i].JoinedAt
-		}
-		in.ix.Deferred = append(in.ix.Deferred, model.Deferred{Symbol: owner, Span: e.Span, Message: e.Message, Used: lint.CodeMakeUnterminatedReference, Unused: lint.CodeMakeDeferredUnterminatedReference, Until: until})
+		holder := slices.IndexFunc(in.f.Assignments, func(a *Assignment) bool { return a.Span.Start <= e.Span.Start && e.Span.End <= a.Span.End })
+		since, until := in.f.Assignments[holder].unterminatedBetween(e.Span.Start)
+		in.ix.Deferred = append(in.ix.Deferred, model.Deferred{Symbol: owner, Span: e.Span, Message: e.Message, Used: lint.CodeMakeUnterminatedReference, Unused: lint.CodeMakeDeferredUnterminatedReference, Since: since, Until: until})
 	}
 }
 
@@ -284,6 +282,9 @@ func (in *indexer) evaluated(arg Expr) {
 		r.Span = shift(r.Span)
 		if r.Owner >= 0 {
 			r.Owner += model.Narrow(base)
+		}
+		if r.Since != model.Never {
+			r.Since = model.Narrow(at[r.Since])
 		}
 		for i, a := range r.ArgSpans() {
 			r.Call.ArgSpans[i] = shift(a)
@@ -422,9 +423,11 @@ func (in *indexer) assignment(a *Assignment) {
 	}
 	first := len(in.ix.Refs)
 	in.walk(a.Value, in.eachOf(scopes), owner, edge, nil)
-	if a.Swallowed {
+	if a.Deferred {
 		for i := first; i < len(in.ix.Refs); i++ {
-			in.ix.Refs[i].Inert = true
+			if r := &in.ix.Refs[i]; r.Since != model.Never {
+				r.Since = model.Narrow(a.expandedSince(r.Span.Start))
+			}
 		}
 	}
 	if !a.Deferred && len(a.Targets) > 0 {
@@ -486,7 +489,11 @@ func (in *indexer) reference(n Node, scope model.Scope, owner int, edge bool, bo
 		if edge && strings.Trim(name, "0123456789") == "" {
 			in.arguments = append(in.arguments, len(in.ix.Refs))
 		}
-		in.ix.Refs = append(in.ix.Refs, model.Ref{Name: name, Kind: model.KindVariable, Span: span, Scope: scope, Args: model.NoArgs, Owner: model.Narrow(owner), Edge: edge})
+		ref := model.Ref{Name: name, Kind: model.KindVariable, Span: span, Scope: scope, Args: model.NoArgs, Owner: model.Narrow(owner), Edge: edge}
+		if n.Unterminated {
+			ref.Since = model.Never
+		}
+		in.ix.Refs = append(in.ix.Refs, ref)
 		mods := semantic.Modifier(0)
 		if _, builtin := Builtins.Lookup(model.KindVariable, name); builtin {
 			mods = semantic.ModDefaultLibrary

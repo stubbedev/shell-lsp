@@ -200,6 +200,7 @@ type Ref struct {
 	Args        int32
 	Owner       int32
 	Horizon     int32
+	Since       int32
 	Kind        Kind
 	Edge        bool
 	Soft        bool
@@ -211,6 +212,8 @@ type Ref struct {
 }
 
 const NoArgs = -1
+
+const Never = math.MaxInt32
 
 func (r Ref) Qualifier() []string {
 	if r.Call == nil {
@@ -354,6 +357,7 @@ type Deferred struct {
 	Message string
 	Used    lint.Code
 	Unused  lint.Code
+	Since   int
 	Until   int
 }
 

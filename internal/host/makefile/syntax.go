@@ -24,9 +24,15 @@ type Assignment struct {
 	Span      Span
 	Define    bool
 	Deferred  bool
-	JoinedAt  int
-	Swallowed bool
+	Readings  []Reading
 	End       Span
+}
+
+type Reading struct {
+	From         int
+	Unexpanded   []Span
+	Unterminated []int
+	Open         bool
 }
 
 type RecipeLine struct {

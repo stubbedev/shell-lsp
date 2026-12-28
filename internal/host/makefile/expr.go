@@ -12,12 +12,13 @@ const (
 )
 
 type Node struct {
-	Kind       NodeKind
-	Span       Span
-	Name       Expr
-	Args       []Expr
-	Braced     bool
-	Unbalanced bool
+	Kind         NodeKind
+	Span         Span
+	Name         Expr
+	Args         []Expr
+	Braced       bool
+	Unbalanced   bool
+	Unterminated bool
 }
 
 type Expr struct {
@@ -44,6 +45,8 @@ func (e Expr) Dynamic() bool {
 	}
 	return false
 }
+
+func (n Node) open() bool { return n.Unbalanced || n.Unterminated }
 
 func Walk(e Expr, visit func(Node) bool) {
 	for _, n := range e.Nodes {
@@ -168,7 +171,7 @@ func (p exprParser) reference(dollar, end int) (Node, int) {
 	n := Node{Kind: NodeReference, Braced: true}
 	if closing < 0 {
 		*p.errors = append(*p.errors, Error{Span: Span{Start: dollar, End: min(dollar+2, end)}, Message: "this variable reference is not closed on the same logical line", Kind: ErrUnterminated})
-		n.Span = Span{Start: dollar, End: end}
+		n.Span, n.Unterminated = Span{Start: dollar, End: end}, true
 		n.Name = p.parse(inner, end)
 		return n, end
 	}

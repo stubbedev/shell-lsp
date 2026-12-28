@@ -314,6 +314,16 @@ func (t Target) before(at moment) bool {
 	return at == whenever || t.File != at.file || t.Info().Span.End <= at.offset
 }
 
+func (at moment) reaches(file, since int) bool {
+	return since != Never && (at.file != file || since <= at.offset)
+}
+
+func (r Ref) expandedAt(file int, at moment) bool { return at.reaches(file, int(r.Since)) }
+
+func (d Deferred) expandedAt(file int, at moment) bool {
+	return at.reaches(file, d.Since) && (d.Until == 0 || at.file == file && at.offset < d.Until)
+}
+
 func effective(targets []Target, at moment) []Target {
 	switch len(targets) {
 	case 0:
@@ -509,7 +519,7 @@ func (m *Module) expansions() map[Target][]context {
 		queue = queue[1:]
 		ix := m.Files[v.target.File]
 		for _, i := range ix.edgesOf(v.target.Symbol) {
-			if ix.Refs[i].Inert {
+			if ix.Refs[i].Inert || !ix.Refs[i].expandedAt(v.target.File, v.c.at) {
 				continue
 			}
 			for _, next := range m.resolveIn(v.target.File, v.target.Symbol, ix.Refs[i], v.c) {
@@ -540,10 +550,6 @@ func (m *Module) Findings(file int, checks Checks, used Usage) []lint.Finding {
 	ix := m.Files[file]
 	certain := m.Complete && !m.Broken() && !m.opaque()
 	expansions := m.expansions()
-	expanded := Usage{}
-	for t := range expansions {
-		expanded[t] = true
-	}
 	dormant := func(r Ref) bool {
 		if !r.Edge {
 			return false
@@ -552,7 +558,9 @@ func (m *Module) Findings(file int, checks Checks, used Usage) []lint.Finding {
 			return true
 		}
 		owner := ix.Symbols[r.Owner]
-		return checks.Of(owner.Kind).Expanded == OnUse && !expanded[Target{Module: m, File: file, Symbol: int(r.Owner)}]
+		return checks.Of(owner.Kind).Expanded == OnUse && !slices.ContainsFunc(expansions[Target{Module: m, File: file, Symbol: int(r.Owner)}], func(c context) bool {
+			return r.expandedAt(file, c.at)
+		})
 	}
 	var out []lint.Finding
 	for _, r := range ix.Refs {
@@ -589,9 +597,7 @@ func (m *Module) Findings(file int, checks Checks, used Usage) []lint.Finding {
 	for _, d := range ix.Deferred {
 		code := d.Unused
 		contexts := expansions[Target{Module: m, File: file, Symbol: d.Symbol}]
-		if len(contexts) > 0 && (d.Until == 0 || slices.ContainsFunc(contexts, func(c context) bool {
-			return c.at != whenever && c.at.file == file && c.at.offset < d.Until
-		})) {
+		if slices.ContainsFunc(contexts, func(c context) bool { return d.expandedAt(file, c.at) }) {
 			code = d.Used
 		}
 		out = append(out, lint.HostFinding(code, d.Span, d.Message))
@@ -732,7 +738,7 @@ func (m *Module) edges(n node, c context) []edge {
 	ix := m.Files[n.file]
 	for _, i := range ix.edgesOf(n.symbol) {
 		r := ix.Refs[i]
-		if r.Qualified() || r.Inert {
+		if r.Qualified() || r.Inert || !r.expandedAt(n.file, c.at) {
 			continue
 		}
 		for _, t := range m.resolveIn(n.file, n.symbol, r, c) {

@@ -420,13 +420,36 @@ func (p *reader) deferred(first int, a *Assignment) {
 	if !a.Deferred {
 		return
 	}
-	if a.Op == "+=" && len(a.Targets) == 0 {
-		p.join(a)
-	}
+	p.read(a)
 	p.convert(first, ErrDeferredUnterminated, "; make fails when it expands `"+a.Name.Text+"`")
 }
 
-func (p *reader) join(a *Assignment) {
+func (p *reader) read(a *Assignment) {
+	chain := p.appended(a)
+	if len(chain) == 0 || !chain[len(chain)-1].open() {
+		a.Readings = []Reading{readingOf(a.Value).within(a.Value.Span, 0, a.Span.Start)}
+		return
+	}
+	var joined strings.Builder
+	fragments := append(chain, a)
+	shifts := make([]int, len(fragments))
+	for i, f := range fragments {
+		if i > 0 {
+			joined.WriteByte(' ')
+		}
+		shifts[i] = f.Value.Span.Start - joined.Len()
+		joined.WriteString(p.text[f.Value.Span.Start:f.Value.Span.End])
+	}
+	whole := readingOf(exprParser{text: joined.String(), errors: new([]Error)}.parse(0, joined.Len()))
+	for i, f := range fragments {
+		f.Readings = append(f.Readings, whole.within(f.Value.Span, shifts[i], a.Span.Start))
+	}
+}
+
+func (p *reader) appended(a *Assignment) []*Assignment {
+	if a.Op != "+=" || len(a.Targets) > 0 {
+		return nil
+	}
 	var chain []*Assignment
 	for _, prior := range p.file.Assignments {
 		if prior == a || prior.Name.Text != a.Name.Text || len(prior.Targets) > 0 || prior.Op == "?=" && (len(chain) > 0 || slices.Contains(predefined, a.Name.Text)) {
@@ -437,31 +460,64 @@ func (p *reader) join(a *Assignment) {
 		}
 		chain = append(chain, prior)
 	}
-	if !slices.ContainsFunc(chain, func(prior *Assignment) bool { return p.unterminatedIn(prior.Span) }) {
-		return
-	}
-	values := make([]string, 0, len(chain)+1)
-	for _, prior := range append(chain, a) {
-		values = append(values, p.text[prior.Value.Span.Start:prior.Value.Span.End])
-	}
-	joined := strings.Join(values, " ")
-	var errs []Error
-	exprParser{text: joined, errors: &errs}.parse(0, len(joined))
-	if slices.ContainsFunc(errs, func(e Error) bool { return e.Kind == ErrUnterminated }) {
-		return
-	}
-	for _, prior := range chain {
-		if prior.JoinedAt == 0 {
-			prior.JoinedAt = a.Span.Start
-		}
-	}
-	a.Swallowed = true
+	return chain
 }
 
-func (p *reader) unterminatedIn(span Span) bool {
-	return slices.ContainsFunc(p.file.Errors, func(e Error) bool {
-		return e.Kind == ErrDeferredUnterminated && span.Start <= e.Span.Start && e.Span.End <= span.End
+func readingOf(e Expr) Reading {
+	r := Reading{Open: len(e.Nodes) > 0 && e.Nodes[len(e.Nodes)-1].open()}
+	Walk(e, func(n Node) bool {
+		if n.open() {
+			r.Unexpanded = append(r.Unexpanded, n.Span)
+		}
+		if n.Unterminated {
+			r.Unterminated = append(r.Unterminated, n.Span.Start)
+		}
+		return true
 	})
+	return r
+}
+
+func (r Reading) within(fragment Span, shift, from int) Reading {
+	out := Reading{From: from, Open: r.Open}
+	for _, s := range r.Unexpanded {
+		if s = (Span{Start: max(s.Start+shift, fragment.Start), End: min(s.End+shift, fragment.End)}); s.Start < s.End {
+			out.Unexpanded = append(out.Unexpanded, s)
+		}
+	}
+	for _, at := range r.Unterminated {
+		if at += shift; fragment.Start <= at && at < fragment.End {
+			out.Unterminated = append(out.Unterminated, at)
+		}
+	}
+	return out
+}
+
+func (r Reading) expands(at int) bool {
+	return !slices.ContainsFunc(r.Unexpanded, func(s Span) bool { return s.Start <= at && at < s.End })
+}
+
+func (r Reading) unterminated(at int) bool { return slices.Contains(r.Unterminated, at) }
+
+func (a *Assignment) open() bool { return len(a.Readings) > 0 && a.Readings[len(a.Readings)-1].Open }
+
+func (a *Assignment) expandedSince(at int) int {
+	i := slices.IndexFunc(a.Readings, func(r Reading) bool { return r.expands(at) })
+	if i < 0 {
+		return model.Never
+	}
+	return a.Readings[i].From
+}
+
+func (a *Assignment) unterminatedBetween(at int) (since, until int) {
+	first := slices.IndexFunc(a.Readings, func(r Reading) bool { return r.unterminated(at) })
+	if first < 0 {
+		return model.Never, 0
+	}
+	rest := a.Readings[first:]
+	if closed := slices.IndexFunc(rest, func(r Reading) bool { return !r.unterminated(at) }); closed >= 0 {
+		until = rest[closed].From
+	}
+	return rest[0].From, until
 }
 
 func (p *reader) appendsRecursively(a *Assignment) bool {
