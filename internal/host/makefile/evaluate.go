@@ -9,6 +9,11 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 )
 
+const (
+	targetsEnd = ":;"
+	ambiguous  = `#\()`
+)
+
 type value struct {
 	text     string
 	known    bool
@@ -76,24 +81,35 @@ type namedFile struct {
 
 func (f *File) evaluator() *reader { return &reader{text: f.Text, file: f} }
 
-func (p *reader) namedFiles(words []Word) ([]namedFile, bool) {
-	out := make([]namedFile, 0, len(words))
-	seen := make(map[string]bool, len(words))
-	known := true
-	add := func(w Word, name string, assumed bool) {
-		name = fileName(name)
-		if !seen[name] {
-			seen[name] = true
-			out = append(out, namedFile{word: w, name: name, assumed: assumed})
-		}
+type fileSet struct {
+	files []namedFile
+	seen  map[string]bool
+}
+
+func newFileSet(size int) *fileSet {
+	return &fileSet{files: make([]namedFile, 0, size), seen: make(map[string]bool, size)}
+}
+
+func (s *fileSet) add(f namedFile) {
+	if !f.symbolic {
+		f.name = fileName(f.name)
 	}
+	if !s.seen[f.name] {
+		s.seen[f.name] = true
+		s.files = append(s.files, f)
+	}
+}
+
+func (p *reader) namedFiles(words []Word) ([]namedFile, bool) {
+	out := newFileSet(len(words))
+	known := true
 	for _, w := range words {
 		if !w.Expr.Dynamic() {
 			if hasPercent(w.Text) {
 				known = false
 				continue
 			}
-			add(w, w.Text, false)
+			out.add(namedFile{word: w, name: w.Text})
 			continue
 		}
 		v := p.exprValue(w.Expr, w.Span.Start, nil)
@@ -102,30 +118,46 @@ func (p *reader) namedFiles(words []Word) ([]namedFile, bool) {
 			continue
 		}
 		for _, name := range fileWords(v.text) {
-			add(w, name, v.assumed)
+			out.add(namedFile{word: w, name: name, assumed: v.assumed})
 		}
 	}
-	return out, known
+	return out.files, known
 }
 
 func (p *reader) recipeTargets(words []Word) ([]namedFile, bool) {
-	var resolvable, symbolic []Word
+	var resolvable []Word
+	symbolic := newFileSet(0)
 	for _, w := range words {
 		if w.Expr.Dynamic() && !hasPercent(w.Text) && !p.exprValue(w.Expr, w.Span.Start, nil).known {
-			symbolic = append(symbolic, w)
+			symbolic.add(namedFile{word: w, name: w.Text, symbolic: true})
 			continue
 		}
 		resolvable = append(resolvable, w)
 	}
 	out, known := p.namedFiles(resolvable)
-	seen := make(map[string]bool, len(symbolic))
-	for _, w := range symbolic {
-		if !seen[w.Text] {
-			seen[w.Text] = true
-			out = append(out, namedFile{word: w, name: w.Text, symbolic: true})
+	return append(out, symbolic.files...), known
+}
+
+func (p *reader) settledTargets(words []Word) []namedFile {
+	out := newFileSet(len(words))
+	for _, w := range words {
+		if !w.Expr.Dynamic() {
+			out.add(namedFile{word: w, name: w.Text})
+			continue
+		}
+		v := p.exprValue(w.Expr, w.Span.Start, nil)
+		if v.known && strings.ContainsAny(v.text, targetsEnd) {
+			return out.files
+		}
+		if !v.known || strings.ContainsAny(v.text, ambiguous) || !p.sure(w, v) {
+			out.add(namedFile{word: w, name: w.Text, symbolic: true})
+			continue
+		}
+		for _, name := range fileWords(v.text) {
+			out.add(namedFile{word: w, name: name})
 		}
 	}
-	return out, known
+	return out.files
 }
 
 func (p *reader) sameExpansion(w Word, from, to int) bool {
@@ -207,7 +239,7 @@ func (p *reader) sure(w Word, v value) bool {
 		return false
 	}
 	names, ok := p.dependencies(w.Expr)
-	if !ok || slices.ContainsFunc(p.file.exprs(), p.evaluates) {
+	if !ok || p.evaluating {
 		return false
 	}
 	for name := range names {

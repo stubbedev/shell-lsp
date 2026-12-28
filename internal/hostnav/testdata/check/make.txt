@@ -1340,3 +1340,142 @@ a b: ; @echo $(CC)
 a b: CC = $(X) main.c
 c: X = gcc
 a b c: ; @echo $(CC)
+-- expanded-normal-target-before-a-pattern-one --
+OBJS = a.o %.o
+$(OBJS): x
+	@:
+x: ; @:
+-- expanded-pattern-target-before-an-expanded-normal-one --
+OBJS = %.o a.o
+$(OBJS): x
+	@:
+-- expanded-pattern-target-before-a-literal-one --
+P = %.o
+$(P) all: ; @:
+-- expanded-normal-target-after-a-literal-pattern --
+T = all
+%.o $(T): ; @:
+-- expanded-pattern-target-after-an-empty-one --
+E =
+P = %.o
+$(E) $(P) all: ; @:
+-- expanded-pattern-targets-only --
+all: ; @:
+P = %.o %.d
+$(P): ; @:
+-- expanded-pattern-target-with-an-escaped-percent --
+P = a\%b all
+$(P): ; @:
+-- expanded-pattern-and-normal-target-of-an-assignment --
+P = %.o all
+$(P): CC = gcc
+all: ; @echo $(CC)
+-- literal-pattern-and-normal-target-of-an-assignment --
+%.o all: CC = gcc
+all: ; @echo $(CC)
+-- expanded-pattern-and-normal-target-in-a-skipped-branch --
+P = %.o
+all: ; @:
+ifdef UNSET
+$(P) other: ; @:
+endif
+-- expanded-target-mixes-colons --
+T = all
+$(T): ; @:
+all:: ; @:
+-- expanded-target-mixes-colons-the-other-way --
+T = all
+all:: ; @:
+$(T): ; @:
+-- expanded-targets-on-both-sides-mix-colons --
+T = all
+U = other ./all
+$(T): ; @:
+$(U):: ; @:
+-- expanded-target-listed-twice-mixes-colons --
+T = all all
+all: ; @:
+$(T):: ; @:
+-- expanded-target-listed-twice-with-one-kind-of-colon --
+T = all all
+$(T):: ; @:
+all:: ; @:
+-- expanded-target-reassigned-between-the-rules --
+T = all
+$(T): ; @:
+T = other
+$(T):: ; @:
+-- expanded-target-mixes-colons-with-a-later-value --
+T = other
+all: ; @:
+T = all
+$(T):: ; @:
+-- expanded-static-pattern-targets-mix-colons --
+T = a.o b.o
+all: ; @:
+$(T): %.o: ; @:
+b.o:: ; @:
+-- expanded-target-mixes-colons-in-branches-that-never-meet --
+T = all
+ifdef UNSET
+$(T): ; @:
+else
+$(T):: ; @:
+endif
+-- literal-target-mixes-colons-in-branches-that-never-meet --
+ifdef UNSET
+all: ; @:
+else
+all:: ; @:
+endif
+-- expanded-target-mixes-colons-with-a-skipped-branch --
+T = all
+ifdef UNSET
+all:: ; @:
+endif
+$(T): ; @:
+-- literal-target-mixes-colons-with-a-skipped-branch --
+ifdef UNSET
+all:: ; @:
+endif
+all: ; @:
+-- literal-target-mixes-colons-after-a-skipped-branch --
+all: ; @:
+ifdef UNSET
+all:: ; @:
+endif
+all:: ; @:
+-- literal-target-mixes-colons-within-a-branch --
+ifndef UNSET
+all: ; @:
+all:: ; @:
+endif
+-- expanded-target-assigned-in-a-branch-mixes-colons --
+T = other
+ifdef UNSET
+T = all
+endif
+all:: ; @:
+$(T): ; @:
+-- expanded-archive-members-with-different-colons --
+A = a(x y)
+B = b(z y)
+all: ; @:
+$(A): ; @:
+$(B):: ; @:
+-- expanded-target-with-a-colon-before-a-literal-word --
+T = all: b ; @:
+$(T) c: d
+c:: ; @:
+b: ; @:
+-- expanded-grouped-target-with-different-colons --
+T = a &
+U = b &
+all: ; @:
+$(T): ; @:
+$(U):: ; @:
+-- expanded-target-reassigned-by-eval-between-the-rules --
+T = all
+$(T): ; @:
+$(eval T = other)
+$(T):: ; @:

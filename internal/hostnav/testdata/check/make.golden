@@ -885,3 +885,74 @@ accepted
 -- target-assignment-to-several-targets-reports-a-variable-none-of-them-defines --
 accepted
 1:13 SL6006 info unknown variable `X`
+-- expanded-normal-target-before-a-pattern-one --
+accepted
+-- expanded-pattern-target-before-an-expanded-normal-one --
+rejected 2:1 mixed implicit and normal rules
+2:1 SL6001 error normal target `a.o` follows the pattern target `%.o`; a rule is either a pattern rule or a normal one
+-- expanded-pattern-target-before-a-literal-one --
+rejected 2:1 mixed implicit and normal rules
+2:6 SL6001 error normal target `all` follows the pattern target `%.o`; a rule is either a pattern rule or a normal one
+-- expanded-normal-target-after-a-literal-pattern --
+rejected 2:1 mixed implicit and normal rules
+2:5 SL6001 error normal target `all` follows the pattern target `%.o`; a rule is either a pattern rule or a normal one
+-- expanded-pattern-target-after-an-empty-one --
+rejected 3:1 mixed implicit and normal rules
+3:11 SL6001 error normal target `all` follows the pattern target `%.o`; a rule is either a pattern rule or a normal one
+-- expanded-pattern-targets-only --
+accepted
+-- expanded-pattern-target-with-an-escaped-percent --
+accepted
+-- expanded-pattern-and-normal-target-of-an-assignment --
+accepted
+-- literal-pattern-and-normal-target-of-an-assignment --
+accepted
+-- expanded-pattern-and-normal-target-in-a-skipped-branch --
+accepted
+-- expanded-target-mixes-colons --
+rejected 3:1 target file 'all' has both : and :: entries
+3:1 SL6001 error target `all` has both `:` and `::` rules; the first is on line 2
+-- expanded-target-mixes-colons-the-other-way --
+rejected 3:1 target file 'all' has both : and :: entries
+3:1 SL6001 error target `all` has both `:` and `::` rules; the first is on line 2
+-- expanded-targets-on-both-sides-mix-colons --
+rejected 4:1 target file 'all' has both : and :: entries
+4:1 SL6001 error target `all` has both `:` and `::` rules; the first is on line 3
+-- expanded-target-listed-twice-mixes-colons --
+rejected 3:1 target file 'all' has both : and :: entries
+3:1 SL6001 error target `all` has both `:` and `::` rules; the first is on line 2
+-- expanded-target-listed-twice-with-one-kind-of-colon --
+accepted
+-- expanded-target-reassigned-between-the-rules --
+accepted
+-- expanded-target-mixes-colons-with-a-later-value --
+rejected 4:1 target file 'all' has both : and :: entries
+4:1 SL6001 error target `all` has both `:` and `::` rules; the first is on line 2
+-- expanded-static-pattern-targets-mix-colons --
+rejected 4:1 target file 'b.o' has both : and :: entries
+4:1 SL6001 error target `b.o` has both `:` and `::` rules; the first is on line 3
+-- expanded-target-mixes-colons-in-branches-that-never-meet --
+accepted
+-- literal-target-mixes-colons-in-branches-that-never-meet --
+accepted
+-- expanded-target-mixes-colons-with-a-skipped-branch --
+accepted
+-- literal-target-mixes-colons-with-a-skipped-branch --
+accepted
+-- literal-target-mixes-colons-after-a-skipped-branch --
+rejected 5:1 target file 'all' has both : and :: entries
+5:1 SL6001 error target `all` has both `:` and `::` rules; the first is on line 1
+-- literal-target-mixes-colons-within-a-branch --
+rejected 3:1 target file 'all' has both : and :: entries
+3:1 SL6001 error target `all` has both `:` and `::` rules; the first is on line 2
+-- expanded-target-assigned-in-a-branch-mixes-colons --
+accepted
+-- expanded-archive-members-with-different-colons --
+accepted
+-- expanded-target-with-a-colon-before-a-literal-word --
+accepted
+-- expanded-grouped-target-with-different-colons --
+rejected 5:1 target file '&' has both : and :: entries
+5:1 SL6001 error target `&` has both `:` and `::` rules; the first is on line 4
+-- expanded-target-reassigned-by-eval-between-the-rules --
+accepted

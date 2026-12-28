@@ -73,12 +73,14 @@ type reader struct {
 	targetShells    []*Assignment
 	bareExport      bool
 	exportAllTarget bool
+	evaluating      bool
 	terminated      map[string]bool
 	named           map[*Rule]value
+	colons          map[armTarget]*Rule
 }
 
 func Parse(text string) *File {
-	p := &reader{text: text, prefix: defaultPrefix, file: &File{Text: text}, named: map[*Rule]value{}}
+	p := &reader{text: text, prefix: defaultPrefix, file: &File{Text: text}, named: map[*Rule]value{}, colons: map[armTarget]*Rule{}}
 	if nul := strings.IndexByte(text, 0); nul >= 0 {
 		p.fail(ErrSyntax, Span{Start: nul, End: nul + 1}, "make reads lines as C strings: a NUL byte drops the rest of its line and joins the next one onto it")
 	}
@@ -230,20 +232,9 @@ func (p *reader) parse() {
 		a.Span.End = len(p.text)
 	}
 	p.remadeAnyway()
-	colons := map[string]*Rule{}
 	for _, r := range p.file.Rules {
 		if r.Grouped && len(r.Recipe) == 0 {
 			p.fail(ErrSyntax, r.Header, "grouped targets `&:` need a recipe")
-		}
-		for _, t := range r.Targets {
-			if t.Expr.Dynamic() || hasPercent(t.Text) {
-				continue
-			}
-			if prior, ok := colons[fileName(t.Text)]; ok && prior.DoubleColon != r.DoubleColon {
-				p.fail(ErrSyntax, t.Span, fmt.Sprintf("target `%s` has both `:` and `::` rules; the first is on line %d", t.Text, strings.Count(p.text[:prior.Span.Start], "\n")+1))
-				continue
-			}
-			colons[fileName(t.Text)] = r
 		}
 	}
 	for _, c := range p.open {
@@ -330,7 +321,9 @@ func (p *reader) word(start int, s string) Word {
 }
 
 func (p *reader) expr(start, end int) Expr {
-	return exprParser{text: p.text, errors: &p.file.Errors}.parse(start, end)
+	e := exprParser{text: p.text, errors: &p.file.Errors}.parse(start, end)
+	p.evaluating = p.evaluating || p.evaluates(e)
+	return e
 }
 
 func (p *reader) directive(start, end int) {
@@ -677,14 +670,61 @@ func (p *reader) percent(w Word) bool {
 	})
 }
 
-func (p *reader) mixedTargets(targets []Word) {
-	if len(targets) == 0 || !p.percent(targets[0]) {
+func (p *reader) patternTarget(t namedFile) bool {
+	if t.symbolic {
+		return p.percent(t.word)
+	}
+	return hasPercent(t.name)
+}
+
+func (p *reader) normalTarget(t namedFile) bool {
+	if t.symbolic {
+		if _, literal := p.literalText(t.word.Expr); !literal {
+			return false
+		}
+	}
+	return !p.patternTarget(t)
+}
+
+func (p *reader) mixedTargets(targets []namedFile) {
+	if len(targets) == 0 || !p.patternTarget(targets[0]) {
 		return
 	}
-	for _, t := range targets[1:] {
-		if _, normal := p.literalText(t.Expr); normal && !p.percent(t) {
-			p.fail(ErrSyntax, t.Span, fmt.Sprintf("normal target `%s` follows the pattern target `%s`; a rule is either a pattern rule or a normal one", t.Text, targets[0].Text))
-			return
+	if i := slices.IndexFunc(targets, p.normalTarget); i >= 0 {
+		p.fail(ErrSyntax, targets[i].word.Span, fmt.Sprintf("normal target `%s` follows the pattern target `%s`; a rule is either a pattern rule or a normal one", targets[i].name, targets[0].name))
+	}
+}
+
+type arm struct {
+	conditional *Conditional
+	index       int
+}
+
+func (p *reader) arm() arm {
+	if len(p.open) == 0 {
+		return arm{}
+	}
+	c := p.open[len(p.open)-1]
+	return arm{conditional: c, index: len(c.Else)}
+}
+
+type armTarget struct {
+	arm  arm
+	name string
+}
+
+func (p *reader) mixedColons(targets []namedFile, r *Rule) {
+	for _, t := range targets {
+		if t.symbolic || hasPercent(t.name) {
+			continue
+		}
+		key := armTarget{arm: p.arm(), name: t.name}
+		prior, ok := p.colons[key]
+		switch {
+		case !ok:
+			p.colons[key] = r
+		case prior.DoubleColon != r.DoubleColon:
+			p.fail(ErrSyntax, t.word.Span, fmt.Sprintf("target `%s` has both `:` and `::` rules; the first is on line %d", t.name, p.file.line(prior.Span.Start)))
 		}
 	}
 }
@@ -916,7 +956,6 @@ func (p *reader) parseRule(s string, colon, at, end int) {
 		return
 	}
 	if assigns {
-		p.mixedTargets(targets)
 		rest := s[after:]
 		rest = strings.TrimLeft(rest, " \t")
 		restAt := at + len(s) - len(rest)
@@ -971,9 +1010,11 @@ func (p *reader) parseRule(s string, colon, at, end int) {
 	} else if named.known && !rule.NoTargets {
 		p.expandedPattern(targets, p.fields(depsAt, deps), i < len(s))
 	}
+	settled := p.settledTargets(targets)
 	if len(rule.Patterns) == 0 {
-		p.mixedTargets(targets)
+		p.mixedTargets(settled)
 	}
+	p.mixedColons(settled, rule)
 	if bar := topLevel(deps, 0, "|"); bar < len(deps) {
 		rule.Prereqs = p.fields(depsAt, deps[:bar])
 		rule.OrderOnly = p.fields(depsAt+bar+1, deps[bar+1:])

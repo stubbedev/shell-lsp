@@ -514,6 +514,12 @@ func TestMakeLinesWhoseExpansionIsNotCertainAreLeftAlone(t *testing.T) {
 		{"targets the environment may leave out", "T ?=\nU = a:b\n$(T): $(U)\n", nil},
 		{"a prerequisite the include may set", "U = a:b\ninclude name.mk\nall: $(U)\n", nil},
 		{"a prerequisite assigned after the include", "include name.mk\nU = a:b\nall: $(U)\n", []string{"SL6001"}},
+		{"a pattern target the environment decides", "P ?= %.o\n$(P) all: ; @:\n", nil},
+		{"a pattern target the include may set", "P = %.o\ninclude name.mk\n$(P) all: ; @:\n", nil},
+		{"a pattern target assigned after the include", "include name.mk\nP = %.o\n$(P) all: ; @:\n", []string{"SL6001"}},
+		{"colons of a target the environment decides", "T ?= all\n$(T): ; @:\nall:: ; @:\n", nil},
+		{"colons of a target the include may set", "T = all\ninclude name.mk\n$(T): ; @:\nall:: ; @:\n", nil},
+		{"colons of a target settled before the include", "T = all\n$(T): ; @:\ninclude name.mk\nall:: ; @:\n", []string{"SL6001"}},
 	} {
 		tr := newTree(t, map[string]string{"Makefile": tt.makefile, "name.mk": "E = X\n"})
 		codes := slices.DeleteFunc(codesOf(tr.group("Makefile")), func(code string) bool { return code != "SL6001" })
