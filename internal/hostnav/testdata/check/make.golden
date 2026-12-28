@@ -189,6 +189,7 @@ rejected 1:1 unterminated variable reference
 -- spaced-target-variable-is-a-prerequisite-list --
 rejected 1:1 unterminated variable reference
 1:8 SL6012 error this variable reference is not closed on the same logical line
+1:8 SL6012 error this variable reference is not closed on the same logical line
 -- escaped-hash-in-a-target --
 accepted
 -- continuation-inside-a-variable-name --
@@ -615,6 +616,45 @@ accepted
 accepted
 -- name-of-a-target-variable-for-no-target --
 accepted
+-- target-expands-to-a-target-variable --
+rejected 4:1 recipe commences before first target
+4:1 SL6005 error a recipe line comes before the first rule: `$(A)` expands to `x y:c=z`, so make reads the line above as a target-specific assignment
+-- target-expands-to-a-target-variable-without-a-recipe --
+accepted
+-- target-from-a-split-value-expands-to-a-target-variable --
+rejected 8:1 recipe commences before first target
+2:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `A`
+3:6 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `A`
+3:8 SL6010 warning unknown function `C:c=x`
+8:1 SL6005 error a recipe line comes before the first rule: `$(A)` expands to `x $(C:c=x x $(C`, so make reads the line above as a target-specific assignment
+-- target-expands-to-a-pattern-without-a-percent --
+rejected 2:1 target pattern contains no '%'
+2:1 SL6001 error `$(A)` expands to `x: y`, so make reads a static pattern rule whose target pattern has no `%`
+-- target-expands-to-two-patterns --
+rejected 2:1 multiple target patterns
+2:1 SL6001 error `$(A)` expands to `x: %.y %.z`, so make reads a static pattern rule with more than one target pattern
+-- target-ending-in-a-colon --
+rejected 2:1 missing target pattern
+2:1 SL6001 error `$(A)` expands to `x:`, so make reads a static pattern rule without a target pattern
+-- target-expands-to-an-assignment-without-a-name --
+rejected 2:1 empty variable name
+2:1 SL6001 error `$(A)` expands to `x:=y`, so make reads a target-specific assignment without a variable name
+-- prerequisite-expands-to-text-with-a-colon --
+rejected 2:1 target pattern contains no '%'
+2:6 SL6001 error `$(URL)` expands to `https://example.com/x`, so make reads a static pattern rule whose target pattern has no `%`
+-- prerequisite-expands-to-a-static-pattern --
+accepted
+-- prerequisite-with-a-colon-only-if-the-environment-says-so --
+accepted
+1:1 SL6014 info variable `URL` is never used
+3:6 SL6006 info unknown variable `URLS`
+-- prerequisite-with-a-colon-for-no-target --
+accepted
+-- prerequisite-with-a-colon-after-a-semicolon --
+accepted
+-- target-variable-for-a-target-with-a-colon --
+rejected 2:1 missing target pattern
+2:1 SL6001 error `$(T)` expands to `x:`, so make reads a static pattern rule without a target pattern
 -- append-to-an-empty-value-adds-no-space --
 rejected 4:1 empty variable name
 4:1 SL6001 error this assignment has no variable name: `$(E)` expands to nothing
@@ -628,6 +668,21 @@ accepted
 -- name-from-an-empty-value-before-a-comment --
 rejected 2:1 empty variable name
 2:1 SL6001 error this assignment has no variable name: `$(E)` expands to nothing
+-- target-expands-to-a-recipe-before-the-colon --
+rejected 2:1 missing separator
+2:1 SL6001 error missing separator: `$(A)` expands to `x ; @:`, which puts a `;` before the rule's `:`
+-- target-expands-to-a-rule-with-a-recipe --
+accepted
+-- target-with-a-semicolon-on-a-line-with-a-recipe --
+accepted
+-- target-expands-to-a-colon-without-a-target --
+accepted
+-- target-expands-to-an-equals-sign --
+accepted
+-- target-reads-as-a-variable-only-if-the-environment-says-so --
+accepted
+-- target-that-may-read-as-a-variable-in-a-skipped-branch --
+accepted
 -- text-after-a-reference --
 rejected 1:1 missing separator
 1:5 SL6001 error missing separator: this line expands to text that is no rule, assignment or directive

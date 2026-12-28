@@ -929,6 +929,66 @@ $(PATH) := 1
 -- name-of-a-target-variable-for-no-target --
 E =
 $(E): $(E) = 1
+-- target-expands-to-a-target-variable --
+A = x y:c=z
+all: ; @:
+$(A):
+	@:
+-- target-expands-to-a-target-variable-without-a-recipe --
+A = x y:c=z
+x y: ; @:
+$(A):
+-- target-from-a-split-value-expands-to-a-target-variable --
+C = c
+A = $(C:c=x
+A += $(C:c=x x
+A += $(C)
+x:
+	@echo hi
+$(A):
+	@:
+-- target-expands-to-a-pattern-without-a-percent --
+A = x: y
+$(A): z
+	@:
+-- target-expands-to-two-patterns --
+A = x: %.y %.z
+$(A): w
+	@:
+-- target-ending-in-a-colon --
+A = x:
+$(A):
+	@:
+-- target-expands-to-an-assignment-without-a-name --
+A = x:=y
+$(A):
+	@:
+-- prerequisite-expands-to-text-with-a-colon --
+URL = https://example.com/x
+all: $(URL)
+	@:
+-- prerequisite-expands-to-a-static-pattern --
+P = %.o: %.c
+x.o: $(P)
+	@:
+x.c: ; @:
+-- prerequisite-with-a-colon-only-if-the-environment-says-so --
+URL ?= a:b
+all: ; @:
+z: $(URLS)
+-- prerequisite-with-a-colon-for-no-target --
+E =
+U = a:b
+$(E): $(U)
+	@:
+all: ; @:
+-- prerequisite-with-a-colon-after-a-semicolon --
+U = x;a:b
+all: $(U)
+x: ; @:
+-- target-variable-for-a-target-with-a-colon --
+T = x:
+$(T): Q = 1
 -- append-to-an-empty-value-adds-no-space --
 B =
 E =
@@ -950,6 +1010,36 @@ $(E) := 1
 -- name-from-an-empty-value-before-a-comment --
 E = # nothing
 $(E) := 1
+-- target-expands-to-a-recipe-before-the-colon --
+A = x ; @:
+$(A):
+-- target-expands-to-a-rule-with-a-recipe --
+A = x: ; @:
+$(A): y
+-- target-with-a-semicolon-on-a-line-with-a-recipe --
+A = x;y
+$(A): ; @:
+-- target-expands-to-a-colon-without-a-target --
+A = :x
+all: ; @:
+$(A):
+	@echo $(X
+-- target-expands-to-an-equals-sign --
+A = b=c
+$(A):
+	@:
+-- target-reads-as-a-variable-only-if-the-environment-says-so --
+all: ; @:
+A ?= x
+$(A):
+	@:
+-- target-that-may-read-as-a-variable-in-a-skipped-branch --
+A = x
+ifeq (a,b)
+A = x y:c=z
+endif
+$(A):
+	@:
 -- text-after-a-reference --
 $(x)y
 all:

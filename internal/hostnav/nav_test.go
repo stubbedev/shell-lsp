@@ -511,6 +511,9 @@ func TestMakeLinesWhoseExpansionIsNotCertainAreLeftAlone(t *testing.T) {
 		{"defaulted, so the environment decides", "E ?=\n$(E) := 1\n", nil},
 		{"never assigned, so the environment decides", "$(E) := 1\n", nil},
 		{"built on a variable the environment decides", "E = $(F)\n$(E) := 1\n", nil},
+		{"targets the environment may leave out", "T ?=\nU = a:b\n$(T): $(U)\n", nil},
+		{"a prerequisite the include may set", "U = a:b\ninclude name.mk\nall: $(U)\n", nil},
+		{"a prerequisite assigned after the include", "include name.mk\nU = a:b\nall: $(U)\n", []string{"SL6001"}},
 	} {
 		tr := newTree(t, map[string]string{"Makefile": tt.makefile, "name.mk": "E = X\n"})
 		codes := slices.DeleteFunc(codesOf(tr.group("Makefile")), func(code string) bool { return code != "SL6001" })

@@ -59,6 +59,7 @@ type reader struct {
 	file     *File
 	prefix   byte
 	rule     *Rule
+	assigned string
 	ignored  bool
 	defining *define
 	open     []*Conditional
@@ -354,8 +355,8 @@ func (p *reader) directive(start, end int) {
 		p.conditional(at, s, word)
 		return
 	}
-	wasRule := p.rule != nil || p.ignored
-	p.rule, p.ignored = nil, false
+	wasRule, assigned := p.rule != nil || p.ignored, p.assigned
+	p.rule, p.ignored, p.assigned = nil, false, ""
 	var mods []Word
 	for slices.Contains(modifiers, word) && modifies(skipContinued(s[len(word):])) {
 		mods = append(mods, p.keyword(at, word))
@@ -387,7 +388,7 @@ func (p *reader) directive(start, end int) {
 	}
 	switch {
 	case body != "" && body[0] == p.prefix && (i < 0 || rule || spacedName(s, i)):
-		p.fail(ErrRecipeOutsideRule, Span{Start: start, End: start + len(body)}, "a recipe line comes before the first rule")
+		p.fail(ErrRecipeOutsideRule, Span{Start: start, End: start + len(body)}, "a recipe line comes before the first rule"+assigned)
 	case i >= 0 && rule:
 		p.ruleLine(s, i, at, end, Span{Start: from, End: at + len(s)})
 	case i >= 0:
@@ -907,7 +908,14 @@ func (p *reader) parseRule(s string, colon, at, end int) {
 	}
 	targets := p.fields(at, targetText)
 	i := topLevel(s, after, "=;")
-	if i < len(s) && s[i] == '=' && targetAssignment(s[after:]) {
+	assigns := i < len(s) && s[i] == '=' && targetAssignment(s[after:])
+	if p.expandedSeparator(targets, ruleText{text: s, at: at, assigns: assigns, hasRecipe: topLevel(s, after, ";") < len(s)}) {
+		for _, w := range slices.Concat(targets, p.fields(at+after, s[after:topLevel(s, after, ";")])) {
+			p.file.Expressions = append(p.file.Expressions, w.Expr)
+		}
+		return
+	}
+	if assigns {
 		p.mixedTargets(targets)
 		rest := s[after:]
 		rest = strings.TrimLeft(rest, " \t")
@@ -960,6 +968,8 @@ func (p *reader) parseRule(s string, colon, at, end int) {
 		}
 		deps = deps[second+1:]
 		depsAt += second + 1
+	} else if named.known && !rule.NoTargets {
+		p.expandedPattern(targets, p.fields(depsAt, deps), i < len(s))
 	}
 	if len(rule.Patterns) == 0 {
 		p.mixedTargets(targets)

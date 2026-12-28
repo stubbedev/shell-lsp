@@ -1151,7 +1151,10 @@ is neither a rule, an assignment nor a directive, which is most often a word
 on a line of its own or a rule whose `:` is missing. An assignment whose name
 expands to nothing stops make too, with "empty variable name"; it is reported
 only when the file itself settles the name, not when the environment, an
-include or a conditional may set it.
+include or a conditional may set it. The same holds for a target or prerequisite
+that expands to text with a `:` or `;`: make takes them as the syntax of the
+line, so `all: $(URL)` with `URL = https://example.com` is a static pattern
+rule without a `%`.
 
 ```make
 all    # SL6001
