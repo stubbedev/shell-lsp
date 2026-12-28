@@ -149,40 +149,103 @@ func (p *reader) dependencies(e Expr) (map[string]bool, bool) {
 		return nil, false
 	}
 	names := map[string]bool{}
-	var walk func(e Expr) bool
-	walk = func(e Expr) bool {
+	var walk func(p *reader, e Expr) bool
+	walk = func(p *reader, e Expr) bool {
 		for _, n := range e.Nodes {
-			if n.open() {
+			switch {
+			case n.Unterminated:
 				return false
-			}
-			switch n.Kind {
-			case NodeText:
-			case NodeCall:
+			case n.Kind == NodeText, n.Unbalanced && n.Kind == NodeReference:
+				continue
+			case n.Kind == NodeCall:
 				name, _ := n.Name.Literal(p.text)
 				if _, ok := textFunctions[name]; !ok {
 					return false
 				}
-			case NodeReference, NodeSubstitution:
-				name, ok := p.resolvedName(n.Name, n.Span.Start, nil)
+			default:
+				name, ok := p.resolvedName(n.Name, e.Span.Start, nil)
 				if !ok {
 					return false
 				}
 				if !names[name] {
 					names[name] = true
 					if slices.ContainsFunc(p.file.Assignments, func(a *Assignment) bool {
-						return a.Name.Text == name && len(a.Targets) == 0 && !walk(a.Value)
+						return a.Name.Text == name && len(a.Targets) == 0 && !walk(p.file.valueOf(a))
 					}) {
 						return false
 					}
 				}
 			}
-			if slices.ContainsFunc(n.Args, func(arg Expr) bool { return !walk(arg) }) {
+			if slices.ContainsFunc(n.Args, func(arg Expr) bool { return !walk(p, arg) }) {
 				return false
 			}
 		}
 		return true
 	}
-	return names, walk(e)
+	return names, walk(p, e)
+}
+
+func (f *File) valueOf(a *Assignment) (*reader, Expr) {
+	if len(a.Readings) == 0 {
+		return f.evaluator(), a.Value
+	}
+	return a.latest().reader(f), a.latest().Value
+}
+
+func (r *Reading) reader(f *File) *reader { return &reader{text: r.Text, file: f} }
+
+func (p *reader) surelyEmpty(w Word) bool {
+	v := p.exprValue(w.Expr, w.Span.Start, nil)
+	return v.known && v.text == "" && p.sure(w, v)
+}
+
+func (p *reader) sure(w Word, v value) bool {
+	if !w.Expr.Dynamic() {
+		return true
+	}
+	if v.assumed || len(p.open) > 0 {
+		return false
+	}
+	names, ok := p.dependencies(w.Expr)
+	if !ok || slices.ContainsFunc(p.file.exprs(), p.evaluates) {
+		return false
+	}
+	for name := range names {
+		if !p.file.settles(name) {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *reader) evaluates(e Expr) bool {
+	found := false
+	Walk(e, func(n Node) bool {
+		name, _ := n.Name.Literal(p.text)
+		found = found || n.Kind == NodeCall && slices.Contains(evaluatingFunctions, name)
+		return !found
+	})
+	return found
+}
+
+func (f *File) settles(name string) bool {
+	since := -1
+	for _, a := range f.Assignments {
+		if a.Name.Text != name || len(a.Targets) > 0 {
+			continue
+		}
+		if slices.ContainsFunc(a.Modifiers, func(m Word) bool { return m.Text == overrideWord }) || slices.ContainsFunc(f.Conditionals, func(c *Conditional) bool {
+			return c.Span.Start <= a.Span.Start && a.Span.Start < c.Span.End
+		}) {
+			return false
+		}
+		if slices.Contains(simpleOps, a.Op) {
+			since = a.Span.Start
+		}
+	}
+	return since >= 0 && !slices.ContainsFunc(f.Includes, func(inc *Include) bool { return inc.Span.Start > since }) && !slices.ContainsFunc(f.Directives, func(d *Directive) bool {
+		return d.Span.Start > since && slices.Contains(loadDirectives, d.Keyword.Text)
+	})
 }
 
 type expansion struct {
@@ -229,7 +292,7 @@ func (p *reader) referenceValue(n Node, before int, expanding []expansion) value
 		return value{}
 	}
 	expanding = append(slices.Clip(expanding), self)
-	v, defined, immediate := knownValue(""), false, false
+	v, defined, immediate, unwritten := knownValue(""), false, false, false
 	switch {
 	case inherited:
 		v = value{existing: true, blank: true}
@@ -253,14 +316,14 @@ func (p *reader) referenceValue(n Node, before int, expanding []expansion) value
 		switch {
 		case len(a.Readings) > 0 && a.Readings[0].joins():
 			r := a.Readings[0]
-			v = (&reader{text: r.Text, file: p.file}).exprValue(r.Value, before, expanding)
+			v = r.reader(p.file).exprValue(r.Value, before, expanding)
 			switch head := r.Fragments[0].Assignment.Op; {
 			case preset && head == "?=":
 				return value{}
 			case preset && head == "+=":
 				v = join(initial, v)
 			}
-			defined, inherited = true, false
+			defined, inherited, unwritten = true, false, false
 		case a.Op == "?=" && known:
 		case a.Op == "?=" && slices.Contains(predefined, name):
 			return value{}
@@ -269,16 +332,30 @@ func (p *reader) referenceValue(n Node, before int, expanding []expansion) value
 			v, defined = value{existing: v.mayExist() && assigned.mayExist(), blank: assigned.mayBeBlank()}, true
 		case a.Op == "?=" && defined:
 		case a.Op == "+=" && (defined || inherited):
-			v, defined, inherited = join(v, p.assignedValue(a, immediate, before, expanding)), true, false
+			added := p.assignedValue(a, immediate, before, expanding)
+			switch {
+			case a.writesNothing(immediate, added):
+			case unwritten:
+				v, unwritten = added.after(v), false
+			default:
+				v = join(v, added)
+			}
+			defined, inherited = true, false
 		case a.Op == "+=", a.Op == "?=", slices.Contains(simpleOps, a.Op):
 			immediate = a.Op == ":=" || a.Op == "::="
-			v, defined, inherited = p.assignedValue(a, immediate || a.Op == ":::=", before, expanding), true, false
+			once := immediate || a.Op == ":::="
+			v, defined, inherited = p.assignedValue(a, once, before, expanding), true, false
+			unwritten = a.writesNothing(once, v)
 		default:
 			return value{}
 		}
 	}
 	v.assumed = v.assumed || !defined && !inherited
 	return v
+}
+
+func (a *Assignment) writesNothing(expandedOnce bool, v value) bool {
+	return a.Value.Span.Start == a.Value.Span.End || expandedOnce && v.known && v.text == ""
 }
 
 func defaulted(name string) bool {

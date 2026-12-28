@@ -376,7 +376,7 @@ func TestTextFunctionsExpandLikeMake(t *testing.T) {
 	}
 }
 
-func TestValuesSplitAcrossAnUnclosedReferenceExpandLikeMake(t *testing.T) {
+func TestAssignedValuesExpandLikeMake(t *testing.T) {
 	t.Parallel()
 
 	hosttest.LiveTool(t, "make", hosttest.MakeVersion)
@@ -391,6 +391,11 @@ func TestValuesSplitAcrossAnUnclosedReferenceExpandLikeMake(t *testing.T) {
 		"C = c\nX = $(filter-out a,\nX += $(C)\nC = a b\nX += )\n",
 		"C = c\nB_x = b\nX = ${B_$(C:c=x)}\n",
 		"X = $(B (${X})\n",
+		"X = a # comment\nX += b  \nX += c\n",
+		"X = # comment\nX += b\n",
+		"B =\nX = $(B)\nX += $(B)\n",
+		"B =\nX := $(B)\nX += $(B)\nX += a\nX += $(B)\n",
+		"X = a\nX +=\nX += b\n",
 	} {
 		expandsLikeMake(t, text)
 	}

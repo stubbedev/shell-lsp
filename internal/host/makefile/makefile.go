@@ -22,17 +22,20 @@ const (
 	phonyTarget   = ".PHONY"
 	exportWord    = "export"
 	unexportWord  = "unexport"
+	overrideWord  = "override"
 	defaultFlags  = "-c"
 	posixFlags    = "-ec"
 )
 
 var (
-	conditionals = []string{"ifeq", "ifneq", "ifdef", "ifndef", "else", "endif"}
-	modifiers    = []string{exportWord, "override", "private"}
-	directives   = []string{"include", "-include", "sinclude", "vpath", "undefine", unexportWord, exportWord, "load", "-load"}
-	assignOps    = []string{":::=", "::=", ":=", "+=", "?=", "!=", "="}
-	recursiveOps = []string{"=", "?=", ""}
-	simpleOps    = []string{"=", ":=", "::=", ":::="}
+	conditionals        = []string{"ifeq", "ifneq", "ifdef", "ifndef", "else", "endif"}
+	modifiers           = []string{exportWord, overrideWord, "private"}
+	loadDirectives      = []string{"load", "-load"}
+	directives          = append([]string{"include", "-include", "sinclude", "vpath", "undefine", unexportWord, exportWord}, loadDirectives...)
+	evaluatingFunctions = []string{"eval", "guile"}
+	assignOps           = []string{":::=", "::=", ":=", "+=", "?=", "!=", "="}
+	recursiveOps        = []string{"=", "?=", ""}
+	simpleOps           = []string{"=", ":=", "::=", ":::="}
 )
 
 const patternUse = "; make fails when it uses this pattern rule"
@@ -432,8 +435,8 @@ func (p *reader) read(a *Assignment) {
 	}
 	var joined strings.Builder
 	fragments := make([]Fragment, 0, len(chain)+1)
-	for i, f := range append(chain, a) {
-		if i > 0 {
+	for _, f := range append(chain, a) {
+		if joined.Len() > 0 && f.Value.Span.Start < f.Value.Span.End {
 			joined.WriteByte(' ')
 		}
 		fragments = append(fragments, Fragment{Assignment: f, Start: joined.Len()})
@@ -816,6 +819,7 @@ func (p *reader) define(at int, s string, mods []Word, line Span) {
 	if a.Name.Text == "" {
 		p.fail(ErrDefine, Span{Start: at, End: at + len(s)}, "`define` needs a variable name")
 	}
+	p.namesVariable(a)
 	p.file.Assignments = append(p.file.Assignments, a)
 	p.defining = &define{assignment: a}
 }
@@ -1080,7 +1084,7 @@ func (p *reader) assign(s string, i, at int, mods, targets []Word) {
 	a := &Assignment{
 		Name:      p.word(at, name),
 		Op:        s[opStart:opEnd],
-		Value:     p.expr(at+len(s)-len(value), at+len(s)),
+		Value:     p.expr(at+len(s)-len(value), p.valueEnd(value, at+len(s))),
 		Modifiers: mods,
 		Targets:   targets,
 		Span:      Span{Start: at, End: at + len(s)},
@@ -1088,10 +1092,24 @@ func (p *reader) assign(s string, i, at int, mods, targets []Word) {
 	if len(targets) > 0 {
 		a.Span.Start = targets[0].Span.Start
 	}
+	p.namesVariable(a)
 	p.deferred(first, a)
 	p.file.Assignments = append(p.file.Assignments, a)
 	if len(targets) == 0 {
 		p.setting(a)
+	}
+}
+
+func (p *reader) valueEnd(value string, trimmed int) int {
+	if value == "" {
+		return trimmed
+	}
+	return trimmed + scan.While(p.text[trimmed:], scan.Blank)
+}
+
+func (p *reader) namesVariable(a *Assignment) {
+	if a.Name.Expr.Dynamic() && !slices.ContainsFunc(a.Targets, func(t Word) bool { return t.Expr.Dynamic() }) && p.surelyEmpty(a.Name) {
+		p.fail(ErrSyntax, a.Name.Span, fmt.Sprintf("this assignment has no variable name: `%s` expands to nothing", a.Name.Text))
 	}
 }
 

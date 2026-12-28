@@ -498,6 +498,26 @@ func codesOf(g *Group) []string {
 	return out
 }
 
+func TestMakeLinesWhoseExpansionIsNotCertainAreLeftAlone(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name, makefile string
+		want           []string
+	}{
+		{"assigned before the include", "E =\ninclude name.mk\n$(E) := 1\n", nil},
+		{"assigned after the include", "include name.mk\nE =\n$(E) := 1\n", []string{"SL6001"}},
+		{"appended after the include", "include name.mk\nE +=\n$(E) := 1\n", nil},
+		{"defaulted, so the environment decides", "E ?=\n$(E) := 1\n", nil},
+		{"never assigned, so the environment decides", "$(E) := 1\n", nil},
+		{"built on a variable the environment decides", "E = $(F)\n$(E) := 1\n", nil},
+	} {
+		tr := newTree(t, map[string]string{"Makefile": tt.makefile, "name.mk": "E = X\n"})
+		codes := slices.DeleteFunc(codesOf(tr.group("Makefile")), func(code string) bool { return code != "SL6001" })
+		expectStrings(t, tt.name, codes, tt.want)
+	}
+}
+
 func TestFragmentsNobodyIncludesAreIncomplete(t *testing.T) {
 	t.Parallel()
 

@@ -866,6 +866,90 @@ all:
 -- assignment-without-a-name --
 = c
 all:
+-- assignment-name-expands-to-nothing --
+E =
+$(E) := 1
+-- append-to-a-name-that-expands-to-nothing --
+E :=
+F = $(E)$(strip )
+$(F) += 1
+-- exported-name-expands-to-nothing --
+E =
+export $(E) = 1
+-- define-name-expands-to-nothing --
+E =
+define $(E)
+x
+endef
+-- target-variable-name-expands-to-nothing --
+E =
+all: $(E) = 1
+all: ; @:
+-- name-from-a-reference-an-append-leaves-open --
+E = $(B $(strip x)
+E += y
+$(E) := 1
+-- name-expands-to-blanks-only --
+B =
+E = $(B) $(B)
+$(E) := 1
+-- name-partly-expands-to-nothing --
+E =
+X$(E) := 1
+all: ; @echo $(X)
+-- name-reassigned-after-an-empty-value --
+E =
+E = X
+$(E) := 1
+-- name-set-after-the-assignment --
+E =
+$(E)X := 1
+E = X
+-- name-in-a-branch-make-skips --
+E =
+ifdef E
+$(E) := 1
+endif
+-- name-emptied-in-a-branch-make-skips --
+E = X
+ifeq (a,b)
+E =
+endif
+$(E) := 1
+-- name-kept-by-an-override --
+override E = X
+E =
+$(E) := 1
+-- name-set-by-eval --
+E =
+$(eval E = X)
+$(E) := 1
+-- name-from-the-environment --
+$(PATH) := 1
+-- name-of-a-target-variable-for-no-target --
+E =
+$(E): $(E) = 1
+-- append-to-an-empty-value-adds-no-space --
+B =
+E =
+E += $(B)
+$(E) := 1
+-- append-of-nothing-adds-no-space --
+E = $(strip )
+E +=
+$(E) := 1
+-- append-between-empty-references-adds-a-space --
+B =
+E = $(B)
+E += $(B)
+$(E) := 1
+-- name-ending-in-a-blank-before-a-comment --
+B =
+E = $(B) # nothing
+$(E) := 1
+-- name-from-an-empty-value-before-a-comment --
+E = # nothing
+$(E) := 1
 -- text-after-a-reference --
 $(x)y
 all:

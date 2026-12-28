@@ -1148,7 +1148,10 @@ set tempdir := `mktemp -d`    # SL5026
 
 **The Makefile does not parse.** make stops with "missing separator": a line
 is neither a rule, an assignment nor a directive, which is most often a word
-on a line of its own or a rule whose `:` is missing.
+on a line of its own or a rule whose `:` is missing. An assignment whose name
+expands to nothing stops make too, with "empty variable name"; it is reported
+only when the file itself settles the name, not when the environment, an
+include or a conditional may set it.
 
 ```make
 all    # SL6001

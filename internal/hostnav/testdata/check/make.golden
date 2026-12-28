@@ -577,6 +577,57 @@ rejected 1:1 missing separator
 -- assignment-without-a-name --
 rejected 1:1 empty variable name
 1:1 SL6001 error this assignment has no variable name
+-- assignment-name-expands-to-nothing --
+rejected 2:1 empty variable name
+2:1 SL6001 error this assignment has no variable name: `$(E)` expands to nothing
+-- append-to-a-name-that-expands-to-nothing --
+rejected 3:1 empty variable name
+3:1 SL6001 error this assignment has no variable name: `$(F)` expands to nothing
+-- exported-name-expands-to-nothing --
+rejected 2:1 empty variable name
+2:8 SL6001 error this assignment has no variable name: `$(E)` expands to nothing
+-- define-name-expands-to-nothing --
+rejected 2:1 empty variable name
+2:8 SL6001 error this assignment has no variable name: `$(E)` expands to nothing
+-- target-variable-name-expands-to-nothing --
+rejected 2:1 empty variable name
+2:6 SL6001 error this assignment has no variable name: `$(E)` expands to nothing
+-- name-from-a-reference-an-append-leaves-open --
+rejected 3:1 empty variable name
+3:1 SL6001 error this assignment has no variable name: `$(E)` expands to nothing
+-- name-expands-to-blanks-only --
+accepted
+-- name-partly-expands-to-nothing --
+accepted
+-- name-reassigned-after-an-empty-value --
+accepted
+-- name-set-after-the-assignment --
+accepted
+-- name-in-a-branch-make-skips --
+accepted
+-- name-emptied-in-a-branch-make-skips --
+accepted
+-- name-kept-by-an-override --
+accepted
+-- name-set-by-eval --
+accepted
+-- name-from-the-environment --
+accepted
+-- name-of-a-target-variable-for-no-target --
+accepted
+-- append-to-an-empty-value-adds-no-space --
+rejected 4:1 empty variable name
+4:1 SL6001 error this assignment has no variable name: `$(E)` expands to nothing
+-- append-of-nothing-adds-no-space --
+rejected 3:1 empty variable name
+3:1 SL6001 error this assignment has no variable name: `$(E)` expands to nothing
+-- append-between-empty-references-adds-a-space --
+accepted
+-- name-ending-in-a-blank-before-a-comment --
+accepted
+-- name-from-an-empty-value-before-a-comment --
+rejected 2:1 empty variable name
+2:1 SL6001 error this assignment has no variable name: `$(E)` expands to nothing
 -- text-after-a-reference --
 rejected 1:1 missing separator
 1:5 SL6001 error missing separator: this line expands to text that is no rule, assignment or directive
