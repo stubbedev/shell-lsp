@@ -523,6 +523,65 @@ X := $(A)
 A = $(A
 A += )
 X := $(A)
+-- self-reference-an-append-frees-from-an-unbalanced-reference --
+A = $(B $(A)
+A += ) x
+A += ${B}
+Y := $(A)
+-- unterminated-reference-an-append-frees-from-an-unbalanced-reference --
+A = $(B ${B $(A)
+A += )
+X := $(A)
+Y := $(A)
+-- unknown-variable-an-append-frees-from-an-unbalanced-reference --
+A = $(subst a,$(strip b),$(C)
+A += $(D))
+all: ; @echo $(A)
+-- target-split-across-an-unclosed-reference-expands-to-nothing --
+T = $(B
+T += all )
+all: ; @echo $(X
+$(T): ; @:
+-- target-after-an-append-closes-a-reference --
+T = $(B
+T += ) all
+all: ; @echo $(X
+$(T): ; @:
+-- target-from-a-function-an-append-closes --
+T = $(strip
+T += all)
+all: ; @echo $(X
+$(T): ; @:
+-- separator-missing-after-a-reference-an-append-closes --
+X = $(B
+X += )
+$(X)y
+-- self-reference-in-an-unbalanced-substitution --
+A = $(A:c=x $(strip x)
+X := $(A)
+-- target-from-an-unbalanced-reference-expands-to-nothing --
+T = $(B $(strip x)
+$(T): ; @echo $(X
+-- reference-inside-a-plain-parenthesis-that-leaves-a-reference-open --
+A = $(B (${A})
+X := $(A)
+-- unterminated-recipe-of-a-rule-without-targets --
+E =
+$(E): ; @echo $(X
+-- substitution-inside-a-computed-name --
+B = c
+FLAGS_d = -O2
+all: ; @echo ${FLAGS_$(B:c=d)}
+-- unterminated-again-after-a-second-append --
+A = ${B $(C
+A += ${B}
+A += }
+X := $(A)
+-- not-unterminated-between-two-appends --
+A = ${B $(C
+A += ${B}
+X := $(A)
+A += }
 -- prerequisites-inherit-target-variables --
 dist:
 	@$(CC) -o $@

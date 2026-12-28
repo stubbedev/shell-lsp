@@ -152,6 +152,9 @@ func (p *reader) dependencies(e Expr) (map[string]bool, bool) {
 	var walk func(e Expr) bool
 	walk = func(e Expr) bool {
 		for _, n := range e.Nodes {
+			if n.open() {
+				return false
+			}
 			switch n.Kind {
 			case NodeText:
 			case NodeCall:
@@ -160,7 +163,7 @@ func (p *reader) dependencies(e Expr) (map[string]bool, bool) {
 					return false
 				}
 			case NodeReference, NodeSubstitution:
-				name, ok := p.resolvedName(n.Name)
+				name, ok := p.resolvedName(n.Name, n.Span.Start, nil)
 				if !ok {
 					return false
 				}
@@ -212,10 +215,13 @@ func (p *reader) nodeValue(n Node, before int, expanding []expansion) value {
 }
 
 func (p *reader) referenceValue(n Node, before int, expanding []expansion) value {
-	name, ok := p.resolvedName(n.Name)
+	if n.Unbalanced {
+		return knownValue("")
+	}
+	name, ok := p.resolvedName(n.Name, before, expanding)
 	inherited := FromEnvironment(name)
 	program, known := programDefaults[name]
-	if n.Unbalanced || !ok || n.Braced && strings.ContainsAny(name, "(){}") || defaulted(name) && !inherited && !known {
+	if n.Unterminated || !ok || defaulted(name) && !inherited && !known {
 		return value{}
 	}
 	self := expansion{name: name, before: before}
@@ -230,6 +236,7 @@ func (p *reader) referenceValue(n Node, before int, expanding []expansion) value
 	case known:
 		v, defined = knownValue(program), true
 	}
+	initial, preset := v, defined || inherited
 	declared := func(before int) bool {
 		return slices.ContainsFunc(p.file.Directives, func(d *Directive) bool {
 			return d.Span.Start < before && slices.ContainsFunc(d.Names, func(w Word) bool { return w.Text == name })
@@ -244,6 +251,16 @@ func (p *reader) referenceValue(n Node, before int, expanding []expansion) value
 			return value{}
 		}
 		switch {
+		case len(a.Readings) > 0 && a.Readings[0].joins():
+			r := a.Readings[0]
+			v = (&reader{text: r.Text, file: p.file}).exprValue(r.Value, before, expanding)
+			switch head := r.Fragments[0].Assignment.Op; {
+			case preset && head == "?=":
+				return value{}
+			case preset && head == "+=":
+				v = join(initial, v)
+			}
+			defined, inherited = true, false
 		case a.Op == "?=" && known:
 		case a.Op == "?=" && slices.Contains(predefined, name):
 			return value{}
@@ -310,13 +327,14 @@ func patsubst(pattern, replacement, value string) string {
 }
 
 func (p *reader) assignedValue(a *Assignment, immediate bool, before int, expanding []expansion) value {
-	if literal, ok := a.Value.Literal(p.text); ok {
+	source := p.file.evaluator()
+	if literal, ok := a.Value.Literal(source.text); ok {
 		return knownValue(literal)
 	}
 	if immediate {
 		before = a.Span.Start
 	}
-	return p.exprValue(a.Value, before, expanding)
+	return source.exprValue(a.Value, before, expanding)
 }
 
 func (p *reader) exprValue(e Expr, before int, expanding []expansion) value {

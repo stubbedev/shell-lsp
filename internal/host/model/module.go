@@ -314,14 +314,17 @@ func (t Target) before(at moment) bool {
 	return at == whenever || t.File != at.file || t.Info().Span.End <= at.offset
 }
 
-func (at moment) reaches(file, since int) bool {
-	return since != Never && (at.file != file || since <= at.offset)
+func (r Ref) expandedAt(file int, at moment) bool {
+	return r.Since != Never && (at.file != file || int(r.Since) <= at.offset)
 }
 
-func (r Ref) expandedAt(file int, at moment) bool { return at.reaches(file, int(r.Since)) }
-
-func (d Deferred) expandedAt(file int, at moment) bool {
-	return at.reaches(file, d.Since) && (d.Until == 0 || at.file == file && at.offset < d.Until)
+func (d Deferred) failsAt(file int, at moment) bool {
+	return slices.ContainsFunc(d.Fails, func(w Window) bool {
+		if at.file != file {
+			return w.Until == 0
+		}
+		return w.Since <= at.offset && (w.Until == 0 || at.offset < w.Until)
+	})
 }
 
 func effective(targets []Target, at moment) []Target {
@@ -597,7 +600,7 @@ func (m *Module) Findings(file int, checks Checks, used Usage) []lint.Finding {
 	for _, d := range ix.Deferred {
 		code := d.Unused
 		contexts := expansions[Target{Module: m, File: file, Symbol: d.Symbol}]
-		if slices.ContainsFunc(contexts, func(c context) bool { return d.expandedAt(file, c.at) }) {
+		if slices.ContainsFunc(contexts, func(c context) bool { return d.failsAt(file, c.at) }) {
 			code = d.Used
 		}
 		out = append(out, lint.HostFinding(code, d.Span, d.Message))

@@ -372,25 +372,51 @@ func TestTextFunctionsExpandLikeMake(t *testing.T) {
 		"$(words a b  c)",
 		"$(sort $(dir src/a.c b.c) /)",
 	} {
-		text := "X := " + expr + "\n"
-		f := Parse(text)
-		got, known := f.settings().constantText(f.Assignments[0].Value)
-		if !known {
-			t.Errorf("%s is not evaluated", expr)
-			continue
-		}
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(text+"$(info [$(X)])\nall:;\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		cmd := oracle.BoundedMake(t.Context(), "-s", "-f", "Makefile")
-		cmd.Dir = dir
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("make on %s: %v", expr, err)
-		}
-		if want := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSuffix(string(out), "\n"), "["), "]"); got != want {
-			t.Errorf("%s evaluates to %q, make expands it to %q", expr, got, want)
-		}
+		expandsLikeMake(t, "X := "+expr+"\n")
+	}
+}
+
+func TestValuesSplitAcrossAnUnclosedReferenceExpandLikeMake(t *testing.T) {
+	t.Parallel()
+
+	hosttest.LiveTool(t, "make", hosttest.MakeVersion)
+	for _, text := range []string{
+		"X = $(B\nX += all )\n",
+		"X = $(B\nX += ) all\n",
+		"X = $(strip\nX +=  a   b)\n",
+		"X = a\nX += $(strip\nX += b) c\nX += d\n",
+		"X = $(B $(strip a)\n",
+		"X = a $(B $(strip b)\nX += c\n",
+		"C = c\nX = $(C:c=x $(strip a)\n",
+		"C = c\nX = $(filter-out a,\nX += $(C)\nC = a b\nX += )\n",
+		"C = c\nB_x = b\nX = ${B_$(C:c=x)}\n",
+		"X = $(B (${X})\n",
+	} {
+		expandsLikeMake(t, text)
+	}
+}
+
+func expandsLikeMake(t *testing.T, definitions string) {
+	t.Helper()
+	text := definitions + "$(info [$(X)])\nall:;\n"
+	f := Parse(text)
+	e := f.Expressions[0].Nodes[0].Args[0]
+	got, known := f.settings().constantText(e)
+	if !known {
+		t.Errorf("X is not evaluated in %q", definitions)
+		return
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := oracle.BoundedMake(t.Context(), "-s", "-f", "Makefile")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("make on %q: %v", definitions, err)
+	}
+	if want := strings.TrimSuffix(string(out), "\n"); got != want {
+		t.Errorf("X evaluates to %q in %q, make expands it to %q", got, definitions, want)
 	}
 }

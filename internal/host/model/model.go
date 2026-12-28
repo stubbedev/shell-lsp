@@ -357,8 +357,11 @@ type Deferred struct {
 	Message string
 	Used    lint.Code
 	Unused  lint.Code
-	Since   int
-	Until   int
+	Fails   []Window
+}
+
+type Window struct {
+	Since, Until int
 }
 
 type Index struct {
@@ -450,15 +453,12 @@ func (ix *Index) tables() {
 		})
 		ix.buildNameRuns()
 		ix.binding = map[Scope]bool{}
-		ix.settles = make([]int, 0, len(ix.Symbols)+len(ix.Deferred))
+		ix.settles = make([]int, 0, len(ix.Symbols))
 		for i := range ix.Symbols {
 			if scope := ix.Symbols[i].Scope; scope != Global {
 				ix.binding[scope] = true
 			}
 			ix.settles = append(ix.settles, ix.Symbols[i].Span.End)
-		}
-		for _, d := range ix.Deferred {
-			ix.settles = append(ix.settles, d.Until)
 		}
 		slices.Sort(ix.settles)
 		ix.settles = slices.Compact(ix.settles)

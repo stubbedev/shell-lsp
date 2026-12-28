@@ -24,15 +24,22 @@ type Assignment struct {
 	Span      Span
 	Define    bool
 	Deferred  bool
-	Readings  []Reading
+	Readings  []*Reading
 	End       Span
 }
 
 type Reading struct {
 	From         int
+	Text         string
+	Value        Expr
+	Fragments    []Fragment
 	Unexpanded   []Span
 	Unterminated []int
-	Open         bool
+}
+
+type Fragment struct {
+	Assignment *Assignment
+	Start      int
 }
 
 type RecipeLine struct {

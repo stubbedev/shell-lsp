@@ -30,6 +30,8 @@ func (f *File) check(replacements []replacement, replaced map[*Rule]bool) []lint
 			switch r := f.recipeRule(e.Span); {
 			case r != nil && replaced[r]:
 				out = append(out, lint.HostFinding(lint.CodeMakeDeferredUnterminatedReference, e.Span, e.Message+"; a later recipe replaces this one, so make never expands it"))
+			case r != nil && r.NoTargets:
+				out = append(out, lint.HostFinding(lint.CodeMakeDeferredUnterminatedReference, e.Span, e.Message+"; the targets of this rule expand to nothing, so make never runs this recipe"))
 			case r != nil && r.MayBeUpToDate:
 				out = append(out, lint.HostFinding(lint.CodeMakeDeferredUnterminatedReference, e.Span, e.Message+"; every target of this rule may already exist, so make may never run this recipe"))
 			default:

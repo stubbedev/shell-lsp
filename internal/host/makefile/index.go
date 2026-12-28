@@ -46,6 +46,9 @@ func Analyze(text string) Analysis {
 
 type indexer struct {
 	f            *File
+	source       string
+	covers       func(at int) bool
+	owners       map[*Assignment]int
 	ix           *model.Index
 	scopes       map[string]model.Scope
 	lastScope    model.Scope
@@ -145,10 +148,11 @@ func (f *File) Index(shells map[*Rule]bool) *model.Index {
 	ix.Members = map[model.Scope][]model.Scope{}
 	ix.SharesValue = map[int]int{}
 	replacements := f.replacements()
-	in := &indexer{evaluator: f.evaluator(), overridden: f.overridden(replacements), usedPatterns: f.usedPatterns(), f: f, ix: ix, scopes: map[string]model.Scope{}, exports: f.exportState(), called: map[string]bool{}}
+	in := &indexer{evaluator: f.evaluator(), overridden: f.overridden(replacements), usedPatterns: f.usedPatterns(), f: f, source: f.Text, owners: map[*Assignment]int{}, ix: ix, scopes: map[string]model.Scope{}, exports: f.exportState(), called: map[string]bool{}}
 	for _, a := range f.Assignments {
 		in.assignment(a)
 	}
+	in.joined()
 	for _, r := range f.Rules {
 		in.rule(r, shells[r])
 	}
@@ -208,8 +212,7 @@ func (in *indexer) deferred() {
 			panic(fmt.Sprintf("makefile: no assignment holds the deferred reference at %d", e.Span.Start))
 		}
 		holder := slices.IndexFunc(in.f.Assignments, func(a *Assignment) bool { return a.Span.Start <= e.Span.Start && e.Span.End <= a.Span.End })
-		since, until := in.f.Assignments[holder].unterminatedBetween(e.Span.Start)
-		in.ix.Deferred = append(in.ix.Deferred, model.Deferred{Symbol: owner, Span: e.Span, Message: e.Message, Used: lint.CodeMakeUnterminatedReference, Unused: lint.CodeMakeDeferredUnterminatedReference, Since: since, Until: until})
+		in.ix.Deferred = append(in.ix.Deferred, model.Deferred{Symbol: owner, Span: e.Span, Message: e.Message, Used: lint.CodeMakeUnterminatedReference, Unused: lint.CodeMakeDeferredUnterminatedReference, Fails: in.f.Assignments[holder].unterminatedDuring(e.Span.Start)})
 	}
 }
 
@@ -228,7 +231,7 @@ func (in *indexer) namesTarget(r *Rule) bool {
 }
 
 func (in *indexer) unescaped(arg Expr) (*File, []int, bool) {
-	text, ok := arg.Literal(in.f.Text)
+	text, ok := arg.Literal(in.source)
 	if !ok {
 		return nil, nil, false
 	}
@@ -278,18 +281,59 @@ func (in *indexer) evaluated(arg Expr) {
 		sym.Span, sym.Selection, sym.Parent = shift(sym.Span), shift(sym.Selection), model.NoParent
 		in.ix.Symbols = append(in.ix.Symbols, sym)
 	}
+	first := len(in.ix.Refs)
 	for _, r := range ix.Refs {
-		r.Span = shift(r.Span)
 		if r.Owner >= 0 {
 			r.Owner += model.Narrow(base)
 		}
 		if r.Since != model.Never {
 			r.Since = model.Narrow(at[r.Since])
 		}
-		for i, a := range r.ArgSpans() {
-			r.Call.ArgSpans[i] = shift(a)
-		}
 		in.ix.Refs = append(in.ix.Refs, r)
+	}
+	relocate(in.ix.Refs[first:], shift)
+}
+
+func relocate(refs []model.Ref, shift func(Span) Span) {
+	for i := range refs {
+		refs[i].Span = shift(refs[i].Span)
+		for j, a := range refs[i].ArgSpans() {
+			refs[i].Call.ArgSpans[j] = shift(a)
+		}
+	}
+}
+
+func (in *indexer) covered(at int) bool { return in.covers == nil || in.covers(at) }
+
+func (in *indexer) refer(r model.Ref) {
+	if in.covered(r.Span.Start) {
+		in.ix.Refs = append(in.ix.Refs, r)
+	}
+}
+
+func (in *indexer) joined() {
+	for _, a := range in.f.Assignments {
+		if len(a.Readings) == 0 {
+			continue
+		}
+		r := a.latest()
+		if !r.joins() || r.Fragments[len(r.Fragments)-1].Assignment != a {
+			continue
+		}
+		firstRef, firstToken := len(in.ix.Refs), len(in.ix.Tokens)
+		in.source, in.covers = r.Text, r.expands
+		in.walk(r.Value, model.Global, model.NoSymbol, true, nil)
+		in.source, in.covers, in.redefined = in.f.Text, nil, nil
+		refs := in.ix.Refs[firstRef:]
+		for i := range refs {
+			at := refs[i].Span.Start
+			holder := r.fragment(at).Assignment
+			refs[i].Owner, refs[i].Since = model.Narrow(in.owners[holder]), model.Narrow(holder.expandedSince(r.source(at)))
+		}
+		relocate(refs, r.sourceSpan)
+		for i := firstToken; i < len(in.ix.Tokens); i++ {
+			in.ix.Tokens[i].Span = r.sourceSpan(in.ix.Tokens[i].Span)
+		}
 	}
 }
 
@@ -310,10 +354,10 @@ func (in *indexer) ruleTargets() []string {
 	return slices.Compact(out)
 }
 
-func (in *indexer) text(s Span) string { return in.f.Text[s.Start:s.End] }
+func (in *indexer) text(s Span) string { return in.source[s.Start:s.End] }
 
 func (in *indexer) token(span Span, t semantic.Type, mods semantic.Modifier) {
-	if span.End > span.Start {
+	if span.End > span.Start && in.covered(span.Start) {
 		in.ix.Tokens = append(in.ix.Tokens, semantic.Token{Span: span, Type: t, Modifiers: mods})
 	}
 }
@@ -422,12 +466,17 @@ func (in *indexer) assignment(a *Assignment) {
 		in.ix.Refs = append(in.ix.Refs, model.Ref{Name: a.Name.Text, Kind: model.KindVariable, Span: a.Name.Span, Scope: model.Global, Args: model.NoArgs, Owner: model.Narrow(owner), Edge: true, Soft: true, Base: true})
 	}
 	first := len(in.ix.Refs)
+	in.owners[a] = owner
+	if a.Deferred {
+		if r := a.latest(); r.joins() {
+			in.covers = func(at int) bool { return !r.expands(r.offset(a, at)) }
+		}
+	}
 	in.walk(a.Value, in.eachOf(scopes), owner, edge, nil)
+	in.covers = nil
 	if a.Deferred {
 		for i := first; i < len(in.ix.Refs); i++ {
-			if r := &in.ix.Refs[i]; r.Since != model.Never {
-				r.Since = model.Narrow(a.expandedSince(r.Span.Start))
-			}
+			in.ix.Refs[i].Since = model.Narrow(a.expandedSince(in.ix.Refs[i].Span.Start))
 		}
 	}
 	if !a.Deferred && len(a.Targets) > 0 {
@@ -469,31 +518,26 @@ func (in *indexer) nameSpan(e Expr, name string) Span {
 }
 
 func (in *indexer) reference(n Node, scope model.Scope, owner int, edge bool, bound []string) {
-	raw, literal := n.Name.Literal(in.f.Text)
+	raw, literal := n.Name.Literal(in.source)
 	name := strings.TrimSpace(raw)
+	in.dynamic = in.dynamic || (n.Unbalanced || !literal) && in.covered(n.Span.Start)
 	switch {
-	case n.Unbalanced:
-		in.dynamic = true
+	case n.Unbalanced && n.Kind == NodeReference:
 	case !literal:
-		in.dynamic = true
 		in.walk(n.Name, scope, owner, edge, bound)
 	case name == "" || slices.Contains(bound, name):
 	case name != raw && !strings.ContainsAny(name, " \t"):
-		in.ix.Refs = append(in.ix.Refs, model.Ref{Name: raw, Kind: model.KindVariable, Span: in.nameSpan(n.Name, name), Scope: scope, Args: model.NoArgs, Owner: model.Narrow(owner)})
+		in.refer(model.Ref{Name: raw, Kind: model.KindVariable, Span: in.nameSpan(n.Name, name), Scope: scope, Args: model.NoArgs, Owner: model.Narrow(owner)})
 	case strings.ContainsAny(name, " \t"):
 		word := firstWord(name)
-		in.ix.Refs = append(in.ix.Refs, model.Ref{Name: word, Kind: model.KindFunction, Span: in.nameSpan(n.Name, word), Scope: scope, Args: model.NoArgs, Owner: model.Narrow(owner)})
+		in.refer(model.Ref{Name: word, Kind: model.KindFunction, Span: in.nameSpan(n.Name, word), Scope: scope, Args: model.NoArgs, Owner: model.Narrow(owner)})
 	default:
 		span := in.nameSpan(n.Name, name)
 		edge := edge && !slices.Contains(in.redefined, name)
-		if edge && strings.Trim(name, "0123456789") == "" {
+		if edge && strings.Trim(name, "0123456789") == "" && in.covered(span.Start) {
 			in.arguments = append(in.arguments, len(in.ix.Refs))
 		}
-		ref := model.Ref{Name: name, Kind: model.KindVariable, Span: span, Scope: scope, Args: model.NoArgs, Owner: model.Narrow(owner), Edge: edge}
-		if n.Unterminated {
-			ref.Since = model.Never
-		}
-		in.ix.Refs = append(in.ix.Refs, ref)
+		in.refer(model.Ref{Name: name, Kind: model.KindVariable, Span: span, Scope: scope, Args: model.NoArgs, Owner: model.Narrow(owner), Edge: edge})
 		mods := semantic.Modifier(0)
 		if _, builtin := Builtins.Lookup(model.KindVariable, name); builtin {
 			mods = semantic.ModDefaultLibrary
@@ -503,12 +547,12 @@ func (in *indexer) reference(n Node, scope model.Scope, owner int, edge bool, bo
 }
 
 func (in *indexer) call(n Node, scope model.Scope, owner int, edge bool, bound []string) {
-	name, _ := n.Name.Literal(in.f.Text)
+	name, _ := n.Name.Literal(in.source)
 	call := model.Ref{Name: name, Kind: model.KindFunction, Span: n.Name.Span, Scope: scope, Args: model.Narrow(len(n.Args)), Owner: model.Narrow(owner), Edge: edge}
 	for _, a := range n.Args {
 		call.AddArg(a.Span)
 	}
-	in.ix.Refs = append(in.ix.Refs, call)
+	in.refer(call)
 	in.token(n.Name.Span, semantic.TypeFunction, semantic.ModDefaultLibrary)
 	if name == "eval" && len(n.Args) == 1 {
 		if edge {
@@ -520,18 +564,18 @@ func (in *indexer) call(n Node, scope model.Scope, owner int, edge bool, bound [
 	args := n.Args
 	switch {
 	case slices.Contains(namingFunctions, name):
-		if variable, ok := args[0].Literal(in.f.Text); ok && strings.TrimSpace(variable) != "" {
+		if variable, ok := args[0].Literal(in.source); ok && strings.TrimSpace(variable) != "" {
 			variable = strings.TrimSpace(variable)
 			if name == "call" {
 				in.called[variable] = true
 			}
 			span := in.nameSpan(args[0], variable)
-			in.ix.Refs = append(in.ix.Refs, model.Ref{Name: variable, Kind: model.KindVariable, Span: span, Scope: scope, Args: model.NoArgs, Owner: model.Narrow(owner), Edge: edge})
+			in.refer(model.Ref{Name: variable, Kind: model.KindVariable, Span: span, Scope: scope, Args: model.NoArgs, Owner: model.Narrow(owner), Edge: edge})
 			in.token(span, semantic.TypeVariable, 0)
 			args = args[1:]
 		}
 	case (name == "foreach" || name == "let") && len(args) >= 3:
-		names, _ := args[0].Literal(in.f.Text)
+		names, _ := args[0].Literal(in.source)
 		for _, a := range args[0:1] {
 			in.walk(a, scope, owner, edge, bound)
 		}

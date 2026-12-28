@@ -48,6 +48,15 @@ func (e Expr) Dynamic() bool {
 
 func (n Node) open() bool { return n.Unbalanced || n.Unterminated }
 
+func (n Node) unexpanded() Span {
+	if n.Kind == NodeSubstitution {
+		return Span{Start: n.Name.Span.End, End: n.Span.End}
+	}
+	return n.Span
+}
+
+func plain(s Span) Expr { return Expr{Span: s, Nodes: []Node{{Kind: NodeText, Span: s}}} }
+
 func Walk(e Expr, visit func(Node) bool) {
 	for _, n := range e.Nodes {
 		if !visit(n) {
@@ -93,7 +102,7 @@ func (p exprParser) parse(start, end int) Expr {
 			flush(i)
 			after := referenceEnd(p.text, i, end)
 			n := Node{Kind: NodeReference, Span: Span{Start: i, End: after}}
-			n.Name = Expr{Span: Span{Start: after - 1, End: after}, Nodes: []Node{{Kind: NodeText, Span: Span{Start: after - 1, End: after}}}}
+			n.Name = plain(Span{Start: after - 1, End: after})
 			e.Nodes = append(e.Nodes, n)
 			text = after
 			i = after - 1
@@ -104,31 +113,42 @@ func (p exprParser) parse(start, end int) Expr {
 }
 
 func closingWith(text string, open, end int) (int, bool) {
-	openByte := text[open]
-	closeByte := byte(')')
-	if openByte == '{' {
-		closeByte = '}'
-	}
 	if _, ok := functionName(text, open+1, end); ok {
-		return balanced(text, open, end, func(j int) bool { return text[j] == openByte }, closeByte), false
+		return balanced(text, open, end), false
 	}
-	nested := func(j int) bool { return j > 0 && text[j] == openByte && text[j-1] == '$' }
-	if closing := balanced(text, open, end, nested, closeByte); closing >= 0 {
+	first := firstClosing(text, open, end)
+	if first < 0 || strings.IndexByte(text[open+1:first], '$') < 0 {
+		return first, false
+	}
+	if closing := balanced(text, open, end); closing >= 0 {
 		return closing, false
 	}
-	if rest := text[open+1 : end]; strings.Contains(rest, "$"+string(openByte)) && strings.IndexByte(rest, closeByte) >= 0 {
-		return end, true
-	}
-	return -1, false
+	return end, true
 }
 
-func balanced(text string, open, end int, opens func(int) bool, closeByte byte) int {
+func closer(open byte) byte {
+	if open == '{' {
+		return '}'
+	}
+	return ')'
+}
+
+func firstClosing(text string, open, end int) int {
+	at := strings.IndexByte(text[open+1:end], closer(text[open]))
+	if at < 0 {
+		return -1
+	}
+	return open + 1 + at
+}
+
+func balanced(text string, open, end int) int {
+	closeByte := closer(text[open])
 	depth := 1
 	for j := open + 1; j < end; j++ {
-		switch {
-		case opens(j):
+		switch text[j] {
+		case text[open]:
 			depth++
-		case text[j] == closeByte:
+		case closeByte:
 			depth--
 			if depth == 0 {
 				return j
@@ -177,7 +197,16 @@ func (p exprParser) reference(dollar, end int) (Node, int) {
 	}
 	if unbalanced {
 		n.Span, n.Unbalanced = Span{Start: dollar, End: end}, true
-		n.Name = Expr{Span: Span{Start: inner, End: end}, Nodes: []Node{{Kind: NodeText, Span: Span{Start: inner, End: end}}}}
+		n.Name = plain(Span{Start: inner, End: end})
+		first := firstClosing(p.text, dollar+1, end)
+		if name, pattern, ok := strings.Cut(p.text[inner:first], ":"); ok {
+			if from, _, ok := strings.Cut(pattern, "="); ok {
+				colon := inner + len(name)
+				equals := colon + 1 + len(from)
+				n.Kind, n.Name = NodeSubstitution, plain(Span{Start: inner, End: colon})
+				n.Args = []Expr{plain(Span{Start: colon + 1, End: equals}), plain(Span{Start: equals + 1, End: first})}
+			}
+		}
 		return n, end
 	}
 	n.Span = Span{Start: dollar, End: closing + 1}
@@ -186,8 +215,8 @@ func (p exprParser) reference(dollar, end int) (Node, int) {
 		n.Kind, n.Name, n.Args = NodeCall, name, args
 		return n, closing + 1
 	}
-	if colon := p.topLevel(inner, closing, ':', open); colon >= 0 {
-		if equals := p.topLevel(colon+1, closing, '=', open); equals >= 0 {
+	if colon := p.outsideReferences(inner, closing, ':'); colon >= 0 {
+		if equals := p.outsideReferences(colon+1, closing, '='); equals >= 0 {
 			n.Kind = NodeSubstitution
 			n.Name = p.parse(inner, colon)
 			n.Args = []Expr{p.parse(colon+1, equals), p.parse(equals+1, closing)}
@@ -203,14 +232,14 @@ func (p exprParser) call(start, end int, open byte) (Expr, []Expr, bool) {
 	if !ok {
 		return Expr{}, nil, false
 	}
-	name := Expr{Span: Span{Start: start, End: nameEnd}, Nodes: []Node{{Kind: NodeText, Span: Span{Start: start, End: nameEnd}}}}
+	name := plain(Span{Start: start, End: nameEnd})
 	from := nameEnd
 	for from < end && (p.text[from] == ' ' || p.text[from] == '\t') {
 		from++
 	}
 	var args []Expr
 	for {
-		comma := p.topLevel(from, end, ',', open)
+		comma := p.separator(from, end, open)
 		if comma < 0 {
 			return name, append(args, p.parse(from, end)), true
 		}
@@ -219,19 +248,28 @@ func (p exprParser) call(start, end int, open byte) (Expr, []Expr, bool) {
 	}
 }
 
-func (p exprParser) topLevel(start, end int, stop, open byte) int {
-	closer := byte(')')
-	if open == '{' {
-		closer = '}'
+func (p exprParser) outsideReferences(start, end int, stop byte) int {
+	for i := start; i < end; i++ {
+		switch p.text[i] {
+		case '$':
+			i = referenceEnd(p.text, i, end) - 1
+		case stop:
+			return i
+		}
 	}
+	return -1
+}
+
+func (p exprParser) separator(start, end int, open byte) int {
+	closeByte := closer(open)
 	depth := 0
 	for i := start; i < end; i++ {
 		switch c := p.text[i]; {
 		case c == open:
 			depth++
-		case c == closer:
+		case c == closeByte:
 			depth--
-		case c == stop && depth == 0:
+		case c == ',' && depth == 0:
 			return i
 		}
 	}

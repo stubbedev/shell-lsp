@@ -474,6 +474,30 @@ func TestMakeEvalDefinitions(t *testing.T) {
 	expectStrings(t, "references of NAME", tr.describe(References(g, sym, true)), []string{"Makefile:1:NAME", "Makefile:2:NAME"})
 }
 
+func TestMakeReferencesInsideAReferenceAnAppendCloses(t *testing.T) {
+	t.Parallel()
+
+	tr := newTree(t, map[string]string{
+		"Makefile": "NAME = make\nA = $(subst a,$(strip b),$(NAME)\nOTHER = $(NAME)\nA += $(NAME) \\\n\t$(NAME))\nall:\n\t@echo $(A) $(OTHER)\n",
+	})
+	g, sym := tr.at("Makefile", "NAME", 0)
+	expectStrings(t, "references of NAME", tr.describe(References(g, sym, true)), []string{"Makefile:1:NAME", "Makefile:2:NAME", "Makefile:3:NAME", "Makefile:4:NAME", "Makefile:5:NAME"})
+
+	tr = newTree(t, map[string]string{
+		"Makefile": "NAME = make\nA = $(B $(NAME)\nA += $(NAME) )\nall:\n\t@echo $(A)\n",
+	})
+	g, sym = tr.at("Makefile", "NAME", 0)
+	expectStrings(t, "references of NAME in a computed name", tr.describe(References(g, sym, true)), []string{"Makefile:1:NAME", "Makefile:2:NAME", "Makefile:3:NAME"})
+}
+
+func codesOf(g *Group) []string {
+	var out []string
+	for _, f := range g.Findings() {
+		out = append(out, f.Code.String())
+	}
+	return out
+}
+
 func TestFragmentsNobodyIncludesAreIncomplete(t *testing.T) {
 	t.Parallel()
 
@@ -486,11 +510,7 @@ func TestFragmentsNobodyIncludesAreIncomplete(t *testing.T) {
 		"modules/orphan.just": "default:\n    echo {{ unset }}\n",
 	})
 	codes := func(name string) []string {
-		var out []string
-		for _, f := range tr.group(name).Findings() {
-			out = append(out, f.Code.String())
-		}
-		return out
+		return codesOf(tr.group(name))
 	}
 	expectStrings(t, "findings of the Makefile", codes("Makefile"), []string{"SL6006"})
 	expectStrings(t, "findings of an included fragment", codes("common.mk"), []string{"SL6006"})
@@ -511,10 +531,6 @@ func TestExportedVariablesExpandWhenARecipeRuns(t *testing.T) {
 		{"V = $V\n.EXPORT_ALL_VARIABLES:\nall:\n\t@true\n", []string{"SL6007"}},
 	} {
 		tr := newTree(t, map[string]string{"Makefile": tt.makefile})
-		var codes []string
-		for _, f := range tr.group("Makefile").Findings() {
-			codes = append(codes, f.Code.String())
-		}
-		expectStrings(t, "findings of "+tt.makefile, codes, tt.want)
+		expectStrings(t, "findings of "+tt.makefile, codesOf(tr.group("Makefile")), tt.want)
 	}
 }

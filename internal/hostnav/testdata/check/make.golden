@@ -350,7 +350,61 @@ rejected 1:1 unterminated variable reference
 -- append-closes-a-reference-under-another-name --
 accepted
 1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `A`
+1:7 SL6006 info unknown variable `A `
 3:1 SL6014 info variable `X` is never used
+-- self-reference-an-append-frees-from-an-unbalanced-reference --
+rejected 3:1 Recursive variable 'A' references itself (eventually)
+1:11 SL6007 error variable `A` depends on itself
+3:8 SL6006 info unknown variable `B`
+-- unterminated-reference-an-append-frees-from-an-unbalanced-reference --
+rejected 2:1 unterminated variable reference
+1:9 SL6012 error this variable reference is not closed on the same logical line; make fails when it expands `A`
+-- unknown-variable-an-append-frees-from-an-unbalanced-reference --
+accepted
+1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `A`
+1:28 SL6006 info unknown variable `C`
+2:8 SL6006 info unknown variable `D`
+-- target-split-across-an-unclosed-reference-expands-to-nothing --
+rejected 3:1 unterminated variable reference
+1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `T`
+1:7 SL6010 warning unknown function `B`
+3:14 SL6012 error this variable reference is not closed on the same logical line
+3:16 SL6006 info unknown variable `X`
+-- target-after-an-append-closes-a-reference --
+accepted
+1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `T`
+1:7 SL6006 info unknown variable `B `
+3:14 SL6015 warning this variable reference is not closed on the same logical line; a later recipe replaces this one, so make never expands it
+-- target-from-a-function-an-append-closes --
+accepted
+1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `T`
+3:14 SL6015 warning this variable reference is not closed on the same logical line; a later recipe replaces this one, so make never expands it
+4:1 SL6009 warning this recipe for `all` replaces the one on line 3
+-- separator-missing-after-a-reference-an-append-closes --
+rejected 3:1 missing separator
+1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `X`
+3:5 SL6001 error missing separator: this line expands to text that is no rule, assignment or directive
+-- self-reference-in-an-unbalanced-substitution --
+rejected 1:1 Recursive variable 'A' references itself (eventually)
+1:7 SL6007 error variable `A` depends on itself
+-- target-from-an-unbalanced-reference-expands-to-nothing --
+accepted
+2:15 SL6015 warning this variable reference is not closed on the same logical line; the targets of this rule expand to nothing, so make never runs this recipe
+-- reference-inside-a-plain-parenthesis-that-leaves-a-reference-open --
+accepted
+-- unterminated-recipe-of-a-rule-without-targets --
+accepted
+2:15 SL6015 warning this variable reference is not closed on the same logical line; the targets of this rule expand to nothing, so make never runs this recipe
+-- substitution-inside-a-computed-name --
+accepted
+-- unterminated-again-after-a-second-append --
+rejected 3:1 unterminated variable reference
+1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `A`
+1:9 SL6012 error this variable reference is not closed on the same logical line; make fails when it expands `A`
+-- not-unterminated-between-two-appends --
+accepted
+1:5 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `A`
+1:9 SL6015 warning this variable reference is not closed on the same logical line; make fails when it expands `A`
 -- prerequisites-inherit-target-variables --
 rejected 4:1 Recursive variable 'CC' references itself (eventually)
 4:13 SL6007 error variable `CC` depends on itself

@@ -427,22 +427,28 @@ func (p *reader) deferred(first int, a *Assignment) {
 func (p *reader) read(a *Assignment) {
 	chain := p.appended(a)
 	if len(chain) == 0 || !chain[len(chain)-1].open() {
-		a.Readings = []Reading{readingOf(a.Value).within(a.Value.Span, 0, a.Span.Start)}
+		a.Readings = []*Reading{newReading(p.text, a.Value, []Fragment{{Assignment: a, Start: a.Value.Span.Start}})}
 		return
 	}
 	var joined strings.Builder
-	fragments := append(chain, a)
-	shifts := make([]int, len(fragments))
-	for i, f := range fragments {
+	fragments := make([]Fragment, 0, len(chain)+1)
+	for i, f := range append(chain, a) {
 		if i > 0 {
 			joined.WriteByte(' ')
 		}
-		shifts[i] = f.Value.Span.Start - joined.Len()
+		fragments = append(fragments, Fragment{Assignment: f, Start: joined.Len()})
 		joined.WriteString(p.text[f.Value.Span.Start:f.Value.Span.End])
 	}
-	whole := readingOf(exprParser{text: joined.String(), errors: new([]Error)}.parse(0, joined.Len()))
-	for i, f := range fragments {
-		f.Readings = append(f.Readings, whole.within(f.Value.Span, shifts[i], a.Span.Start))
+	var errs []Error
+	r := newReading(joined.String(), exprParser{text: joined.String(), errors: &errs}.parse(0, joined.Len()), fragments)
+	for _, f := range fragments {
+		f.Assignment.Readings = append(f.Assignment.Readings, r)
+	}
+	for _, e := range errs {
+		e.Span = r.sourceSpan(e.Span)
+		if !slices.ContainsFunc(p.file.Errors, func(known Error) bool { return known.Span == e.Span }) {
+			p.file.Errors = append(p.file.Errors, e)
+		}
 	}
 }
 
@@ -463,11 +469,11 @@ func (p *reader) appended(a *Assignment) []*Assignment {
 	return chain
 }
 
-func readingOf(e Expr) Reading {
-	r := Reading{Open: len(e.Nodes) > 0 && e.Nodes[len(e.Nodes)-1].open()}
-	Walk(e, func(n Node) bool {
+func newReading(text string, value Expr, fragments []Fragment) *Reading {
+	r := &Reading{From: fragments[len(fragments)-1].Assignment.Span.Start, Text: text, Value: value, Fragments: fragments}
+	Walk(value, func(n Node) bool {
 		if n.open() {
-			r.Unexpanded = append(r.Unexpanded, n.Span)
+			r.Unexpanded = append(r.Unexpanded, n.unexpanded())
 		}
 		if n.Unterminated {
 			r.Unterminated = append(r.Unterminated, n.Span.Start)
@@ -477,47 +483,69 @@ func readingOf(e Expr) Reading {
 	return r
 }
 
-func (r Reading) within(fragment Span, shift, from int) Reading {
-	out := Reading{From: from, Open: r.Open}
-	for _, s := range r.Unexpanded {
-		if s = (Span{Start: max(s.Start+shift, fragment.Start), End: min(s.End+shift, fragment.End)}); s.Start < s.End {
-			out.Unexpanded = append(out.Unexpanded, s)
-		}
+func (r *Reading) joins() bool { return len(r.Fragments) > 1 }
+
+func (r *Reading) fragment(at int) Fragment {
+	i := len(r.Fragments) - 1
+	for r.Fragments[i].Start > at {
+		i--
 	}
-	for _, at := range r.Unterminated {
-		if at += shift; fragment.Start <= at && at < fragment.End {
-			out.Unterminated = append(out.Unterminated, at)
-		}
-	}
-	return out
+	return r.Fragments[i]
 }
 
-func (r Reading) expands(at int) bool {
+func (r *Reading) source(at int) int {
+	f := r.fragment(at)
+	return f.Assignment.Value.Span.Start + at - f.Start
+}
+
+func (r *Reading) sourceSpan(s Span) Span {
+	if s.Start == s.End {
+		return Span{Start: r.source(s.Start), End: r.source(s.Start)}
+	}
+	return Span{Start: r.source(s.Start), End: r.source(s.End-1) + 1}
+}
+
+func (r *Reading) offset(a *Assignment, source int) int {
+	i := slices.IndexFunc(r.Fragments, func(f Fragment) bool { return f.Assignment == a })
+	return r.Fragments[i].Start + source - a.Value.Span.Start
+}
+
+func (r *Reading) expands(at int) bool {
 	return !slices.ContainsFunc(r.Unexpanded, func(s Span) bool { return s.Start <= at && at < s.End })
 }
 
-func (r Reading) unterminated(at int) bool { return slices.Contains(r.Unterminated, at) }
+func (a *Assignment) latest() *Reading { return a.Readings[len(a.Readings)-1] }
 
-func (a *Assignment) open() bool { return len(a.Readings) > 0 && a.Readings[len(a.Readings)-1].Open }
+func (a *Assignment) open() bool {
+	if len(a.Readings) == 0 {
+		return false
+	}
+	nodes := a.latest().Value.Nodes
+	return len(nodes) > 0 && nodes[len(nodes)-1].open()
+}
 
-func (a *Assignment) expandedSince(at int) int {
-	i := slices.IndexFunc(a.Readings, func(r Reading) bool { return r.expands(at) })
+func (a *Assignment) expandedSince(source int) int {
+	i := slices.IndexFunc(a.Readings, func(r *Reading) bool { return r.expands(r.offset(a, source)) })
 	if i < 0 {
 		return model.Never
 	}
 	return a.Readings[i].From
 }
 
-func (a *Assignment) unterminatedBetween(at int) (since, until int) {
-	first := slices.IndexFunc(a.Readings, func(r Reading) bool { return r.unterminated(at) })
-	if first < 0 {
-		return model.Never, 0
+func (a *Assignment) unterminatedDuring(source int) []model.Window {
+	var out []model.Window
+	open := false
+	for _, r := range a.Readings {
+		unterminated := slices.Contains(r.Unterminated, r.offset(a, source))
+		switch {
+		case unterminated && !open:
+			out = append(out, model.Window{Since: r.From})
+		case !unterminated && open:
+			out[len(out)-1].Until = r.From
+		}
+		open = unterminated
 	}
-	rest := a.Readings[first:]
-	if closed := slices.IndexFunc(rest, func(r Reading) bool { return !r.unterminated(at) }); closed >= 0 {
-		until = rest[closed].From
-	}
-	return rest[0].From, until
+	return out
 }
 
 func (p *reader) appendsRecursively(a *Assignment) bool {
@@ -585,15 +613,14 @@ func (p *reader) empty(e Expr) bool {
 	})
 }
 
-func (p *reader) resolvedName(e Expr) (string, bool) {
+func (p *reader) resolvedName(e Expr, before int, expanding []expansion) (string, bool) {
 	var sb strings.Builder
 	for _, n := range e.Nodes {
-		switch {
-		case n.Kind == NodeText:
-			sb.WriteString(p.text[n.Span.Start:n.Span.End])
-		case !p.emptyReference(n):
+		v := p.nodeValue(n, before, expanding)
+		if !v.known {
 			return "", false
 		}
+		sb.WriteString(v.text)
 	}
 	return sb.String(), true
 }
@@ -1139,7 +1166,7 @@ func commentStart(s string) int {
 			i++
 			continue
 		case s[i] == '$' && i+1 < len(s) && (s[i+1] == '(' || s[i+1] == '{'):
-			if j := balanced(s, i+1, len(s), func(j int) bool { return s[j] == s[i+1] }, map[byte]byte{'(': ')', '{': '}'}[s[i+1]]); j >= 0 {
+			if j := balanced(s, i+1, len(s)); j >= 0 {
 				i = j
 				continue
 			}
@@ -1163,11 +1190,7 @@ func topLevel(s string, from int, stops string) int {
 		case s[i] == '\\' && i+1 < len(s) && strings.IndexByte("\\#:\n", s[i+1]) >= 0:
 			return i + 2
 		case s[i] == '$' && i+1 < len(s) && (s[i+1] == '(' || s[i+1] == '{'):
-			open, closeByte := s[i+1], byte(')')
-			if open == '{' {
-				closeByte = '}'
-			}
-			if j := balanced(s, i+1, len(s), func(j int) bool { return s[j] == open }, closeByte); j >= 0 {
+			if j := balanced(s, i+1, len(s)); j >= 0 {
 				return j + 1
 			}
 			return len(s)
@@ -1273,8 +1296,8 @@ func (p *reader) expandsToFlags(n Node) bool {
 }
 
 func (p *reader) holdsOnlyFlags(n Node, visiting []string) bool {
-	name, ok := p.resolvedName(n.Name)
-	if n.Kind != NodeReference || n.Unbalanced || !ok || defaulted(name) || slices.Contains(visiting, name) {
+	name, ok := p.resolvedName(n.Name, n.Span.Start, nil)
+	if n.Kind != NodeReference || n.open() || !ok || defaulted(name) || slices.Contains(visiting, name) {
 		return false
 	}
 	visiting = append(slices.Clip(visiting), name)
@@ -1315,14 +1338,14 @@ func shellWordByte(c byte) bool { return strings.IndexByte(shellWordEnds, c) < 0
 func (p *reader) expandsToTerminated(n Node) bool {
 	switch n.Kind {
 	case NodeReference:
-		name, ok := p.resolvedName(n.Name)
+		name, ok := p.resolvedName(n.Name, n.Name.Span.Start, nil)
 		return ok && p.terminated[name]
 	case NodeCall:
 		function, ok := n.Name.Literal(p.text)
 		if !ok || function != callFunction {
 			return false
 		}
-		name, ok := p.resolvedName(n.Args[0])
+		name, ok := p.resolvedName(n.Args[0], n.Args[0].Span.Start, nil)
 		return ok && p.terminated[strings.TrimSpace(name)]
 	case NodeText, NodeSubstitution:
 		return false
