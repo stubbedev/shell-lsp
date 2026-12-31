@@ -44,3 +44,15 @@ func archiveMembers(files []namedFile) []namedFile {
 	}
 	return out
 }
+
+func writtenFiles(words []Word) []namedFile {
+	files := make([]namedFile, 0, len(words))
+	for _, w := range words {
+		files = append(files, namedFile{word: w, name: w.Text, symbolic: w.Expr.Dynamic()})
+	}
+	return archiveMembers(files)
+}
+
+func (f namedFile) literal() bool { return !f.symbolic && !hasPercent(f.name) }
+
+func (f namedFile) partOfName() bool { return fileName(f.name) != fileName(f.word.Text) }

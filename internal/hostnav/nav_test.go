@@ -474,6 +474,34 @@ func TestMakeEvalDefinitions(t *testing.T) {
 	expectStrings(t, "references of NAME", tr.describe(References(g, sym, true)), []string{"Makefile:1:NAME", "Makefile:2:NAME"})
 }
 
+func TestMakeArchiveMembersInAGroup(t *testing.T) {
+	t.Parallel()
+
+	tr := newTree(t, map[string]string{
+		"Makefile": "all: lib(two) solo(one)\nlib(one two): ; @echo $@\nother( two ): ; @echo $@\nsolo(one): ; @echo $@\ninclude more.mk\n",
+		"more.mk":  "more: solo(one two)\n",
+	})
+	g, sym := tr.at("Makefile", "lib(two)", 0)
+	expectStrings(t, "definition of lib(two)", tr.locations(g.definitions(sym)), []string{"Makefile:2:two)"})
+	expectStrings(t, "references of lib(two)", tr.describe(References(g, sym, true)), []string{"Makefile:1:lib(two)", "Makefile:2:two)"})
+	if err := g.PrepareRename(sym); !errors.Is(err, navigation.ErrNotRenamable) {
+		t.Errorf("renaming a member written in a group = %v, want ErrNotRenamable", err)
+	}
+	g, sym = tr.at("Makefile", "solo(one)", 1)
+	if err := g.PrepareRename(sym); !errors.Is(err, navigation.ErrNotRenamable) {
+		t.Errorf("renaming a member another file writes in a group = %v, want ErrNotRenamable", err)
+	}
+	g, sym = tr.at("Makefile", "all", 0)
+	if err := g.PrepareRename(sym); err != nil {
+		t.Errorf("renaming a target beside archive groups = %v", err)
+	}
+	var runnables []string
+	for _, r := range tr.group("Makefile").Self.Native.Index.Runnables {
+		runnables = append(runnables, r.Name)
+	}
+	expectStrings(t, "runnable targets", runnables, []string{"all", "lib(one)", "lib(two)", "other(two)", "solo(one)"})
+}
+
 func TestMakeReferencesInsideAReferenceAnAppendCloses(t *testing.T) {
 	t.Parallel()
 

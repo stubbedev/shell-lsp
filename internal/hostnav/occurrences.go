@@ -21,6 +21,10 @@ type Occurrence struct {
 	kind        model.Kind
 }
 
+func (o Occurrence) partOfName() bool {
+	return o.File.Native != nil && slices.Contains(o.File.Native.Index.NameParts, o.Span)
+}
+
 func (o Occurrence) Edits(newName string) []textedit.Edit {
 	if o.Rewrite == nil {
 		return []textedit.Edit{{Start: o.Span.Start, End: o.Span.End, NewText: newName}}

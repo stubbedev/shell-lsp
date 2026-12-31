@@ -292,6 +292,9 @@ func (in *indexer) evaluated(arg Expr) {
 		in.ix.Refs = append(in.ix.Refs, r)
 	}
 	relocate(in.ix.Refs[first:], shift)
+	for _, part := range ix.NameParts {
+		in.ix.NameParts = append(in.ix.NameParts, shift(part))
+	}
 }
 
 func relocate(refs []model.Ref, shift func(Span) Span) {
@@ -344,9 +347,9 @@ func searchDirs(value string) []string {
 func (in *indexer) ruleTargets() []string {
 	var out []string
 	for _, r := range in.f.Rules {
-		for _, t := range r.Targets {
-			if literal(t) {
-				out = append(out, fileName(t.Text))
+		for _, t := range writtenFiles(r.Targets) {
+			if t.literal() {
+				out = append(out, fileName(t.name))
 			}
 		}
 	}
@@ -424,19 +427,19 @@ func (in *indexer) assignment(a *Assignment) {
 	scopes := []model.Scope{model.Global}
 	if len(a.Targets) > 0 {
 		scopes = scopes[:0]
-		for _, t := range a.Targets {
-			scopes = append(scopes, in.scope(fileName(t.Text)))
-			if !t.Expr.Dynamic() && hasPercent(t.Text) {
+		for _, t := range writtenFiles(a.Targets) {
+			scopes = append(scopes, in.scope(fileName(t.name)))
+			if !t.symbolic && hasPercent(t.name) {
 				for _, name := range in.ruleTargets() {
-					if name != t.Text && model.MatchesRulePattern(t.Text, name) {
+					if name != t.name && model.MatchesRulePattern(t.name, name) {
 						scopes = append(scopes, in.scope(name))
 					}
 				}
 			}
-			in.walk(t.Expr, model.Global, model.NoSymbol, false, nil)
-			if literal(t) {
-				in.ix.Refs = append(in.ix.Refs, model.Ref{Name: fileName(t.Text), Kind: model.KindTarget, Span: t.Span, Args: model.NoArgs, Owner: model.NoSymbol, Soft: true, Declares: true})
-				in.token(t.Span, semantic.TypeFunction, 0)
+			in.walk(t.word.Expr, model.Global, model.NoSymbol, false, nil)
+			if t.literal() {
+				in.targetRef(t, model.Ref{Owner: model.NoSymbol, Soft: true, Declares: true})
+				in.token(t.word.Span, semantic.TypeFunction, 0)
 			}
 		}
 	}
@@ -605,7 +608,7 @@ func (in *indexer) targetScopes(r *Rule) []model.Scope {
 }
 
 func (in *indexer) inherit(r *Rule, parents []model.Scope) {
-	for _, n := range in.evaluator.namedFiles(slices.Concat(r.Prereqs, r.OrderOnly)) {
+	for _, n := range slices.Concat(in.evaluator.namedFiles(r.Prereqs), in.evaluator.namedFiles(r.OrderOnly)) {
 		child := in.scope(n.name)
 		for _, parent := range parents {
 			if !slices.Contains(in.ix.Inherits[child], parent) {
@@ -615,41 +618,57 @@ func (in *indexer) inherit(r *Rule, parents []model.Scope) {
 	}
 }
 
+func (in *indexer) namePart(t namedFile) {
+	if t.partOfName() {
+		in.ix.NameParts = append(in.ix.NameParts, t.word.Span)
+	}
+}
+
+func (in *indexer) targetRef(t namedFile, r model.Ref) {
+	in.namePart(t)
+	r.Name, r.Kind, r.Span, r.Args = fileName(t.name), model.KindTarget, t.word.Span, model.NoArgs
+	in.ix.Refs = append(in.ix.Refs, r)
+}
+
 func (in *indexer) rule(r *Rule, shell bool) {
 	scopes := in.targetScopes(r)
 	scope := in.eachOf(scopes)
 	in.inherit(r, scopes)
 	owner := model.NoSymbol
 	phony, declaring := false, false
-	for _, t := range r.Targets {
-		in.walk(t.Expr, model.Global, model.NoSymbol, false, nil)
-		if !literal(t) {
+	for _, t := range writtenFiles(r.Targets) {
+		in.walk(t.word.Expr, model.Global, model.NoSymbol, false, nil)
+		if !t.literal() {
 			continue
 		}
-		if _, special := specialTargets[t.Text]; special {
-			phony, declaring = phony || t.Text == phonyTarget, true
-			in.ix.Refs = append(in.ix.Refs, model.Ref{Name: t.Text, Kind: model.KindTarget, Span: t.Span, Args: model.NoArgs, Owner: model.NoSymbol, Soft: true})
-			in.token(t.Span, semantic.TypeKeyword, 0)
+		if _, special := specialTargets[t.name]; special {
+			phony, declaring = phony || t.name == phonyTarget, true
+			in.targetRef(t, model.Ref{Owner: model.NoSymbol, Soft: true})
+			in.token(t.word.Span, semantic.TypeKeyword, 0)
 			continue
 		}
-		i := in.symbol(model.Symbol{Name: fileName(t.Text), Kind: model.KindTarget, Span: r.Span, Selection: t.Span, Parent: model.NoParent, Detail: detail(in.text(r.Header)), Arity: model.NoArity})
-		in.token(t.Span, semantic.TypeFunction, semantic.ModDeclaration)
+		in.namePart(t)
+		i := in.symbol(model.Symbol{Name: fileName(t.name), Kind: model.KindTarget, Span: r.Span, Selection: t.word.Span, Parent: model.NoParent, Detail: detail(in.text(r.Header)), Arity: model.NoArity})
+		in.token(t.word.Span, semantic.TypeFunction, semantic.ModDeclaration)
 		if owner == model.NoSymbol {
 			owner = i
 		}
-		in.ix.Runnables = append(in.ix.Runnables, model.Runnable{Name: t.Text, Span: t.Span})
+		in.ix.Runnables = append(in.ix.Runnables, model.Runnable{Name: t.name, Span: t.word.Span})
 	}
 	for _, w := range r.Patterns {
 		in.walk(w.Expr, model.Global, owner, false, nil)
 	}
-	for _, w := range slices.Concat(r.Prereqs, r.OrderOnly) {
-		in.walk(w.Expr, model.Global, owner, false, nil)
-		if literal(w) && phony {
-			in.ix.Phony = append(in.ix.Phony, fileName(w.Text))
-		}
-		if literal(w) {
-			in.ix.Refs = append(in.ix.Refs, model.Ref{Name: fileName(w.Text), Kind: model.KindTarget, Span: w.Span, Args: model.NoArgs, Owner: model.Narrow(owner), Soft: !phony, Declares: declaring})
-			in.token(w.Span, semantic.TypeFunction, 0)
+	for _, prereqs := range [][]Word{r.Prereqs, r.OrderOnly} {
+		for _, t := range writtenFiles(prereqs) {
+			in.walk(t.word.Expr, model.Global, owner, false, nil)
+			if !t.literal() {
+				continue
+			}
+			if phony {
+				in.ix.Phony = append(in.ix.Phony, fileName(t.name))
+			}
+			in.targetRef(t, model.Ref{Owner: model.Narrow(owner), Soft: !phony, Declares: declaring})
+			in.token(t.word.Span, semantic.TypeFunction, 0)
 		}
 	}
 	if len(r.Recipe) == 0 {

@@ -223,6 +223,9 @@ func (g *Group) PrepareRename(sym Symbol) error {
 	if sym.Kind == model.KindModule && g.moduleRoot(sym) != nil && !g.explicitPath(sym) {
 		return fmt.Errorf("%w: module `%s` is found by its name; give it an explicit path first", navigation.ErrNotRenamable, sym.Name)
 	}
+	if slices.ContainsFunc(g.Occurrences(sym), Occurrence.partOfName) {
+		return fmt.Errorf("%w: `%s` is written in parts, as in `archive(a b)`", navigation.ErrNotRenamable, sym.Name)
+	}
 	return nil
 }
 

@@ -374,6 +374,7 @@ type Index struct {
 	Folds       []Fold
 	Tokens      []semantic.Token
 	Runnables   []Runnable
+	NameParts   []Span
 	Findings    []lint.Finding
 	Exports     []string
 	ExportAll   bool
