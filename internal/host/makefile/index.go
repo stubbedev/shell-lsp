@@ -594,7 +594,7 @@ func (in *indexer) call(n Node, scope model.Scope, owner int, edge bool, bound [
 func literal(w Word) bool { return !w.Expr.Dynamic() && !hasPercent(w.Text) }
 
 func (in *indexer) targetScopes(r *Rule) []model.Scope {
-	named, _ := in.evaluator.namedFiles(r.Targets)
+	named := in.evaluator.namedFiles(r.Targets)
 	scopes := make([]model.Scope, 0, len(named))
 	for _, n := range named {
 		if _, special := specialTargets[n.name]; !special {
@@ -605,8 +605,7 @@ func (in *indexer) targetScopes(r *Rule) []model.Scope {
 }
 
 func (in *indexer) inherit(r *Rule, parents []model.Scope) {
-	named, _ := in.evaluator.namedFiles(slices.Concat(r.Prereqs, r.OrderOnly))
-	for _, n := range named {
+	for _, n := range in.evaluator.namedFiles(slices.Concat(r.Prereqs, r.OrderOnly)) {
 		child := in.scope(n.name)
 		for _, parent := range parents {
 			if !slices.Contains(in.ix.Inherits[child], parent) {

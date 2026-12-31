@@ -956,3 +956,39 @@ rejected 5:1 target file '&' has both : and :: entries
 5:1 SL6001 error target `&` has both `:` and `::` rules; the first is on line 4
 -- expanded-target-reassigned-by-eval-between-the-rules --
 accepted
+-- archive-members-of-different-archives-with-different-colons --
+accepted
+-- archive-member-in-a-group-mixes-colons --
+rejected 3:1 target file 'a(y)' has both : and :: entries
+3:1 SL6001 error target `a(y)` has both `:` and `::` rules; the first is on line 2
+-- archive-members-between-spaced-parentheses-mix-colons --
+rejected 3:1 target file 'a(x)' has both : and :: entries
+3:1 SL6001 error target `a(x)` has both `:` and `::` rules; the first is on line 2
+-- target-after-an-archive-group-mixes-colons --
+rejected 3:1 target file 'b' has both : and :: entries
+3:1 SL6001 error target `b` has both `:` and `::` rules; the first is on line 2
+-- parenthesis-after-a-closed-archive-group-is-a-target --
+rejected 3:1 target file 'z)' has both : and :: entries
+3:1 SL6001 error target `z)` has both `:` and `::` rules; the first is on line 2
+-- unclosed-archive-group-leaves-the-words-as-targets --
+rejected 3:1 target file 'y' has both : and :: entries
+3:1 SL6001 error target `y` has both `:` and `::` rules; the first is on line 2
+-- parenthesis-first-does-not-open-an-archive-group --
+rejected 3:1 target file 'y)' has both : and :: entries
+3:1 SL6001 error target `y)` has both `:` and `::` rules; the first is on line 2
+-- archive-members-with-the-current-folder-mix-colons --
+rejected 3:1 target file 'a(y)' has both : and :: entries
+3:1 SL6001 error target `a(y)` has both `:` and `::` rules; the first is on line 2
+-- expanded-archive-group-mixes-colons --
+rejected 4:1 target file 'a(y)' has both : and :: entries
+4:1 SL6001 error target `a(y)` has both `:` and `::` rules; the first is on line 3
+-- expanded-word-closes-an-archive-group --
+rejected 4:1 target file 'a(y)' has both : and :: entries
+4:1 SL6001 error target `a(y)` has both `:` and `::` rules; the first is on line 3
+-- unknown-archives-with-different-colons --
+accepted
+-- archive-members-of-different-archives-with-recipes --
+accepted
+-- archive-member-in-a-group-with-a-second-recipe --
+accepted
+3:1 SL6009 warning this recipe for `a(y)` replaces the one on line 2

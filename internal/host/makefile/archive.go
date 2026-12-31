@@ -1,0 +1,46 @@
+package makefile
+
+import (
+	"slices"
+	"strings"
+)
+
+func closesArchive(f namedFile) bool { return strings.HasSuffix(f.name, ")") }
+
+func partOfArchive(f namedFile) bool {
+	return !f.symbolic && strings.Contains(f.name, "(") != closesArchive(f)
+}
+
+func archiveMembers(files []namedFile) []namedFile {
+	if !slices.ContainsFunc(files, partOfArchive) {
+		return files
+	}
+	out := make([]namedFile, 0, len(files))
+	if slices.ContainsFunc(files, func(f namedFile) bool { return f.symbolic }) {
+		for _, f := range files {
+			f.symbolic = true
+			out = append(out, f)
+		}
+		return out
+	}
+	archive := ""
+	for i, f := range files {
+		name := fileName(f.name)
+		if archive == "" {
+			open := strings.IndexByte(name, '(')
+			if open <= 0 || closesArchive(f) || !slices.ContainsFunc(files[i+1:], closesArchive) {
+				out = append(out, f)
+				continue
+			}
+			archive, name = name[:open+1], name[open+1:]
+		}
+		if member := strings.TrimSuffix(name, ")"); member != "" {
+			f.name = archive + member + ")"
+			out = append(out, f)
+		}
+		if strings.HasSuffix(name, ")") {
+			archive = ""
+		}
+	}
+	return out
+}

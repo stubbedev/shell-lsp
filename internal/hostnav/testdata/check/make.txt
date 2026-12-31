@@ -1479,3 +1479,59 @@ T = all
 $(T): ; @:
 $(eval T = other)
 $(T):: ; @:
+-- archive-members-of-different-archives-with-different-colons --
+all: ; @:
+a(x y): ; @:
+b(z y):: ; @:
+-- archive-member-in-a-group-mixes-colons --
+all: ; @:
+a(x y): ; @:
+a(y):: ; @:
+-- archive-members-between-spaced-parentheses-mix-colons --
+all: ; @:
+a( x y ): ; @:
+a(x):: ; @:
+-- target-after-an-archive-group-mixes-colons --
+all: ; @:
+a(x y) b: ; @:
+b:: ; @:
+-- parenthesis-after-a-closed-archive-group-is-a-target --
+all: ; @:
+a(x y) z): ; @:
+z):: ; @:
+-- unclosed-archive-group-leaves-the-words-as-targets --
+all: ; @:
+a(x y z: ; @:
+y:: ; @:
+-- parenthesis-first-does-not-open-an-archive-group --
+all: ; @:
+(x y): ; @:
+y):: ; @:
+-- archive-members-with-the-current-folder-mix-colons --
+all: ; @:
+./a(x ./y): ; @:
+a(y):: ; @:
+-- expanded-archive-group-mixes-colons --
+V = a(x y)
+all: ; @:
+$(V): ; @:
+a(y):: ; @:
+-- expanded-word-closes-an-archive-group --
+V = y)
+all: ; @:
+a(x $(V): ; @:
+a(y):: ; @:
+-- unknown-archives-with-different-colons --
+A = $(shell echo a)
+B = $(shell echo b)
+all: ; @:
+$(A)(x y): ; @:
+$(B)(z y):: ; @:
+-- archive-members-of-different-archives-with-recipes --
+all: ; @:
+a(x y): ; @:
+b(z y): ; @:
+-- archive-member-in-a-group-with-a-second-recipe --
+all: ; @:
+a(x y): ; @:
+a(y): ; @:

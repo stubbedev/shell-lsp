@@ -11,7 +11,7 @@ import (
 
 const (
 	targetsEnd = ":;"
-	ambiguous  = `#\()`
+	ambiguous  = `#\`
 )
 
 type value struct {
@@ -100,62 +100,61 @@ func (s *fileSet) add(f namedFile) {
 	}
 }
 
-func (p *reader) namedFiles(words []Word) ([]namedFile, bool) {
-	out := newFileSet(len(words))
-	known := true
+func (p *reader) namedFiles(words []Word) []namedFile {
+	files, _ := p.recipeTargets(words)
+	return slices.DeleteFunc(files, func(f namedFile) bool { return f.symbolic })
+}
+
+func (p *reader) recipeTargets(words []Word) ([]namedFile, bool) {
+	files := make([]namedFile, 0, len(words))
 	for _, w := range words {
 		if !w.Expr.Dynamic() {
-			if hasPercent(w.Text) {
-				known = false
-				continue
-			}
-			out.add(namedFile{word: w, name: w.Text})
+			files = append(files, namedFile{word: w, name: w.Text})
 			continue
 		}
 		v := p.exprValue(w.Expr, w.Span.Start, nil)
-		if !v.known || hasPercent(v.text) {
-			known = false
+		if !v.known {
+			files = append(files, namedFile{word: w, name: w.Text, symbolic: true})
 			continue
 		}
 		for _, name := range fileWords(v.text) {
-			out.add(namedFile{word: w, name: name, assumed: v.assumed})
+			files = append(files, namedFile{word: w, name: name, assumed: v.assumed})
 		}
+	}
+	out := newFileSet(len(files))
+	known := true
+	for _, f := range archiveMembers(files) {
+		if hasPercent(f.name) {
+			known = false
+			continue
+		}
+		out.add(f)
 	}
 	return out.files, known
 }
 
-func (p *reader) recipeTargets(words []Word) ([]namedFile, bool) {
-	var resolvable []Word
-	symbolic := newFileSet(0)
-	for _, w := range words {
-		if w.Expr.Dynamic() && !hasPercent(w.Text) && !p.exprValue(w.Expr, w.Span.Start, nil).known {
-			symbolic.add(namedFile{word: w, name: w.Text, symbolic: true})
-			continue
-		}
-		resolvable = append(resolvable, w)
-	}
-	out, known := p.namedFiles(resolvable)
-	return append(out, symbolic.files...), known
-}
-
 func (p *reader) settledTargets(words []Word) []namedFile {
-	out := newFileSet(len(words))
+	files := make([]namedFile, 0, len(words))
 	for _, w := range words {
 		if !w.Expr.Dynamic() {
-			out.add(namedFile{word: w, name: w.Text})
+			files = append(files, namedFile{word: w, name: w.Text})
 			continue
 		}
 		v := p.exprValue(w.Expr, w.Span.Start, nil)
 		if v.known && strings.ContainsAny(v.text, targetsEnd) {
-			return out.files
+			break
 		}
 		if !v.known || strings.ContainsAny(v.text, ambiguous) || !p.sure(w, v) {
-			out.add(namedFile{word: w, name: w.Text, symbolic: true})
+			files = append(files, namedFile{word: w, name: w.Text, symbolic: true})
 			continue
 		}
 		for _, name := range fileWords(v.text) {
-			out.add(namedFile{word: w, name: name})
+			files = append(files, namedFile{word: w, name: name})
 		}
+	}
+	out := newFileSet(len(files))
+	for _, f := range archiveMembers(files) {
+		out.add(f)
 	}
 	return out.files
 }
