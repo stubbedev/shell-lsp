@@ -1535,3 +1535,33 @@ b(z y): ; @:
 all: ; @:
 a(x y): ; @:
 a(y): ; @:
+-- expanded-pattern-target-heads-a-static-pattern-rule --
+T = %.o a.o
+$(T): %.o: %.c ; @:
+-- expanded-pattern-target-heads-a-static-pattern-rule-before-a-literal-one --
+T = %.o
+$(T) a.o: %.o: %.c ; @:
+-- expanded-pattern-target-after-an-empty-one-heads-a-static-pattern-rule --
+E =
+T = %.o
+$(E) $(T): %.o: %.c ; @:
+-- expanded-pattern-target-follows-a-normal-one-in-a-static-pattern-rule --
+T = a.o %.o
+$(T): %.o: ; @:
+-- expanded-pattern-target-with-an-escaped-percent-in-a-static-pattern-rule --
+T = \%.o
+all: ; @:
+$(T): %.o: ; @:
+-- expanded-pattern-target-heads-a-static-pattern-rule-in-a-skipped-branch --
+T = %.o
+all: ; @:
+ifdef UNSET
+$(T): %.o: %.c ; @:
+endif
+-- pattern-target-before-an-expanded-target-pattern --
+D = %.o: %.c
+%.o: $(D) ; @:
+-- expanded-pattern-target-before-an-expanded-target-pattern --
+D = %.o: %.c
+T = %.o
+$(T): $(D) ; @:

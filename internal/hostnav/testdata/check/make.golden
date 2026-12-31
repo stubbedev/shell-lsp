@@ -992,3 +992,24 @@ accepted
 -- archive-member-in-a-group-with-a-second-recipe --
 accepted
 3:1 SL6009 warning this recipe for `a(y)` replaces the one on line 2
+-- expanded-pattern-target-heads-a-static-pattern-rule --
+rejected 2:1 mixed implicit and static pattern rules
+2:1 SL6001 error pattern target `%.o` cannot head a static pattern rule
+-- expanded-pattern-target-heads-a-static-pattern-rule-before-a-literal-one --
+rejected 2:1 mixed implicit and static pattern rules
+2:1 SL6001 error pattern target `%.o` cannot head a static pattern rule
+-- expanded-pattern-target-after-an-empty-one-heads-a-static-pattern-rule --
+rejected 3:1 mixed implicit and static pattern rules
+3:6 SL6001 error pattern target `%.o` cannot head a static pattern rule
+-- expanded-pattern-target-follows-a-normal-one-in-a-static-pattern-rule --
+accepted
+-- expanded-pattern-target-with-an-escaped-percent-in-a-static-pattern-rule --
+accepted
+-- expanded-pattern-target-heads-a-static-pattern-rule-in-a-skipped-branch --
+accepted
+-- pattern-target-before-an-expanded-target-pattern --
+rejected 2:1 mixed implicit and static pattern rules
+2:1 SL6001 error pattern target `%.o` cannot head a static pattern rule
+-- expanded-pattern-target-before-an-expanded-target-pattern --
+rejected 3:1 mixed implicit and static pattern rules
+3:1 SL6001 error pattern target `%.o` cannot head a static pattern rule

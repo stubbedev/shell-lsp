@@ -133,28 +133,32 @@ func patternFault(pattern string) string {
 	return ""
 }
 
-func (p *reader) expandedPattern(targets, deps []Word, hasRecipe bool) {
+func (p *reader) expandedPattern(targets, deps []Word, hasRecipe bool) bool {
 	var line strings.Builder
 	for k, d := range deps {
 		v := p.exprValue(d.Expr, d.Span.Start, nil)
 		if !v.known {
-			return
+			return false
 		}
 		text := v.text
 		if !hasRecipe {
 			text, _, _ = strings.Cut(text, ";")
 		}
 		if before, _, static := strings.Cut(text, ":"); static && d.Expr.Dynamic() {
-			if problem := patternFault(line.String() + before); problem != "" && p.allSure(slices.Concat(targets, deps[:k+1])) {
+			if !p.allSure(slices.Concat(targets, deps[:k+1])) {
+				return false
+			}
+			if problem := patternFault(line.String() + before); problem != "" {
 				p.fail(ErrSyntax, d.Span, p.expands(d)+", so make reads a static pattern rule "+problem)
 			}
-			return
+			return true
 		}
 		if len(text) < len(v.text) {
-			return
+			return false
 		}
 		line.WriteString(text + " ")
 	}
+	return false
 }
 
 func (p *reader) expands(w Word) string {

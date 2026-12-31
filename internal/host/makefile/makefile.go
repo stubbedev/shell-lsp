@@ -686,6 +686,12 @@ func (p *reader) normalTarget(t namedFile) bool {
 	return !p.patternTarget(t)
 }
 
+func (p *reader) patternHead(targets []namedFile) {
+	if len(targets) > 0 && p.patternTarget(targets[0]) {
+		p.fail(ErrSyntax, targets[0].word.Span, fmt.Sprintf("pattern target `%s` cannot head a static pattern rule", targets[0].name))
+	}
+}
+
 func (p *reader) mixedTargets(targets []namedFile) {
 	if len(targets) == 0 || !p.patternTarget(targets[0]) {
 		return
@@ -983,6 +989,7 @@ func (p *reader) parseRule(s string, colon, at, end int) {
 	p.named[rule] = named
 	deps := s[after:i]
 	depsAt := at + after
+	static := false
 	if second := topLevel(deps, 0, ":"); second < len(deps) {
 		rule.Patterns = p.fields(depsAt, deps[:second])
 		switch {
@@ -990,9 +997,6 @@ func (p *reader) parseRule(s string, colon, at, end int) {
 			p.fail(ErrSyntax, Span{Start: depsAt + second, End: depsAt + second + 1}, "a static pattern rule needs a target pattern before this `:`")
 		case p.known(rule.Patterns) > 1:
 			p.fail(ErrSyntax, rule.Patterns[1].Span, "a static pattern rule takes one target pattern")
-		}
-		if len(targets) > 0 && p.percent(targets[0]) {
-			p.fail(ErrSyntax, targets[0].Span, fmt.Sprintf("pattern target `%s` cannot head a static pattern rule", targets[0].Text))
 		}
 		for _, pattern := range rule.Patterns {
 			if literal(pattern) {
@@ -1007,11 +1011,14 @@ func (p *reader) parseRule(s string, colon, at, end int) {
 		}
 		deps = deps[second+1:]
 		depsAt += second + 1
+		static = true
 	} else if named.known && !rule.NoTargets {
-		p.expandedPattern(targets, p.fields(depsAt, deps), i < len(s))
+		static = p.expandedPattern(targets, p.fields(depsAt, deps), i < len(s))
 	}
 	settled := p.settledTargets(targets)
-	if len(rule.Patterns) == 0 {
+	if static {
+		p.patternHead(settled)
+	} else {
 		p.mixedTargets(settled)
 	}
 	p.mixedColons(settled, rule)
