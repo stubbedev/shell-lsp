@@ -58,7 +58,7 @@ jobs:
           path: ${{ env.CORPUS_PATH }}
           key: ${{ needs.fetch.outputs.key }}
           fail-on-cache-miss: true
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - uses: stubbedev/xilo@v2
         with:
           url: https://xilos.dev
@@ -79,7 +79,7 @@ jobs:
           path: ${{ env.CORPUS_PATH }}
           key: ${{ needs.fetch.outputs.key }}
           fail-on-cache-miss: true
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - uses: stubbedev/xilo@v2
         with:
           url: https://xilos.dev
@@ -100,7 +100,7 @@ jobs:
           path: ${{ env.CORPUS_PATH }}
           key: ${{ needs.fetch.outputs.key }}
           fail-on-cache-miss: true
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - uses: stubbedev/xilo@v2
         with:
           url: https://xilos.dev
@@ -148,7 +148,7 @@ jobs:
           path: ${{ env.CORPUS_PATH }}
           key: ${{ needs.fetch.outputs.key }}
           fail-on-cache-miss: true
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - uses: stubbedev/xilo@v2
         with:
           url: https://xilos.dev
