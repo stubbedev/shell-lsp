@@ -5,21 +5,23 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var findFamily = family{
-	codes: map[Code]meta{
-		2014: {severity: SeverityInfo, bug: true, summary: "An expansion in a find -exec command runs once before find starts, not once per file."},
-		2061: {severity: SeverityWarning, summary: "An unquoted find pattern may be expanded by the shell before find sees it."},
-		2067: {severity: SeverityError, summary: "A find -exec or -ok action has no separate ; or + argument to end it."},
-		2146: {severity: SeverityWarning, summary: "A find action only applies to the last -o branch."},
-		2150: {severity: SeverityWarning, summary: "find -exec runs a program directly, not a shell command line."},
-		2156: {severity: SeverityWarning, summary: "find's {} is injected into the text of an inline script."},
-		2185: {severity: SeverityInfo, summary: "find has no explicit starting path, which some versions require."},
-		2227: {severity: SeverityWarning, summary: "A redirection on find applies to find itself, not to the command run by -exec."},
+	codes: map[finding.Code]rule.Spec{
+		2014: {Severity: finding.SeverityInfo, Bug: true, Summary: "An expansion in a find -exec command runs once before find starts, not once per file."},
+		2061: {Severity: finding.SeverityWarning, Summary: "An unquoted find pattern may be expanded by the shell before find sees it."},
+		2067: {Severity: finding.SeverityError, Summary: "A find -exec or -ok action has no separate ; or + argument to end it."},
+		2146: {Severity: finding.SeverityWarning, Summary: "A find action only applies to the last -o branch."},
+		2150: {Severity: finding.SeverityWarning, Summary: "find -exec runs a program directly, not a shell command line."},
+		2156: {Severity: finding.SeverityWarning, Summary: "find's {} is injected into the text of an inline script."},
+		2185: {Severity: finding.SeverityInfo, Summary: "find has no explicit starting path, which some versions require."},
+		2227: {Severity: finding.SeverityWarning, Summary: "A redirection on find applies to find itself, not to the command run by -exec."},
 	},
 	commands: []commandRule{
 		{match: matchBase, names: []string{"find"}, check: checkFindPatterns},
@@ -108,9 +110,9 @@ func checkFindStartingPoint(p *pass, c command) {
 		}
 		insert = parser.Offset(arg.End())
 	}
-	var fixes []Fix
+	var fixes []finding.Fix
 	if !slices.ContainsFunc(c.args, func(w *syntax.Word) bool { return w.Lit() == "-D" }) {
-		fixes = append(fixes, safeFix("Search from .", textedit.Edit{Start: insert, End: insert, NewText: path}))
+		fixes = append(fixes, finding.SafeFix("Search from .", textedit.Edit{Start: insert, End: insert, NewText: path}))
 	}
 	p.reportNode(2185, c.word, "Give find an explicit starting path such as . ; some versions of find require one.", fixes...)
 }

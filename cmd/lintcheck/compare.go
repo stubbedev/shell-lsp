@@ -11,7 +11,7 @@ import (
 	"strconv"
 
 	"github.com/stubbedev/shell-lsp/internal/corpus"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 )
 
 func runCompare(ctx context.Context, args []string) error {
@@ -49,7 +49,7 @@ func compareUnits(s corpus.Source, paths []string) (unitListing, error) {
 
 func report(w io.Writer, c comparison, examples int, only string) {
 	implemented := implementedCodes()
-	selected := func(code lint.Code) bool { return only == "" || code.String() == only }
+	selected := func(code finding.Code) bool { return only == "" || code.String() == only }
 	fmt.Fprintf(w, "%d files analyzed (%d up to a stray token shellcheck stops at), %d unparsed by shellcheck, %d skipped, %d crashed shellcheck\n\n", c.compared, c.stopped, c.unparsed, c.skipped, len(c.crashed))
 	fmt.Fprintln(w, "| Code | Agree | Ours only | Shellcheck only | Ours in unparsed | Precision | Recall |")
 	fmt.Fprintln(w, "| --- | --- | --- | --- | --- | --- | --- |")
@@ -70,8 +70,8 @@ func report(w io.Writer, c comparison, examples int, only string) {
 	}
 }
 
-func mismatchesOf(sorted []mismatch, code lint.Code) []mismatch {
-	start, _ := slices.BinarySearchFunc(sorted, code, func(m mismatch, c lint.Code) int { return cmp.Compare(m.code, c) })
+func mismatchesOf(sorted []mismatch, code finding.Code) []mismatch {
+	start, _ := slices.BinarySearchFunc(sorted, code, func(m mismatch, c finding.Code) int { return cmp.Compare(m.code, c) })
 	end := start
 	for end < len(sorted) && sorted[end].code == code {
 		end++

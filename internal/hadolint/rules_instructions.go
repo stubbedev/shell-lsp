@@ -9,7 +9,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/bake"
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 const (
@@ -73,16 +73,16 @@ func (c *checker) from(s dockerfile.Stage) {
 	}
 	switch {
 	case untagged(ref):
-		c.report(lint.DL3006, s.Image.Span, "`%s` has no tag, so each build may start from a different image; name a version, as in `%s:<version>`", s.Image.Text, s.Image.Text)
+		c.report(hostcheck.DL3006, s.Image.Span, "`%s` has no tag, so each build may start from a different image; name a version, as in `%s:<version>`", s.Image.Text, s.Image.Text)
 	case ref.Tag == latest && ref.Digest == "":
-		c.report(lint.DL3007, s.Image.Span, "the latest tag moves, so each build may start from a different image; name a version")
+		c.report(hostcheck.DL3007, s.Image.Span, "the latest tag moves, so each build may start from a different image; name a version")
 	}
 	if len(c.Config.TrustedRegistries) == 0 {
 		return
 	}
 	registry := cmpOr(ref.Domain, dockerHub)
 	if !slices.ContainsFunc(c.Config.TrustedRegistries, func(trusted string) bool { return trusts(trusted, registry) }) {
-		c.report(lint.DL3026, s.Image.Span, "%s is not one of the trusted registries %s lists", registry, c.Config.Path)
+		c.report(hostcheck.DL3026, s.Image.Span, "%s is not one of the trusted registries %s lists", registry, c.Config.Path)
 	}
 }
 
@@ -95,7 +95,7 @@ func (c *checker) contextTags(name dockerfile.Word, values []bake.Value, effect 
 			continue
 		}
 		if ref, valid := dockerfile.ParseReference(image); valid && untagged(ref) {
-			c.report(lint.DL3006, name.Span, "`%s` is the named context `%s`, which has no tag, so %s; name a version, as in `%s:<version>`", name.Text, v.Text, effect, image)
+			c.report(hostcheck.DL3006, name.Span, "`%s` is the named context `%s`, which has no tag, so %s; name a version, as in `%s:<version>`", name.Text, v.Text, effect, image)
 		}
 	}
 }
@@ -139,7 +139,7 @@ func (c *checker) user(s dockerfile.Stage, final bool) {
 			text, known := c.expand(in, in.Args[0].Text)
 			name, _, _ := strings.Cut(text, ":")
 			if known && (name == rootUser || name == rootUID) {
-				c.report(lint.DL3002, in.Args[0].Span, "the image runs as root; switch to an unprivileged USER at the end of the stage")
+				c.report(hostcheck.DL3002, in.Args[0].Span, "the image runs as root; switch to an unprivileged USER at the end of the stage")
 			}
 			return
 		}
@@ -172,7 +172,7 @@ func (c *checker) expose(in *dockerfile.Instruction) {
 		for p := range strings.SplitSeq(ports, "-") {
 			n, ok := new(big.Int).SetString(p, 10)
 			if ok && n.Cmp(limit) > 0 {
-				c.report(lint.DL3011, w.Span, "port %s is above %d, the highest port TCP and UDP have", p, maxPort)
+				c.report(hostcheck.DL3011, w.Span, "port %s is above %d, the highest port TCP and UDP have", p, maxPort)
 				break
 			}
 		}
@@ -216,7 +216,7 @@ func (c *checker) add(in *dockerfile.Instruction) {
 		}
 		value, known := c.expand(in, src.Text)
 		if known && !remote(value) && !archive(value) {
-			c.report(lint.DL3020, src.Span, "ADD copies `%s` as it is; use COPY, which does only that", src.Text)
+			c.report(hostcheck.DL3020, src.Span, "ADD copies `%s` as it is; use COPY, which does only that", src.Text)
 			return
 		}
 	}
@@ -232,10 +232,10 @@ func (c *checker) sources(s dockerfile.Stage, in *dockerfile.Instruction) {
 		return
 	}
 	if len(p.sources) > 1 && !strings.HasSuffix(dest, "/") {
-		c.report(lint.DL3021, p.dest.Span, "%s with several sources needs a directory destination ending in /, as in `%s/`", in.Name, p.dest.Text)
+		c.report(hostcheck.DL3021, p.dest.Span, "%s with several sources needs a directory destination ending in /, as in `%s/`", in.Name, p.dest.Text)
 	}
 	if !absolute(dest) && !c.workdirSet(s, in) {
-		c.report(lint.DL3045, p.dest.Span, "the destination `%s` is relative, but no WORKDIR is set, so the base image decides where it lands", p.dest.Text)
+		c.report(hostcheck.DL3045, p.dest.Span, "the destination `%s` is relative, but no WORKDIR is set, so the base image decides where it lands", p.dest.Text)
 	}
 }
 
@@ -268,7 +268,7 @@ func (c *checker) env(in *dockerfile.Instruction) {
 		}
 		for _, ref := range c.File.References(*p.Value) {
 			if slices.ContainsFunc(slices.Delete(slices.Clone(pairs), i, i+1), func(other dockerfile.Pair) bool { return other.Key.Text == ref.Name }) {
-				c.report(lint.DL3044, ref.Span, "`$%s` expands to the value from before this ENV, not to the one it sets; move it to an ENV of its own", ref.Name)
+				c.report(hostcheck.DL3044, ref.Span, "`$%s` expands to the value from before this ENV, not to the one it sets; move it to an ENV of its own", ref.Name)
 			}
 		}
 	}
@@ -297,7 +297,7 @@ func (c *checker) archives(s dockerfile.Stage) {
 				}
 			}
 			if c.extracted(s, in, name) {
-				c.report(lint.DL3010, src.Span, "`%s` is copied and then unpacked; ADD unpacks a local archive itself, in one layer", src.Text)
+				c.report(hostcheck.DL3010, src.Span, "`%s` is copied and then unpacked; ADD unpacks a local archive itself, in one layer", src.Text)
 			}
 		}
 	}
@@ -338,7 +338,7 @@ func unpacks(cmd Command) bool {
 }
 
 func (c *checker) healthcheck() {
-	if len(c.stages) == 0 || !c.enabled(lint.DL3057) {
+	if len(c.stages) == 0 || !c.enabled(hostcheck.DL3057) {
 		return
 	}
 	final := c.stages[len(c.stages)-1]
@@ -350,5 +350,5 @@ func (c *checker) healthcheck() {
 			break
 		}
 	}
-	c.report(lint.DL3057, final.From.Keyword.Span, "the image has no HEALTHCHECK, so Docker cannot tell whether a container from it works")
+	c.report(hostcheck.DL3057, final.From.Keyword.Span, "the image has no HEALTHCHECK, so Docker cannot tell whether a container from it works")
 }

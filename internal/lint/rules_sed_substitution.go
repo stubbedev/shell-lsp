@@ -5,14 +5,16 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var sedSubstitutionFamily = family{
-	codes: map[Code]meta{
-		2001: {severity: SeverityStyle, summary: "sed runs on a single value that a ${var//pattern/replacement} expansion could handle."},
+	codes: map[finding.Code]rule.Spec{
+		2001: {Severity: finding.SeverityStyle, Summary: "sed runs on a single value that a ${var//pattern/replacement} expansion could handle."},
 	},
 	nodes: []nodeRule{onNodes(checkSedSubstitution, &syntax.BinaryCmd{}, &syntax.Stmt{})},
 }
@@ -42,7 +44,7 @@ func checkSedSubstitution(p *pass, n syntax.Node) {
 	}
 }
 
-func (p *pass) sedSubstitutionFix(node syntax.Node) []Fix {
+func (p *pass) sedSubstitutionFix(node syntax.Node) []finding.Fix {
 	stmt, ok := node.(*syntax.Stmt)
 	if !ok {
 		return nil
@@ -64,7 +66,7 @@ func (p *pass) sedSubstitutionFix(node syntax.Node) []Fix {
 		return nil
 	}
 	rewrite := sub.expansion(f.name, p.dialect)
-	return []Fix{reviewFix("Rewrite as "+rewrite, textedit.Edit{Start: span.Start, End: span.End, NewText: rewrite})}
+	return []finding.Fix{finding.ReviewFix("Rewrite as "+rewrite, textedit.Edit{Start: span.Start, End: span.End, NewText: rewrite})}
 }
 
 func (p *pass) enclosingSubstitution(stmt *syntax.Stmt) (*syntax.CmdSubst, bool) {

@@ -10,7 +10,9 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
@@ -18,13 +20,13 @@ import (
 )
 
 const (
-	codeGoogleShebang    = nativeBase + 4001
-	codeGoogleFileHeader = nativeBase + 4002
-	codeGoogleTodo       = nativeBase + 4003
-	codeGoogleFuncHeader = nativeBase + 4004
-	codeGoogleSections   = nativeBase + 4005
-	codeGoogleLength     = nativeBase + 4006
-	codeGoogleMain       = nativeBase + 4007
+	codeGoogleShebang    = finding.NativeBase + 4001
+	codeGoogleFileHeader = finding.NativeBase + 4002
+	codeGoogleTodo       = finding.NativeBase + 4003
+	codeGoogleFuncHeader = finding.NativeBase + 4004
+	codeGoogleSections   = finding.NativeBase + 4005
+	codeGoogleLength     = finding.NativeBase + 4006
+	codeGoogleMain       = finding.NativeBase + 4007
 	mainFunction         = "main"
 	mainCall             = `main "$@"`
 	longScriptLines      = 100
@@ -33,14 +35,14 @@ const (
 )
 
 var googleFamily = family{
-	codes: map[Code]meta{
-		codeGoogleShebang:    {severity: SeverityStyle, optional: optionalGoogleShebang},
-		codeGoogleFileHeader: {severity: SeverityStyle, optional: optionalGoogleFileHeader},
-		codeGoogleTodo:       {severity: SeverityStyle, optional: optionalGoogleTodo},
-		codeGoogleFuncHeader: {severity: SeverityStyle, optional: optionalGoogleFunctionComments},
-		codeGoogleSections:   {severity: SeverityStyle, optional: optionalGoogleCommentSections},
-		codeGoogleLength:     {severity: SeverityStyle, optional: optionalGoogleScriptLength},
-		codeGoogleMain:       {severity: SeverityStyle, optional: optionalGoogleMain},
+	codes: map[finding.Code]rule.Spec{
+		codeGoogleShebang:    {Severity: finding.SeverityStyle, Optional: rule.OptionalGoogleShebang},
+		codeGoogleFileHeader: {Severity: finding.SeverityStyle, Optional: rule.OptionalGoogleFileHeader},
+		codeGoogleTodo:       {Severity: finding.SeverityStyle, Optional: rule.OptionalGoogleTodo},
+		codeGoogleFuncHeader: {Severity: finding.SeverityStyle, Optional: rule.OptionalGoogleFunctionComments},
+		codeGoogleSections:   {Severity: finding.SeverityStyle, Optional: rule.OptionalGoogleCommentSections},
+		codeGoogleLength:     {Severity: finding.SeverityStyle, Optional: rule.OptionalGoogleScriptLength},
+		codeGoogleMain:       {Severity: finding.SeverityStyle, Optional: rule.OptionalGoogleMain},
 	},
 	finish: []func(*pass){
 		checkGoogleShebang, checkGoogleFileHeader, checkGoogleTodos, checkGoogleFunctionHeaders, checkGoogleCommentSections,
@@ -63,9 +65,9 @@ func checkGoogleShebang(p *pass) {
 		return
 	}
 	span := parser.Span{Start: 0, End: len(first)}
-	var fixes []Fix
+	var fixes []finding.Fix
 	if len(arguments) == 0 && path.Base(interpreter) == "bash" || len(arguments) == 1 && path.Base(interpreter) == "env" && arguments[0] == "bash" {
-		fixes = append(fixes, reviewFix("Use "+googleShebang, textedit.Edit{Start: span.Start, End: span.End, NewText: googleShebang}))
+		fixes = append(fixes, finding.ReviewFix("Use "+googleShebang, textedit.Edit{Start: span.Start, End: span.End, NewText: googleShebang}))
 	}
 	p.report(codeGoogleShebang, span, "The Google Shell Style Guide allows only bash for executables, started with "+googleShebang+"; this script starts with "+first+".", fixes...)
 }

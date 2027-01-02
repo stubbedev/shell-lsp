@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
 
@@ -17,21 +19,21 @@ func TestParseReadsWhatStatixReads(t *testing.T) {
 
 	for _, tt := range []struct {
 		name, text string
-		want       []lint.Code
+		want       []finding.Code
 	}{
 		{"nothing", "", nil},
-		{"one", `disabled = ["empty_let_in"]`, []lint.Code{lint.CodeNixEmptyBinding}},
-		{"literal string", `disabled = ['repeated_keys']`, []lint.Code{lint.CodeNixRepeatedKeys}},
-		{"comments and trailing comma", "# why\ndisabled = [\n  \"useless_parens\", # because\n  \"eta_reduction\",\n]\n", []lint.Code{lint.CodeNixUselessParens, lint.CodeNixEtaReduction}},
-		{"an unknown lint is ignored", `disabled = ["nope", "bool_comparison"]`, []lint.Code{lint.CodeNixBoolComparison}},
-		{"nix_version is accepted", "nix_version = \"2.4\"\ndisabled = [\"unquoted_uri\"]", []lint.Code{lint.CodeNixUnquotedURI}},
+		{"one", `disabled = ["empty_let_in"]`, []finding.Code{hostcheck.CodeNixEmptyBinding}},
+		{"literal string", `disabled = ['repeated_keys']`, []finding.Code{hostcheck.CodeNixRepeatedKeys}},
+		{"comments and trailing comma", "# why\ndisabled = [\n  \"useless_parens\", # because\n  \"eta_reduction\",\n]\n", []finding.Code{hostcheck.CodeNixUselessParens, hostcheck.CodeNixEtaReduction}},
+		{"an unknown lint is ignored", `disabled = ["nope", "bool_comparison"]`, []finding.Code{hostcheck.CodeNixBoolComparison}},
+		{"nix_version is accepted", "nix_version = \"2.4\"\ndisabled = [\"unquoted_uri\"]", []finding.Code{hostcheck.CodeNixUnquotedURI}},
 		{"nix_version of another type", "nix_version = 3", nil},
 		{"unknown keys", "other = 1\nmore = true\nfloat = 1.5\ndate = 2024-01-01\ninline = { a = 1, b = [2] }\nmulti = \"\"\"x\ny\"\"\"", nil},
 		{"a table is not the top level", "[a]\ndisabled = [\"empty_let_in\"]", nil},
-		{"after a table", "disabled = [\"empty_inherit\"]\n[a.b]\nc = 1\n[[d]]\ne = 2\n", []lint.Code{lint.CodeNixEmptyInherit}},
+		{"after a table", "disabled = [\"empty_inherit\"]\n[a.b]\nc = 1\n[[d]]\ne = 2\n", []finding.Code{hostcheck.CodeNixEmptyInherit}},
 		{"dotted keys", "a.b = 1\n\"c\".d = 2\n", nil},
-		{"escapes", `disabled = ["empty_let_in"]`, []lint.Code{lint.CodeNixEmptyBinding}},
-		{"CRLF", "disabled = [\"empty_let_in\"]\r\n", []lint.Code{lint.CodeNixEmptyBinding}},
+		{"escapes", `disabled = ["empty_let_in"]`, []finding.Code{hostcheck.CodeNixEmptyBinding}},
+		{"CRLF", "disabled = [\"empty_let_in\"]\r\n", []finding.Code{hostcheck.CodeNixEmptyBinding}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -75,27 +77,27 @@ func TestParseRejectsWhatStatixRejects(t *testing.T) {
 func TestEveryStatixLintMapsToACheck(t *testing.T) {
 	t.Parallel()
 
-	want := map[string]lint.Code{
-		"bool_comparison":        lint.CodeNixBoolComparison,
-		"empty_let_in":           lint.CodeNixEmptyBinding,
-		"manual_inherit":         lint.CodeNixSpelledInherit,
-		"manual_inherit_from":    lint.CodeNixManualInheritFrom,
-		"legacy_let_syntax":      lint.CodeNixLegacyLet,
-		"collapsible_let_in":     lint.CodeNixCollapsibleLet,
-		"eta_reduction":          lint.CodeNixEtaReduction,
-		"useless_parens":         lint.CodeNixUselessParens,
-		"empty_pattern":          lint.CodeNixEmptyPattern,
-		"redundant_pattern_bind": lint.CodeNixRedundantPatternBind,
-		"unquoted_uri":           lint.CodeNixUnquotedURI,
-		"empty_inherit":          lint.CodeNixEmptyInherit,
-		"deprecated_to_path":     lint.CodeNixDeprecatedToPath,
-		"bool_simplification":    lint.CodeNixBoolSimplification,
-		"useless_has_attr":       lint.CodeNixUselessHasAttr,
-		"repeated_keys":          lint.CodeNixRepeatedKeys,
-		"empty_list_concat":      lint.CodeNixEmptyListConcat,
+	want := map[string]finding.Code{
+		"bool_comparison":        hostcheck.CodeNixBoolComparison,
+		"empty_let_in":           hostcheck.CodeNixEmptyBinding,
+		"manual_inherit":         hostcheck.CodeNixSpelledInherit,
+		"manual_inherit_from":    hostcheck.CodeNixManualInheritFrom,
+		"legacy_let_syntax":      hostcheck.CodeNixLegacyLet,
+		"collapsible_let_in":     hostcheck.CodeNixCollapsibleLet,
+		"eta_reduction":          hostcheck.CodeNixEtaReduction,
+		"useless_parens":         hostcheck.CodeNixUselessParens,
+		"empty_pattern":          hostcheck.CodeNixEmptyPattern,
+		"redundant_pattern_bind": hostcheck.CodeNixRedundantPatternBind,
+		"unquoted_uri":           hostcheck.CodeNixUnquotedURI,
+		"empty_inherit":          hostcheck.CodeNixEmptyInherit,
+		"deprecated_to_path":     hostcheck.CodeNixDeprecatedToPath,
+		"bool_simplification":    hostcheck.CodeNixBoolSimplification,
+		"useless_has_attr":       hostcheck.CodeNixUselessHasAttr,
+		"repeated_keys":          hostcheck.CodeNixRepeatedKeys,
+		"empty_list_concat":      hostcheck.CodeNixEmptyListConcat,
 	}
-	got := map[string]lint.Code{}
-	for _, l := range lint.StatixLints() {
+	got := map[string]finding.Code{}
+	for _, l := range hostcheck.StatixLints() {
 		got[l.Name] = l.Code
 		if _, known := lint.Describe(l.Code); !known {
 			t.Errorf("%s maps to %s, which the catalog lacks", l.Name, l.Code)
@@ -104,7 +106,7 @@ func TestEveryStatixLintMapsToACheck(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(cfg.Disabled, []lint.Code{l.Code}) {
+		if !slices.Equal(cfg.Disabled, []finding.Code{l.Code}) {
 			t.Errorf("disabling %s disables %v", l.Name, cfg.Disabled)
 		}
 	}
@@ -135,7 +137,7 @@ func TestIgnoreMatchesLikeStatix(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, rel := range tt.ignored {
-			if len(cfg.ExcludedFor(filepath.Join("/w", rel))) != len(lint.StatixLints()) {
+			if len(cfg.ExcludedFor(filepath.Join("/w", rel))) != len(hostcheck.StatixLints()) {
 				t.Errorf("%s does not ignore %s", tt.pattern, rel)
 			}
 		}
@@ -167,11 +169,11 @@ func TestResolverFindsTheNearestAncestor(t *testing.T) {
 	r := NewResolver(read, time.Now, time.Hour)
 	for _, tt := range []struct {
 		path string
-		want []lint.Code
+		want []finding.Code
 	}{
-		{"/w/a.nix", []lint.Code{lint.CodeNixEmptyBinding}},
-		{"/w/deep/er/a.nix", []lint.Code{lint.CodeNixEmptyBinding}},
-		{"/w/sub/a.nix", []lint.Code{lint.CodeNixUnquotedURI}},
+		{"/w/a.nix", []finding.Code{hostcheck.CodeNixEmptyBinding}},
+		{"/w/deep/er/a.nix", []finding.Code{hostcheck.CodeNixEmptyBinding}},
+		{"/w/sub/a.nix", []finding.Code{hostcheck.CodeNixUnquotedURI}},
 		{"/elsewhere/a.nix", nil},
 	} {
 		got, err := r.ExcludedFor(tt.path)
@@ -198,7 +200,7 @@ func TestResolverFindsTheNearestAncestor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got, []lint.Code{lint.CodeNixUselessParens}) {
+	if !slices.Equal(got, []finding.Code{hostcheck.CodeNixUselessParens}) {
 		t.Errorf("after invalidating: %v", got)
 	}
 }

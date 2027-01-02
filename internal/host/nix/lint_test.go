@@ -6,21 +6,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
-func optionalOf(src string) []lint.Finding {
-	return OptionalLintFindings(src, lint.CodesOf(OptionalLintCodes()...))
+func optionalOf(src string) []finding.Finding {
+	return OptionalLintFindings(src, finding.CodesOf(OptionalLintCodes()...))
 }
 
-func allFindings(src string) []lint.Finding {
+func allFindings(src string) []finding.Finding {
 	return slices.Concat(findingsOf(src), optionalOf(src))
 }
 
-func ofCode(src string, findings []lint.Finding, code lint.Code) []string {
+func ofCode(src string, findings []finding.Finding, code finding.Code) []string {
 	var out []string
 	for _, f := range findings {
 		if f.Code == code {
@@ -35,69 +37,69 @@ func TestStatixLints(t *testing.T) {
 
 	for _, tt := range []struct {
 		name string
-		code lint.Code
+		code finding.Code
 		hit  map[string][]string
 		miss []string
 	}{
-		{"bool_comparison", lint.CodeNixBoolComparison, map[string][]string{
+		{"bool_comparison", hostcheck.CodeNixBoolComparison, map[string][]string{
 			"true == false":  {"true == false"},
 			"true != false":  {"true != false"},
 			"false == false": {"false == false"},
 		}, []string{"x: true == x", "x: x == false", "x: x != true", "let true = 1; in true == false"}},
-		{"empty_let_in", lint.CodeNixEmptyBinding, map[string][]string{
+		{"empty_let_in", hostcheck.CodeNixEmptyBinding, map[string][]string{
 			"let in 1": {"let"},
 		}, []string{"let a = 1; in a", "{ inherit; }"}},
-		{"manual_inherit", lint.CodeNixSpelledInherit, map[string][]string{
+		{"manual_inherit", hostcheck.CodeNixSpelledInherit, map[string][]string{
 			"x: { x = x; }": {"x = x;"},
 		}, []string{"let a = a; in a", "rec { a = a; }", "x: { a = x; }", "x: { x.y = x; }"}},
-		{"manual_inherit_from", lint.CodeNixManualInheritFrom, map[string][]string{
+		{"manual_inherit_from", hostcheck.CodeNixManualInheritFrom, map[string][]string{
 			"b: { a = b.a; }":        {"a = b.a;"},
 			"a: { a = a.a; }":        {"a = a.a;"},
 			"f: x: { a = (f x).a; }": {"a = (f x).a;"},
 			"{ a = { a = 1; }.a; }":  {"a = { a = 1; }.a;"},
 			"b: rec { a = b.a; }":    {"a = b.a;"},
 		}, []string{"b: { a = b.c.a; }", "b: { a = b.a or 1; }", "b: { a = b.c; }", `b: { a = b."a"; }`, `b: { "a" = b.a; }`, "b: { a.c = b.c; }"}},
-		{"legacy_let_syntax", lint.CodeNixLegacyLet, map[string][]string{
+		{"legacy_let_syntax", hostcheck.CodeNixLegacyLet, map[string][]string{
 			"let { body = 1; }": {"let"},
 		}, []string{"rec { body = 1; }.body", "let body = 1; in body"}},
-		{"collapsible_let_in", lint.CodeNixCollapsibleLet, map[string][]string{
+		{"collapsible_let_in", hostcheck.CodeNixCollapsibleLet, map[string][]string{
 			"let a = 1; in let b = 2; in a + b": {"let"},
 		}, []string{"let a = 1; in (x: let b = 2; in a + b)", "let a = 1; in let a = 2; in a", "b: let a = b; in let b = 2; in a + b", "let a = 1; in [ (let b = 2; in a + b) ]"}},
-		{"eta_reduction", lint.CodeNixEtaReduction, map[string][]string{
+		{"eta_reduction", hostcheck.CodeNixEtaReduction, map[string][]string{
 			"f: x: f x":                             {"x: f x"},
 			"map (x: toString x) [ ]":               {"x: toString x"},
 			"let f = x: g (y: f y); g = z: z; in f": {"y: f y"},
 		}, []string{"f: x: f x x", "x: x x", "f: y: x: f y x", "f: x: f.g x", "x: x.y x", "f: x: 1 + f x", "let f = x: f x; in f"}},
-		{"empty_pattern", lint.CodeNixEmptyPattern, map[string][]string{
+		{"empty_pattern", hostcheck.CodeNixEmptyPattern, map[string][]string{
 			"{ ... }: 1":            {"{ ... }"},
 			"{ }: 1":                {"{ }"},
 			"{ ... }: { foo = 1; }": {"{ ... }"},
 			"{ a = { ... }: 1; }":   {"{ ... }"},
 		}, []string{"{ a, ... }: a", "x@{ ... }: x", "{ ... }: { imports = [ ]; }", "{ ... }: rec { imports = [ ]; }"}},
-		{"redundant_pattern_bind", lint.CodeNixRedundantPatternBind, map[string][]string{
+		{"redundant_pattern_bind", hostcheck.CodeNixRedundantPatternBind, map[string][]string{
 			"x@{ ... }: x":   {"x@{ ... }"},
 			"{ ... }@x: x":   {"{ ... }@x"},
 			"x @ { ... }: x": {"x @ { ... }"},
 		}, []string{"x@{ a, ... }: x + a", "{ ... }: 1", "x: x"}},
-		{"unquoted_uri", lint.CodeNixUnquotedURI, map[string][]string{
+		{"unquoted_uri", hostcheck.CodeNixUnquotedURI, map[string][]string{
 			"{ a = https://foo.com; }": {"https://foo.com"},
 			"github:a/b":               {"github:a/b"},
 		}, []string{`{ a = "https://foo.com"; }`, "./a/b"}},
-		{"empty_inherit", lint.CodeNixEmptyInherit, map[string][]string{
+		{"empty_inherit", hostcheck.CodeNixEmptyInherit, map[string][]string{
 			"{ inherit; }":        {"inherit;"},
 			"s: { inherit (s); }": {"inherit (s);"},
 		}, []string{"s: { inherit (s) a; }", "let in 1"}},
-		{"deprecated_to_path", lint.CodeNixDeprecatedToPath, map[string][]string{
+		{"deprecated_to_path", hostcheck.CodeNixDeprecatedToPath, map[string][]string{
 			`builtins.toPath "/x"`:         {"builtins.toPath"},
 			`__toPath "/x"`:                {"__toPath"},
 			`with builtins; toPath "/x"`:   {"toPath"},
 			`map builtins.toPath [ "/x" ]`: {"builtins.toPath"},
 		}, []string{`let toPath = x: x; in toPath "/x"`, `let builtins = { toPath = x: x; }; in builtins.toPath "/x"`, `y: y.builtins.toPath "/x"`, `y: with y; toPath "/x"`}},
-		{"bool_simplification", lint.CodeNixBoolSimplification, map[string][]string{
+		{"bool_simplification", hostcheck.CodeNixBoolSimplification, map[string][]string{
 			"!(1 == 2)":  {"!(1 == 2)"},
 			"! (1 == 2)": {"! (1 == 2)"},
 		}, []string{"!(1 != 2)", "!(1 < 2)", "x: y: !x == y"}},
-		{"useless_has_attr", lint.CodeNixUselessHasAttr, map[string][]string{
+		{"useless_has_attr", hostcheck.CodeNixUselessHasAttr, map[string][]string{
 			"x: if x ? a then x.a else 1":                {"if x ? a then x.a else 1"},
 			"x: if x ? a.b then x.a.b else 1":            {"if x ? a.b then x.a.b else 1"},
 			"x: if x.y ? a then x.y.a else 1":            {"if x.y ? a then x.y.a else 1"},
@@ -107,14 +109,14 @@ func TestStatixLints(t *testing.T) {
 			`x: a: if x ? "b${a}" then x."b${a}" else 1`: {`if x ? "b${a}" then x."b${a}" else 1`},
 			"x: f: if (f x) ? a then (f x).a else 1":     {"if (f x) ? a then (f x).a else 1"},
 		}, []string{"x: if x ? a then x.b else 1", "x: y: if x ? a then y.a else 1", "x: if x ? a then x.a or 3 else 1", "x: if !(x ? a) then 1 else x.a"}},
-		{"repeated_keys", lint.CodeNixRepeatedKeys, map[string][]string{
+		{"repeated_keys", hostcheck.CodeNixRepeatedKeys, map[string][]string{
 			"{ a.a = 1; a.b = 2; a.c = 3; }":          {"a"},
 			"{ a.a = 1; a.b = 2; a.c = 3; a.d = 4; }": {"a"},
 			"{ a.a = 1; b = 2; a.b = 2; a.c = 3; }":   {"a"},
 			"{ a.b = 1; a = { c = 2; }; a.d = 3; }":   {"a"},
 			"{ x = { a.b = 1; a.c = 2; a.d = 3; }; }": {"a"},
 		}, []string{"{ a.a = 1; a.b = 2; }", "let a.a = 1; a.b = 2; a.c = 3; in a", "rec { a.b = 1; a.c = 2; a.d = 3; }", `{ "a".b = 1; a.c = 2; a.d = 3; }`, "{ a = { c = 2; }; a.b = 1; a.d = 3; a.e = 4; }"}},
-		{"empty_list_concat", lint.CodeNixEmptyListConcat, map[string][]string{
+		{"empty_list_concat", hostcheck.CodeNixEmptyListConcat, map[string][]string{
 			"x: [ ] ++ x":         {"[ ] ++ x"},
 			"x: x ++ [ ]":         {"x ++ [ ]"},
 			"[ ] ++ [ ]":          {"[ ] ++ [ ]"},
@@ -220,55 +222,55 @@ func TestUsedUnderscoreBindings(t *testing.T) {
 		{"let _a = 1; in 2", nil},
 		{"let __sub = _: _: 1; in 2 - 3", nil},
 	} {
-		if got := ofCode(tt.src, optionalOf(tt.src), lint.CodeNixUsedUnderscore); !slices.Equal(got, tt.want) {
+		if got := ofCode(tt.src, optionalOf(tt.src), hostcheck.CodeNixUsedUnderscore); !slices.Equal(got, tt.want) {
 			t.Errorf("%s reports %q, want %q", tt.src, got, tt.want)
 		}
 	}
 }
 
-func applyFirst(src string, findings []lint.Finding, code lint.Code) (string, lint.Fix, bool) {
+func applyFirst(src string, findings []finding.Finding, code finding.Code) (string, finding.Fix, bool) {
 	for _, f := range findings {
 		if f.Code == code && len(f.Fixes) > 0 {
 			return textedit.Apply(src, f.Fixes[0].Edits), f.Fixes[0], true
 		}
 	}
-	return "", lint.Fix{}, false
+	return "", finding.Fix{}, false
 }
 
 func TestLintFixes(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
-		code      lint.Code
+		code      finding.Code
 		src, want string
-		safety    lint.Safety
+		safety    finding.Safety
 	}{
-		{lint.CodeNixBoolComparison, "true == false", "false", lint.Safe},
-		{lint.CodeNixBoolComparison, "true != false", "true", lint.Safe},
-		{lint.CodeNixManualInheritFrom, "b: { a = b.a; }", "b: { inherit (b) a; }", lint.Safe},
-		{lint.CodeNixManualInheritFrom, "f: x: { a = (f x).a; }", "f: x: { inherit (f x) a; }", lint.Safe},
-		{lint.CodeNixLegacyLet, "let { body = 1; }", "rec { body = 1; }.body", lint.Safe},
-		{lint.CodeNixCollapsibleLet, "let a = 1; in let b = 2; in a + b", "let a = 1; b = 2; in a + b", lint.Safe},
-		{lint.CodeNixCollapsibleLet, "let\n  a = 1;\nin\nlet\n  b = 2;\nin\na + b\n", "let\n  a = 1;\n  b = 2;\nin\na + b\n", lint.Safe},
-		{lint.CodeNixEtaReduction, "f: x: f x", "f: f", lint.Review},
-		{lint.CodeNixEmptyPattern, "{ ... }: 1", "_: 1", lint.Review},
-		{lint.CodeNixRedundantPatternBind, "x@{ ... }: x", "x: x", lint.Review},
-		{lint.CodeNixUnquotedURI, "{ a = https://foo.com; }", `{ a = "https://foo.com"; }`, lint.Safe},
-		{lint.CodeNixBoolSimplification, "!(1 == 2)", "1 != 2", lint.Safe},
-		{lint.CodeNixBoolSimplification, "! ( 1 == 2 )", "1 != 2", lint.Safe},
-		{lint.CodeNixBoolSimplification, "!(1 == 2) && true", "1 != 2 && true", lint.Safe},
-		{lint.CodeNixBoolSimplification, "!(1 == 2) == true", "(1 != 2) == true", lint.Safe},
-		{lint.CodeNixBoolSimplification, "!(1 == 2) // { }", "(1 != 2) // { }", lint.Safe},
-		{lint.CodeNixBoolSimplification, "!!(1 == 2)", "!(1 != 2)", lint.Safe},
-		{lint.CodeNixUselessHasAttr, "x: if x ? a then x.a else 1", "x: x.a or 1", lint.Safe},
-		{lint.CodeNixUselessHasAttr, "x: if x ? a then x.a else 1 + 2", "x: x.a or (1 + 2)", lint.Safe},
-		{lint.CodeNixUselessHasAttr, "x: y: if x ? a then x.a else y.b", "x: y: x.a or y.b", lint.Safe},
-		{lint.CodeNixUselessHasAttr, "x: y: if x ? a then x.a else y.b or 1", "x: y: x.a or (y.b or 1)", lint.Safe},
-		{lint.CodeNixEmptyListConcat, "x: [ ] ++ x", "x: x", lint.Safe},
-		{lint.CodeNixEmptyListConcat, "x: x ++ [ ]", "x: x", lint.Safe},
-		{lint.CodeNixEmptyListConcat, "x: y: x ++ [ ] ++ y", "x: y: x ++ y", lint.Safe},
-		{lint.CodeNixEmptyInherit, "s: { inherit (s); a = s; }", "s: { a = s; }", lint.Safe},
-		{lint.CodeNixPkgsLib, "{ pkgs, lib }: pkgs.lib.id lib", "{ pkgs, lib }: lib.id lib", lint.Review},
+		{hostcheck.CodeNixBoolComparison, "true == false", "false", finding.Safe},
+		{hostcheck.CodeNixBoolComparison, "true != false", "true", finding.Safe},
+		{hostcheck.CodeNixManualInheritFrom, "b: { a = b.a; }", "b: { inherit (b) a; }", finding.Safe},
+		{hostcheck.CodeNixManualInheritFrom, "f: x: { a = (f x).a; }", "f: x: { inherit (f x) a; }", finding.Safe},
+		{hostcheck.CodeNixLegacyLet, "let { body = 1; }", "rec { body = 1; }.body", finding.Safe},
+		{hostcheck.CodeNixCollapsibleLet, "let a = 1; in let b = 2; in a + b", "let a = 1; b = 2; in a + b", finding.Safe},
+		{hostcheck.CodeNixCollapsibleLet, "let\n  a = 1;\nin\nlet\n  b = 2;\nin\na + b\n", "let\n  a = 1;\n  b = 2;\nin\na + b\n", finding.Safe},
+		{hostcheck.CodeNixEtaReduction, "f: x: f x", "f: f", finding.Review},
+		{hostcheck.CodeNixEmptyPattern, "{ ... }: 1", "_: 1", finding.Review},
+		{hostcheck.CodeNixRedundantPatternBind, "x@{ ... }: x", "x: x", finding.Review},
+		{hostcheck.CodeNixUnquotedURI, "{ a = https://foo.com; }", `{ a = "https://foo.com"; }`, finding.Safe},
+		{hostcheck.CodeNixBoolSimplification, "!(1 == 2)", "1 != 2", finding.Safe},
+		{hostcheck.CodeNixBoolSimplification, "! ( 1 == 2 )", "1 != 2", finding.Safe},
+		{hostcheck.CodeNixBoolSimplification, "!(1 == 2) && true", "1 != 2 && true", finding.Safe},
+		{hostcheck.CodeNixBoolSimplification, "!(1 == 2) == true", "(1 != 2) == true", finding.Safe},
+		{hostcheck.CodeNixBoolSimplification, "!(1 == 2) // { }", "(1 != 2) // { }", finding.Safe},
+		{hostcheck.CodeNixBoolSimplification, "!!(1 == 2)", "!(1 != 2)", finding.Safe},
+		{hostcheck.CodeNixUselessHasAttr, "x: if x ? a then x.a else 1", "x: x.a or 1", finding.Safe},
+		{hostcheck.CodeNixUselessHasAttr, "x: if x ? a then x.a else 1 + 2", "x: x.a or (1 + 2)", finding.Safe},
+		{hostcheck.CodeNixUselessHasAttr, "x: y: if x ? a then x.a else y.b", "x: y: x.a or y.b", finding.Safe},
+		{hostcheck.CodeNixUselessHasAttr, "x: y: if x ? a then x.a else y.b or 1", "x: y: x.a or (y.b or 1)", finding.Safe},
+		{hostcheck.CodeNixEmptyListConcat, "x: [ ] ++ x", "x: x", finding.Safe},
+		{hostcheck.CodeNixEmptyListConcat, "x: x ++ [ ]", "x: x", finding.Safe},
+		{hostcheck.CodeNixEmptyListConcat, "x: y: x ++ [ ] ++ y", "x: y: x ++ y", finding.Safe},
+		{hostcheck.CodeNixEmptyInherit, "s: { inherit (s); a = s; }", "s: { a = s; }", finding.Safe},
+		{hostcheck.CodeNixPkgsLib, "{ pkgs, lib }: pkgs.lib.id lib", "{ pkgs, lib }: lib.id lib", finding.Review},
 	} {
 		src := tt.src
 		got, fix, ok := applyFirst(src, allFindings(src), tt.code)
@@ -331,7 +333,7 @@ func TestSafeLintFixesKeepEveryNameMeaning(t *testing.T) {
 	} {
 		for _, f := range allFindings(src) {
 			for _, fix := range f.Fixes {
-				if fix.Safety != lint.Safe || f.Code == lint.CodeNixEmptyBinding || f.Code == lint.CodeNixUnusedLet || f.Code == lint.CodeNixUnusedArgument || f.Code == lint.CodeNixUnusedFormal {
+				if fix.Safety != finding.Safe || f.Code == hostcheck.CodeNixEmptyBinding || f.Code == hostcheck.CodeNixUnusedLet || f.Code == hostcheck.CodeNixUnusedArgument || f.Code == hostcheck.CodeNixUnusedFormal {
 					continue
 				}
 				after := textedit.Apply(src, fix.Edits)
@@ -419,11 +421,11 @@ func TestPitfalls(t *testing.T) {
 	flake := func(body string) string { return "{ outputs = { self }: " + body + "; }" }
 	for _, tt := range []struct {
 		name string
-		code lint.Code
+		code finding.Code
 		hit  map[string][]string
 		miss []string
 	}{
-		{"impure in a flake", lint.CodeNixImpureInFlake, map[string][]string{
+		{"impure in a flake", hostcheck.CodeNixImpureInFlake, map[string][]string{
 			flake(`builtins.currentSystem`): {"builtins.currentSystem"},
 			flake(`builtins.currentTime`):   {"builtins.currentTime"},
 			flake(`builtins.getEnv "HOME"`): {"builtins.getEnv"},
@@ -439,7 +441,7 @@ func TestPitfalls(t *testing.T) {
 			flake("./a"),
 			`{ description = "x"; outputs = { self }: 1; other = <a>; }`,
 		}},
-		{"unpinned fetch", lint.CodeNixUnpinnedFetch, map[string][]string{
+		{"unpinned fetch", hostcheck.CodeNixUnpinnedFetch, map[string][]string{
 			`builtins.fetchTarball "https://a.b/c"`:                      {"builtins.fetchTarball"},
 			`builtins.fetchTarball { url = "https://a.b/c"; }`:           {"builtins.fetchTarball"},
 			`fetchTarball https://a.b/c`:                                 {"fetchTarball"},
@@ -456,7 +458,7 @@ func TestPitfalls(t *testing.T) {
 			`let fetchTarball = x: x; in fetchTarball "https://a.b/c"`,
 			`p: p.fetchurl { url = "https://a.b/c"; }`,
 		}},
-		{"rec override", lint.CodeNixRecOverride, map[string][]string{
+		{"rec override", hostcheck.CodeNixRecOverride, map[string][]string{
 			"rec { a = 1; b = a; } // { a = 2; }":               {"a"},
 			"(rec { a = 1; b = a; }) // { a = 2; }":             {"a"},
 			"rec { a = 1; b = a; } // { c = 1; } // { a = 2; }": {"a"},
@@ -467,7 +469,7 @@ func TestPitfalls(t *testing.T) {
 			"x: rec { a = 1; b = a; } // x",
 			"{ a = 2; } // rec { a = 1; b = a; }",
 		}},
-		{"module recursion", lint.CodeNixModuleRecursion, map[string][]string{
+		{"module recursion", hostcheck.CodeNixModuleRecursion, map[string][]string{
 			"{ config, ... }: { config = if config.a then { } else { }; }":                     {"config.a"},
 			"{ config, ... }: { config = if !config.a then { } else { }; }":                    {"!config.a"},
 			"{ config, ... }: let cfg = config.x; in { config = if cfg.a then { } else { }; }": {"cfg.a"},
@@ -490,17 +492,17 @@ func TestPitfalls(t *testing.T) {
 			"{ config, stdenv }: if config.a then { config.b = 1; } else { }",
 			"config: { config = if config.a then { } else { }; }",
 		}},
-		{"top-level with", lint.CodeNixTopLevelWith, map[string][]string{
+		{"top-level with", hostcheck.CodeNixTopLevelWith, map[string][]string{
 			"x: with x; 1":               {"with"},
 			"with { a = 1; }; a":         {"with"},
 			"x: let y = x; in with y; 1": {"with"},
 		}, []string{"x: { a = with x; 1; }", "x: [ (with x; 1) ]"}},
-		{"store copy", lint.CodeNixStoreCopy, map[string][]string{
+		{"store copy", hostcheck.CodeNixStoreCopy, map[string][]string{
 			`"${./.}"`:  {"${./.}"},
 			`"a${./b}"`: {"${./b}"},
 			`''${/a}''`: {"${/a}"},
 		}, []string{`x: "${x}"`, `"${<a>}"`, "./a"}},
-		{"pkgs.lib", lint.CodeNixPkgsLib, map[string][]string{
+		{"pkgs.lib", hostcheck.CodeNixPkgsLib, map[string][]string{
 			"{ pkgs, lib }: pkgs.lib.id lib": {"pkgs.lib"},
 			"{ pkgs, lib }: pkgs.lib":        {"pkgs.lib"},
 		}, []string{
@@ -509,7 +511,7 @@ func TestPitfalls(t *testing.T) {
 			"{ pkgs, lib }: pkgs.other",
 			"{ x, lib }: x.lib",
 		}},
-		{"unused flake input", lint.CodeNixUnusedFlakeInput, map[string][]string{
+		{"unused flake input", hostcheck.CodeNixUnusedFlakeInput, map[string][]string{
 			`{ inputs.a.url = "x"; outputs = { self, ... }: { }; }`:                       {"a"},
 			`{ inputs = { a.url = "x"; b.url = "y"; }; outputs = { b, ... }: b; }`:        {"a"},
 			`{ inputs.a.url = "x"; outputs = i: i.b; }`:                                   {"a"},
@@ -547,15 +549,15 @@ func TestModuleRecursionFix(t *testing.T) {
 	t.Parallel()
 
 	src := "{ config, lib, ... }: { config = if config.a then { b = 1; } else { }; }"
-	got, fix, ok := applyFirst(src, findingsOf(src), lint.CodeNixModuleRecursion)
+	got, fix, ok := applyFirst(src, findingsOf(src), hostcheck.CodeNixModuleRecursion)
 	want := "{ config, lib, ... }: { config = lib.mkIf config.a { b = 1; }; }"
-	if !ok || got != want || fix.Safety != lint.Review {
+	if !ok || got != want || fix.Safety != finding.Review {
 		t.Errorf("fix = %q (%+v, %v), want %q", got, fix, ok, want)
 	}
-	if _, _, ok := applyFirst("{ config, ... }: { config = if config.a then { } else { }; }", findingsOf("{ config, ... }: { config = if config.a then { } else { }; }"), lint.CodeNixModuleRecursion); ok {
+	if _, _, ok := applyFirst("{ config, ... }: { config = if config.a then { } else { }; }", findingsOf("{ config, ... }: { config = if config.a then { } else { }; }"), hostcheck.CodeNixModuleRecursion); ok {
 		t.Error("offered lib.mkIf without lib in scope")
 	}
-	if _, _, ok := applyFirst("{ config, lib, ... }: { config = if config.a then { } else { c = 1; }; }", findingsOf("{ config, lib, ... }: { config = if config.a then { } else { c = 1; }; }"), lint.CodeNixModuleRecursion); ok {
+	if _, _, ok := applyFirst("{ config, lib, ... }: { config = if config.a then { } else { c = 1; }; }", findingsOf("{ config, lib, ... }: { config = if config.a then { } else { c = 1; }; }"), hostcheck.CodeNixModuleRecursion); ok {
 		t.Error("offered lib.mkIf although the else branch sets something")
 	}
 }
@@ -577,7 +579,7 @@ func lockFiles(text string) *LockFiles {
 func TestFlakeLockChecks(t *testing.T) {
 	t.Parallel()
 
-	enabled := lint.CodesOf(lint.CodeNixMissingNixpkgsFollows)
+	enabled := finding.CodesOf(hostcheck.CodeNixMissingNixpkgsFollows)
 	for _, tt := range []struct {
 		name, src string
 		want      []string
@@ -616,7 +618,7 @@ func TestFlakeLockChecks(t *testing.T) {
 		t.Errorf("no flake.lock: %v, %v", got, err)
 	}
 	const optional = `{ inputs.a.url = "x"; outputs = { self, ... }: { }; }`
-	if got, err := lockFiles(testLock).FindingsFor("/w/flake.nix", optional, lint.CodeSet{}); err != nil || len(got) != 0 {
+	if got, err := lockFiles(testLock).FindingsFor("/w/flake.nix", optional, finding.CodeSet{}); err != nil || len(got) != 0 {
 		t.Errorf("SL8040 not turned on: %v, %v", got, err)
 	}
 }

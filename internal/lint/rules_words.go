@@ -4,19 +4,21 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var wordsFamily = family{
-	codes: map[Code]meta{
-		2025: {severity: SeverityInfo, bug: true, summary: "Terminal escape sequences in PS1 are not wrapped in \\[ \\], so bash miscounts the prompt's width."},
-		2026: {severity: SeverityInfo, bug: true, summary: "A word between single-quoted strings is not quoted."},
-		2027: {severity: SeverityWarning, summary: "Quotes inside a string close and reopen it, leaving the inner part unquoted."},
-		2054: {severity: SeverityWarning, summary: "Array elements are separated by whitespace, so commas become part of the values."},
-		2088: {severity: SeverityWarning, summary: "A quoted ~ is not expanded to the home directory."},
-		2140: {severity: SeverityWarning, summary: "Quotes inside a double-quoted word end one string and start another."},
-		2254: {severity: SeverityWarning, summary: "An unquoted expansion in a case pattern is matched as a glob."},
+	codes: map[finding.Code]rule.Spec{
+		2025: {Severity: finding.SeverityInfo, Bug: true, Summary: "Terminal escape sequences in PS1 are not wrapped in \\[ \\], so bash miscounts the prompt's width."},
+		2026: {Severity: finding.SeverityInfo, Bug: true, Summary: "A word between single-quoted strings is not quoted."},
+		2027: {Severity: finding.SeverityWarning, Summary: "Quotes inside a string close and reopen it, leaving the inner part unquoted."},
+		2054: {Severity: finding.SeverityWarning, Summary: "Array elements are separated by whitespace, so commas become part of the values."},
+		2088: {Severity: finding.SeverityWarning, Summary: "A quoted ~ is not expanded to the home directory."},
+		2140: {Severity: finding.SeverityWarning, Summary: "Quotes inside a double-quoted word end one string and start another."},
+		2254: {Severity: finding.SeverityWarning, Summary: "An unquoted expansion in a case pattern is matched as a glob."},
 	},
 	nodes: []nodeRule{
 		onNode(checkWordQuoting),

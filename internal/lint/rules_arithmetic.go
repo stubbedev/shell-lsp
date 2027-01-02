@@ -5,14 +5,16 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var arithmeticFamily = family{
-	codes: map[Code]meta{
-		2017: {severity: SeverityInfo, bug: true, summary: "Integer division truncates before a later multiplication, losing precision."},
-		2079: {severity: SeverityError, summary: "Shell arithmetic is integer only, so a decimal is not a valid number."},
+	codes: map[finding.Code]rule.Spec{
+		2017: {Severity: finding.SeverityInfo, Bug: true, Summary: "Integer division truncates before a later multiplication, losing precision."},
+		2079: {Severity: finding.SeverityError, Summary: "Shell arithmetic is integer only, so a decimal is not a valid number."},
 	},
 	nodes:  []nodeRule{onNode(checkDivisionBeforeMultiplication)},
 	finish: []func(*pass){checkDecimalArithmetic},

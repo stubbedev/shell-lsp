@@ -7,22 +7,23 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/prose"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var directivesFamily = family{
-	codes: map[Code]meta{
-		1103: {severity: SeverityError, summary: "A shell directive names a shell this linter does not know."},
-		1107: {severity: SeverityWarning, summary: "A directive uses a key that does not exist."},
-		1123: {severity: SeverityError, summary: "A directive stands in front of a keyword where it has no command to apply to."},
-		1124: {severity: SeverityError, summary: "A directive in front of a case branch pattern has no effect."},
-		1125: {severity: SeverityError, summary: "A disable list contains something that is not a check code or range."},
-		1126: {severity: SeverityError, summary: "A directive placed after a command's words or inside a continued list is rejected by ShellCheck."},
-		1144: {severity: SeverityError, summary: "external-sources=true only takes effect in a .shellcheckrc file."},
-		1145: {severity: SeverityError, summary: "external-sources is set to something other than true or false."},
-		1146: {severity: SeverityError, summary: "extended-analysis is set to something other than true or false."},
+	codes: map[finding.Code]rule.Spec{
+		1103: {Severity: finding.SeverityError, Summary: "A shell directive names a shell this linter does not know."},
+		1107: {Severity: finding.SeverityWarning, Summary: "A directive uses a key that does not exist."},
+		1123: {Severity: finding.SeverityError, Summary: "A directive stands in front of a keyword where it has no command to apply to."},
+		1124: {Severity: finding.SeverityError, Summary: "A directive in front of a case branch pattern has no effect."},
+		1126: {Severity: finding.SeverityError, Summary: "A directive placed after a command's words or inside a continued list is rejected by ShellCheck."},
+		1144: {Severity: finding.SeverityError, Summary: "external-sources=true only takes effect in a .shellcheckrc file."},
+		1145: {Severity: finding.SeverityError, Summary: "external-sources is set to something other than true or false."},
+		1146: {Severity: finding.SeverityError, Summary: "extended-analysis is set to something other than true or false."},
 	},
 	nodes:  []nodeRule{onNodes(placeDirectivesInGaps, &syntax.CaseClause{}, &syntax.BinaryCmd{})},
 	finish: []func(*pass){checkDirectives},
@@ -90,7 +91,7 @@ func checkDirectives(p *pass) {
 			p.checkDirectivePair(d, pair)
 		}
 		if problem := d.parsed.Problem; problem != nil {
-			p.report(1125, parser.Span{Start: d.at(problem.Offset), End: d.span.End}, malformedDirectiveMessage(problem.Kind))
+			p.report(rule.CodeBadDisabledCode, parser.Span{Start: d.at(problem.Offset), End: d.span.End}, malformedDirectiveMessage(problem.Kind))
 		}
 		p.checkPlacement(d, i > 0 && p.directives[i-1].placement == d.placement && sameRun(p.text, p.directives[i-1], d))
 	}
@@ -151,8 +152,8 @@ func (p *pass) checkDisabledCodes(span parser.Span, value string) {
 		return
 	}
 	for item := range strings.SplitSeq(value, ",") {
-		if _, err := parseCodeItem(item); err != nil {
-			p.report(1125, span, fmt.Sprintf("%q is not a check code or range, so this disable list is ignored from here on; write codes like SC2086 or ranges like SC2000-SC2099.", item))
+		if _, err := finding.ParseCodeItem(item); err != nil {
+			p.report(rule.CodeBadDisabledCode, span, fmt.Sprintf("%q is not a check code or range, so this disable list is ignored from here on; write codes like SC2086 or ranges like SC2000-SC2099.", item))
 			return
 		}
 	}

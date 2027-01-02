@@ -13,6 +13,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
 	"github.com/stubbedev/shell-lsp/internal/host/hcl"
 	hclformat "github.com/stubbedev/shell-lsp/internal/host/hcl/format"
@@ -21,7 +22,6 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
 	nixformat "github.com/stubbedev/shell-lsp/internal/host/nix/format"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/projection"
 	"github.com/stubbedev/shell-lsp/internal/regularfile"
@@ -104,7 +104,7 @@ func embedHost(name string) (func(string) nix.Embedding, bool) {
 	}, true
 }
 
-func embeddedFindings(l Language, ix *model.Index) []lint.Finding {
+func embeddedFindings(l Language, ix *model.Index) []finding.Finding {
 	checks := definitions[l].checks
 	if !checks.Active() {
 		return nil

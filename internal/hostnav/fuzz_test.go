@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/docstore"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
 	"github.com/stubbedev/shell-lsp/internal/host/justfile"
 	"github.com/stubbedev/shell-lsp/internal/host/makefile"
 	"github.com/stubbedev/shell-lsp/internal/host/oracle"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/scan"
 )
@@ -70,11 +71,11 @@ func FuzzRealisticMakefilesAgreeWithMake(f *testing.F) {
 	})
 }
 
-func makeReports(text string, verdict oracle.Verdict, findings []lint.Finding) []lint.Finding {
+func makeReports(text string, verdict oracle.Verdict, findings []finding.Finding) []finding.Finding {
 	return atExpansion(text, verdict, atDefinition(text, verdict, asMakeReports(text, findings)))
 }
 
-func atDefinition(text string, verdict oracle.Verdict, findings []lint.Finding) []lint.Finding {
+func atDefinition(text string, verdict oracle.Verdict, findings []finding.Finding) []finding.Finding {
 	if verdict.Message != "unterminated variable reference" || verdict.Line == 0 {
 		return findings
 	}
@@ -82,7 +83,7 @@ func atDefinition(text string, verdict oracle.Verdict, findings []lint.Finding) 
 	parsed := makefile.Parse(text)
 	for i, f := range out {
 		_, name, deferred := strings.Cut(f.Message, "; make fails when it expands `")
-		if f.Code != lint.CodeMakeUnterminatedReference || !deferred {
+		if f.Code != hostcheck.CodeMakeUnterminatedReference || !deferred {
 			continue
 		}
 		name = strings.TrimSuffix(name, "`")
@@ -95,7 +96,7 @@ func atDefinition(text string, verdict oracle.Verdict, findings []lint.Finding) 
 	return out
 }
 
-func atExpansion(text string, verdict oracle.Verdict, findings []lint.Finding) []lint.Finding {
+func atExpansion(text string, verdict oracle.Verdict, findings []finding.Finding) []finding.Finding {
 	name, recursive := strings.CutPrefix(verdict.Message, "Recursive variable '")
 	name, _, _ = strings.Cut(name, "'")
 	if !recursive || verdict.Line == 0 {
@@ -103,14 +104,14 @@ func atExpansion(text string, verdict oracle.Verdict, findings []lint.Finding) [
 	}
 	out := slices.Clone(findings)
 	for i, f := range out {
-		if f.Code == lint.CodeMakeRecursiveVariable && strings.Contains(f.Message, "`"+name+"`") {
+		if f.Code == hostcheck.CodeMakeRecursiveVariable && strings.Contains(f.Message, "`"+name+"`") {
 			out[i].Span = parser.Span{Start: lineOffset(text, verdict.Line-1), End: lineOffset(text, verdict.Line-1)}
 		}
 	}
 	return out
 }
 
-func asMakeReports(text string, findings []lint.Finding) []lint.Finding {
+func asMakeReports(text string, findings []finding.Finding) []finding.Finding {
 	out := slices.Clone(findings)
 	for i, f := range out {
 		out[i].Span.Start = logicalLineStart(text, f.Span.Start)

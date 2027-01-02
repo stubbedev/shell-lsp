@@ -4,18 +4,20 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var testSyntaxFamily = family{
-	codes: map[Code]meta{
-		1076: {severity: SeverityError, summary: "[ ] does not evaluate arithmetic, so an operator there is part of a word."},
-		1080: {severity: SeverityError, summary: "A [ test continues on the next line without a backslash before the line break."},
-		1100: {severity: SeverityError, summary: "A Unicode dash is used where a hyphen-minus test operator was meant."},
-		1108: {severity: SeverityError, summary: "A test operator glued to its operand is part of the word, not a comparison."},
-		1139: {severity: SeverityError, summary: "-a or -o joins test commands outside [ ], where it is just another word."},
-		1140: {severity: SeverityError, summary: "Words after the closing ] become arguments of the test."},
+	codes: map[finding.Code]rule.Spec{
+		1076: {Severity: finding.SeverityError, Summary: "[ ] does not evaluate arithmetic, so an operator there is part of a word."},
+		1080: {Severity: finding.SeverityError, Summary: "A [ test continues on the next line without a backslash before the line break."},
+		1100: {Severity: finding.SeverityError, Summary: "A Unicode dash is used where a hyphen-minus test operator was meant."},
+		1108: {Severity: finding.SeverityError, Summary: "A test operator glued to its operand is part of the word, not a comparison."},
+		1139: {Severity: finding.SeverityError, Summary: "-a or -o joins test commands outside [ ], where it is just another word."},
+		1140: {Severity: finding.SeverityError, Summary: "Words after the closing ] become arguments of the test."},
 	},
 	nodes: []nodeRule{onNode(checkTestCommandSyntax)},
 }

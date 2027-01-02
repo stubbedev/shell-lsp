@@ -8,30 +8,30 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/semantic"
 )
 
 const maxDetail = 80
 
-var Checks = model.Checks{Of: rules, Deprecated: lint.CodeJustDeprecated, Missing: lint.CodeJustMissingFile, Absent: lint.CodeJustAbsentModule}
+var Checks = model.Checks{Of: rules, Deprecated: hostcheck.CodeJustDeprecated, Missing: hostcheck.CodeJustMissingFile, Absent: hostcheck.CodeJustAbsentModule}
 
 func rules(kind model.Kind) model.Rules {
 	switch kind {
 	case model.KindRecipe:
-		return model.Rules{Unknown: lint.CodeJustUnknownRecipe, Exact: true, Arity: lint.CodeJustDependencyArguments, Circular: lint.CodeJustCircular}
+		return model.Rules{Unknown: hostcheck.CodeJustUnknownRecipe, Exact: true, Arity: hostcheck.CodeJustDependencyArguments, Circular: hostcheck.CodeJustCircular}
 	case model.KindAlias:
-		return model.Rules{Circular: lint.CodeJustCircular}
+		return model.Rules{Circular: hostcheck.CodeJustCircular}
 	case model.KindVariable:
-		return model.Rules{Unknown: lint.CodeJustUnknownVariable, Circular: lint.CodeJustCircular, Unused: lint.CodeJustUnusedVariable}
+		return model.Rules{Unknown: hostcheck.CodeJustUnknownVariable, Circular: hostcheck.CodeJustCircular, Unused: hostcheck.CodeJustUnusedVariable}
 	case model.KindParameter:
-		return model.Rules{Unused: lint.CodeJustUnusedParameter}
+		return model.Rules{Unused: hostcheck.CodeJustUnusedParameter}
 	case model.KindFunction:
-		return model.Rules{Unknown: lint.CodeJustUnknownFunction, Arity: lint.CodeJustFunctionArguments}
+		return model.Rules{Unknown: hostcheck.CodeJustUnknownFunction, Arity: hostcheck.CodeJustFunctionArguments}
 	case model.KindModule:
-		return model.Rules{Unknown: lint.CodeJustUnknownModule}
+		return model.Rules{Unknown: hostcheck.CodeJustUnknownModule}
 	case model.KindAttribute:
-		return model.Rules{Arity: lint.CodeJustAttributeArguments}
+		return model.Rules{Arity: hostcheck.CodeJustAttributeArguments}
 	case model.KindSetting, model.KindTarget, model.KindKeyword, model.KindStage:
 		return model.Rules{}
 	}

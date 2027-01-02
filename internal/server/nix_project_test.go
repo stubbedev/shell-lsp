@@ -11,10 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/hostnav"
 	"github.com/stubbedev/shell-lsp/internal/jsonrpc"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/lsp"
 )
 
@@ -545,10 +546,10 @@ func TestNixEmbeddedNamesAreCheckedForUse(t *testing.T) {
 
 	for _, tt := range []struct {
 		name, source string
-		code         lint.Code
+		code         finding.Code
 	}{
-		{"a justfile variable", "{ writeText }:\nwriteText \"justfile\" ''\n  unused := \"1\"\n  all:\n    echo hi\n''\n", lint.CodeJustUnusedVariable},
-		{"a Dockerfile ARG", "{ writeText }:\nwriteText \"Dockerfile\" ''\n  FROM alpine:3.20\n  ARG unused=1\n  COPY a b\n''\n", lint.CodeDockerUnusedArg},
+		{"a justfile variable", "{ writeText }:\nwriteText \"justfile\" ''\n  unused := \"1\"\n  all:\n    echo hi\n''\n", hostcheck.CodeJustUnusedVariable},
+		{"a Dockerfile ARG", "{ writeText }:\nwriteText \"Dockerfile\" ''\n  FROM alpine:3.20\n  ARG unused=1\n  COPY a b\n''\n", hostcheck.CodeDockerUnusedArg},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -564,7 +565,7 @@ func TestNixEmbeddedNamesAreCheckedForUse(t *testing.T) {
 func TestNixEmbeddedIncludes(t *testing.T) {
 	t.Parallel()
 
-	missing := lint.CodeJustMissingFile.String()
+	missing := hostcheck.CodeJustMissingFile.String()
 	for _, tt := range []struct {
 		name, source string
 		reported     bool
@@ -589,7 +590,7 @@ func TestNixEmbeddedIncludeResolvesToItsSibling(t *testing.T) {
 
 	p := openEmbeddedText(t, "{\n  home.file.\"app/justfile\".text = ''\n    import 'lib.just'\n    all: shared\n      echo hi\n  '';\n  home.file.\"app/lib.just\".text = ''\n    shared:\n      echo shared\n  '';\n}\n")
 	got := codes(pullDiagnostics(t, p.c, p.uri("embedded.nix")))
-	for _, unwanted := range []lint.Code{lint.CodeJustMissingFile, lint.CodeJustUnknownRecipe} {
+	for _, unwanted := range []finding.Code{hostcheck.CodeJustMissingFile, hostcheck.CodeJustUnknownRecipe} {
 		if slices.Contains(got, unwanted.String()) {
 			t.Errorf("findings = %q hold %s, although the sibling defines it", got, unwanted)
 		}

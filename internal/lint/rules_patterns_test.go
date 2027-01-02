@@ -6,11 +6,13 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/shelloptions"
 )
 
-func checkSourcing(src, lib string, d dialect.Dialect) []Finding {
+func checkSourcing(src, lib string, d dialect.Dialect) []finding.Finding {
 	tree := parser.Parse(src, d)
 	libTree := parser.Parse(lib, d)
 	var sources []Source
@@ -19,7 +21,7 @@ func checkSourcing(src, lib string, d dialect.Dialect) []Finding {
 			sources = append(sources, Source{Command: c.Span, Tree: libTree, Options: shelloptions.EffectOf(libTree)})
 		}
 	}
-	return Check(tree, nil, Options{Profile: ProfileStrict, Sources: sources})
+	return Check(tree, nil, Options{Profile: rule.ProfileStrict, Sources: sources})
 }
 
 func TestBashExtglobFromASourceOnTheSameLineIsNotOnYet(t *testing.T) {
@@ -42,8 +44,8 @@ func TestBashExtglobWithAnExpansionNeedsTheOptionOutsideDoubleBrackets(t *testin
 		"#!/bin/bash\nalts=a\ncase $1 in\n  @($alts|b)) echo hit ;;\nesac\n",
 		"#!/bin/bash\nalts=a\nrm -- !($alts).log\n",
 	} {
-		got := Check(parser.Parse(src, dialect.Bash), nil, Options{Profile: ProfileStrict})
-		codes := make([]Code, 0, len(got))
+		got := Check(parser.Parse(src, dialect.Bash), nil, Options{Profile: rule.ProfileStrict})
+		codes := make([]finding.Code, 0, len(got))
 		for _, f := range got {
 			codes = append(codes, f.Code)
 		}
@@ -51,14 +53,14 @@ func TestBashExtglobWithAnExpansionNeedsTheOptionOutsideDoubleBrackets(t *testin
 			t.Errorf("%q: findings = %+v, want SL2016", src, got)
 		}
 		fixed := "#!/bin/bash\nshopt -s extglob\n" + strings.TrimPrefix(src, "#!/bin/bash\n")
-		for _, f := range Check(parser.Parse(fixed, dialect.Bash), nil, Options{Profile: ProfileStrict}) {
+		for _, f := range Check(parser.Parse(fixed, dialect.Bash), nil, Options{Profile: rule.ProfileStrict}) {
 			if f.Code == codePatternNeedsOption {
 				t.Errorf("%q: SL2016 at %+v after shopt -s extglob", fixed, f.Span)
 			}
 		}
 	}
 	src := "#!/bin/bash\nalts=a\n[[ $1 == @($alts|b) ]] && echo hit\n"
-	for _, f := range Check(parser.Parse(src, dialect.Bash), nil, Options{Profile: ProfileStrict}) {
+	for _, f := range Check(parser.Parse(src, dialect.Bash), nil, Options{Profile: rule.ProfileStrict}) {
 		if f.Code == codePatternNeedsOption {
 			t.Errorf("%q: SL2016 at %+v, want none inside [[ ]]", src, f.Span)
 		}

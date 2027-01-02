@@ -4,11 +4,12 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
-func fixed(t *testing.T, src string, code Code) string {
+func fixed(t *testing.T, src string, code finding.Code) string {
 	t.Helper()
 	for _, f := range Check(parser.Parse(src, dialect.Bash), nil, Options{}) {
 		if f.Code == code {
@@ -38,7 +39,7 @@ func TestRecursiveCopyFixKeepsOtherFlags(t *testing.T) {
 func TestQuotedCommandNamesResolve(t *testing.T) {
 	t.Parallel()
 
-	for src, code := range map[string]Code{
+	for src, code := range map[string]finding.Code{
 		"\"read\" line\necho \"$line\"\n":       2162,
 		"command 'read' line\necho \"$line\"\n": 2162,
 		"\"cd\" /srv/app\nls\n":                 2164,

@@ -1,16 +1,18 @@
-package lint
+package hostcheck
 
 import (
 	"testing"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 )
 
 func TestHostCodeRanges(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
-		code             Code
+		code             finding.Code
 		host, just, make bool
 		text             string
 	}{
@@ -22,7 +24,7 @@ func TestHostCodeRanges(t *testing.T) {
 		{CodeNixEmptyBinding, true, false, false, "SL8013"},
 		{CodeHCLSyntax, true, false, false, "SL9001"},
 		{CodeHCLCircular, true, false, false, "SL9008"},
-		{codeDownloadedScript, false, false, false, "SL1005"},
+		{finding.NativeBase + 1005, false, false, false, "SL1005"},
 		{2086, false, false, false, "SC2086"},
 	} {
 		if tt.code.Host() != tt.host || tt.code.Just() != tt.just || tt.code.Make() != tt.make || tt.code.String() != tt.text {
@@ -34,7 +36,7 @@ func TestHostCodeRanges(t *testing.T) {
 func TestStatixLintsAreCheckedByUniqueCodes(t *testing.T) {
 	t.Parallel()
 
-	seen := map[Code]string{}
+	seen := map[finding.Code]string{}
 	ids := map[int]string{}
 	for _, l := range StatixLints() {
 		if other, repeated := seen[l.Code]; repeated {
@@ -44,7 +46,7 @@ func TestStatixLintsAreCheckedByUniqueCodes(t *testing.T) {
 			t.Errorf("%s and %s share W%02d", l.Name, other, l.ID)
 		}
 		seen[l.Code], ids[l.ID] = l.Name, l.Name
-		if _, known := catalog[l.Code]; !known || !l.Code.Nix() {
+		if _, known := Checks[l.Code]; !known || !l.Code.Nix() {
 			t.Errorf("%s maps to %s, which is no Nix check", l.Name, l.Code)
 		}
 		if !StatixCodes().Has(l.Code) {
@@ -54,46 +56,46 @@ func TestStatixLintsAreCheckedByUniqueCodes(t *testing.T) {
 	if len(seen) != 17 {
 		t.Errorf("%d statix lints are mapped, and statix list names 17", len(seen))
 	}
-	for _, code := range []Code{CodeNixUnusedLet, CodeNixUnusedArgument, CodeNixUnusedFormal, CodeNixUnusedUnderscore, CodeNixUsedUnderscore} {
+	for _, code := range []finding.Code{CodeNixUnusedLet, CodeNixUnusedArgument, CodeNixUnusedFormal, CodeNixUnusedUnderscore, CodeNixUsedUnderscore} {
 		if !DeadnixCodes().Has(code) {
 			t.Errorf("DeadnixCodes lacks %s", code)
 		}
 	}
 }
 
-func TestHostFinding(t *testing.T) {
+func TestFinding(t *testing.T) {
 	t.Parallel()
 
-	f := HostFinding(CodeJustUnusedVariable, parser.Span{Start: 1, End: 2}, "x")
-	if f.Severity != SeverityInfo || f.Tag != TagUnnecessary || f.Span.Start != 1 || f.Message != "x" {
-		t.Errorf("HostFinding = %+v", f)
+	f := Finding(CodeJustUnusedVariable, parser.Span{Start: 1, End: 2}, "x")
+	if f.Severity != finding.SeverityInfo || f.Tag != finding.TagUnnecessary || f.Span.Start != 1 || f.Message != "x" {
+		t.Errorf("Finding = %+v", f)
 	}
 	defer func() {
 		if recover() == nil {
-			t.Error("HostFinding accepted a shell check")
+			t.Error("Finding accepted a shell check")
 		}
 	}()
-	HostFinding(2086, parser.Span{}, "x")
+	Finding(2086, parser.Span{}, "x")
 }
 
 func TestProfilesKeepHostFindings(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
-		profile  Profile
-		code     Code
+		profile  rule.Profile
+		code     finding.Code
 		expected bool
 	}{
-		{ProfileRecommended, CodeNixUnusedLet, true},
-		{ProfileStrict, CodeNixUnusedLet, true},
-		{ProfileMinimal, CodeNixUnusedLet, false},
-		{ProfileMinimal, CodeNixUselessParens, false},
-		{ProfileMinimal, CodeNixUndefinedVariable, true},
-		{ProfileMinimal, CodeNixDuplicateAttribute, true},
-		{ProfileMinimal, CodeNixOrIdentifier, true},
-		{ProfileMinimal, CodeNixSyntax, true},
+		{rule.ProfileRecommended, CodeNixUnusedLet, true},
+		{rule.ProfileStrict, CodeNixUnusedLet, true},
+		{rule.ProfileMinimal, CodeNixUnusedLet, false},
+		{rule.ProfileMinimal, CodeNixUselessParens, false},
+		{rule.ProfileMinimal, CodeNixUndefinedVariable, true},
+		{rule.ProfileMinimal, CodeNixDuplicateAttribute, true},
+		{rule.ProfileMinimal, CodeNixOrIdentifier, true},
+		{rule.ProfileMinimal, CodeNixSyntax, true},
 	} {
-		if got := tt.profile.KeepsHost(HostFinding(tt.code, parser.Span{}, "x")); got != tt.expected {
+		if got := Keeps(tt.profile, Finding(tt.code, parser.Span{}, "x")); got != tt.expected {
 			t.Errorf("%s keeps %s: %v", tt.profile, tt.code, got)
 		}
 	}

@@ -5,23 +5,25 @@ import (
 	"sync"
 
 	"github.com/stubbedev/shell-lsp/docs"
+	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 )
 
 type CodeInfo struct {
-	Code     Code
-	Severity Severity
+	Code     finding.Code
+	Severity finding.Severity
 	Optional string
 	Summary  string
 	Minimal  bool
 	Example  string
 }
 
-func Describe(code Code) (CodeInfo, bool) {
+func Describe(code finding.Code) (CodeInfo, bool) {
 	m, ok := catalog[code]
 	if !ok {
 		return CodeInfo{}, false
 	}
-	info := CodeInfo{Code: code, Severity: m.severity, Optional: m.optional.String(), Summary: m.summary, Minimal: minimalKeeps(m.severity, m.bug)}
+	info := CodeInfo{Code: code, Severity: m.Severity, Optional: m.Optional.String(), Summary: m.Summary, Minimal: rule.KeptByMinimal(m.Severity, m.Bug)}
 	if code.Native() {
 		doc := nativeDocs()[code]
 		info.Summary, info.Example = doc.summary, doc.example
@@ -39,36 +41,6 @@ func Catalog() []CodeInfo {
 }
 
 const (
-	docsURL    = "https://github.com/stubbedev/shell-lsp/blob/main/docs/"
-	checksPage = "checks.md"
-	rulesPage  = "rules.md"
-)
-
-func (c Code) Anchor() string { return strings.ToLower(c.String()) }
-
-func (c Code) Docs() string {
-	if c.Native() {
-		return docsURL + rulesPage + "#" + c.Anchor()
-	}
-	return docsURL + checksPage + "#" + c.Anchor()
-}
-
-func (c Code) Wiki() (Wiki, bool) {
-	wiki := c.family().wiki
-	if wiki.URL == "" {
-		return Wiki{}, false
-	}
-	return Wiki{Name: wiki.Name, URL: wiki.URL + c.String()}, true
-}
-
-func (c Code) Reference() string {
-	if wiki, ok := c.Wiki(); ok {
-		return wiki.URL
-	}
-	return c.Docs()
-}
-
-const (
 	sectionPrefix = "\n## "
 	bold          = "**"
 	fence         = "```"
@@ -81,11 +53,11 @@ type nativeDoc struct {
 	example string
 }
 
-var nativeDocs = sync.OnceValue(func() map[Code]nativeDoc {
-	out := map[Code]nativeDoc{}
+var nativeDocs = sync.OnceValue(func() map[finding.Code]nativeDoc {
+	out := map[finding.Code]nativeDoc{}
 	for _, section := range strings.Split(docs.Rules, sectionPrefix)[1:] {
 		heading, body, _ := strings.Cut(section, "\n")
-		code, err := ParseCode(heading)
+		code, err := finding.ParseCode(heading)
 		if err != nil || !code.Native() {
 			continue
 		}

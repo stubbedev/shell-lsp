@@ -8,15 +8,17 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
-const codeWorldWritable = nativeBase + 1006
+const codeWorldWritable = finding.NativeBase + 1006
 
 var permissionsFamily = family{
-	codes: map[Code]meta{
-		codeWorldWritable: {severity: SeverityWarning},
+	codes: map[finding.Code]rule.Spec{
+		codeWorldWritable: {Severity: finding.SeverityWarning},
 	},
 	nodes: []nodeRule{onNode(checkWorldWritable)},
 }

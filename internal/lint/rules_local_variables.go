@@ -2,14 +2,16 @@ package lint
 
 import (
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 )
 
-const codeImplicitGlobal = nativeBase + 2014
+const codeImplicitGlobal = finding.NativeBase + 2014
 
 var localVariablesFamily = family{
-	codes: map[Code]meta{
-		codeImplicitGlobal: {severity: SeverityStyle, optional: optionalLocalVariables},
+	codes: map[finding.Code]rule.Spec{
+		codeImplicitGlobal: {Severity: finding.SeverityStyle, Optional: rule.OptionalLocalVariables},
 	},
 	finish: []func(*pass){checkImplicitGlobals},
 }

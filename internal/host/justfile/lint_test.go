@@ -9,7 +9,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/filelint"
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
 	"github.com/stubbedev/shell-lsp/internal/workspace"
 )
@@ -41,7 +41,7 @@ func TestShellFlagsReachErrexitChecks(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "justfile")
 			file := workspace.Parse(path, docstore.NewDocument(fileuri.FromPath(path), "just", 1, tt.settings+recipe), nil, nil)
 			report := filelint.Check(file, navigation.Env{Loader: noFiles{}}, filelint.Settings{})
-			reported := slices.ContainsFunc(report.Findings, func(f lint.Finding) bool { return f.Code == 2164 })
+			reported := slices.ContainsFunc(report.Findings, func(f finding.Finding) bool { return f.Code == 2164 })
 			if reported != tt.reported {
 				t.Errorf("SC2164 reported = %v, want %v; findings %v", reported, tt.reported, report.Findings)
 			}

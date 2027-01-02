@@ -9,23 +9,23 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/projection"
 	"github.com/stubbedev/shell-lsp/internal/semantic"
 )
 
 const maxDetail = 80
 
-var Checks = model.Checks{Of: rules, Missing: lint.CodeMakeMissingInclude, NotPhony: lint.CodeMakeNotPhony}
+var Checks = model.Checks{Of: rules, Missing: hostcheck.CodeMakeMissingInclude, NotPhony: hostcheck.CodeMakeNotPhony}
 
 func rules(kind model.Kind) model.Rules {
 	switch kind {
 	case model.KindVariable:
-		return model.Rules{Unknown: lint.CodeMakeUndefinedVariable, Circular: lint.CodeMakeRecursiveVariable, Expanded: model.OnUse, Unused: lint.CodeMakeUnusedVariable}
+		return model.Rules{Unknown: hostcheck.CodeMakeUndefinedVariable, Circular: hostcheck.CodeMakeRecursiveVariable, Expanded: model.OnUse, Unused: hostcheck.CodeMakeUnusedVariable}
 	case model.KindFunction:
-		return model.Rules{Unknown: lint.CodeMakeUnknownFunction, UnknownWhen: model.Regardless, Arity: lint.CodeMakeFunctionArguments}
+		return model.Rules{Unknown: hostcheck.CodeMakeUnknownFunction, UnknownWhen: model.Regardless, Arity: hostcheck.CodeMakeFunctionArguments}
 	case model.KindTarget:
-		return model.Rules{Unknown: lint.CodeMakePhonyWithoutRule}
+		return model.Rules{Unknown: hostcheck.CodeMakePhonyWithoutRule}
 	case model.KindRecipe, model.KindAlias, model.KindParameter, model.KindModule, model.KindSetting, model.KindAttribute, model.KindKeyword, model.KindStage:
 		return model.Rules{}
 	}
@@ -213,7 +213,7 @@ func (in *indexer) deferred() {
 			panic(fmt.Sprintf("makefile: no assignment holds the deferred reference at %d", e.Span.Start))
 		}
 		holder := slices.IndexFunc(in.f.Assignments, func(a *Assignment) bool { return a.Span.Start <= e.Span.Start && e.Span.End <= a.Span.End })
-		in.ix.Deferred = append(in.ix.Deferred, model.Deferred{Symbol: owner, Span: e.Span, Message: e.Message, Used: lint.CodeMakeUnterminatedReference, Unused: lint.CodeMakeDeferredUnterminatedReference, Fails: in.f.Assignments[holder].unterminatedDuring(e.Span.Start)})
+		in.ix.Deferred = append(in.ix.Deferred, model.Deferred{Symbol: owner, Span: e.Span, Message: e.Message, Used: hostcheck.CodeMakeUnterminatedReference, Unused: hostcheck.CodeMakeDeferredUnterminatedReference, Fails: in.f.Assignments[holder].unterminatedDuring(e.Span.Start)})
 	}
 }
 

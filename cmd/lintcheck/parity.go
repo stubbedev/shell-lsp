@@ -14,7 +14,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/atomicfile"
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/corpus"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/shellcheckoracle"
 )
@@ -53,7 +53,7 @@ type parity struct {
 	oracle                               string
 	compared, stopped, unparsed, skipped int
 	crashed                              []string
-	tallies                              map[lint.Code]tally
+	tallies                              map[finding.Code]tally
 }
 
 func runShellcheck(ctx context.Context, args []string) error {
@@ -118,11 +118,11 @@ func runShellcheck(ctx context.Context, args []string) error {
 	return fmt.Errorf("the corpus no longer matches %s; fix the regressions, or run `just corpus-baseline` and review the diff", *baselineFile)
 }
 
-func explainedCode(flag string) (*lint.Code, error) {
+func explainedCode(flag string) (*finding.Code, error) {
 	if flag == "" {
 		return nil, nil
 	}
-	code, err := lint.ParseCode(flag)
+	code, err := finding.ParseCode(flag)
 	if err != nil {
 		return nil, fmt.Errorf("-explain: %w", err)
 	}
@@ -159,7 +159,7 @@ func renderParity(p parity) string {
 }
 
 func parseParity(text string) (parity, error) {
-	p := parity{tallies: map[lint.Code]tally{}}
+	p := parity{tallies: map[finding.Code]tally{}}
 	summary, stopped, unparsed := false, false, false
 	for n, line := range strings.Split(text, "\n") {
 		if compared, skipped, ok := parseSummary(line); ok {
@@ -257,7 +257,7 @@ func (p *parity) parseRow(line string) error {
 	if !strings.HasPrefix(line, rowOpen) || !closed || len(cells) != rowCells {
 		return fmt.Errorf("%q is not a row of a code and four counts", line)
 	}
-	code, err := lint.ParseCode(cells[0])
+	code, err := finding.ParseCode(cells[0])
 	if err != nil {
 		return err
 	}
@@ -280,7 +280,7 @@ func (p *parity) parseRow(line string) error {
 }
 
 type parityProblem struct {
-	code      lint.Code
+	code      finding.Code
 	regressed bool
 	message   string
 }

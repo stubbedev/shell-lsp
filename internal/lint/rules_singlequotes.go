@@ -9,14 +9,16 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/embedded/sed"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/shelldocs"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var singleQuotesFamily = family{
-	codes: map[Code]meta{
-		2016: {severity: SeverityInfo, summary: "Single quotes keep $ and backticks literal, so nothing in them is expanded."},
+	codes: map[finding.Code]rule.Spec{
+		2016: {Severity: finding.SeverityInfo, Summary: "Single quotes keep $ and backticks literal, so nothing in them is expanded."},
 	},
 	nodes: []nodeRule{onNode(checkSingleQuotedExpansion)},
 }

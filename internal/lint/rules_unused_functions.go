@@ -5,15 +5,17 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
-const codeUnusedFunction = nativeBase + 2001
+const codeUnusedFunction = finding.NativeBase + 2001
 
 var unusedFunctionsFamily = family{
-	codes: map[Code]meta{
-		codeUnusedFunction: {severity: SeverityStyle, tag: TagUnnecessary},
+	codes: map[finding.Code]rule.Spec{
+		codeUnusedFunction: {Severity: finding.SeverityStyle, Tag: finding.TagUnnecessary},
 	},
 	finish: []func(*pass){checkUnusedFunctions},
 }

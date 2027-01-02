@@ -6,15 +6,17 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var caseFamily = family{
-	codes: map[Code]meta{
-		2194: {severity: SeverityWarning, summary: "The case word is a constant, so the same branch is taken every time."},
-		2195: {severity: SeverityWarning, summary: "A case pattern can never match the case word."},
-		2221: {severity: SeverityWarning, summary: "A case pattern also matches everything a later pattern matches, so that one is never reached."},
-		2222: {severity: SeverityWarning, summary: "A case pattern never matches because an earlier pattern catches everything it would."},
+	codes: map[finding.Code]rule.Spec{
+		2194: {Severity: finding.SeverityWarning, Summary: "The case word is a constant, so the same branch is taken every time."},
+		2195: {Severity: finding.SeverityWarning, Summary: "A case pattern can never match the case word."},
+		2221: {Severity: finding.SeverityWarning, Summary: "A case pattern also matches everything a later pattern matches, so that one is never reached."},
+		2222: {Severity: finding.SeverityWarning, Summary: "A case pattern never matches because an earlier pattern catches everything it would."},
 	},
 	nodes: []nodeRule{onNode(checkCaseClause)},
 }

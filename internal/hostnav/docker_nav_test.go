@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 const navDockerfile = `ARG VERSION=1.0
@@ -37,7 +37,7 @@ func TestDockerVariablesAndStages(t *testing.T) {
 	g, sym = tr.at("Dockerfile", "build", 1)
 	expectStrings(t, "definition of the stage", tr.locations(g.definitions(sym)), []string{"Dockerfile:2:Build"})
 	expectStrings(t, "references of the stage", tr.describe(References(g, sym, true)), []string{"Dockerfile:2:Build", "Dockerfile:9:build", "Dockerfile:13:build"})
-	if findings := g.Findings(); len(findings) != 1 || findings[0].Code != lint.CodeDockerStageNameCasing {
+	if findings := g.Findings(); len(findings) != 1 || findings[0].Code != hostcheck.CodeDockerStageNameCasing {
 		t.Errorf("findings = %+v, want only the casing of Build", findings)
 	}
 }

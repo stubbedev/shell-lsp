@@ -9,8 +9,9 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/diskwatch"
 	"github.com/stubbedev/shell-lsp/internal/filecache"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/gitignore"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 const FileName = "statix.toml"
@@ -22,7 +23,7 @@ const (
 
 type Config struct {
 	Dir      string
-	Disabled []lint.Code
+	Disabled []finding.Code
 	Ignored  *gitignore.Stack
 }
 
@@ -37,7 +38,7 @@ func Parse(path, text string) (Config, error) {
 		return Config{}, fmt.Errorf("reading %s: %w", path, err)
 	}
 	for _, name := range disabled {
-		for _, l := range lint.StatixLints() {
+		for _, l := range hostcheck.StatixLints() {
 			if l.Name == name {
 				cfg.Disabled = append(cfg.Disabled, l.Code)
 			}
@@ -69,7 +70,7 @@ func stringArray(values map[string]value, key string) ([]string, error) {
 	return out, nil
 }
 
-func (c Config) ExcludedFor(path string) []lint.Code {
+func (c Config) ExcludedFor(path string) []finding.Code {
 	if c.ignores(path) {
 		return allStatixCodes()
 	}
@@ -98,9 +99,9 @@ func (c Config) ignores(path string) bool {
 	}
 }
 
-func allStatixCodes() []lint.Code {
-	lints := lint.StatixLints()
-	out := make([]lint.Code, len(lints))
+func allStatixCodes() []finding.Code {
+	lints := hostcheck.StatixLints()
+	out := make([]finding.Code, len(lints))
 	for i, l := range lints {
 		out[i] = l.Code
 	}
@@ -122,7 +123,7 @@ func (r *Resolver) Invalidate(path string) { r.files.Invalidate(path) }
 
 func (r *Resolver) InvalidateAll() { r.files.InvalidateAll() }
 
-func (r *Resolver) ExcludedFor(path string) ([]lint.Code, error) {
+func (r *Resolver) ExcludedFor(path string) ([]finding.Code, error) {
 	cfg, found, err := r.files.Nearest(filepath.Dir(path), []string{FileName}, nil)
 	if err != nil || !found {
 		return nil, err

@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/projection"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
@@ -168,38 +169,38 @@ func TestAFixThatCannotBeMappedIsWithheld(t *testing.T) {
 
 	for _, tt := range []struct {
 		name, source, title string
-		code                lint.Code
+		code                finding.Code
 	}{
 		{
 			"its edit covers an antiquotation",
 			"{ writeText, v }:\nwriteText \"x.nix\" ''\n  let\n    a = ${v};\n  in\n  1\n''\n",
 			"Remove `a`",
-			lint.CodeNixUnusedLet,
+			hostcheck.CodeNixUnusedLet,
 		},
 		{
 			"removing the shallowest line would change what the others hold",
 			"{ writeText }:\nwriteText \"x.nix\" ''\n    let\n  a = 1;\n    in\n    2\n''\n",
 			"Remove `a`",
-			lint.CodeNixUnusedLet,
+			hostcheck.CodeNixUnusedLet,
 		},
 		{
 			"its new text would write a stand-in into the host",
 			"{ writeText, v }:\nwriteText \"x.nix\" ''\n  let ${v} = 1; in __nix_\n''\n",
 			"Change to",
-			lint.CodeNixUndefinedVariable,
+			hostcheck.CodeNixUndefinedVariable,
 		},
 		{
 			"creating a file beside a virtual one",
 			"{ writeText }:\nwriteText \"justfile\" ''\n  import 'missing.just'\n  all:\n    echo hi\n''\n",
 			"Create",
-			lint.CodeJustMissingFile,
+			hostcheck.CodeJustMissingFile,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			tr := newTree(t, map[string]string{"host.nix": tt.source})
 			findings := tr.group("host.nix").Findings()
-			if !slices.ContainsFunc(findings, func(f lint.Finding) bool { return f.Code == tt.code }) {
+			if !slices.ContainsFunc(findings, func(f finding.Finding) bool { return f.Code == tt.code }) {
 				t.Fatalf("no %s to withhold a fix for: %+v", tt.code, findings)
 			}
 			if got, offered := embeddedFixOf(t, tt.source, tt.title); offered {
@@ -228,7 +229,7 @@ func TestFixAllReachesEmbeddedText(t *testing.T) {
 	source := "{ writeText }:\nwriteText \"x.nix\" ''\n  let\n    a = 1;\n    b = 2;\n  in\n  b\n''\n"
 	tr := newTree(t, map[string]string{"host.nix": source})
 	want := "{ writeText }:\nwriteText \"x.nix\" ''\n  let\n    b = 2;\n  in\n  b\n''\n"
-	if got := textedit.Apply(source, lint.FindingsSafeEdits(tr.group("host.nix").Findings())); got != want {
+	if got := textedit.Apply(source, finding.FindingsSafeEdits(tr.group("host.nix").Findings())); got != want {
 		t.Errorf("fix-all\n got %q\nwant %q", got, want)
 	}
 }
@@ -379,7 +380,7 @@ func TestFixAllSetsThatEmptyTheShallowestLinesAreWithheld(t *testing.T) {
 	source := "{ writeText }:\nwriteText \"x.nix\" ''\n    let\n  a = 1;\n  b = 2;\n    in\n    2\n''\n"
 	tr := newTree(t, map[string]string{"host.nix": source})
 	findings := tr.group("host.nix").Findings()
-	if got := textedit.Apply(source, lint.FindingsSafeEdits(findings)); got != source {
+	if got := textedit.Apply(source, finding.FindingsSafeEdits(findings)); got != source {
 		t.Errorf("fix-all re-indented the string: %q", got)
 	}
 	for _, name := range []string{"a", "b"} {

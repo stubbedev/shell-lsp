@@ -6,8 +6,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/glob"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/shelldocs"
 	"github.com/stubbedev/shell-lsp/internal/shelloptions"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -27,7 +29,7 @@ type pass struct {
 	untrustedValues *untrustedValues
 	nameReads       *nameReads
 	settings        fileWide
-	findings        []Finding
+	findings        []finding.Finding
 	aliases         map[string]aliasDefinition
 	quoteTaint      map[string]parser.Span
 	firstCommand    int
@@ -54,7 +56,7 @@ type pass struct {
 	readByHost     func(offset int, name string) bool
 	environment    []string
 	sourcedOptions map[parser.Span]shelloptions.Effect
-	probes         []Finding
+	probes         []finding.Finding
 }
 
 func newPass(tree *parser.Tree, imports []parser.Import, opts Options) *pass {
@@ -176,33 +178,33 @@ func (p *pass) excerpt(span parser.Span) string {
 	return text[:cut] + "…"
 }
 
-func (p *pass) reportNode(code Code, n syntax.Node, message string, fixes ...Fix) {
+func (p *pass) reportNode(code finding.Code, n syntax.Node, message string, fixes ...finding.Fix) {
 	if span, ok := p.span(n); ok {
 		p.report(code, span, message, fixes...)
 	}
 }
 
-func (p *pass) report(code Code, span parser.Span, message string, fixes ...Fix) {
-	p.reportWithSeverity(code, p.meta(code).severity, span, message, fixes...)
+func (p *pass) report(code finding.Code, span parser.Span, message string, fixes ...finding.Fix) {
+	p.reportWithSeverity(code, p.meta(code).Severity, span, message, fixes...)
 }
 
-func (p *pass) reportWithSeverity(code Code, severity Severity, span parser.Span, message string, fixes ...Fix) {
+func (p *pass) reportWithSeverity(code finding.Code, severity finding.Severity, span parser.Span, message string, fixes ...finding.Fix) {
 	if !p.active(code) {
 		return
 	}
-	p.findings = append(p.findings, Finding{Code: code, Severity: severity, Tag: p.meta(code).tag, Span: span, Message: message, Fixes: fixes})
+	p.findings = append(p.findings, finding.Finding{Code: code, Severity: severity, Tag: p.meta(code).Tag, Span: span, Message: message, Fixes: fixes})
 }
 
-func (p *pass) profileKeeps(f Finding) bool {
+func (p *pass) profileKeeps(f finding.Finding) bool {
 	m := p.meta(f.Code)
-	return p.settings.profile.keeps(f, m, m.optional != notOptional && p.settings.chosen(m.optional))
+	return p.settings.profile.Keeps(f, m, m.Optional != rule.NotOptional && p.settings.chosen(m.Optional))
 }
 
-func (p *pass) active(code Code) bool {
-	return p.settings.runs(p.meta(code).optional)
+func (p *pass) active(code finding.Code) bool {
+	return p.settings.runs(p.meta(code).Optional)
 }
 
-func (p *pass) meta(code Code) meta {
+func (p *pass) meta(code finding.Code) rule.Spec {
 	m, ok := catalog[code]
 	if !ok {
 		panic(fmt.Sprintf("lint: %s is reported but missing from the catalog", code))

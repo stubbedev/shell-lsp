@@ -4,19 +4,21 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var exprFamily = family{
-	codes: map[Code]meta{
-		2003: {severity: SeverityStyle, summary: "expr is an antiquated way to do arithmetic."},
-		2304: {severity: SeverityError, summary: "An unescaped * given to expr is expanded as a glob."},
-		2305: {severity: SeverityWarning, summary: "An unquoted expr regex may be expanded as a glob."},
-		2306: {severity: SeverityWarning, summary: "Unescaped glob characters in expr arguments may be expanded by the shell."},
-		2307: {severity: SeverityWarning, summary: "expr is given too few arguments to form an expression."},
-		2308: {severity: SeverityInfo, summary: "An expr keyword is not specified by POSIX."},
+	codes: map[finding.Code]rule.Spec{
+		2003: {Severity: finding.SeverityStyle, Summary: "expr is an antiquated way to do arithmetic."},
+		2304: {Severity: finding.SeverityError, Summary: "An unescaped * given to expr is expanded as a glob."},
+		2305: {Severity: finding.SeverityWarning, Summary: "An unquoted expr regex may be expanded as a glob."},
+		2306: {Severity: finding.SeverityWarning, Summary: "Unescaped glob characters in expr arguments may be expanded by the shell."},
+		2307: {Severity: finding.SeverityWarning, Summary: "expr is given too few arguments to form an expression."},
+		2308: {Severity: finding.SeverityInfo, Summary: "An expr keyword is not specified by POSIX."},
 	},
 	commands: []commandRule{
 		{match: matchBase, names: []string{"expr"}, check: checkExprOutdated},
@@ -43,7 +45,7 @@ func checkExprOutdated(p *pass, c command) {
 
 var exprArithmetic = setOf("+", "-", "*", "/", "%")
 
-func (p *pass) arithmeticExpansionFix(c command) []Fix {
+func (p *pass) arithmeticExpansionFix(c command) []finding.Fix {
 	stmt, ok := p.parent().(*syntax.Stmt)
 	cs, csOK := p.ancestor(1).(*syntax.CmdSubst)
 	if !ok || !csOK || len(cs.Stmts) != 1 || c.call == nil || stmt.Cmd != c.call || c.call.Args[0] != c.word || len(c.call.Assigns) > 0 || len(stmt.Redirs) > 0 || stmt.Negated || len(c.args)%2 == 0 {
@@ -61,7 +63,7 @@ func (p *pass) arithmeticExpansionFix(c command) []Fix {
 	if !ok {
 		return nil
 	}
-	return []Fix{reviewFix("Rewrite as $(( ))", textedit.Edit{Start: span.Start, End: span.End, NewText: "$((" + strings.Join(terms, " ") + "))"})}
+	return []finding.Fix{finding.ReviewFix("Rewrite as $(( ))", textedit.Edit{Start: span.Start, End: span.End, NewText: "$((" + strings.Join(terms, " ") + "))"})}
 }
 
 func (p *pass) exprTerm(w *syntax.Word, operator bool) (string, bool) {

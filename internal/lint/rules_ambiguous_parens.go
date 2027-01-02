@@ -4,15 +4,17 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var ambiguousParensFamily = family{
-	codes: map[Code]meta{
-		1102: {severity: SeverityError, summary: "$(( opening a command substitution whose first command is a subshell is read differently by different shells."},
-		1105: {severity: SeverityError, summary: "(( opening a subshell whose first command is a subshell is read differently by different shells."},
-		1106: {severity: SeverityError, summary: "A test operator like -lt in arithmetic subtracts a variable instead of comparing."},
+	codes: map[finding.Code]rule.Spec{
+		1102: {Severity: finding.SeverityError, Summary: "$(( opening a command substitution whose first command is a subshell is read differently by different shells."},
+		1105: {Severity: finding.SeverityError, Summary: "(( opening a subshell whose first command is a subshell is read differently by different shells."},
+		1106: {Severity: finding.SeverityError, Summary: "A test operator like -lt in arithmetic subtracts a variable instead of comparing."},
 	},
 	nodes: []nodeRule{
 		onNode(checkAmbiguousSubshell),

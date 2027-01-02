@@ -5,25 +5,27 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
-const codeBadSubstitution = nativeBase + 2008
+const codeBadSubstitution = finding.NativeBase + 2008
 
 var parameterSyntaxFamily = family{
-	codes: map[Code]meta{
-		codeBadSubstitution: {severity: SeverityError},
-		2082:                {severity: SeverityError, summary: "An expansion nested inside a parameter name does not compute the variable to expand."},
-		2250:                {severity: SeverityStyle, optional: optionalVariableBraces, summary: "A variable is expanded without braces."},
-		2296:                {severity: SeverityError, summary: "A parameter expansion starts with a character no parameter name can start with."},
-		2297:                {severity: SeverityError, summary: "Double quotes are used inside ${ }."},
-		2298:                {severity: SeverityError, summary: "An expansion is used as the name in ${ }."},
-		2299:                {severity: SeverityError, summary: "Parameter expansions cannot be nested."},
-		2300:                {severity: SeverityError, summary: "Parameter expansion cannot operate on a command substitution."},
-		2301:                {severity: SeverityError, summary: "A parameter expansion starts with quotes or other unexpected syntax."},
+	codes: map[finding.Code]rule.Spec{
+		codeBadSubstitution: {Severity: finding.SeverityError},
+		2082:                {Severity: finding.SeverityError, Summary: "An expansion nested inside a parameter name does not compute the variable to expand."},
+		2250:                {Severity: finding.SeverityStyle, Optional: rule.OptionalVariableBraces, Summary: "A variable is expanded without braces."},
+		2296:                {Severity: finding.SeverityError, Summary: "A parameter expansion starts with a character no parameter name can start with."},
+		2297:                {Severity: finding.SeverityError, Summary: "Double quotes are used inside ${ }."},
+		2298:                {Severity: finding.SeverityError, Summary: "An expansion is used as the name in ${ }."},
+		2299:                {Severity: finding.SeverityError, Summary: "Parameter expansions cannot be nested."},
+		2300:                {Severity: finding.SeverityError, Summary: "Parameter expansion cannot operate on a command substitution."},
+		2301:                {Severity: finding.SeverityError, Summary: "A parameter expansion starts with quotes or other unexpected syntax."},
 	},
 	nodes: []nodeRule{
 		onNodes(checkBracedExpansion, &syntax.ParamExp{}, &syntax.Lit{}),
@@ -202,7 +204,7 @@ func checkUnbracedVariable(p *pass, pe *syntax.ParamExp) {
 		return
 	}
 	end := span.Start + len(text)
-	p.report(2250, span, message, safeFix("Write ${"+text[1:]+"}", textedit.Edit{Start: span.Start, End: span.Start + 1, NewText: "${"}, textedit.Edit{Start: end, End: end, NewText: "}"}))
+	p.report(2250, span, message, finding.SafeFix("Write ${"+text[1:]+"}", textedit.Edit{Start: span.Start, End: span.Start + 1, NewText: "${"}, textedit.Edit{Start: end, End: end, NewText: "}"}))
 }
 
 type bracePartKind uint8

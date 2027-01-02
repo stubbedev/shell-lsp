@@ -5,23 +5,25 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var pipelinesFamily = family{
-	codes: map[Code]meta{
-		2000: {severity: SeverityStyle, summary: "echo piped to wc counts a string's length that ${#var} gives directly."},
-		2002: {severity: SeverityStyle, optional: optionalUselessCat, summary: "cat only feeds a file to the next command, which could read it directly."},
-		2009: {severity: SeverityInfo, bug: true, summary: "Grepping ps output also matches the grep itself."},
-		2010: {severity: SeverityWarning, summary: "Filtering ls output with grep breaks on unusual file names."},
-		2011: {severity: SeverityWarning, summary: "Piping ls output to xargs breaks on file names with spaces."},
-		2012: {severity: SeverityInfo, bug: true, summary: "Parsing ls output breaks on unusual file names."},
-		2015: {severity: SeverityInfo, bug: true, summary: "A && B || C is not if-then-else: C also runs when A succeeds and B fails."},
-		2036: {severity: SeverityWarning, summary: "A pipeline stage that only assigns a variable pipes nothing."},
-		2038: {severity: SeverityWarning, summary: "Piping find output to xargs breaks on file names with spaces or newlines."},
-		2126: {severity: SeverityStyle, summary: "grep piped to wc -l counts matching lines that grep -c counts directly."},
+	codes: map[finding.Code]rule.Spec{
+		2000: {Severity: finding.SeverityStyle, Summary: "echo piped to wc counts a string's length that ${#var} gives directly."},
+		2002: {Severity: finding.SeverityStyle, Optional: rule.OptionalUselessCat, Summary: "cat only feeds a file to the next command, which could read it directly."},
+		2009: {Severity: finding.SeverityInfo, Bug: true, Summary: "Grepping ps output also matches the grep itself."},
+		2010: {Severity: finding.SeverityWarning, Summary: "Filtering ls output with grep breaks on unusual file names."},
+		2011: {Severity: finding.SeverityWarning, Summary: "Piping ls output to xargs breaks on file names with spaces."},
+		2012: {Severity: finding.SeverityInfo, Bug: true, Summary: "Parsing ls output breaks on unusual file names."},
+		2015: {Severity: finding.SeverityInfo, Bug: true, Summary: "A && B || C is not if-then-else: C also runs when A succeeds and B fails."},
+		2036: {Severity: finding.SeverityWarning, Summary: "A pipeline stage that only assigns a variable pipes nothing."},
+		2038: {Severity: finding.SeverityWarning, Summary: "Piping find output to xargs breaks on file names with spaces or newlines."},
+		2126: {Severity: finding.SeverityStyle, Summary: "grep piped to wc -l counts matching lines that grep -c counts directly."},
 	},
 	nodes: []nodeRule{onNode(checkPipeline), onNode(checkAndOrFallback)},
 }
@@ -82,7 +84,7 @@ func checkPipeline(p *pass, top *syntax.Stmt) {
 	}
 }
 
-func (p *pass) reportStage(code Code, s stage, message string) {
+func (p *pass) reportStage(code finding.Code, s stage, message string) {
 	if span, ok := p.span(s.stmt); ok {
 		p.report(code, span, message)
 	}
@@ -183,7 +185,7 @@ func (p *pass) checkUselessCat(stages []stage) {
 	p.reportNode(2002, file, "Useless cat: pass the file to the next command directly, or redirect it with < file.", p.redirectInsteadOfCat(first, stages[1], file)...)
 }
 
-func (p *pass) redirectInsteadOfCat(cat, next stage, file *syntax.Word) []Fix {
+func (p *pass) redirectInsteadOfCat(cat, next stage, file *syntax.Word) []finding.Fix {
 	catSpan, ok := p.span(cat.stmt)
 	fileSpan, fileOK := p.span(file)
 	nextStart := parser.Offset(next.stmt.Pos())
@@ -194,7 +196,7 @@ func (p *pass) redirectInsteadOfCat(cat, next stage, file *syntax.Word) []Fix {
 		return nil
 	}
 	end := commandEnd(next.stmt)
-	return []Fix{reviewFix("Redirect the file instead of using cat",
+	return []finding.Fix{finding.ReviewFix("Redirect the file instead of using cat",
 		textedit.Edit{Start: catSpan.Start, End: nextStart},
 		textedit.Edit{Start: end, End: end, NewText: " < " + p.spanText(fileSpan)})}
 }

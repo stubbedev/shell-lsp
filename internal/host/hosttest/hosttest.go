@@ -16,9 +16,9 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/oracle"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/referencetest"
 )
@@ -69,9 +69,9 @@ func position(text string, offset int) (int, int) {
 	return line, offset - (strings.LastIndexByte(text[:offset], char.Newline) + 1) + 1
 }
 
-func Describe(text string, findings []lint.Finding) []string {
+func Describe(text string, findings []finding.Finding) []string {
 	sorted := slices.Clone(findings)
-	slices.SortStableFunc(sorted, func(a, b lint.Finding) int {
+	slices.SortStableFunc(sorted, func(a, b finding.Finding) int {
 		return cmp.Or(cmp.Compare(a.Span.Start, b.Span.Start), cmp.Compare(a.Code, b.Code))
 	})
 	out := make([]string, len(sorted))
@@ -84,16 +84,18 @@ func Describe(text string, findings []lint.Finding) []string {
 
 type Oracle func(t *testing.T, text string) oracle.Verdict
 
-type Analyze func(text string) []lint.Finding
+type Analyze func(text string) []finding.Finding
 
 type golden struct {
 	verdict  oracle.Verdict
 	findings []string
 }
 
-type Reports func(text string, v oracle.Verdict, findings []lint.Finding) []lint.Finding
+type Reports func(text string, v oracle.Verdict, findings []finding.Finding) []finding.Finding
 
-func AsFound(_ string, _ oracle.Verdict, findings []lint.Finding) []lint.Finding { return findings }
+func AsFound(_ string, _ oracle.Verdict, findings []finding.Finding) []finding.Finding {
+	return findings
+}
 
 func Check(t *testing.T, path string, analyze Analyze, tool Oracle, reports Reports, update bool) {
 	t.Helper()
@@ -141,11 +143,11 @@ func Check(t *testing.T, path string, analyze Analyze, tool Oracle, reports Repo
 	}
 }
 
-func Agree(t *testing.T, text string, v oracle.Verdict, findings []lint.Finding) {
+func Agree(t *testing.T, text string, v oracle.Verdict, findings []finding.Finding) {
 	t.Helper()
 	var errorLines []int
 	for _, f := range findings {
-		if f.Severity == lint.SeverityError {
+		if f.Severity == finding.SeverityError {
 			line, _ := position(text, f.Span.Start)
 			errorLines = append(errorLines, line)
 		}
@@ -231,7 +233,7 @@ func toolVersion(tb testing.TB, name string) (string, error) {
 	return version, nil
 }
 
-func Findings(ix *model.Index, checks model.Checks, builtins model.Builtins) []lint.Finding {
+func Findings(ix *model.Index, checks model.Checks, builtins model.Builtins) []finding.Finding {
 	m := &model.Module{Files: []*model.Index{ix}, Complete: len(ix.Includes) == 0, Builtins: builtins}
 	return append(slices.Clone(ix.Findings), m.Findings(0, checks, m.Usage())...)
 }

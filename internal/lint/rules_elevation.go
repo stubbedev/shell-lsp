@@ -5,16 +5,18 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var elevationFamily = family{
-	codes: map[Code]meta{
-		2024: {severity: SeverityWarning, summary: "sudo or doas does not apply to a redirection, which the shell opens with the caller's permissions."},
-		2029: {severity: SeverityInfo, bug: true, summary: "An expansion in an ssh command runs on the client, not on the server."},
-		2117: {severity: SeverityInfo, bug: true, summary: "su starts an interactive shell, so the rest of the script waits until it exits."},
-		2232: {severity: SeverityWarning, summary: "sudo or doas is given a shell builtin, which has no program to run."},
+	codes: map[finding.Code]rule.Spec{
+		2024: {Severity: finding.SeverityWarning, Summary: "sudo or doas does not apply to a redirection, which the shell opens with the caller's permissions."},
+		2029: {Severity: finding.SeverityInfo, Bug: true, Summary: "An expansion in an ssh command runs on the client, not on the server."},
+		2117: {Severity: finding.SeverityInfo, Bug: true, Summary: "su starts an interactive shell, so the rest of the script waits until it exits."},
+		2232: {Severity: finding.SeverityWarning, Summary: "sudo or doas is given a shell builtin, which has no program to run."},
 	},
 	commands: []commandRule{
 		{match: matchBase, names: elevationCommands, check: checkElevatedRedirection},
@@ -35,10 +37,10 @@ func checkElevatedRedirection(p *pass, c command) {
 		if r.N != nil || r.Word == nil || parser.LiteralIs(r.Word, "/dev/null") {
 			continue
 		}
-		severity, advice := p.meta(2024).severity, ""
+		severity, advice := p.meta(2024).Severity, ""
 		switch r.Op {
 		case syntax.RdrIn:
-			severity, advice = SeverityInfo, "read the file with '"+c.name+" cat file |' instead."
+			severity, advice = finding.SeverityInfo, "read the file with '"+c.name+" cat file |' instead."
 		case syntax.RdrOut, syntax.RdrAll:
 			advice = "write through '| " + c.name + " tee file >/dev/null' instead."
 		case syntax.AppOut, syntax.AppAll:

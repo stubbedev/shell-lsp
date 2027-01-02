@@ -6,17 +6,19 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 const nullDevice = "/dev/null"
 
 var sourcesFamily = family{
-	codes: map[Code]meta{
-		1090: {severity: SeverityWarning, summary: "A sourced file is only known at run time, so it cannot be followed."},
-		1091: {severity: SeverityInfo, summary: "A sourced file was not found, so it is not followed."},
-		1094: {severity: SeverityWarning, summary: "A sourced file has syntax errors, so what it defines may be missing."},
+	codes: map[finding.Code]rule.Spec{
+		1090: {Severity: finding.SeverityWarning, Summary: "A sourced file is only known at run time, so it cannot be followed."},
+		1091: {Severity: finding.SeverityInfo, Summary: "A sourced file was not found, so it is not followed."},
+		1094: {Severity: finding.SeverityWarning, Summary: "A sourced file has syntax errors, so what it defines may be missing."},
 	},
 	finish: []func(*pass){checkSources},
 }

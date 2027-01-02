@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/similar"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
@@ -16,28 +17,28 @@ import (
 
 type Fix struct {
 	Title     string
-	Finding   lint.Finding
+	Finding   finding.Finding
 	Edits     []textedit.Edit
 	Create    string
 	Preferred bool
 }
 
-var unknownNames = map[lint.Code]model.Kind{
-	lint.CodeJustUnknownRecipe:     model.KindRecipe,
-	lint.CodeJustUnknownVariable:   model.KindVariable,
-	lint.CodeJustUnknownFunction:   model.KindFunction,
-	lint.CodeJustUnknownModule:     model.KindModule,
-	lint.CodeJustUnknownSetting:    model.KindSetting,
-	lint.CodeJustUnknownAttribute:  model.KindAttribute,
-	lint.CodeMakeUndefinedVariable: model.KindVariable,
-	lint.CodeMakeUnknownFunction:   model.KindFunction,
-	lint.CodeMakePhonyWithoutRule:  model.KindTarget,
-	lint.CodeHCLUnknownVariable:    model.KindVariable,
-	lint.CodeHCLUnknownTarget:      model.KindTarget,
-	lint.CodeHCLUnknownFunction:    model.KindFunction,
+var unknownNames = map[finding.Code]model.Kind{
+	hostcheck.CodeJustUnknownRecipe:     model.KindRecipe,
+	hostcheck.CodeJustUnknownVariable:   model.KindVariable,
+	hostcheck.CodeJustUnknownFunction:   model.KindFunction,
+	hostcheck.CodeJustUnknownModule:     model.KindModule,
+	hostcheck.CodeJustUnknownSetting:    model.KindSetting,
+	hostcheck.CodeJustUnknownAttribute:  model.KindAttribute,
+	hostcheck.CodeMakeUndefinedVariable: model.KindVariable,
+	hostcheck.CodeMakeUnknownFunction:   model.KindFunction,
+	hostcheck.CodeMakePhonyWithoutRule:  model.KindTarget,
+	hostcheck.CodeHCLUnknownVariable:    model.KindVariable,
+	hostcheck.CodeHCLUnknownTarget:      model.KindTarget,
+	hostcheck.CodeHCLUnknownFunction:    model.KindFunction,
 }
 
-var stubbed = []lint.Code{lint.CodeJustUnknownRecipe, lint.CodeMakePhonyWithoutRule}
+var stubbed = []finding.Code{hostcheck.CodeJustUnknownRecipe, hostcheck.CodeMakePhonyWithoutRule}
 
 func (g *Group) Fixes(within parser.Span) []Fix {
 	var out []Fix
@@ -46,7 +47,7 @@ func (g *Group) Fixes(within parser.Span) []Fix {
 			continue
 		}
 		for i, fix := range f.Fixes {
-			out = append(out, Fix{Title: fix.Title, Finding: f, Edits: fix.Edits, Preferred: i == 0 && fix.Safety == lint.Safe})
+			out = append(out, Fix{Title: fix.Title, Finding: f, Edits: fix.Edits, Preferred: i == 0 && fix.Safety == finding.Safe})
 		}
 		if g.Language != host.Nix {
 			out = append(out, g.derivedFixes(f)...)
@@ -62,7 +63,7 @@ func touches(span, within parser.Span) bool {
 	return span.End >= within.Start && span.Start <= within.End
 }
 
-func (g *Group) derivedFixes(f lint.Finding) []Fix {
+func (g *Group) derivedFixes(f finding.Finding) []Fix {
 	var out []Fix
 	text := g.Self.Doc.Source().Text()
 	name := text[f.Span.Start:f.Span.End]
@@ -74,14 +75,14 @@ func (g *Group) derivedFixes(f lint.Finding) []Fix {
 	switch {
 	case slices.Contains(stubbed, f.Code) && g.Language.ValidName(unknownNames[f.Code], name):
 		out = append(out, Fix{Title: "Add " + unknownNames[f.Code].String() + " `" + name + "`", Finding: f, Edits: []textedit.Edit{g.appended(name + ":\n")}})
-	case f.Code == lint.CodeJustMissingFile || f.Code == lint.CodeMakeMissingInclude:
+	case f.Code == hostcheck.CodeJustMissingFile || f.Code == hostcheck.CodeMakeMissingInclude:
 		if path, ok := g.creatable(f.Span); ok {
 			out = append(out, Fix{Title: "Create `" + filepath.Base(path) + "`", Finding: f, Create: path})
 		}
-	case f.Code == lint.CodeMakeNotPhony:
+	case f.Code == hostcheck.CodeMakeNotPhony:
 		start := strings.LastIndexByte(text[:f.Span.Start], char.Newline) + 1
 		out = append(out, Fix{Title: "Add `" + name + "` to .PHONY", Finding: f, Edits: []textedit.Edit{{Start: start, End: start, NewText: ".PHONY: " + name + "\n"}}, Preferred: true})
-	case f.Code == lint.CodeMakeRecipePrefix && !g.setsRecipePrefix():
+	case f.Code == hostcheck.CodeMakeRecipePrefix && !g.setsRecipePrefix():
 		start := strings.LastIndexByte(text[:f.Span.Start], char.Newline) + 1
 		end := start + len(text[start:]) - len(strings.TrimLeft(text[start:], " \t"))
 		out = append(out, Fix{Title: "Start the recipe line with a tab", Finding: f, Edits: []textedit.Edit{{Start: start, End: end, NewText: "\t"}}, Preferred: true})

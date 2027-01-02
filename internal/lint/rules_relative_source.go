@@ -6,16 +6,18 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
-const codeRelativeSource = nativeBase + 2013
+const codeRelativeSource = finding.NativeBase + 2013
 
 var relativeSourceFamily = family{
-	codes: map[Code]meta{
-		codeRelativeSource: {severity: SeverityWarning, optional: optionalRelativeSources},
+	codes: map[finding.Code]rule.Spec{
+		codeRelativeSource: {Severity: finding.SeverityWarning, Optional: rule.OptionalRelativeSources},
 	},
 	finish: []func(*pass){checkRelativeSources},
 }
@@ -47,9 +49,9 @@ func checkRelativeSources(p *pass) {
 			continue
 		}
 		anchored := p.anchoredSource(strings.TrimPrefix(target, "./"))
-		var fixes []Fix
+		var fixes []finding.Fix
 		if lit, ok := parser.Literal(word); ok && !strings.ContainsAny(lit, "\"$`\\") {
-			fixes = append(fixes, reviewFix("Load "+lit+" from the script's directory", textedit.Edit{Start: span.Start, End: span.End, NewText: anchored}))
+			fixes = append(fixes, finding.ReviewFix("Load "+lit+" from the script's directory", textedit.Edit{Start: span.Start, End: span.End, NewText: anchored}))
 		}
 		p.report(codeRelativeSource, span, target+" "+p.sourceLookup(cmd.Name, target)+"; write "+anchored+" to load the file next to the script.", fixes...)
 	}

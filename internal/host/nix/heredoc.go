@@ -4,8 +4,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/projection"
 	shellsyntax "github.com/stubbedev/shell-lsp/internal/syntax"
@@ -61,7 +62,7 @@ func (b *symbolTable) embed(span model.Span) {
 	inner := Analyze(b.f.src[span.Start:span.End])
 	shift := func(s model.Span) model.Span { return model.Span{Start: s.Start + span.Start, End: s.End + span.Start} }
 	for _, e := range inner.Errors {
-		b.ix.Findings = append(b.ix.Findings, lint.HostFinding(lint.CodeNixSyntax, shift(e.Span), e.Message))
+		b.ix.Findings = append(b.ix.Findings, hostcheck.Finding(hostcheck.CodeNixSyntax, shift(e.Span), e.Message))
 	}
 	base := b.next
 	b.next += innerScopes(inner.Index)
@@ -161,7 +162,7 @@ func WithoutStandIns(text string) string {
 	return strings.ReplaceAll(text, holeStandIn, shownHole)
 }
 
-func (t HostedText) Findings(found []lint.Finding) []lint.Finding {
+func (t HostedText) Findings(found []finding.Finding) []finding.Finding {
 	return placedFindings(t.Via, found)
 }
 
@@ -170,9 +171,9 @@ func placedSpan(via *projection.Map, s model.Span) model.Span {
 	return model.Span{Start: start, End: end}
 }
 
-func placedFindings(via *projection.Map, found []lint.Finding) []lint.Finding {
-	out := make([]lint.Finding, 0, len(found))
-	sets := make([][]lint.Fix, 0, len(found))
+func placedFindings(via *projection.Map, found []finding.Finding) []finding.Finding {
+	out := make([]finding.Finding, 0, len(found))
+	sets := make([][]finding.Fix, 0, len(found))
 	for _, finding := range found {
 		if via.TouchesStandIn(finding.Span.Start, finding.Span.End) {
 			continue
@@ -182,13 +183,13 @@ func placedFindings(via *projection.Map, found []lint.Finding) []lint.Finding {
 		out = append(out, finding)
 		sets = append(sets, kept)
 	}
-	if _, together := via.Edits(lint.SafeEdits(sets)); !together {
+	if _, together := via.Edits(finding.SafeEdits(sets)); !together {
 		reviewFixes(out)
 	}
 	return out
 }
 
-func placedFixes(via *projection.Map, fixes []lint.Fix) (placed, kept []lint.Fix) {
+func placedFixes(via *projection.Map, fixes []finding.Fix) (placed, kept []finding.Fix) {
 	for _, fix := range fixes {
 		if edits, mapped := via.Edits(fix.Edits); mapped {
 			kept = append(kept, fix)
@@ -199,11 +200,11 @@ func placedFixes(via *projection.Map, fixes []lint.Fix) (placed, kept []lint.Fix
 	return placed, kept
 }
 
-func reviewFixes(findings []lint.Finding) {
+func reviewFixes(findings []finding.Finding) {
 	for i := range findings {
 		findings[i].Fixes = slices.Clone(findings[i].Fixes)
 		for j := range findings[i].Fixes {
-			findings[i].Fixes[j].Safety = lint.Review
+			findings[i].Fixes[j].Safety = finding.Review
 		}
 	}
 }
@@ -227,7 +228,7 @@ func (b *symbolTable) embedHosted(found []shellString) {
 		b.merge(h.inner.Index, h.base, place)
 	}
 	if added {
-		lint.SortHostFindings(b.ix.Findings)
+		finding.Sort(b.ix.Findings)
 		b.publish()
 	}
 }

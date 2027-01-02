@@ -21,14 +21,15 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/config"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/hostnav"
 	"github.com/stubbedev/shell-lsp/internal/hostrun"
 	"github.com/stubbedev/shell-lsp/internal/hover"
 	"github.com/stubbedev/shell-lsp/internal/jsonrpc"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/lsp"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
 	"github.com/stubbedev/shell-lsp/internal/nixeval"
@@ -829,7 +830,7 @@ func nixComments(g *hostnav.Group, here nativeHere) string {
 	return out.String()
 }
 
-func (s *Server) nativeFindings(h hostnav.Host, settings config.Settings, docker hostnav.Hadolint) []lint.Finding {
+func (s *Server) nativeFindings(h hostnav.Host, settings config.Settings, docker hostnav.Hadolint) []finding.Finding {
 	if !settings.Lint.Enabled {
 		return nil
 	}
@@ -1049,9 +1050,9 @@ func (s *Server) nixWorkspaceIgnores(out []lsp.CodeAction, g *hostnav.Group, h h
 		return out, nil
 	}
 	settings := func() (actions.SettingsFile, bool) { return s.settingsFileFor(h.File().Path) }
-	seen := map[lint.Code]bool{}
+	seen := map[finding.Code]bool{}
 	for _, f := range g.Findings() {
-		if f.Span.End < within.Start || f.Span.Start > within.End || !f.Code.Nix() || f.Code == lint.CodeNixSyntax || seen[f.Code] {
+		if f.Span.End < within.Start || f.Span.Start > within.End || !f.Code.Nix() || f.Code == hostcheck.CodeNixSyntax || seen[f.Code] {
 			continue
 		}
 		seen[f.Code] = true
@@ -1099,7 +1100,7 @@ func (s *Server) nixUpdateInput(h hostnav.Host, at int) (lsp.CodeAction, bool, e
 	return lsp.CodeAction{Title: title, Kind: lsp.CodeActionKind(actions.SourceFlakeInput), Command: &lsp.Command{Title: title, Command: commandRunRecipe, Arguments: []json.RawMessage{raw}}}, true, nil
 }
 
-func (s *Server) nixProvenFindings(file *workspace.File) ([]lint.Finding, *workspace.File) {
+func (s *Server) nixProvenFindings(file *workspace.File) ([]finding.Finding, *workspace.File) {
 	wrapped := s.nixProvenFile(file).file()
 	if wrapped == nil {
 		return nil, nil
@@ -1132,7 +1133,7 @@ func nixIgnoreFixes(g *hostnav.Group, h hostnav.Host, within parser.Span) []host
 	if h.Language() != host.Nix {
 		return nil
 	}
-	findings := slices.DeleteFunc(g.Findings(), func(f lint.Finding) bool { return f.Span.End < within.Start || f.Span.Start > within.End })
+	findings := slices.DeleteFunc(g.Findings(), func(f finding.Finding) bool { return f.Span.End < within.Start || f.Span.Start > within.End })
 	var out []hostnav.Fix
 	for i, fixes := range h.File().Native.Nix().IgnoreFixes(findings) {
 		for _, fix := range fixes {

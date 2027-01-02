@@ -7,11 +7,13 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/projection"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 )
 
 const maxSafeHops = 8
@@ -22,15 +24,9 @@ var (
 	safeCalls  = []string{"getExe", "getExe'", "getBin", "getDev", "getLib", "getOutput", "makeBinPath", "makeLibraryPath", "makeSearchPath", "placeholder", "callPackage", "mkDerivation", "derivation", "symlinkJoin", "buildEnv", "escapeShellArg", "escapeShellArgs"}
 )
 
-func UnescapedAntiquotationsCheck() string {
-	info, known := lint.Describe(lint.CodeNixUnescapedAntiquotation)
-	if !known {
-		panic("nix: " + lint.CodeNixUnescapedAntiquotation.String() + " is not in the catalog")
-	}
-	return info.Optional
-}
+func UnescapedAntiquotationsCheck() string { return rule.OptionalUnescapedAntiquotations.String() }
 
-func UnescapedAntiquotationFindings(text string) []lint.Finding {
+func UnescapedAntiquotationFindings(text string) []finding.Finding {
 	tree := syntax.Parse(text)
 	if len(tree.Errors) > 0 {
 		return nil
@@ -38,14 +34,14 @@ func UnescapedAntiquotationFindings(text string) []lint.Finding {
 	f := &file{src: text, tree: tree, table: scope.Resolve(tree)}
 	f.discover()
 	f.discoverWrapped()
-	kept := slices.DeleteFunc(unsuppressed(tree, f.quotingRisks()), func(finding lint.Finding) bool {
-		return finding.Code != lint.CodeNixUnescapedAntiquotation
+	kept := slices.DeleteFunc(unsuppressed(tree, f.quotingRisks()), func(finding finding.Finding) bool {
+		return finding.Code != hostcheck.CodeNixUnescapedAntiquotation
 	})
-	lint.SortHostFindings(kept)
+	finding.Sort(kept)
 	return kept
 }
 
-func (f *file) quotingRisks() []lint.Finding {
+func (f *file) quotingRisks() []finding.Finding {
 	var risky []*syntax.Interpolation
 	for _, s := range f.found {
 		if s.hosted != nil {
@@ -62,11 +58,11 @@ func (f *file) quotingRisks() []lint.Finding {
 	}
 	m, _ := f.projection()
 	words := m.ArgumentWords()
-	out := make([]lint.Finding, 0, len(risky))
+	out := make([]finding.Finding, 0, len(risky))
 	for _, hole := range risky {
 		span := hole.Span()
 		if at, _ := m.Offset(projection.HostOffset(span.Start)); inWord(words, int(at)) {
-			out = append(out, lint.HostFinding(lint.CodeNixUnescapedAntiquotation, span, fmt.Sprintf("`%s` becomes part of a command's argument as it is, so a space or quote in its value changes the command; use `lib.escapeShellArg` unless the value cannot hold one", oneLine(f.src[span.Start:span.End]))))
+			out = append(out, hostcheck.Finding(hostcheck.CodeNixUnescapedAntiquotation, span, fmt.Sprintf("`%s` becomes part of a command's argument as it is, so a space or quote in its value changes the command; use `lib.escapeShellArg` unless the value cannot hold one", oneLine(f.src[span.Start:span.End]))))
 		}
 	}
 	return out

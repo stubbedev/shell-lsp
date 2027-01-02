@@ -22,10 +22,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/parallel"
 	"github.com/stubbedev/shell-lsp/internal/regularfile"
 	"github.com/stubbedev/shell-lsp/internal/statixconfig"
@@ -76,7 +77,7 @@ type nixLintResult struct {
 	rows           map[string]*nixLintRow
 	differences    []nixLintDifference
 	brokenFixes    []string
-	alone          map[lint.Code]int
+	alone          map[finding.Code]int
 	alonePlaces    []nixAlone
 }
 
@@ -220,9 +221,9 @@ func compareNixLint(ctx context.Context, files []nixLintFile) (nixLintResult, er
 	parallel.For(referenceWorkers(), len(files), func(i int) {
 		results[i] = compareNixFile(ctx, configs, files[i])
 	})
-	result := nixLintResult{rows: map[string]*nixLintRow{}, alone: map[lint.Code]int{}}
+	result := nixLintResult{rows: map[string]*nixLintRow{}, alone: map[finding.Code]int{}}
 	var errs []error
-	for _, l := range lint.StatixLints() {
+	for _, l := range hostcheck.StatixLints() {
 		result.rows[l.Name] = &nixLintRow{}
 	}
 	for _, row := range []string{rowUnusedLet, rowUnusedArgument, rowUnusedPattern} {
@@ -369,7 +370,7 @@ func runStatix(ctx context.Context, path string) (map[nixLintKey]bool, bool, err
 
 func statixNames() map[int]string {
 	out := map[int]string{}
-	for _, l := range lint.StatixLints() {
+	for _, l := range hostcheck.StatixLints() {
 		out[l.ID] = l.Name
 	}
 	return out
@@ -452,15 +453,15 @@ func placeOf(text string, offset int) nixPlace {
 	return nixPlace{line: line, column: utf8.RuneCountInString(text[start:offset]) + 1}
 }
 
-func ourNixLints(text string, analysis nix.Analysis, disabled []lint.Code) map[nixLintKey]bool {
-	rows := map[lint.Code]string{}
-	for _, l := range lint.StatixLints() {
+func ourNixLints(text string, analysis nix.Analysis, disabled []finding.Code) map[nixLintKey]bool {
+	rows := map[finding.Code]string{}
+	for _, l := range hostcheck.StatixLints() {
 		rows[l.Code] = l.Name
 	}
-	rows[lint.CodeNixUnusedLet] = rowUnusedLet
-	rows[lint.CodeNixUnusedArgument] = rowUnusedArgument
-	rows[lint.CodeNixUnusedFormal] = rowUnusedPattern
-	findings := slices.Concat(analysis.Index.Findings, nix.OptionalLintFindings(text, lint.CodesOf(nix.OptionalLintCodes()...)))
+	rows[hostcheck.CodeNixUnusedLet] = rowUnusedLet
+	rows[hostcheck.CodeNixUnusedArgument] = rowUnusedArgument
+	rows[hostcheck.CodeNixUnusedFormal] = rowUnusedPattern
+	findings := slices.Concat(analysis.Index.Findings, nix.OptionalLintFindings(text, finding.CodesOf(nix.OptionalLintCodes()...)))
 	kinds := map[nixPlace]scope.DefKind{}
 	for _, d := range analysis.Scope.Defs() {
 		kinds[placeOf(text, d.Binders[0].Span().Start)] = d.Kind
@@ -470,12 +471,12 @@ func ourNixLints(text string, analysis nix.Analysis, disabled []lint.Code) map[n
 		row, shared := rows[f.Code]
 		place := placeOf(text, f.Span.Start)
 		switch f.Code {
-		case lint.CodeNixUnusedUnderscore:
+		case hostcheck.CodeNixUnusedUnderscore:
 			row, shared = rowUnusedPattern, true
 			if kind := kinds[place]; kind == scope.LetDef || kind == scope.InheritDef {
 				row = rowUnusedLet
 			}
-		case lint.CodeNixUnusedArgument:
+		case hostcheck.CodeNixUnusedArgument:
 			if kinds[place] == scope.AliasDef {
 				row = rowUnusedPattern
 			}
@@ -546,14 +547,14 @@ const (
 type nixAlone struct {
 	path  string
 	place nixPlace
-	code  lint.Code
+	code  finding.Code
 }
 
 func nixChecksAlone(text string, analysis nix.Analysis) []nixAlone {
-	findings := slices.Concat(analysis.Index.Findings, nix.OptionalLintFindings(text, lint.CodesOf(nix.OptionalLintCodes()...)))
+	findings := slices.Concat(analysis.Index.Findings, nix.OptionalLintFindings(text, finding.CodesOf(nix.OptionalLintCodes()...)))
 	var out []nixAlone
 	for _, f := range findings {
-		if f.Code < lint.CodeNixUsedUnderscore || !f.Code.Nix() {
+		if f.Code < hostcheck.CodeNixUsedUnderscore || !f.Code.Nix() {
 			continue
 		}
 		out = append(out, nixAlone{place: placeOf(text, f.Span.Start), code: f.Code})
@@ -596,7 +597,7 @@ func brokenNixFixes(text string, analysis nix.Analysis) []string {
 	if !ok {
 		return nil
 	}
-	findings := slices.Concat(analysis.Index.Findings, nix.OptionalLintFindings(text, lint.CodesOf(nix.OptionalLintCodes()...)))
+	findings := slices.Concat(analysis.Index.Findings, nix.OptionalLintFindings(text, finding.CodesOf(nix.OptionalLintCodes()...)))
 	for _, f := range sortedFindings(findings) {
 		if !f.Code.Nix() {
 			continue
@@ -615,8 +616,8 @@ func brokenNixFixes(text string, analysis nix.Analysis) []string {
 	return append(out, fixAllProblems(text)...)
 }
 
-func introducesLib(code lint.Code) bool {
-	return code == lint.CodeNixPkgsLib || code == lint.CodeNixModuleRecursion
+func introducesLib(code finding.Code) bool {
+	return code == hostcheck.CodeNixPkgsLib || code == hostcheck.CodeNixModuleRecursion
 }
 
 func subsetOf(names, of []string) bool {
@@ -631,7 +632,7 @@ func subsetOf(names, of []string) bool {
 func fixAllProblems(text string) []string {
 	current := text
 	for range maxFixRounds {
-		edits := lint.FindingsSafeEdits(nix.Analyze(current).Index.Findings)
+		edits := finding.FindingsSafeEdits(nix.Analyze(current).Index.Findings)
 		if len(edits) == 0 {
 			return nil
 		}

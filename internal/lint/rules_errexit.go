@@ -6,18 +6,20 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/shelloptions"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var errexitFamily = family{
-	codes: map[Code]meta{
-		2251: {severity: SeverityInfo, bug: true, summary: "A negated command never triggers set -e."},
-		2310: {severity: SeverityInfo, optional: optionalSetESuppressed, summary: "set -e has no effect inside a function invoked as a condition."},
-		2311: {severity: SeverityInfo, optional: optionalSetESuppressed, summary: "set -e has no effect inside a command substitution that does not inherit it."},
-		2312: {severity: SeverityInfo, optional: optionalMaskedReturns, summary: "A command's exit status is masked by its context."},
+	codes: map[finding.Code]rule.Spec{
+		2251: {Severity: finding.SeverityInfo, Bug: true, Summary: "A negated command never triggers set -e."},
+		2310: {Severity: finding.SeverityInfo, Optional: rule.OptionalSetESuppressed, Summary: "set -e has no effect inside a function invoked as a condition."},
+		2311: {Severity: finding.SeverityInfo, Optional: rule.OptionalSetESuppressed, Summary: "set -e has no effect inside a command substitution that does not inherit it."},
+		2312: {Severity: finding.SeverityInfo, Optional: rule.OptionalMaskedReturns, Summary: "A command's exit status is masked by its context."},
 	},
 	nodes: []nodeRule{
 		onNode(checkNegationUnderErrexit),
@@ -34,7 +36,7 @@ func checkNegationUnderErrexit(p *pass, stmt *syntax.Stmt) {
 	command := parser.Offset(stmt.Cmd.Pos())
 	end := commandEnd(stmt)
 	p.report(2251, posSpan(stmt.Pos(), 1), "A negated command never triggers set -e, so this check has no effect; make it fail explicitly, e.g. with && exit 1.",
-		reviewFix("Replace the ! with && exit 1", textedit.Edit{Start: start, End: command}, textedit.Edit{Start: end, End: end, NewText: " && exit 1"}))
+		finding.ReviewFix("Replace the ! with && exit 1", textedit.Edit{Start: start, End: command}, textedit.Edit{Start: end, End: end, NewText: " && exit 1"}))
 }
 
 func commandEnd(stmt *syntax.Stmt) int {
@@ -104,7 +106,7 @@ func containsNode(list []*syntax.Stmt, n syntax.Node) bool {
 }
 
 func checkSuppressedErrexit(p *pass, call *syntax.CallExpr) {
-	if len(call.Args) == 0 || !p.settings.enabled(optionalSetESuppressed) {
+	if len(call.Args) == 0 || !p.settings.enabled(rule.OptionalSetESuppressed) {
 		return
 	}
 	name := call.Args[0]
@@ -174,7 +176,7 @@ func (p *pass) losesErrexit(cs *syntax.CmdSubst) bool {
 var harmlessCommands = setOf("echo", "basename", "dirname", "printf", "set", "shopt")
 
 func checkMaskedReturns(p *pass, n syntax.Node) {
-	if !p.settings.enabled(optionalMaskedReturns) {
+	if !p.settings.enabled(rule.OptionalMaskedReturns) {
 		return
 	}
 	for _, unit := range p.maskedUnits(n) {

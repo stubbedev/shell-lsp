@@ -5,31 +5,33 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
 var testsFamily = family{
-	codes: map[Code]meta{
-		2212: {severity: SeverityStyle, summary: "An empty test is always false."},
-		2233: {severity: SeverityStyle, summary: "Parentheses around a condition start a needless subshell."},
-		2234: {severity: SeverityStyle, summary: "Parentheses around a test start a needless subshell."},
-		2235: {severity: SeverityStyle, summary: "Tests are grouped with ( ), which starts a needless subshell."},
-		2236: {severity: SeverityStyle, optional: optionalNegatedConditions, summary: "A negated test operator is written as ! op instead of its opposite."},
-		2237: {severity: SeverityStyle, optional: optionalNegatedConditions, summary: "A negated [ ] or [[ ]] test is written as ! instead of using the opposite operator."},
-		2243: {severity: SeverityStyle, optional: optionalNullaryConditions, summary: "A test of a command substitution relies on the implicit non-empty check."},
-		2244: {severity: SeverityStyle, optional: optionalNullaryConditions, summary: "A test of a string relies on the implicit non-empty check instead of -n."},
-		2265: {severity: SeverityError, summary: "A single & between tests runs the first in the background instead of combining them."},
-		2266: {severity: SeverityWarning, summary: "A single | between tests pipes between them instead of combining them."},
-		2268: {severity: SeverityStyle, summary: "The x prefix in comparisons is an obsolete workaround."},
-		2292: {severity: SeverityStyle, optional: optionalDoubleBrackets, summary: "[ ] is used for a test where [[ ]] is available."},
-		2314: {severity: SeverityError, summary: "Bats ignores the status of a negated command, so the line cannot fail the test."},
-		2315: {severity: SeverityError, summary: "Bats ignores the status of a negated test, so the line cannot fail the test."},
-		2331: {severity: SeverityStyle, summary: "-a as a file test is a legacy synonym of -e that is easily confused with the -a conjunction."},
-		2335: {severity: SeverityStyle, optional: optionalNegatedConditions, summary: "A negated comparison is written as ! a op b instead of using the inverted operator."},
-		2338: {severity: SeverityStyle, optional: optionalDoubleEquals, summary: "= is used for string comparison in a bash test where == is preferred."},
+	codes: map[finding.Code]rule.Spec{
+		2212: {Severity: finding.SeverityStyle, Summary: "An empty test is always false."},
+		2233: {Severity: finding.SeverityStyle, Summary: "Parentheses around a condition start a needless subshell."},
+		2234: {Severity: finding.SeverityStyle, Summary: "Parentheses around a test start a needless subshell."},
+		2235: {Severity: finding.SeverityStyle, Summary: "Tests are grouped with ( ), which starts a needless subshell."},
+		2236: {Severity: finding.SeverityStyle, Optional: rule.OptionalNegatedConditions, Summary: "A negated test operator is written as ! op instead of its opposite."},
+		2237: {Severity: finding.SeverityStyle, Optional: rule.OptionalNegatedConditions, Summary: "A negated [ ] or [[ ]] test is written as ! instead of using the opposite operator."},
+		2243: {Severity: finding.SeverityStyle, Optional: rule.OptionalNullaryConditions, Summary: "A test of a command substitution relies on the implicit non-empty check."},
+		2244: {Severity: finding.SeverityStyle, Optional: rule.OptionalNullaryConditions, Summary: "A test of a string relies on the implicit non-empty check instead of -n."},
+		2265: {Severity: finding.SeverityError, Summary: "A single & between tests runs the first in the background instead of combining them."},
+		2266: {Severity: finding.SeverityWarning, Summary: "A single | between tests pipes between them instead of combining them."},
+		2268: {Severity: finding.SeverityStyle, Summary: "The x prefix in comparisons is an obsolete workaround."},
+		2292: {Severity: finding.SeverityStyle, Optional: rule.OptionalDoubleBrackets, Summary: "[ ] is used for a test where [[ ]] is available."},
+		2314: {Severity: finding.SeverityError, Summary: "Bats ignores the status of a negated command, so the line cannot fail the test."},
+		2315: {Severity: finding.SeverityError, Summary: "Bats ignores the status of a negated test, so the line cannot fail the test."},
+		2331: {Severity: finding.SeverityStyle, Summary: "-a as a file test is a legacy synonym of -e that is easily confused with the -a conjunction."},
+		2335: {Severity: finding.SeverityStyle, Optional: rule.OptionalNegatedConditions, Summary: "A negated comparison is written as ! a op b instead of using the inverted operator."},
+		2338: {Severity: finding.SeverityStyle, Optional: rule.OptionalDoubleEquals, Summary: "= is used for string comparison in a bash test where == is preferred."},
 	},
 	nodes: []nodeRule{
 		onNodes(checkTestExpressions, &syntax.CallExpr{}, &syntax.TestClause{}),
@@ -92,7 +94,7 @@ func (p *pass) checkTestExpression(t testCommand, e syntax.TestExpr) {
 		p.checkLegacyPrefix(t.style, e)
 		if e.Op == syntax.TsMatchShort && p.dialect == dialect.Bash {
 			at := parser.Offset(e.OpPos)
-			p.reportNode(2338, e, "In bash tests, prefer == over = for string comparison.", safeFix("Replace = with ==", textedit.Edit{Start: at, End: at + 1, NewText: "=="}))
+			p.reportNode(2338, e, "In bash tests, prefer == over = for string comparison.", finding.SafeFix("Replace = with ==", textedit.Edit{Start: at, End: at + 1, NewText: "=="}))
 		}
 	case *syntax.Word:
 		p.checkImplicitNonEmpty(e)
@@ -117,7 +119,7 @@ func (p *pass) checkNegatedOperand(t testCommand, e *syntax.UnaryTest) {
 	}
 }
 
-func (p *pass) negationFix(t testCommand, negation parser.Span, test syntax.TestExpr) []Fix {
+func (p *pass) negationFix(t testCommand, negation parser.Span, test syntax.TestExpr) []finding.Fix {
 	if t.malformed() {
 		return nil
 	}
@@ -144,7 +146,7 @@ func (p *pass) negationFix(t testCommand, negation parser.Span, test syntax.Test
 	if !strings.HasPrefix(p.text[start:], from) || (t.style != doubleBracket && slices.ContainsFunc(operands, mayVanish)) {
 		return nil
 	}
-	return []Fix{safeFix("Replace ! "+from+" with "+to,
+	return []finding.Fix{finding.SafeFix("Replace ! "+from+" with "+to,
 		textedit.Edit{Start: negation.Start, End: negation.End},
 		textedit.Edit{Start: start, End: start + len(from), NewText: to})}
 }
@@ -169,7 +171,7 @@ func (p *pass) checkLegacyExists(e *syntax.UnaryTest) {
 	if !ok {
 		return
 	}
-	p.report(2331, span, "-a as a file test is a legacy synonym that is easily confused with the -a conjunction; use -e.", safeFix("Replace -a with -e", textedit.Edit{Start: start, End: start + 2, NewText: "-e"}))
+	p.report(2331, span, "-a as a file test is a legacy synonym that is easily confused with the -a conjunction; use -e.", finding.SafeFix("Replace -a with -e", textedit.Edit{Start: start, End: start + 2, NewText: "-e"}))
 }
 
 func (p *pass) preferDoubleBrackets(t testCommand) {
@@ -180,10 +182,10 @@ func (p *pass) preferDoubleBrackets(t testCommand) {
 	if !ok {
 		return
 	}
-	var fixes []Fix
+	var fixes []finding.Fix
 	if stmt, ok := p.parent().(*syntax.Stmt); ok {
 		if edits, ok := DoubleBrackets(p.text, stmt); ok {
-			fixes = append(fixes, safeFix("Convert to [[ ]]", edits...))
+			fixes = append(fixes, finding.SafeFix("Convert to [[ ]]", edits...))
 		}
 	}
 	p.report(2292, span, "Prefer [[ ]] over [ ] for tests in this shell.", fixes...)
@@ -191,7 +193,7 @@ func (p *pass) preferDoubleBrackets(t testCommand) {
 
 func (p *pass) checkImplicitNonEmpty(w *syntax.Word) {
 	parts := flattenQuotes(w.Parts)
-	insert := safeFix("Add -n", textedit.Edit{Start: parser.Offset(w.Pos()), End: parser.Offset(w.Pos()), NewText: "-n "})
+	insert := finding.SafeFix("Add -n", textedit.Edit{Start: parser.Offset(w.Pos()), End: parser.Offset(w.Pos()), NewText: "-n "})
 	if len(parts) == 1 {
 		if _, ok := parts[0].(*syntax.CmdSubst); ok {
 			p.reportNode(2243, w, "Use -n to test that the command printed something, or run the command directly to test its exit status.", insert)
@@ -247,7 +249,7 @@ func (p *pass) checkLegacyPrefix(style bracketStyle, e *syntax.BinaryTest) {
 	if !ok {
 		return
 	}
-	p.reportNode(2268, left, "The x prefix in comparisons is an obsolete workaround; compare the values directly.", Fix{Title: "Remove the x prefixes", Safety: xPrefixSafety(style, left, right), Edits: []textedit.Edit{leftFix, rightFix}})
+	p.reportNode(2268, left, "The x prefix in comparisons is an obsolete workaround; compare the values directly.", finding.Fix{Title: "Remove the x prefixes", Safety: xPrefixSafety(style, left, right), Edits: []textedit.Edit{leftFix, rightFix}})
 }
 
 func xPrefixRemoval(w *syntax.Word) (textedit.Edit, bool) {
@@ -281,17 +283,17 @@ func xPrefixRemoval(w *syntax.Word) (textedit.Edit, bool) {
 
 func startsWithX(s string) bool { return s != "" && (s[0] == 'x' || s[0] == 'X') }
 
-func xPrefixSafety(style bracketStyle, words ...*syntax.Word) Safety {
+func xPrefixSafety(style bracketStyle, words ...*syntax.Word) finding.Safety {
 	if style == doubleBracket {
-		return Safe
+		return finding.Safe
 	}
 	for _, w := range words {
 		lit, ok := w.Parts[0].(*syntax.Lit)
 		if ok && len(lit.Value) == 1 && len(w.Parts) > 1 && mayVanish(&syntax.Word{Parts: w.Parts[1:]}) {
-			return Review
+			return finding.Review
 		}
 	}
-	return Safe
+	return finding.Safe
 }
 
 func checkNegatedTestCommand(p *pass, stmt *syntax.Stmt) {
@@ -325,9 +327,9 @@ func checkBackgroundedTest(p *pass, stmt *syntax.Stmt) {
 		return
 	}
 	at := parser.Offset(stmt.Semicolon)
-	var fixes []Fix
+	var fixes []finding.Fix
 	if rest := strings.TrimLeft(p.text[at+1:textline.End(p.text, at)], " \t"); rest != "" && !strings.HasPrefix(rest, "#") {
-		fixes = append(fixes, reviewFix("Replace & with &&", textedit.Edit{Start: at + 1, End: at + 1, NewText: "&"}))
+		fixes = append(fixes, finding.ReviewFix("Replace & with &&", textedit.Edit{Start: at + 1, End: at + 1, NewText: "&"}))
 	}
 	p.report(2265, posSpan(stmt.Semicolon, 1), "A single & runs the test in the background instead of combining it; use && for a logical AND.", fixes...)
 }
@@ -338,7 +340,7 @@ func checkPipedTest(p *pass, bin *syntax.BinaryCmd) {
 	}
 	at := parser.Offset(bin.OpPos)
 	p.report(2266, posSpan(bin.OpPos, 1), "A single | pipes between commands instead of combining tests; use || for a logical OR.",
-		reviewFix("Replace | with ||", textedit.Edit{Start: at + 1, End: at + 1, NewText: "|"}))
+		finding.ReviewFix("Replace | with ||", textedit.Edit{Start: at + 1, End: at + 1, NewText: "|"}))
 }
 
 func checkSubshellTest(p *pass, sub *syntax.Subshell) {
@@ -419,9 +421,9 @@ func checkBatsNegation(p *pass, decl *syntax.TestDecl) {
 			continue
 		}
 		last := i == len(block.Stmts)-1
-		severity := SeverityError
+		severity := finding.SeverityError
 		if last {
-			severity = SeverityStyle
+			severity = finding.SeverityStyle
 		}
 		start := parser.Offset(stmt.Pos())
 		at := posSpan(stmt.Pos(), 1)
@@ -430,7 +432,7 @@ func checkBatsNegation(p *pass, decl *syntax.TestDecl) {
 			continue
 		}
 		p.reportWithSeverity(2314, severity, at, batsNegationMessage(last, "use run ! command so bats checks the status"),
-			reviewFix("Run the negation with run !", textedit.Edit{Start: start, End: start, NewText: "run "}))
+			finding.ReviewFix("Run the negation with run !", textedit.Edit{Start: start, End: start, NewText: "run "}))
 	}
 }
 

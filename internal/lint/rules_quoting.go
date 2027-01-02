@@ -5,22 +5,24 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var quotingFamily = family{
-	codes: map[Code]meta{
-		2006: {severity: SeverityStyle, tag: TagDeprecated, summary: "Backtick command substitution is legacy syntax that nests and escapes poorly."},
-		2046: {severity: SeverityWarning, summary: "An unquoted command substitution is split into words and expanded as a glob."},
-		2048: {severity: SeverityWarning, summary: "An unquoted $@ or ${array[@]} joins the elements and splits them again."},
-		2068: {severity: SeverityError, summary: "An unquoted array expansion splits its elements again."},
-		2086: {severity: SeverityInfo, bug: true, summary: "An unquoted expansion is split on whitespace and expanded as a glob."},
-		2206: {severity: SeverityWarning, summary: "An unquoted expansion is split into words and globbed when building an array."},
-		2207: {severity: SeverityWarning, summary: "Command output is split on whitespace and globbed when building an array."},
-		2223: {severity: SeverityInfo, bug: true, summary: "An unquoted ${var:=default} is globbed on every run."},
-		2248: {severity: SeverityStyle, optional: optionalQuoteSafeVariables, summary: "A variable that holds no spaces or globs today is expanded unquoted."},
+	codes: map[finding.Code]rule.Spec{
+		2006: {Severity: finding.SeverityStyle, Tag: finding.TagDeprecated, Summary: "Backtick command substitution is legacy syntax that nests and escapes poorly."},
+		2046: {Severity: finding.SeverityWarning, Summary: "An unquoted command substitution is split into words and expanded as a glob."},
+		2048: {Severity: finding.SeverityWarning, Summary: "An unquoted $@ or ${array[@]} joins the elements and splits them again."},
+		2068: {Severity: finding.SeverityError, Summary: "An unquoted array expansion splits its elements again."},
+		2086: {Severity: finding.SeverityInfo, Bug: true, Summary: "An unquoted expansion is split on whitespace and expanded as a glob."},
+		2206: {Severity: finding.SeverityWarning, Summary: "An unquoted expansion is split into words and globbed when building an array."},
+		2207: {Severity: finding.SeverityWarning, Summary: "Command output is split on whitespace and globbed when building an array."},
+		2223: {Severity: finding.SeverityInfo, Bug: true, Summary: "An unquoted ${var:=default} is globbed on every run."},
+		2248: {Severity: finding.SeverityStyle, Optional: rule.OptionalQuoteSafeVariables, Summary: "A variable that holds no spaces or globs today is expanded unquoted."},
 	},
 	nodes: []nodeRule{
 		onNode(checkUnquotedExpansion),
@@ -31,17 +33,17 @@ var quotingFamily = family{
 
 var spacelessSpecials = setOf("-", "$", "?", "!", "#")
 
-func (p *pass) quoteFix(span parser.Span, safety Safety) Fix {
-	return Fix{Title: "Double-quote " + snippet(p.spanText(span)), Safety: safety, Edits: []textedit.Edit{
+func (p *pass) quoteFix(span parser.Span, safety finding.Safety) finding.Fix {
+	return finding.Fix{Title: "Double-quote " + snippet(p.spanText(span)), Safety: safety, Edits: []textedit.Edit{
 		{Start: span.Start, End: span.Start, NewText: `"`},
 		{Start: span.End, End: span.End, NewText: `"`},
 	}}
 }
 
-func (p *pass) soleExpansionQuoteFix(w *syntax.Word, span parser.Span) []Fix {
+func (p *pass) soleExpansionQuoteFix(w *syntax.Word, span parser.Span) []finding.Fix {
 	switch parser.SolePart(w).(type) {
 	case *syntax.ParamExp, *syntax.CmdSubst:
-		return []Fix{p.quoteFix(span, Review)}
+		return []finding.Fix{p.quoteFix(span, finding.Review)}
 	}
 	return nil
 }
@@ -67,7 +69,7 @@ func checkUnquotedExpansion(p *pass, pe *syntax.ParamExp) {
 	switch kindOf(pe) {
 	case expandsElements:
 		if p.firstArrayPart(pe) {
-			p.reportUnquotedElements(span, Safe)
+			p.reportUnquotedElements(span, finding.Safe)
 		}
 		return
 	case expandsJoined:
@@ -82,7 +84,7 @@ func checkUnquotedExpansion(p *pass, pe *syntax.ParamExp) {
 	defaultAssignment := assignsParameter(pe) && p.isArgumentOf(":")
 	p.withFlow(func(flow *flowResult) {
 		if defaultAssignment && !flow.expansion(pe).clean() {
-			p.report(2223, span, "This default assignment is expanded unquoted, so its value is globbed on every run; quote it.", p.quoteFix(span, Safe))
+			p.report(2223, span, "This default assignment is expanded unquoted, so its value is globbed on every run; quote it.", p.quoteFix(span, finding.Safe))
 			return
 		}
 		p.reportUnquotedScalar(span, flow.expansion(pe))
@@ -93,14 +95,14 @@ func (p *pass) reportArrayElementSplit(span parser.Span) {
 	p.report(2206, span, p.spanText(span)+" is split into words and globbed when building this array; quote it, or split it deliberately with read -a or mapfile.")
 }
 
-func (p *pass) reportUnquotedElements(span parser.Span, safety Safety) {
+func (p *pass) reportUnquotedElements(span parser.Span, safety finding.Safety) {
 	p.report(2068, span, "Quote this array expansion so each element stays one word: \""+p.spanText(span)+"\".", p.quoteFix(span, safety))
 }
 
 func (p *pass) reportUnquotedJoined(span parser.Span) {
 	text := p.spanText(span)
 	p.report(2048, span, "Unquoted "+text+" joins the elements and splits them again; use \"$@\" or \"${array[@]}\" to keep them intact.",
-		reviewFix("Expand each element: \""+strings.Replace(text, "*", "@", 1)+"\"", textedit.Edit{Start: span.Start, End: span.End, NewText: `"` + strings.Replace(text, "*", "@", 1) + `"`}))
+		finding.ReviewFix("Expand each element: \""+strings.Replace(text, "*", "@", 1)+"\"", textedit.Edit{Start: span.Start, End: span.End, NewText: `"` + strings.Replace(text, "*", "@", 1) + `"`}))
 }
 
 func checkUnquotedUnparsedExpansion(p *pass, lit *syntax.Lit) {
@@ -128,7 +130,7 @@ func checkUnquotedUnparsedExpansion(p *pass, lit *syntax.Lit) {
 	switch e.kind() {
 	case expandsElements:
 		if p.firstArrayPart(lit) {
-			p.reportUnquotedElements(span, Review)
+			p.reportUnquotedElements(span, finding.Review)
 		}
 		return
 	case expandsJoined:
@@ -157,10 +159,10 @@ func (p *pass) arrayPart(part syntax.WordPart) bool {
 func (p *pass) reportUnquotedScalar(span parser.Span, value space) {
 	text := p.spanText(span)
 	if value.clean() {
-		p.report(2248, span, text+" holds no spaces or globs today, but quoting it keeps it safe if that changes: \""+text+"\".", p.quoteFix(span, Safe))
+		p.report(2248, span, text+" holds no spaces or globs today, but quoting it keeps it safe if that changes: \""+text+"\".", p.quoteFix(span, finding.Safe))
 		return
 	}
-	p.report(2086, span, "Unquoted "+text+" is split on whitespace and expanded as a glob; double-quote it.", p.quoteFix(span, Review))
+	p.report(2086, span, "Unquoted "+text+" is split on whitespace and expanded as a glob; double-quote it.", p.quoteFix(span, finding.Review))
 }
 
 func (p *pass) firstArrayPart(part syntax.WordPart) bool {
@@ -212,7 +214,7 @@ func checkUnquotedSubstitution(p *pass, cs *syntax.CmdSubst) {
 	switch p.contextOf(cs) {
 	case contextSplit:
 		if !producesSafeWords(cs) {
-			p.report(2046, span, "The output of this command substitution is "+p.substitutionFate(cs, "split into words")+"; quote it.", p.quoteFix(span, Review))
+			p.report(2046, span, "The output of this command substitution is "+p.substitutionFate(cs, "split into words")+"; quote it.", p.quoteFix(span, finding.Review))
 		}
 	case contextArrayElement:
 		if producesSafeWords(cs) {
@@ -227,7 +229,7 @@ func checkUnquotedSubstitution(p *pass, cs *syntax.CmdSubst) {
 	}
 }
 
-func (p *pass) lineArrayFix(cs *syntax.CmdSubst, span parser.Span) []Fix {
+func (p *pass) lineArrayFix(cs *syntax.CmdSubst, span parser.Span) []finding.Fix {
 	word, ok := p.parent().(*syntax.Word)
 	if !ok || len(word.Parts) != 1 || cs.Backquotes || cs.TempFile || cs.ReplyVar || !cs.Right.IsValid() {
 		return nil
@@ -246,9 +248,9 @@ func (p *pass) lineArrayFix(cs *syntax.CmdSubst, span parser.Span) []Fix {
 		if !ok {
 			return nil
 		}
-		return []Fix{reviewFix("Read the lines with mapfile", textedit.Edit{Start: callSpan.Start, End: callSpan.End, NewText: "mapfile -t " + assign.Name.Value + " < <(" + inner + ")"})}
+		return []finding.Fix{finding.ReviewFix("Read the lines with mapfile", textedit.Edit{Start: callSpan.Start, End: callSpan.End, NewText: "mapfile -t " + assign.Name.Value + " < <(" + inner + ")"})}
 	case dialect.Zsh:
-		return []Fix{reviewFix("Split the output into lines", textedit.Edit{Start: span.Start, End: span.End, NewText: `${(f)"` + p.spanText(span) + `"}`})}
+		return []finding.Fix{finding.ReviewFix("Split the output into lines", textedit.Edit{Start: span.Start, End: span.End, NewText: `${(f)"` + p.spanText(span) + `"}`})}
 	default:
 	}
 	return nil
@@ -329,12 +331,12 @@ func plainWords(s string) bool {
 	return !strings.ContainsAny(s, "$`\\'\"*?[")
 }
 
-func backtickFix(p *pass, cs *syntax.CmdSubst, span parser.Span) []Fix {
+func backtickFix(p *pass, cs *syntax.CmdSubst, span parser.Span) []finding.Fix {
 	replacement, ok := parser.DollarSubstitution(p.text, cs, p.stack)
 	if !ok {
 		return nil
 	}
-	return []Fix{safeFix("Replace the backticks with $(...)", textedit.Edit{Start: span.Start, End: span.End, NewText: replacement})}
+	return []finding.Fix{finding.SafeFix("Replace the backticks with $(...)", textedit.Edit{Start: span.Start, End: span.End, NewText: replacement})}
 }
 
 func (p *pass) isArgumentOf(name string) bool {

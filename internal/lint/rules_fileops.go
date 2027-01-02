@@ -5,24 +5,26 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var fileOpsFamily = family{
-	codes: map[Code]meta{
-		2114: {severity: SeverityWarning, summary: "rm removes a system directory or everything in it."},
-		2115: {severity: SeverityWarning, summary: "A removal path built from expansions removes a top-level path if they are empty."},
-		2174: {severity: SeverityWarning, summary: "mkdir -p with -m only sets the mode of the deepest directory."},
-		2186: {severity: SeverityWarning, tag: TagDeprecated, summary: "tempfile is deprecated and missing from many systems."},
-		2224: {severity: SeverityError, summary: "mv is given only one path and no destination."},
-		2225: {severity: SeverityError, summary: "cp is given only one path and no destination."},
-		2226: {severity: SeverityWarning, summary: "ln is given only one path and no link name."},
-		2230: {severity: SeverityInfo, optional: optionalDeprecateWhich, summary: "which is not standard and behaves differently between systems."},
-		2253: {severity: SeverityWarning, summary: "chmod -r removes read permission instead of changing modes recursively."},
-		2267: {severity: SeverityInfo, tag: TagDeprecated, summary: "xargs -i is deprecated."},
+	codes: map[finding.Code]rule.Spec{
+		2114: {Severity: finding.SeverityWarning, Summary: "rm removes a system directory or everything in it."},
+		2115: {Severity: finding.SeverityWarning, Summary: "A removal path built from expansions removes a top-level path if they are empty."},
+		2174: {Severity: finding.SeverityWarning, Summary: "mkdir -p with -m only sets the mode of the deepest directory."},
+		2186: {Severity: finding.SeverityWarning, Tag: finding.TagDeprecated, Summary: "tempfile is deprecated and missing from many systems."},
+		2224: {Severity: finding.SeverityError, Summary: "mv is given only one path and no destination."},
+		2225: {Severity: finding.SeverityError, Summary: "cp is given only one path and no destination."},
+		2226: {Severity: finding.SeverityWarning, Summary: "ln is given only one path and no link name."},
+		2230: {Severity: finding.SeverityInfo, Optional: rule.OptionalDeprecateWhich, Summary: "which is not standard and behaves differently between systems."},
+		2253: {Severity: finding.SeverityWarning, Summary: "chmod -r removes read permission instead of changing modes recursively."},
+		2267: {Severity: finding.SeverityInfo, Tag: finding.TagDeprecated, Summary: "xargs -i is deprecated."},
 	},
 	commands: []commandRule{
 		{match: matchBase, names: []string{"rm"}, check: checkRemoval},
@@ -63,7 +65,7 @@ func checkRemoval(p *pass, c command) {
 	}
 }
 
-func (p *pass) emptyGuardFix(arg *syntax.Word) []Fix {
+func (p *pass) emptyGuardFix(arg *syntax.Word) []finding.Fix {
 	var edits []textedit.Edit
 	syntax.Walk(arg, func(n syntax.Node) bool {
 		pe, ok := n.(*syntax.ParamExp)
@@ -78,7 +80,7 @@ func (p *pass) emptyGuardFix(arg *syntax.Word) []Fix {
 	if len(edits) == 0 {
 		return nil
 	}
-	return []Fix{reviewFix("Abort when the variable is empty with ${var:?}", edits...)}
+	return []finding.Fix{finding.ReviewFix("Abort when the variable is empty with ${var:?}", edits...)}
 }
 
 func checkRemovedPath(p *pass, arg *syntax.Word, recursive bool) {
@@ -208,7 +210,7 @@ func checkMkdirMode(p *pass, c command) {
 	}
 }
 
-func checkMissingDestination(code Code, hint string) func(p *pass, c command) {
+func checkMissingDestination(code finding.Code, hint string) func(p *pass, c command) {
 	return func(p *pass, c command) {
 		flags := c.options()
 		if len(flags.Operands) != 1 || flags.Has("-t") || p.mayExpandToSeveralWords(flags.Operands[0]) ||
@@ -237,10 +239,10 @@ func checkTempfile(p *pass, c command) {
 }
 
 func checkWhich(p *pass, c command) {
-	var fixes []Fix
+	var fixes []finding.Fix
 	span, ok := p.span(c.word)
 	if ok && c.word.Lit() == "which" && len(c.args) > 0 && !slices.ContainsFunc(c.args, func(w *syntax.Word) bool { return strings.HasPrefix(roughText(w), "-") }) {
-		fixes = append(fixes, reviewFix("Replace which with command -v", textedit.Edit{Start: span.Start, End: span.End, NewText: "command -v"}))
+		fixes = append(fixes, finding.ReviewFix("Replace which with command -v", textedit.Edit{Start: span.Start, End: span.End, NewText: "command -v"}))
 	}
 	p.reportNode(2230, c.word, "which is not standard and behaves differently between systems; use command -v instead.", fixes...)
 }

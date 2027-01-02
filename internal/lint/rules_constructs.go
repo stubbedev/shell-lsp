@@ -4,18 +4,20 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var constructsFamily = family{
-	codes: map[Code]meta{
-		2111: {severity: SeverityError, summary: "ksh does not accept both the function keyword and () in one definition."},
-		2112: {severity: SeverityWarning, summary: "The function keyword is not POSIX."},
-		2113: {severity: SeverityWarning, summary: "The function keyword is not POSIX."},
-		2118: {severity: SeverityError, summary: "ksh reads |& as starting a coprocess, not as a pipe of stdout and stderr."},
-		2127: {severity: SeverityError, summary: "A construct is used that only bash or ksh supports."},
+	codes: map[finding.Code]rule.Spec{
+		2111: {Severity: finding.SeverityError, Summary: "ksh does not accept both the function keyword and () in one definition."},
+		2112: {Severity: finding.SeverityWarning, Summary: "The function keyword is not POSIX."},
+		2113: {Severity: finding.SeverityWarning, Summary: "The function keyword is not POSIX."},
+		2118: {Severity: finding.SeverityError, Summary: "ksh reads |& as starting a coprocess, not as a pipe of stdout and stderr."},
+		2127: {Severity: finding.SeverityError, Summary: "A construct is used that only bash or ksh supports."},
 	},
 	nodes: []nodeRule{onNodes(checkShellConstructs, &syntax.FuncDecl{}, &syntax.Stmt{}, &syntax.CaseClause{}, &syntax.CmdSubst{})},
 }
@@ -49,9 +51,9 @@ func (p *pass) checkFunctionKeyword(fn *syntax.FuncDecl) {
 	case p.dialect == dialect.Ksh && fn.Parens:
 		p.report(2111, span, "ksh does not accept both the function keyword and (); use either 'function name' or 'name()'.")
 	case strictShells.Has(p.dialect) && fn.Parens:
-		p.report(2112, span, "The function keyword is not POSIX; drop it and keep 'name()'.", safeFix("Drop the function keyword", FunctionKeywordRemoval(fn)...))
+		p.report(2112, span, "The function keyword is not POSIX; drop it and keep 'name()'.", finding.SafeFix("Drop the function keyword", FunctionKeywordRemoval(fn)...))
 	case strictShells.Has(p.dialect):
-		p.report(2113, span, "The function keyword is not POSIX; write 'name()' instead.", safeFix("Write "+fn.Name.Value+"()", FunctionKeywordRemoval(fn)...))
+		p.report(2113, span, "The function keyword is not POSIX; write 'name()' instead.", finding.SafeFix("Write "+fn.Name.Value+"()", FunctionKeywordRemoval(fn)...))
 	}
 }
 

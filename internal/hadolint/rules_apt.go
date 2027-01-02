@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 const aptLists = "/var/lib/apt/lists"
@@ -83,26 +83,26 @@ func (c *checker) apt() {
 			slices.ContainsFunc(invs, func(inv invocation) bool { return inv.runs("dist-clean") })
 		for _, inv := range invs {
 			if inv.tool == "apt" {
-				c.report(lint.DL3027, inv.Words[inv.Start].Span, "`apt` is meant for people at a terminal and its output may change between releases; use `apt-get` or `apt-cache` in scripts")
+				c.report(hostcheck.DL3027, inv.Words[inv.Start].Span, "`apt` is meant for people at a terminal and its output may change between releases; use `apt-get` or `apt-cache` in scripts")
 			}
 			if inv.runs("update") && !updated && c.persists(run) && !listsCleared {
 				updated = true
-				c.report(lint.DL3009, inv.subcommand.Span, "the package lists `%s update` downloads stay in the image; remove %s/* in the same RUN", inv.tool, aptLists)
+				c.report(hostcheck.DL3009, inv.subcommand.Span, "the package lists `%s update` downloads stay in the image; remove %s/* in the same RUN", inv.tool, aptLists)
 			}
 			if inv.tool != "apt-get" {
 				continue
 			}
 			if inv.runs(aptPrompting...) && !inv.assumesYes() {
-				c.report(lint.DL3014, inv.subcommand.Span, "`apt-get %s` stops to ask for confirmation, which fails the build; add `-y`", inv.subcommand.Text)
+				c.report(hostcheck.DL3014, inv.subcommand.Span, "`apt-get %s` stops to ask for confirmation, which fails the build; add `-y`", inv.subcommand.Text)
 			}
 			if !inv.runs("install") {
 				continue
 			}
 			if inv.recommends() {
-				c.report(lint.DL3015, inv.subcommand.Span, "`apt-get install` also installs recommended packages; add `--no-install-recommends` to install only what is listed")
+				c.report(hostcheck.DL3015, inv.subcommand.Span, "`apt-get install` also installs recommended packages; add `--no-install-recommends` to install only what is listed")
 			}
 			c.unpinned(run, inv.operands, aptPinned, func(pkg Word, name string) {
-				c.report(lint.DL3008, pkg.Span, "pin the version of `%s`, as in `%s=<version>`, so a rebuild installs the same package", name, name)
+				c.report(hostcheck.DL3008, pkg.Span, "pin the version of `%s`, as in `%s=<version>`, so a rebuild installs the same package", name, name)
 			})
 		}
 	}
@@ -128,10 +128,10 @@ func (c *checker) apk() {
 				continue
 			}
 			if c.persists(run) && !inv.has("--no-cache", "--no-network") && !run.cached(apkCache) && !run.removes(apkCache) {
-				c.report(lint.DL3019, inv.subcommand.Span, "`apk add` keeps the package index in %s; add `--no-cache`", apkCache)
+				c.report(hostcheck.DL3019, inv.subcommand.Span, "`apk add` keeps the package index in %s; add `--no-cache`", apkCache)
 			}
 			c.unpinned(run, inv.operands, apkPinned, func(pkg Word, name string) {
-				c.report(lint.DL3018, pkg.Span, "pin the version of `%s`, as in `%s=<version>`, so a rebuild installs the same package", name, name)
+				c.report(hostcheck.DL3018, pkg.Span, "pin the version of `%s`, as in `%s=<version>`, so a rebuild installs the same package", name, name)
 			})
 		}
 	}

@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
@@ -88,7 +88,7 @@ func TestNixFixes(t *testing.T) {
 	}
 	g := tr.group("default.nix")
 	text := g.Self.Doc.Source().Text()
-	if got, want := textedit.Apply(text, lint.FindingsSafeEdits(g.Findings())), "let\n  b = 2;\nin { inherit b; c = b; }\n"; got != want {
+	if got, want := textedit.Apply(text, finding.FindingsSafeEdits(g.Findings())), "let\n  b = 2;\nin { inherit b; c = b; }\n"; got != want {
 		t.Errorf("fix-all gives %q, want %q", got, want)
 	}
 }
@@ -98,7 +98,7 @@ func TestNixFixAllLeavesReviewFixesAlone(t *testing.T) {
 
 	tr := newTree(t, map[string]string{"default.nix": "{ a, b }: x: a\n"})
 	g := tr.group("default.nix")
-	if edits := lint.FindingsSafeEdits(g.Findings()); len(edits) != 0 {
+	if edits := finding.FindingsSafeEdits(g.Findings()); len(edits) != 0 {
 		t.Errorf("fix-all edits a function's interface: %+v", edits)
 	}
 	if got := tr.fixes("default.nix"); len(got) != 2 {

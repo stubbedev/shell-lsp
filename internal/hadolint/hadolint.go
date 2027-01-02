@@ -8,8 +8,9 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/bake"
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
 
@@ -23,7 +24,7 @@ type Input struct {
 type checker struct {
 	Input
 	stages []dockerfile.Stage
-	out    []lint.Finding
+	out    []finding.Finding
 }
 
 var rules = []func(c *checker){
@@ -37,7 +38,7 @@ var rules = []func(c *checker){
 	(*checker).pragmas,
 }
 
-func Check(in Input) []lint.Finding {
+func Check(in Input) []finding.Finding {
 	c := &checker{Input: in, stages: in.File.Stages()}
 	for _, rule := range rules {
 		rule(c)
@@ -45,13 +46,13 @@ func Check(in Input) []lint.Finding {
 	return c.out
 }
 
-func (c *checker) enabled(code lint.Code) bool {
-	info, _ := lint.Describe(code)
-	return c.Config.Enables(code) || slices.Contains(c.Config.Optional, info.Optional) || slices.Contains(c.Config.Optional, directive.All)
+func (c *checker) enabled(code finding.Code) bool {
+	spec, _ := hostcheck.SpecOf(code)
+	return c.Config.Enables(code) || slices.Contains(c.Config.Optional, spec.Optional.String()) || slices.Contains(c.Config.Optional, directive.All)
 }
 
-func (c *checker) report(code lint.Code, span parser.Span, format string, args ...any) {
-	c.out = append(c.out, lint.HostFinding(code, span, fmt.Sprintf(format, args...)))
+func (c *checker) report(code finding.Code, span parser.Span, format string, args ...any) {
+	c.out = append(c.out, hostcheck.Finding(code, span, fmt.Sprintf(format, args...)))
 }
 
 func (c *checker) invocations(run *Run, tools ...string) []invocation {

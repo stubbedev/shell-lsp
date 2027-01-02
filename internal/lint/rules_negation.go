@@ -5,13 +5,15 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 )
 
 var negationFamily = family{
-	codes: map[Code]meta{
-		2325: {severity: SeverityError, summary: "sh allows only one ! before a pipeline."},
-		2326: {severity: SeverityError, summary: "! cannot negate a single stage after a |."},
+	codes: map[finding.Code]rule.Spec{
+		2325: {Severity: finding.SeverityError, Summary: "sh allows only one ! before a pipeline."},
+		2326: {Severity: finding.SeverityError, Summary: "! cannot negate a single stage after a |."},
 	},
 	finish: []func(*pass){checkRejectedNegations},
 }

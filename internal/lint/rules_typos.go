@@ -6,20 +6,22 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var typosFamily = family{
-	codes: map[Code]meta{
-		1075: {severity: SeverityError, summary: "else if starts a nested if that needs its own fi; elif was probably meant."},
-		1081: {severity: SeverityError, summary: "Keywords are case sensitive, so a capitalised keyword runs as a command."},
-		1097: {severity: SeverityError, summary: "== in an assignment assigns a value starting with = instead of comparing."},
-		1099: {severity: SeverityError, summary: "A # glued to a keyword makes one word, so the keyword is not recognised."},
-		1127: {severity: SeverityError, summary: "A comment starts with // or a similar marker instead of #, so the line runs as a command."},
-		1129: {severity: SeverityError, summary: "A ! glued to a keyword makes one word, so the keyword is not recognised."},
-		1130: {severity: SeverityError, summary: "A : glued to a keyword makes one word, so the keyword is not recognised."},
-		1131: {severity: SeverityError, summary: "elsif, elseif or a similar spelling is not a keyword; the shell only has elif."},
+	codes: map[finding.Code]rule.Spec{
+		1075: {Severity: finding.SeverityError, Summary: "else if starts a nested if that needs its own fi; elif was probably meant."},
+		1081: {Severity: finding.SeverityError, Summary: "Keywords are case sensitive, so a capitalised keyword runs as a command."},
+		1097: {Severity: finding.SeverityError, Summary: "== in an assignment assigns a value starting with = instead of comparing."},
+		1099: {Severity: finding.SeverityError, Summary: "A # glued to a keyword makes one word, so the keyword is not recognised."},
+		1127: {Severity: finding.SeverityError, Summary: "A comment starts with // or a similar marker instead of #, so the line runs as a command."},
+		1129: {Severity: finding.SeverityError, Summary: "A ! glued to a keyword makes one word, so the keyword is not recognised."},
+		1130: {Severity: finding.SeverityError, Summary: "A : glued to a keyword makes one word, so the keyword is not recognised."},
+		1131: {Severity: finding.SeverityError, Summary: "elsif, elseif or a similar spelling is not a keyword; the shell only has elif."},
 	},
 	nodes: []nodeRule{
 		onNode(checkElseIf),
@@ -41,7 +43,7 @@ func spelledKeywordsLongestFirst() []string {
 	return out
 }
 
-var gluedKeywordCodes = map[byte]Code{char.Hash: 1099, char.Bang: 1129, char.Colon: 1130}
+var gluedKeywordCodes = map[byte]finding.Code{char.Hash: 1099, char.Bang: 1129, char.Colon: 1130}
 
 func checkElseIf(p *pass, clause *syntax.IfClause) {
 	if clause.Else == nil || !parser.IsElse(clause.Else) || clause.Else.Braces || len(clause.Else.Then) == 0 {

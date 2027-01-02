@@ -5,10 +5,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/projection"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
@@ -133,7 +133,7 @@ func meaning(tree *syntax.File, t *scope.Table, ref scope.Ref, ordinals map[*sco
 func (d *Document) checker() *checker { return &checker{tree: d.tree, table: d.table} }
 
 func (d *Document) guarded(title string, kind RefactorKind, edits ...textedit.Edit) (Refactoring, bool) {
-	fixes := d.checker().offer(title, lint.Review, edits...)
+	fixes := d.checker().offer(title, finding.Review, edits...)
 	if len(fixes) == 0 {
 		return Refactoring{}, false
 	}

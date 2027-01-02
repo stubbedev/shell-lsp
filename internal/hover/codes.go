@@ -3,6 +3,7 @@ package hover
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
 
@@ -24,7 +25,7 @@ func codeHeader(info lint.CodeInfo) string {
 	return sb.String()
 }
 
-func references(code lint.Code) string {
+func references(code finding.Code) string {
 	links := "[" + code.String() + " in the shell-lsp " + docsPage(code) + "](" + code.Docs() + ")"
 	if wiki, ok := code.Wiki(); ok {
 		links += " · [" + wiki.Name + "](" + wiki.URL + ")"
@@ -32,14 +33,14 @@ func references(code lint.Code) string {
 	return links
 }
 
-func docsPage(code lint.Code) string {
+func docsPage(code finding.Code) string {
 	if code.Native() {
 		return "rules"
 	}
 	return "checks"
 }
 
-func referenceTitle(code lint.Code) string {
+func referenceTitle(code finding.Code) string {
 	if wiki, ok := code.Wiki(); ok {
 		return code.String() + " on the " + wiki.Name
 	}

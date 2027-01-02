@@ -1,15 +1,17 @@
 package lint
 
 import (
+	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
-const codeUngroupedTestLogic = nativeBase + 2012
+const codeUngroupedTestLogic = finding.NativeBase + 2012
 
 var testGroupingFamily = family{
-	codes: map[Code]meta{
-		codeUngroupedTestLogic: {severity: SeverityStyle, optional: optionalTestGrouping},
+	codes: map[finding.Code]rule.Spec{
+		codeUngroupedTestLogic: {Severity: finding.SeverityStyle, Optional: rule.OptionalTestGrouping},
 	},
 	nodes: []nodeRule{onNode(checkUngroupedTestLogic)},
 }
@@ -32,5 +34,5 @@ func checkUngroupedTestLogic(p *pass, or *syntax.BinaryTest) {
 		return
 	}
 	p.report(codeUngroupedTestLogic, opAt(or.OpPos, "||").span, "&& binds tighter than || inside [[ ]], so the && side is one group here; add parentheses around it to make the grouping visible.",
-		safeFix("Add parentheses around the && group", edits...))
+		finding.SafeFix("Add parentheses around the && group", edits...))
 }

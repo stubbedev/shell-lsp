@@ -4,17 +4,18 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
 
 func TestEmptyStatusIsNotAnInteger(t *testing.T) {
 	t.Parallel()
 
-	for script, want := range map[string]Code{
+	for script, want := range map[string]finding.Code{
 		"f() {\n  return \"\"\n}\n": 2152,
 		"exit ''\n":                 2242,
 	} {
-		var got []Code
+		var got []finding.Code
 		for _, f := range Check(parser.Parse(script, dialect.Bash), nil, Options{}) {
 			got = append(got, f.Code)
 		}

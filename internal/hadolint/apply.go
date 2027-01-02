@@ -4,38 +4,39 @@ import (
 	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/bake"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
 
-func mustCode(text string) lint.Code {
-	code, err := lint.ParseCode(text)
+func mustCode(text string) finding.Code {
+	code, err := finding.ParseCode(text)
 	if err != nil {
 		panic(err)
 	}
 	return code
 }
 
-var aliases = map[lint.Code][]lint.Code{
-	mustCode("DL1000"): {lint.CodeDockerSyntax, lint.CodeDockerUnknownInstruction, lint.CodeDockerUnknownFlag},
-	mustCode("DL3000"): {lint.CodeDockerWorkdirRelative},
-	mustCode("DL3012"): {lint.CodeDockerMultipleInstructions},
-	mustCode("DL3022"): {lint.CodeDockerUnknownStage},
-	mustCode("DL3023"): {lint.CodeDockerStageUsedBeforeDefinition},
-	mustCode("DL3024"): {lint.CodeDockerDuplicateStage},
-	mustCode("DL3025"): {lint.CodeDockerJSONArgsRecommended},
-	mustCode("DL3029"): {lint.CodeDockerConstantPlatform},
-	mustCode("DL3043"): {lint.CodeDockerSyntax},
-	mustCode("DL3061"): {lint.CodeDockerSyntax},
-	mustCode("DL4000"): {lint.CodeDockerMaintainerDeprecated},
-	mustCode("DL4003"): {lint.CodeDockerMultipleInstructions},
-	mustCode("DL4004"): {lint.CodeDockerMultipleInstructions},
+var aliases = map[finding.Code][]finding.Code{
+	mustCode("DL1000"): {hostcheck.CodeDockerSyntax, hostcheck.CodeDockerUnknownInstruction, hostcheck.CodeDockerUnknownFlag},
+	mustCode("DL3000"): {hostcheck.CodeDockerWorkdirRelative},
+	mustCode("DL3012"): {hostcheck.CodeDockerMultipleInstructions},
+	mustCode("DL3022"): {hostcheck.CodeDockerUnknownStage},
+	mustCode("DL3023"): {hostcheck.CodeDockerStageUsedBeforeDefinition},
+	mustCode("DL3024"): {hostcheck.CodeDockerDuplicateStage},
+	mustCode("DL3025"): {hostcheck.CodeDockerJSONArgsRecommended},
+	mustCode("DL3029"): {hostcheck.CodeDockerConstantPlatform},
+	mustCode("DL3043"): {hostcheck.CodeDockerSyntax},
+	mustCode("DL3061"): {hostcheck.CodeDockerSyntax},
+	mustCode("DL4000"): {hostcheck.CodeDockerMaintainerDeprecated},
+	mustCode("DL4003"): {hostcheck.CodeDockerMultipleInstructions},
+	mustCode("DL4004"): {hostcheck.CodeDockerMultipleInstructions},
 }
 
-func Covered(code lint.Code) []lint.Code { return slices.Clone(aliases[code]) }
+func Covered(code finding.Code) []finding.Code { return slices.Clone(aliases[code]) }
 
-func expand(codes []lint.Code) []lint.Code {
+func expand(codes []finding.Code) []finding.Code {
 	out := slices.Clone(codes)
 	for _, code := range codes {
 		out = append(out, aliases[code]...)
@@ -45,19 +46,19 @@ func expand(codes []lint.Code) []lint.Code {
 
 type scoped struct {
 	span  parser.Span
-	codes []lint.Code
+	codes []finding.Code
 }
 
 type Suppression struct {
-	global    []lint.Code
+	global    []finding.Code
 	scoped    []scoped
-	overrides map[lint.Code]lint.Severity
+	overrides map[finding.Code]finding.Severity
 }
 
 func NewSuppression(f *dockerfile.File, cfg Config, contexts bake.Contexts) Suppression {
-	s := Suppression{global: expand(cfg.Ignored), overrides: map[lint.Code]lint.Severity{}, scoped: namedContextCopies(f, contexts)}
+	s := Suppression{global: expand(cfg.Ignored), overrides: map[finding.Code]finding.Severity{}, scoped: namedContextCopies(f, contexts)}
 	for code, severity := range cfg.Overrides {
-		for _, c := range expand([]lint.Code{code}) {
+		for _, c := range expand([]finding.Code{code}) {
 			s.overrides[c] = severity
 		}
 	}
@@ -81,8 +82,8 @@ func NewSuppression(f *dockerfile.File, cfg Config, contexts bake.Contexts) Supp
 	return s
 }
 
-func (s Suppression) Apply(findings []lint.Finding, hostOffset func(int) int) []lint.Finding {
-	out := make([]lint.Finding, 0, len(findings))
+func (s Suppression) Apply(findings []finding.Finding, hostOffset func(int) int) []finding.Finding {
+	out := make([]finding.Finding, 0, len(findings))
 	for _, f := range findings {
 		at := hostOffset(f.Span.Start)
 		if slices.Contains(s.global, f.Code) || slices.ContainsFunc(s.scoped, func(sc scoped) bool {
@@ -102,7 +103,7 @@ func namedContextCopies(f *dockerfile.File, contexts bake.Contexts) []scoped {
 	var out []scoped
 	for _, in := range f.Instructions {
 		if from, _, named := copiedContext(in, contexts); named {
-			out = append(out, scoped{span: from.Span, codes: []lint.Code{lint.CodeDockerUnknownStage}})
+			out = append(out, scoped{span: from.Span, codes: []finding.Code{hostcheck.CodeDockerUnknownStage}})
 		}
 	}
 	return out

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
@@ -19,9 +20,9 @@ const (
 	diffLanguage     = "diff"
 )
 
-var fixLabels = map[lint.Safety]string{
-	lint.Safe:   "**Fix** (safe):",
-	lint.Review: "**Fix** (changes behaviour, review it):",
+var fixLabels = map[finding.Safety]string{
+	finding.Safe:   "**Fix** (safe):",
+	finding.Review: "**Fix** (changes behaviour, review it):",
 }
 
 func WithFindings(in Input, r Result) Result {
@@ -45,7 +46,7 @@ func (h hoverer) withFindings(r Result, ok bool) (Result, bool) {
 	return Result{Markdown: strings.Join(sections, sectionSeparator), Span: r.Span}, true
 }
 
-func (h hoverer) findingsAt() []lint.Finding {
+func (h hoverer) findingsAt() []finding.Finding {
 	if h.Lint == nil {
 		return nil
 	}
@@ -53,19 +54,19 @@ func (h hoverer) findingsAt() []lint.Finding {
 	if !enabled {
 		return nil
 	}
-	var out []lint.Finding
+	var out []finding.Finding
 	for _, f := range report.Findings {
 		if f.Span.Covers(h.Offset) {
 			out = append(out, f)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b lint.Finding) int {
+	slices.SortStableFunc(out, func(a, b finding.Finding) int {
 		return cmp.Or(cmp.Compare(a.Span.Start, b.Span.Start), cmp.Compare(a.Code, b.Code))
 	})
 	return out
 }
 
-func (h hoverer) findingDoc(f lint.Finding) string {
+func (h hoverer) findingDoc(f finding.Finding) string {
 	info, known := lint.Describe(f.Code)
 	if !known {
 		info = lint.CodeInfo{Code: f.Code, Severity: f.Severity}
@@ -81,7 +82,7 @@ func (h hoverer) findingDoc(f lint.Finding) string {
 	return strings.Join(parts, "\n\n")
 }
 
-func (h hoverer) fixPreview(fix lint.Fix) string {
+func (h hoverer) fixPreview(fix finding.Fix) string {
 	label := fixLabels[fix.Safety] + " " + fix.Title
 	before, after, ok := changedLines(h.text, fix.Edits)
 	if !ok {

@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/workspace"
@@ -20,14 +20,14 @@ const (
 	shellFence       = "sh"
 )
 
-func (g *Group) Findings() []lint.Finding {
+func (g *Group) Findings() []finding.Finding {
 	if g.Language == host.Nix {
 		return slices.Concat(g.Index().Findings, embeddedFindings(g.Self, g.Index().Findings))
 	}
 	return slices.Concat(g.Index().Findings, g.moduleFindings())
 }
 
-func (g *Group) moduleFindings() []lint.Finding {
+func (g *Group) moduleFindings() []finding.Finding {
 	checks := g.Language.Checks()
 	if !checks.Active() {
 		return nil

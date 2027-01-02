@@ -5,15 +5,17 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var getoptsFamily = family{
-	codes: map[Code]meta{
-		2213: {severity: SeverityWarning, summary: "getopts accepts an option that the case statement has no branch for."},
-		2214: {severity: SeverityWarning, summary: "A case branch handles an option that is not in the getopts string."},
-		2220: {severity: SeverityWarning, summary: "A case statement handling getopts options has no *) branch for invalid options."},
+	codes: map[finding.Code]rule.Spec{
+		2213: {Severity: finding.SeverityWarning, Summary: "getopts accepts an option that the case statement has no branch for."},
+		2214: {Severity: finding.SeverityWarning, Summary: "A case branch handles an option that is not in the getopts string."},
+		2220: {Severity: finding.SeverityWarning, Summary: "A case statement handling getopts options has no *) branch for invalid options."},
 	},
 	commands: []commandRule{
 		{match: matchExact, names: []string{"getopts"}, check: checkGetoptsCase},

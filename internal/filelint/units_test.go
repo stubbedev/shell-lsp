@@ -13,6 +13,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/gitrepo"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
@@ -318,7 +319,7 @@ func TestFalseFindingsAScriptAloneCouldHaveAreGone(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			file := nixFile(t, tt.src)
-			var found []lint.Finding
+			var found []finding.Finding
 			for _, f := range Check(file, nixEnv(), Settings{}).Findings {
 				if f.Code == 2034 || f.Code == 2154 || f.Code == 2086 {
 					found = append(found, f)

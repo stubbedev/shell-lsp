@@ -8,15 +8,16 @@ import (
 	"sync"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/scan"
 )
 
 var (
 	reservedLabelPrefixes = []string{"com.docker.", "io.docker.", "org.dockerproject."}
-	formatCodes           = map[LabelFormat]lint.Code{
-		LabelURL: lint.DL3052, LabelRFC3339: lint.DL3053, LabelSPDX: lint.DL3054, LabelHash: lint.DL3055, LabelSemver: lint.DL3056, LabelEmail: lint.DL3058,
+	formatCodes           = map[LabelFormat]finding.Code{
+		LabelURL: hostcheck.DL3052, LabelRFC3339: hostcheck.DL3053, LabelSPDX: hostcheck.DL3054, LabelHash: hostcheck.DL3055, LabelSemver: hostcheck.DL3056, LabelEmail: hostcheck.DL3058,
 	}
 	formatChecks = map[LabelFormat]func(string) bool{
 		LabelURL: validURL, LabelRFC3339: validRFC3339, LabelSPDX: validSPDX, LabelHash: validHash, LabelSemver: validSemver, LabelEmail: validEmail,
@@ -72,12 +73,12 @@ func (c *checker) labels() {
 
 func (c *checker) label(l label, schema map[string]LabelFormat) {
 	if !validLabelKey(l.key) {
-		c.report(lint.DL3048, l.keySpan.Span, "label key `%s` breaks Docker's naming guidelines: lowercase letters, digits, `.`, `-`, `_` and `/`, starting with a letter, without `..` or `--`, outside the reserved com.docker., io.docker. and org.dockerproject. namespaces", l.key)
+		c.report(hostcheck.DL3048, l.keySpan.Span, "label key `%s` breaks Docker's naming guidelines: lowercase letters, digits, `.`, `-`, `_` and `/`, starting with a letter, without `..` or `--`, outside the reserved com.docker., io.docker. and org.dockerproject. namespaces", l.key)
 	}
 	format, typed := schema[l.key]
 	if !typed {
 		if c.Config.StrictLabels {
-			c.report(lint.DL3050, l.keySpan.Span, "label `%s` is not in the label schema %s defines", l.key, c.Config.Path)
+			c.report(hostcheck.DL3050, l.keySpan.Span, "label `%s` is not in the label schema %s defines", l.key, c.Config.Path)
 		}
 		return
 	}
@@ -85,7 +86,7 @@ func (c *checker) label(l label, schema map[string]LabelFormat) {
 		return
 	}
 	if l.value == "" {
-		c.report(lint.DL3051, l.valueSpan.Span, "label `%s` is empty", l.key)
+		c.report(hostcheck.DL3051, l.valueSpan.Span, "label `%s` is empty", l.key)
 	}
 	if check, ok := formatChecks[format]; ok && !check(l.value) {
 		c.report(formatCodes[format], l.valueSpan.Span, "label `%s` should be %s, but is `%s`", l.key, formatNames[format], l.value)
@@ -112,7 +113,7 @@ func (c *checker) required() {
 	}
 	for _, l := range c.Config.LabelSchema {
 		if !present[l.Name] {
-			c.report(lint.DL3049, final.From.Keyword.Span, "the image lacks the label `%s` that %s requires", l.Name, c.Config.Path)
+			c.report(hostcheck.DL3049, final.From.Keyword.Span, "the image lacks the label `%s` that %s requires", l.Name, c.Config.Path)
 		}
 	}
 }

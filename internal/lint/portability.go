@@ -2,6 +2,7 @@ package lint
 
 import (
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
@@ -20,27 +21,27 @@ const (
 )
 
 type portabilityIssue struct {
-	code        Code
+	code        finding.Code
 	feature     string
 	alternative string
 	replacement string
 	dashSince   string
 }
 
-func (p *pass) replacementFix(issue portabilityIssue, span parser.Span) []Fix {
+func (p *pass) replacementFix(issue portabilityIssue, span parser.Span) []finding.Fix {
 	if issue.replacement == "" {
 		return nil
 	}
-	return []Fix{safeFix("Replace "+p.spanText(span)+" with "+issue.replacement, textedit.Edit{Start: span.Start, End: span.End, NewText: issue.replacement})}
+	return []finding.Fix{finding.SafeFix("Replace "+p.spanText(span)+" with "+issue.replacement, textedit.Edit{Start: span.Start, End: span.End, NewText: issue.replacement})}
 }
 
-func (p *pass) nonPortable(issue portabilityIssue, span parser.Span, fixes ...Fix) {
-	if !p.meta(issue.code).shells.Has(p.dialect) {
+func (p *pass) nonPortable(issue portabilityIssue, span parser.Span, fixes ...finding.Fix) {
+	if !p.meta(issue.code).Shells.Has(p.dialect) {
 		return
 	}
-	severity, message := SeverityError, issue.feature+" is not supported in "+unsupportedShell(p.dialect, issue.dashSince)+"."
+	severity, message := finding.SeverityError, issue.feature+" is not supported in "+unsupportedShell(p.dialect, issue.dashSince)+"."
 	if p.dialect == dialect.Posix {
-		severity, message = SeverityWarning, issue.feature+" is undefined in POSIX sh."
+		severity, message = finding.SeverityWarning, issue.feature+" is undefined in POSIX sh."
 	}
 	if issue.alternative != "" {
 		message += " Use " + issue.alternative + " instead."
@@ -48,8 +49,8 @@ func (p *pass) nonPortable(issue portabilityIssue, span parser.Span, fixes ...Fi
 	p.reportWithSeverity(issue.code, severity, span, message, fixes...)
 }
 
-func (p *pass) nonPortableNode(issue portabilityIssue, n syntax.Node, fixes ...Fix) {
-	if !p.meta(issue.code).shells.Has(p.dialect) {
+func (p *pass) nonPortableNode(issue portabilityIssue, n syntax.Node, fixes ...finding.Fix) {
+	if !p.meta(issue.code).Shells.Has(p.dialect) {
 		return
 	}
 	if span, ok := p.span(n); ok {

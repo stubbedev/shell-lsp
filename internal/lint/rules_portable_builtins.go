@@ -7,32 +7,34 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/prose"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/shelldocs"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var portableBuiltinsFamily = family{
-	codes: map[Code]meta{
-		3036: {shells: ashShells, summary: "echo in dash and busybox sh does not support this flag."},
-		3037: {shells: posixOnly, summary: "echo flags are undefined in POSIX sh."},
-		3038: {shells: strictShells, summary: "exec options are undefined in POSIX sh."},
-		3039: {shells: posixOrDash, summary: "let is undefined in POSIX sh and dash."},
-		3040: {shells: strictShells, summary: "This set -o option is undefined in POSIX sh."},
-		3041: {shells: strictShells, summary: "This set flag is undefined in POSIX sh."},
-		3042: {shells: strictShells, summary: "This set option is undefined in POSIX sh."},
-		3043: {shells: posixOnly, summary: "local is undefined in POSIX sh."},
-		3044: {shells: strictShells, summary: "A bash builtin is used that is undefined in POSIX sh."},
-		3045: {shells: strictShells, summary: "A builtin option is used that is undefined in POSIX sh."},
-		3046: {shells: posixOrDash, summary: "source is undefined in POSIX sh and dash."},
-		3047: {shells: strictShells, summary: "Trapping this signal or condition is undefined in POSIX sh."},
-		3048: {shells: posixOrDash, summary: "The SIG prefix on a signal name is undefined in POSIX sh and dash."},
-		3049: {shells: posixOnly, summary: "Lowercase signal names are undefined in POSIX sh."},
-		3050: {shells: strictShells, summary: "printf %q is undefined in POSIX sh."},
-		3051: {shells: posixOrDash, summary: "source is undefined in POSIX sh and dash, also when the file it loads is followed."},
-		3061: {shells: posixOrDash, summary: "read without a variable name is undefined in POSIX sh and dash."},
+	codes: map[finding.Code]rule.Spec{
+		3036: {Shells: ashShells, Summary: "echo in dash and busybox sh does not support this flag."},
+		3037: {Shells: posixOnly, Summary: "echo flags are undefined in POSIX sh."},
+		3038: {Shells: strictShells, Summary: "exec options are undefined in POSIX sh."},
+		3039: {Shells: posixOrDash, Summary: "let is undefined in POSIX sh and dash."},
+		3040: {Shells: strictShells, Summary: "This set -o option is undefined in POSIX sh."},
+		3041: {Shells: strictShells, Summary: "This set flag is undefined in POSIX sh."},
+		3042: {Shells: strictShells, Summary: "This set option is undefined in POSIX sh."},
+		3043: {Shells: posixOnly, Summary: "local is undefined in POSIX sh."},
+		3044: {Shells: strictShells, Summary: "A bash builtin is used that is undefined in POSIX sh."},
+		3045: {Shells: strictShells, Summary: "A builtin option is used that is undefined in POSIX sh."},
+		3046: {Shells: posixOrDash, Summary: "source is undefined in POSIX sh and dash."},
+		3047: {Shells: strictShells, Summary: "Trapping this signal or condition is undefined in POSIX sh."},
+		3048: {Shells: posixOrDash, Summary: "The SIG prefix on a signal name is undefined in POSIX sh and dash."},
+		3049: {Shells: posixOnly, Summary: "Lowercase signal names are undefined in POSIX sh."},
+		3050: {Shells: strictShells, Summary: "printf %q is undefined in POSIX sh."},
+		3051: {Shells: posixOrDash, Summary: "source is undefined in POSIX sh and dash, also when the file it loads is followed."},
+		3061: {Shells: posixOrDash, Summary: "read without a variable name is undefined in POSIX sh and dash."},
 	},
 	nodes: []nodeRule{onNodes(checkPortableBuiltin, &syntax.CallExpr{}, &syntax.DeclClause{}, &syntax.LetClause{})},
 }
@@ -164,9 +166,9 @@ func checkResolvedBuiltin(p *pass, call *syntax.CallExpr) {
 		p.nonPortableNode(portabilityIssue{code: 3043, feature: "local"}, call)
 	case name == "source":
 		issue := portabilityIssue{code: 3046, feature: "source", alternative: "."}
-		var fixes []Fix
+		var fixes []finding.Fix
 		if span, ok := p.span(word); ok && word.Lit() == name {
-			fixes = append(fixes, safeFix("Replace source with .", textedit.Edit{Start: span.Start, End: span.End, NewText: "."}))
+			fixes = append(fixes, finding.SafeFix("Replace source with .", textedit.Edit{Start: span.Start, End: span.End, NewText: "."}))
 		}
 		p.nonPortableNode(issue, call, fixes...)
 		if p.followsSource(call, word) {
@@ -201,11 +203,11 @@ func checkEchoFlags(p *pass, word *syntax.Word, args []*syntax.Word) {
 		return
 	}
 	if p.dialect == dialect.Posix {
-		var fixes []Fix
+		var fixes []finding.Fix
 		start, ok := p.span(word)
 		end, endOK := p.span(args[0])
 		if ok && endOK && flag == "-n" && len(args) == 2 && word.Lit() == "echo" {
-			fixes = append(fixes, reviewFix("Print with printf '%s'", textedit.Edit{Start: start.Start, End: end.End, NewText: "printf '%s'"}))
+			fixes = append(fixes, finding.ReviewFix("Print with printf '%s'", textedit.Edit{Start: start.Start, End: end.End, NewText: "printf '%s'"}))
 		}
 		p.nonPortableNode(portabilityIssue{code: 3037, feature: "echo " + flag, alternative: "printf"}, args[0], fixes...)
 		return

@@ -9,6 +9,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/hover"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
@@ -116,9 +117,9 @@ func (c completer) checkCodes(listed []string) []Item {
 	return items
 }
 
-func listedCode(listed []string, code lint.Code) bool {
+func listedCode(listed []string, code finding.Code) bool {
 	return slices.ContainsFunc(listed, func(item string) bool {
-		parsed, err := lint.ParseCode(item)
+		parsed, err := finding.ParseCode(item)
 		return err == nil && parsed == code
 	})
 }

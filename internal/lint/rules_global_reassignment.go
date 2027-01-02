@@ -4,15 +4,17 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
-const codeReassignedGlobal = nativeBase + 2015
+const codeReassignedGlobal = finding.NativeBase + 2015
 
 var globalReassignmentFamily = family{
-	codes: map[Code]meta{
-		codeReassignedGlobal: {severity: SeverityStyle, optional: optionalGlobalReassignment},
+	codes: map[finding.Code]rule.Spec{
+		codeReassignedGlobal: {Severity: finding.SeverityStyle, Optional: rule.OptionalGlobalReassignment},
 	},
 	nodes:  []nodeRule{onNode(recordAssignmentBranches)},
 	finish: []func(*pass){checkGlobalReassignments},

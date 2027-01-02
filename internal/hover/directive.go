@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
@@ -81,7 +82,7 @@ func (h hoverer) directiveValue(key directive.Key, value string, span parser.Spa
 
 func (h hoverer) disabledDoc(value string, span parser.Span) string {
 	var sb strings.Builder
-	switch code, err := lint.ParseCode(value); {
+	switch code, err := finding.ParseCode(value); {
 	case value == directive.All:
 		sb.WriteString("**all**\n\nEvery check.")
 	case err == nil:

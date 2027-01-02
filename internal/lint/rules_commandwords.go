@@ -5,36 +5,38 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var commandWordFamily = family{
-	codes: map[Code]meta{
-		2211: {severity: SeverityWarning, summary: "A glob is used as a command name."},
-		2215: {severity: SeverityWarning, summary: "A word that looks like an option is used as a command name."},
-		2269: {severity: SeverityInfo, summary: "A variable is assigned its own value, which does nothing."},
-		2270: {severity: SeverityError, summary: "Positional parameters cannot be assigned with =."},
-		2271: {severity: SeverityError, summary: "A variable name computed from an expansion cannot be assigned with =."},
-		2272: {severity: SeverityError, summary: "A command name contains ==, which suggests a comparison or assignment was meant."},
-		2273: {severity: SeverityError, summary: "A line of equals signs looks like a leftover merge conflict marker or text border."},
-		2274: {severity: SeverityError, summary: "A command cannot start with ===."},
-		2275: {severity: SeverityError, summary: "A command cannot start with =."},
-		2276: {severity: SeverityError, summary: "A word with = is run as a command because the part before = is not a valid variable name."},
-		2277: {severity: SeverityError, summary: "$0 cannot be assigned like a variable in bash."},
-		2278: {severity: SeverityError, summary: "$0 cannot be assigned in ksh."},
-		2279: {severity: SeverityError, summary: "$0 cannot be assigned in this shell."},
-		2280: {severity: SeverityError, summary: "$0 cannot be assigned in sh."},
-		2281: {severity: SeverityError, summary: "The left side of an assignment has a $."},
-		2282: {severity: SeverityError, summary: "Variable names cannot start with a digit, so the assignment runs as a command."},
-		2283: {severity: SeverityError, summary: "Spaces around = turn an assignment into a command."},
-		2284: {severity: SeverityError, summary: "== on its own is neither an assignment nor a command."},
-		2285: {severity: SeverityError, summary: "Spaces around += turn an append into a command."},
-		2286: {severity: SeverityError, summary: "The command name is an empty string."},
-		2287: {severity: SeverityError, summary: "A command name ends in a slash, so it names a directory."},
-		2288: {severity: SeverityWarning, summary: "A command name ends in a character that suggests a stray character or a missing space."},
-		2289: {severity: SeverityError, summary: "A command name contains a tab or a line break."},
+	codes: map[finding.Code]rule.Spec{
+		2211: {Severity: finding.SeverityWarning, Summary: "A glob is used as a command name."},
+		2215: {Severity: finding.SeverityWarning, Summary: "A word that looks like an option is used as a command name."},
+		2269: {Severity: finding.SeverityInfo, Summary: "A variable is assigned its own value, which does nothing."},
+		2270: {Severity: finding.SeverityError, Summary: "Positional parameters cannot be assigned with =."},
+		2271: {Severity: finding.SeverityError, Summary: "A variable name computed from an expansion cannot be assigned with =."},
+		2272: {Severity: finding.SeverityError, Summary: "A command name contains ==, which suggests a comparison or assignment was meant."},
+		2273: {Severity: finding.SeverityError, Summary: "A line of equals signs looks like a leftover merge conflict marker or text border."},
+		2274: {Severity: finding.SeverityError, Summary: "A command cannot start with ===."},
+		2275: {Severity: finding.SeverityError, Summary: "A command cannot start with =."},
+		2276: {Severity: finding.SeverityError, Summary: "A word with = is run as a command because the part before = is not a valid variable name."},
+		2277: {Severity: finding.SeverityError, Summary: "$0 cannot be assigned like a variable in bash."},
+		2278: {Severity: finding.SeverityError, Summary: "$0 cannot be assigned in ksh."},
+		2279: {Severity: finding.SeverityError, Summary: "$0 cannot be assigned in this shell."},
+		2280: {Severity: finding.SeverityError, Summary: "$0 cannot be assigned in sh."},
+		2281: {Severity: finding.SeverityError, Summary: "The left side of an assignment has a $."},
+		2282: {Severity: finding.SeverityError, Summary: "Variable names cannot start with a digit, so the assignment runs as a command."},
+		2283: {Severity: finding.SeverityError, Summary: "Spaces around = turn an assignment into a command."},
+		2284: {Severity: finding.SeverityError, Summary: "== on its own is neither an assignment nor a command."},
+		2285: {Severity: finding.SeverityError, Summary: "Spaces around += turn an append into a command."},
+		2286: {Severity: finding.SeverityError, Summary: "The command name is an empty string."},
+		2287: {Severity: finding.SeverityError, Summary: "A command name ends in a slash, so it names a directory."},
+		2288: {Severity: finding.SeverityWarning, Summary: "A command name ends in a character that suggests a stray character or a missing space."},
+		2289: {Severity: finding.SeverityError, Summary: "A command name contains a tab or a line break."},
 	},
 	nodes: []nodeRule{
 		onNode(checkCommandWords),
@@ -233,15 +235,15 @@ func (p *pass) assignedName(pe *syntax.ParamExp) string {
 	return strings.TrimSuffix(strings.TrimPrefix(text, "${"), "}")
 }
 
-func dollarRemoval(p *pass, pe *syntax.ParamExp) []Fix {
+func dollarRemoval(p *pass, pe *syntax.ParamExp) []finding.Fix {
 	span, ok := p.span(pe)
 	if !ok {
 		return nil
 	}
 	if pe.Short {
-		return []Fix{reviewFix("Remove the $", textedit.Edit{Start: span.Start, End: span.Start + 1})}
+		return []finding.Fix{finding.ReviewFix("Remove the $", textedit.Edit{Start: span.Start, End: span.Start + 1})}
 	}
-	return []Fix{reviewFix("Remove the $", textedit.Edit{Start: span.Start, End: span.Start + 2}, textedit.Edit{Start: span.End - 1, End: span.End})}
+	return []finding.Fix{finding.ReviewFix("Remove the $", textedit.Edit{Start: span.Start, End: span.Start + 2}, textedit.Edit{Start: span.End - 1, End: span.End})}
 }
 
 func isIndexedParam(pe *syntax.ParamExp) bool {
@@ -264,7 +266,7 @@ func (p *pass) reportDollarZero(at syntax.Node) {
 		if _, literal := at.(*syntax.Lit); literal {
 			replace.End = replace.Start + 1
 		}
-		p.report(2277, span, "$0 cannot be assigned like a variable; in bash, assign BASH_ARGV0 to change it.", reviewFix("Assign BASH_ARGV0", textedit.Edit{Start: replace.Start, End: replace.End, NewText: "BASH_ARGV0"}))
+		p.report(2277, span, "$0 cannot be assigned like a variable; in bash, assign BASH_ARGV0 to change it.", finding.ReviewFix("Assign BASH_ARGV0", textedit.Edit{Start: replace.Start, End: replace.End, NewText: "BASH_ARGV0"}))
 	case dialect.Ksh:
 		p.reportNode(2278, at, "$0 cannot be assigned in ksh.")
 	case dialect.Dash, dialect.Busybox:

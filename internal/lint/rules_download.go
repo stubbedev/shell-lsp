@@ -1,15 +1,17 @@
 package lint
 
 import (
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
-const codeDownloadedScript = nativeBase + 1005
+const codeDownloadedScript = finding.NativeBase + 1005
 
 var downloadFamily = family{
-	codes: map[Code]meta{
-		codeDownloadedScript: {severity: SeverityWarning},
+	codes: map[finding.Code]rule.Spec{
+		codeDownloadedScript: {Severity: finding.SeverityWarning},
 	},
 	nodes: []nodeRule{onNode(checkDownloadedScript)},
 }

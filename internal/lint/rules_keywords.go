@@ -4,17 +4,19 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var keywordFamily = family{
-	codes: map[Code]meta{
-		2023: {severity: SeverityInfo, bug: true, summary: "The time keyword only accepts -p, so other options need /usr/bin/time."},
-		2176: {severity: SeverityWarning, summary: "time on a pipeline is undefined in POSIX sh."},
-		2177: {severity: SeverityWarning, summary: "time on a compound command is undefined in POSIX sh."},
-		2219: {severity: SeverityStyle, summary: "let is used where an arithmetic command needs no quoting."},
+	codes: map[finding.Code]rule.Spec{
+		2023: {Severity: finding.SeverityInfo, Bug: true, Summary: "The time keyword only accepts -p, so other options need /usr/bin/time."},
+		2176: {Severity: finding.SeverityWarning, Summary: "time on a pipeline is undefined in POSIX sh."},
+		2177: {Severity: finding.SeverityWarning, Summary: "time on a compound command is undefined in POSIX sh."},
+		2219: {Severity: finding.SeverityStyle, Summary: "let is used where an arithmetic command needs no quoting."},
 	},
 	nodes: []nodeRule{
 		onNode(checkTimeClause),
@@ -76,7 +78,7 @@ func unquoted(text string) string {
 	return text
 }
 
-func (p *pass) arithmeticCommandFix(let *syntax.LetClause) []Fix {
+func (p *pass) arithmeticCommandFix(let *syntax.LetClause) []finding.Fix {
 	span, ok := p.span(let)
 	if !ok || strings.ContainsAny(p.spanText(span), "$`\\") {
 		return nil
@@ -89,5 +91,5 @@ func (p *pass) arithmeticCommandFix(let *syntax.LetClause) []Fix {
 		}
 		exprs[i] = unquoted(p.spanText(s))
 	}
-	return []Fix{safeFix("Rewrite as (( ))", textedit.Edit{Start: span.Start, End: span.End, NewText: "(( " + strings.Join(exprs, ", ") + " ))"})}
+	return []finding.Fix{finding.SafeFix("Rewrite as (( ))", textedit.Edit{Start: span.Start, End: span.End, NewText: "(( " + strings.Join(exprs, ", ") + " ))"})}
 }

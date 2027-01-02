@@ -9,7 +9,7 @@ import (
 	"unicode"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 )
 
 const (
@@ -40,9 +40,9 @@ func Format(f *File) (string, error) {
 	if at := strings.Index(strings.ReplaceAll(f.Text, "\r\n", "\n\n"), "\r"); at >= 0 {
 		return "", fmt.Errorf("%w: line %d has a carriage return that ends no line", ErrUnformattable, f.line(at))
 	}
-	for _, finding := range f.check() {
-		if finding.Severity == lint.SeverityError {
-			return "", fmt.Errorf("%w: just rejects line %d: %s", ErrUnformattable, f.line(finding.Span.Start), finding.Message)
+	for _, found := range f.check() {
+		if found.Severity == finding.SeverityError {
+			return "", fmt.Errorf("%w: just rejects line %d: %s", ErrUnformattable, f.line(found.Span.Start), found.Message)
 		}
 	}
 	p := &printer{f: f, indent: f.indentation()}

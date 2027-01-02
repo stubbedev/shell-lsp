@@ -4,25 +4,27 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var portableTestsFamily = family{
-	codes: map[Code]meta{
-		2332: {severity: SeverityError, summary: "[ ! -o name ] or [ ! -a file ] reads -o or -a as a binary operator and is always true."},
-		3010: {shells: posixOrDash, summary: "[[ ]] tests are undefined in POSIX sh and dash."},
-		3012: {shells: posixOnly, summary: "Lexicographic comparison with < or > in [ ] is undefined in POSIX sh."},
-		3014: {shells: posixOrDash, summary: "== in [ ] is undefined in POSIX sh and dash."},
-		3015: {shells: posixOrDash, summary: "Regex matching with =~ is undefined in POSIX sh and dash."},
-		3016: {shells: strictShells, summary: "test -v is undefined in POSIX sh."},
-		3017: {shells: strictShells, summary: "The unary test -a is undefined in POSIX sh."},
-		3062: {shells: strictShells, summary: "Checking a shell option with test -o is undefined in POSIX sh."},
-		3063: {shells: strictShells, summary: "test -R is undefined in POSIX sh."},
-		3064: {shells: strictShells, summary: "test -N is undefined in POSIX sh."},
-		3065: {shells: posixOnly, summary: "test -k is undefined in POSIX sh."},
-		3066: {shells: posixOnly, summary: "test -G is undefined in POSIX sh."},
-		3067: {shells: posixOnly, summary: "test -O is undefined in POSIX sh."},
+	codes: map[finding.Code]rule.Spec{
+		2332: {Severity: finding.SeverityError, Summary: "[ ! -o name ] or [ ! -a file ] reads -o or -a as a binary operator and is always true."},
+		3010: {Shells: posixOrDash, Summary: "[[ ]] tests are undefined in POSIX sh and dash."},
+		3012: {Shells: posixOnly, Summary: "Lexicographic comparison with < or > in [ ] is undefined in POSIX sh."},
+		3014: {Shells: posixOrDash, Summary: "== in [ ] is undefined in POSIX sh and dash."},
+		3015: {Shells: posixOrDash, Summary: "Regex matching with =~ is undefined in POSIX sh and dash."},
+		3016: {Shells: strictShells, Summary: "test -v is undefined in POSIX sh."},
+		3017: {Shells: strictShells, Summary: "The unary test -a is undefined in POSIX sh."},
+		3062: {Shells: strictShells, Summary: "Checking a shell option with test -o is undefined in POSIX sh."},
+		3063: {Shells: strictShells, Summary: "test -R is undefined in POSIX sh."},
+		3064: {Shells: strictShells, Summary: "test -N is undefined in POSIX sh."},
+		3065: {Shells: posixOnly, Summary: "test -k is undefined in POSIX sh."},
+		3066: {Shells: posixOnly, Summary: "test -G is undefined in POSIX sh."},
+		3067: {Shells: posixOnly, Summary: "test -O is undefined in POSIX sh."},
 	},
 	nodes: []nodeRule{onNodes(checkPortableTest, &syntax.TestClause{}, &syntax.CallExpr{})},
 }

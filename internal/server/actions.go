@@ -14,10 +14,10 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/actions"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/hostnav"
 	"github.com/stubbedev/shell-lsp/internal/jsonrpc"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/lsp"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
 	"github.com/stubbedev/shell-lsp/internal/parser"
@@ -31,7 +31,7 @@ type actionData struct {
 	URI      string            `json:"uri"`
 	Version  int32             `json:"version"`
 	Refactor *actions.Refactor `json:"refactor,omitempty"`
-	FixAll   *lint.Code        `json:"fixAll,omitempty"`
+	FixAll   *finding.Code     `json:"fixAll,omitempty"`
 }
 
 func (s *Server) handleCodeAction(ctx context.Context, docs *docstore.View, actionParams lsp.CodeActionParams) (any, error) {
@@ -182,10 +182,10 @@ func (s *Server) hostFixAllEdits(snap *snapshot, h hostnav.Host) ([]textedit.Edi
 		return nil, false
 	}
 	docker, _ := hostnav.HadolintOf(snap.File, s.hadolintConfig(snap.Path, snap.settings))
-	native := lint.FindingsSafeEdits(docker.Host(s.nativeFindings(h, snap.settings, docker)))
+	native := finding.FindingsSafeEdits(docker.Host(s.nativeFindings(h, snap.settings, docker)))
 	groups := [][]textedit.Edit{shell, native}
 	if findings, wrapped := s.nixProvenFindings(snap.File); wrapped != nil {
-		if proven, written := wrapped.Doc.SourceEdits(lint.FindingsSafeEdits(findings)); written {
+		if proven, written := wrapped.Doc.SourceEdits(finding.FindingsSafeEdits(findings)); written {
 			groups = append(groups, proven)
 		}
 	}
@@ -430,7 +430,7 @@ func (s *Server) toActionDiagnostics(snap *snapshot, diags []lsp.Diagnostic) []a
 	findings, _ := s.findings(snap.File, snap.settings, snap.generation)
 	out := make([]actions.Diagnostic, 0, len(diags))
 	for i, d := range diags {
-		code, err := lint.ParseCode(d.Code)
+		code, err := finding.ParseCode(d.Code)
 		if err != nil {
 			continue
 		}
@@ -439,7 +439,7 @@ func (s *Server) toActionDiagnostics(snap *snapshot, diags []lsp.Diagnostic) []a
 			continue
 		}
 		ad := actions.Diagnostic{Index: i, Code: code, Message: d.Message, Span: span}
-		if j := slices.IndexFunc(findings, func(f lint.Finding) bool { return f.Code == code && f.Span == ad.Span }); j >= 0 {
+		if j := slices.IndexFunc(findings, func(f finding.Finding) bool { return f.Code == code && f.Span == ad.Span }); j >= 0 {
 			ad.Fixes = findings[j].Fixes
 		}
 		out = append(out, ad)

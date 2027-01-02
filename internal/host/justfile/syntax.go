@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
 
@@ -347,7 +347,7 @@ type RecipeHeader struct {
 }
 
 type Error struct {
-	Code    lint.Code
+	Code    finding.Code
 	Span    Span
 	Message string
 }

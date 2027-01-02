@@ -7,7 +7,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/projection"
 )
 
@@ -163,7 +163,7 @@ func (f *file) index(m *projection.Map) *model.Index {
 	found := f.found
 	ix := &model.Index{}
 	for _, e := range f.tree.Errors {
-		ix.Findings = append(ix.Findings, lint.HostFinding(lint.CodeNixSyntax, e.Span, e.Message))
+		ix.Findings = append(ix.Findings, hostcheck.Finding(hostcheck.CodeNixSyntax, e.Span, e.Message))
 	}
 	ix.Findings = append(ix.Findings, check(f.tree, f.table, nil)...)
 	table := newSymbolTable(f, ix)

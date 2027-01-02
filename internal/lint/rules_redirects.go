@@ -6,22 +6,24 @@ import (
 	"strconv"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var redirectsFamily = family{
-	codes: map[Code]meta{
-		2210: {severity: SeverityWarning, summary: "A redirection to a number writes to or reads from a file with that name."},
-		2216: {severity: SeverityWarning, summary: "A command that does not read standard input is piped data."},
-		2217: {severity: SeverityWarning, summary: "A command that does not read standard input is given redirected input."},
-		2238: {severity: SeverityWarning, summary: "A redirection names a file that is also a command, which suggests a pipe was meant."},
-		2257: {severity: SeverityWarning, summary: "Arithmetic that modifies a variable in a redirection may run in a subshell or not at all."},
-		2259: {severity: SeverityError, summary: "An input redirection replaces the piped input, discarding the previous command's output."},
-		2260: {severity: SeverityError, summary: "An output redirection takes the output away from the pipe, so the next command reads nothing."},
-		2261: {severity: SeverityError, summary: "Several redirections compete for the same file descriptor, and only the last takes effect."},
-		2327: {severity: SeverityWarning, summary: "A command substitution is always empty because the command's output is redirected elsewhere."},
-		2328: {severity: SeverityError, summary: "A redirection takes the output away from the command substitution it is in."},
+	codes: map[finding.Code]rule.Spec{
+		2210: {Severity: finding.SeverityWarning, Summary: "A redirection to a number writes to or reads from a file with that name."},
+		2216: {Severity: finding.SeverityWarning, Summary: "A command that does not read standard input is piped data."},
+		2217: {Severity: finding.SeverityWarning, Summary: "A command that does not read standard input is given redirected input."},
+		2238: {Severity: finding.SeverityWarning, Summary: "A redirection names a file that is also a command, which suggests a pipe was meant."},
+		2257: {Severity: finding.SeverityWarning, Summary: "Arithmetic that modifies a variable in a redirection may run in a subshell or not at all."},
+		2259: {Severity: finding.SeverityError, Summary: "An input redirection replaces the piped input, discarding the previous command's output."},
+		2260: {Severity: finding.SeverityError, Summary: "An output redirection takes the output away from the pipe, so the next command reads nothing."},
+		2261: {Severity: finding.SeverityError, Summary: "Several redirections compete for the same file descriptor, and only the last takes effect."},
+		2327: {Severity: finding.SeverityWarning, Summary: "A command substitution is always empty because the command's output is redirected elsewhere."},
+		2328: {Severity: finding.SeverityError, Summary: "A redirection takes the output away from the command substitution it is in."},
 	},
 	nodes: []nodeRule{
 		onNode(checkRedirectTargets),

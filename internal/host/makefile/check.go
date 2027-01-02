@@ -6,46 +6,47 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
-var errorCodes = map[ErrorKind]lint.Code{
-	ErrSyntax:            lint.CodeMakeSyntax,
-	ErrConditional:       lint.CodeMakeConditional,
-	ErrDefine:            lint.CodeMakeDefine,
-	ErrRecipePrefix:      lint.CodeMakeRecipePrefix,
-	ErrRecipeOutsideRule: lint.CodeMakeRecipeOutsideRule,
-	ErrUnterminated:      lint.CodeMakeUnterminatedReference,
+var errorCodes = map[ErrorKind]finding.Code{
+	ErrSyntax:            hostcheck.CodeMakeSyntax,
+	ErrConditional:       hostcheck.CodeMakeConditional,
+	ErrDefine:            hostcheck.CodeMakeDefine,
+	ErrRecipePrefix:      hostcheck.CodeMakeRecipePrefix,
+	ErrRecipeOutsideRule: hostcheck.CodeMakeRecipeOutsideRule,
+	ErrUnterminated:      hostcheck.CodeMakeUnterminatedReference,
 
-	ErrPatternUnterminated: lint.CodeMakeDeferredUnterminatedReference,
-	ErrPatternMismatch:     lint.CodeMakePatternMismatch,
+	ErrPatternUnterminated: hostcheck.CodeMakeDeferredUnterminatedReference,
+	ErrPatternMismatch:     hostcheck.CodeMakePatternMismatch,
 }
 
-func (f *File) check(replacements []replacement, replaced map[*Rule]bool) []lint.Finding {
-	var out []lint.Finding
+func (f *File) check(replacements []replacement, replaced map[*Rule]bool) []finding.Finding {
+	var out []finding.Finding
 	for _, e := range f.Errors {
 		switch e.Kind {
 		case ErrDeferredUnterminated:
 		case ErrUnterminated:
 			switch r := f.recipeRule(e.Span); {
 			case r != nil && replaced[r]:
-				out = append(out, lint.HostFinding(lint.CodeMakeDeferredUnterminatedReference, e.Span, e.Message+"; a later recipe replaces this one, so make never expands it"))
+				out = append(out, hostcheck.Finding(hostcheck.CodeMakeDeferredUnterminatedReference, e.Span, e.Message+"; a later recipe replaces this one, so make never expands it"))
 			case r != nil && r.NoTargets:
-				out = append(out, lint.HostFinding(lint.CodeMakeDeferredUnterminatedReference, e.Span, e.Message+"; the targets of this rule expand to nothing, so make never runs this recipe"))
+				out = append(out, hostcheck.Finding(hostcheck.CodeMakeDeferredUnterminatedReference, e.Span, e.Message+"; the targets of this rule expand to nothing, so make never runs this recipe"))
 			case r != nil && r.MayBeUpToDate:
-				out = append(out, lint.HostFinding(lint.CodeMakeDeferredUnterminatedReference, e.Span, e.Message+"; every target of this rule may already exist, so make may never run this recipe"))
+				out = append(out, hostcheck.Finding(hostcheck.CodeMakeDeferredUnterminatedReference, e.Span, e.Message+"; every target of this rule may already exist, so make may never run this recipe"))
 			default:
-				out = append(out, lint.HostFinding(errorCodes[e.Kind], e.Span, e.Message))
+				out = append(out, hostcheck.Finding(errorCodes[e.Kind], e.Span, e.Message))
 			}
 		case ErrPatternUnterminated:
 			if name, used := f.patternUsed(e.Span); used {
-				out = append(out, lint.HostFinding(lint.CodeMakeUnterminatedReference, e.Span, strings.TrimSuffix(e.Message, patternUse)+fmt.Sprintf("; make uses this pattern rule for `%s`", name)))
+				out = append(out, hostcheck.Finding(hostcheck.CodeMakeUnterminatedReference, e.Span, strings.TrimSuffix(e.Message, patternUse)+fmt.Sprintf("; make uses this pattern rule for `%s`", name)))
 				continue
 			}
-			out = append(out, lint.HostFinding(errorCodes[e.Kind], e.Span, e.Message))
+			out = append(out, hostcheck.Finding(errorCodes[e.Kind], e.Span, e.Message))
 		default:
-			out = append(out, lint.HostFinding(errorCodes[e.Kind], e.Span, e.Message))
+			out = append(out, hostcheck.Finding(errorCodes[e.Kind], e.Span, e.Message))
 		}
 	}
 	return append(out, f.duplicateRecipes(replacements)...)
@@ -191,13 +192,13 @@ func (f *File) replacements() []replacement {
 	return out
 }
 
-func (f *File) duplicateRecipes(replacements []replacement) []lint.Finding {
-	out := make([]lint.Finding, 0, len(replacements))
+func (f *File) duplicateRecipes(replacements []replacement) []finding.Finding {
+	out := make([]finding.Finding, 0, len(replacements))
 	for _, r := range replacements {
 		if r.prior.assumed || r.later.assumed || r.later.symbolic {
 			continue
 		}
-		out = append(out, lint.HostFinding(lint.CodeMakeDuplicateRecipe, r.later.word.Span, fmt.Sprintf("this recipe for `%s` replaces the one on line %d", r.later.name, f.line(r.prior.word.Span.Start))))
+		out = append(out, hostcheck.Finding(hostcheck.CodeMakeDuplicateRecipe, r.later.word.Span, fmt.Sprintf("this recipe for `%s` replaces the one on line %d", r.later.name, f.line(r.prior.word.Span.Start))))
 	}
 	return out
 }

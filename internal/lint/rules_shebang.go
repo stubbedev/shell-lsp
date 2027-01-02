@@ -6,7 +6,9 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
@@ -14,19 +16,19 @@ import (
 const byteOrderMark = "\xef\xbb\xbf"
 
 var shebangFamily = family{
-	codes: map[Code]meta{
-		1082: {severity: SeverityError, summary: "A UTF-8 byte order mark at the start of the file makes the shell misread the first line."},
-		1084: {severity: SeverityError, summary: "The shebang is written !# instead of #!."},
-		1104: {severity: SeverityError, summary: "A first line that looks like a shebang is missing its #."},
-		1113: {severity: SeverityError, summary: "A first line that looks like a shebang is missing its !."},
-		1114: {severity: SeverityError, summary: "Whitespace before #! keeps the shebang from working."},
-		1115: {severity: SeverityError, summary: "Whitespace between # and ! keeps the shebang from working."},
-		1128: {severity: SeverityError, summary: "A shebang that is not on the first line has no effect."},
-		2096: {severity: SeverityError, summary: "The kernel passes everything after the shebang interpreter as a single argument."},
-		2148: {severity: SeverityError, summary: "Nothing names the shell the script targets."},
-		2187: {severity: SeverityWarning, summary: "ash has no specification of its own, so the script is checked as dash."},
-		2239: {severity: SeverityError, summary: "The shebang interpreter is not an absolute path."},
-		2246: {severity: SeverityError, summary: "The shebang interpreter ends in a slash, so it names a directory."},
+	codes: map[finding.Code]rule.Spec{
+		1082: {Severity: finding.SeverityError, Summary: "A UTF-8 byte order mark at the start of the file makes the shell misread the first line."},
+		1084: {Severity: finding.SeverityError, Summary: "The shebang is written !# instead of #!."},
+		1104: {Severity: finding.SeverityError, Summary: "A first line that looks like a shebang is missing its #."},
+		1113: {Severity: finding.SeverityError, Summary: "A first line that looks like a shebang is missing its !."},
+		1114: {Severity: finding.SeverityError, Summary: "Whitespace before #! keeps the shebang from working."},
+		1115: {Severity: finding.SeverityError, Summary: "Whitespace between # and ! keeps the shebang from working."},
+		1128: {Severity: finding.SeverityError, Summary: "A shebang that is not on the first line has no effect."},
+		2096: {Severity: finding.SeverityError, Summary: "The kernel passes everything after the shebang interpreter as a single argument."},
+		2148: {Severity: finding.SeverityError, Summary: "Nothing names the shell the script targets."},
+		2187: {Severity: finding.SeverityWarning, Summary: "ash has no specification of its own, so the script is checked as dash."},
+		2239: {Severity: finding.SeverityError, Summary: "The shebang interpreter is not an absolute path."},
+		2246: {Severity: finding.SeverityError, Summary: "The shebang interpreter ends in a slash, so it names a directory."},
 	},
 	finish: []func(*pass){checkShebangShape, checkShebang},
 }
@@ -102,21 +104,21 @@ func (p *pass) checkShebangLine(start int, line string, first bool) bool {
 		case strings.HasPrefix(after, "!"):
 			if indent > 0 {
 				p.report(1114, parser.Span{Start: start, End: start + indent}, "Remove the whitespace before #!; the shebang must start at the beginning of the line.",
-					reviewFix("Remove the whitespace before #!", textedit.Edit{Start: start, End: start + indent}))
+					finding.ReviewFix("Remove the whitespace before #!", textedit.Edit{Start: start, End: start + indent}))
 			}
 			if gap > 0 {
 				p.report(1115, parser.Span{Start: start + indent + 1, End: start + indent + 1 + gap}, "Remove the whitespace between # and !; the shebang must start with #! exactly.",
-					reviewFix("Remove the whitespace between # and !", textedit.Edit{Start: start + indent + 1, End: start + indent + 1 + gap}))
+					finding.ReviewFix("Remove the whitespace between # and !", textedit.Edit{Start: start + indent + 1, End: start + indent + 1 + gap}))
 			}
 			return true
 		case first && indent == 0 && strings.HasPrefix(after, "/"):
 			p.report(1113, parser.Span{Start: start + 1, End: start + 1 + gap}, "This looks like a shebang missing its !; write #!"+strings.TrimSpace(after)+".",
-				reviewFix("Add the !", textedit.Edit{Start: start + 1, End: start + 1 + gap, NewText: "!"}))
+				finding.ReviewFix("Add the !", textedit.Edit{Start: start + 1, End: start + 1 + gap, NewText: "!"}))
 			return true
 		}
 	case indent == 0 && strings.HasPrefix(rest, "!#"):
 		p.report(1084, parser.Span{Start: start, End: start + 2}, "The shebang is written !# instead of #!; swap the two characters.",
-			reviewFix("Swap !# to #!", textedit.Edit{Start: start, End: start + 2, NewText: "#!"}))
+			finding.ReviewFix("Swap !# to #!", textedit.Edit{Start: start, End: start + 2, NewText: "#!"}))
 		return true
 	case indent == 0 && strings.HasPrefix(rest, "!") && strings.HasPrefix(strings.TrimLeft(rest[1:], " \t"), "/"):
 		p.report(1104, parser.Span{Start: start, End: start + 1}, "This looks like a shebang missing its #; start the line with #!.")

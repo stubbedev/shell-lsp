@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
 
@@ -15,7 +16,7 @@ func TestFileWideFactsReachInsideZshOnlyExpansions(t *testing.T) {
 		name   string
 		script string
 		shell  dialect.Dialect
-		absent Code
+		absent finding.Code
 	}{
 		{"indirect read", "x=1\nref=x\necho ${(f)\"${!ref}\"}\n", dialect.Bash, 2034},
 		{"default assignment", "echo ${(f)\"${OSTYPE:=x}\"}\necho \"$OSTYPE\"\n", dialect.Posix, 3028},

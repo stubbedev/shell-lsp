@@ -10,19 +10,20 @@ import (
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 type checker struct {
 	f              *File
-	findings       []lint.Finding
+	findings       []finding.Finding
 	lists          bool
 	unstable       bool
 	constVariables map[string]bool
 }
 
-func (f *File) check() []lint.Finding {
+func (f *File) check() []finding.Finding {
 	c := &checker{f: f, lists: f.Enabled("lists"), unstable: f.Enabled("unstable"), constVariables: map[string]bool{}}
 	for _, e := range f.Errors {
 		c.report(e.Code, e.Span, "%s", e.Message)
@@ -39,7 +40,7 @@ func (f *File) check() []lint.Finding {
 	}
 	if c.lists && !c.unstable {
 		s, _ := f.setting("lists")
-		c.report(lint.CodeJustNeedsSetting, s.Name.Span, "`set lists` is unstable and needs `set unstable`")
+		c.report(hostcheck.CodeJustNeedsSetting, s.Name.Span, "`set lists` is unstable and needs `set unstable`")
 	}
 	for _, it := range f.Items {
 		args := c.attributes(it)
@@ -52,7 +53,7 @@ func (f *File) check() []lint.Finding {
 			c.recipe(it.Recipe, args)
 		case ItemFunction:
 			if !c.unstable {
-				c.report(lint.CodeJustNeedsSetting, it.Function.Name.Span, "user-defined functions are unstable and need `set unstable`")
+				c.report(hostcheck.CodeJustNeedsSetting, it.Function.Name.Span, "user-defined functions are unstable and need `set unstable`")
 			}
 		case ItemAssignment, ItemUnexport, ItemAlias, ItemImport, ItemModule:
 		}
@@ -61,8 +62,8 @@ func (f *File) check() []lint.Finding {
 	return c.findings
 }
 
-func (c *checker) report(code lint.Code, span Span, format string, args ...any) {
-	c.findings = append(c.findings, lint.HostFinding(code, span, fmt.Sprintf(format, args...)))
+func (c *checker) report(code finding.Code, span Span, format string, args ...any) {
+	c.findings = append(c.findings, hostcheck.Finding(code, span, fmt.Sprintf(format, args...)))
 }
 
 func EnabledOn(attrs []Attribute, system string) bool {
@@ -107,37 +108,37 @@ func (c *checker) duplicates() {
 		case ItemRecipe:
 			d := definition{"recipe", it.Recipe.Name, systems(it.Recipe.Attributes)}
 			if prior, ok := clash(aliases, d); ok {
-				c.report(lint.CodeJustDuplicateAlias, d.name.Span, "alias `%s` defined on line %d is redefined as a recipe on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
+				c.report(hostcheck.CodeJustDuplicateAlias, d.name.Span, "alias `%s` defined on line %d is redefined as a recipe on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
 			}
 			if prior, ok := clash(recipes, d); ok && !allowRecipes {
-				c.report(lint.CodeJustDuplicateRecipe, d.name.Span, "recipe `%s` first defined on line %d is redefined on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
+				c.report(hostcheck.CodeJustDuplicateRecipe, d.name.Span, "recipe `%s` first defined on line %d is redefined on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
 			}
 			recipes = append(recipes, d)
 		case ItemAlias:
 			d := definition{"alias", it.Alias.Name, systems(it.Alias.Attributes)}
 			if prior, ok := clash(aliases, d); ok {
-				c.report(lint.CodeJustDuplicateAlias, d.name.Span, "alias `%s` first defined on line %d is redefined on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
+				c.report(hostcheck.CodeJustDuplicateAlias, d.name.Span, "alias `%s` first defined on line %d is redefined on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
 			}
 			if prior, ok := clash(recipes, d); ok {
-				c.report(lint.CodeJustDuplicateAlias, d.name.Span, "alias `%s` has the same name as the recipe on line %d", d.name.Text, c.f.line(prior.name.Span.Start))
+				c.report(hostcheck.CodeJustDuplicateAlias, d.name.Span, "alias `%s` has the same name as the recipe on line %d", d.name.Text, c.f.line(prior.name.Span.Start))
 			}
 			aliases = append(aliases, d)
 		case ItemAssignment:
 			d := definition{"variable", it.Assignment.Name, systems(it.Assignment.Attributes)}
 			if _, ok := clash(variables, d); ok && !allowVariables {
-				c.report(lint.CodeJustDuplicateVariable, d.name.Span, "variable `%s` has multiple definitions", d.name.Text)
+				c.report(hostcheck.CodeJustDuplicateVariable, d.name.Span, "variable `%s` has multiple definitions", d.name.Text)
 			}
 			variables = append(variables, d)
 		case ItemSetting:
 			d := definition{"setting", it.Setting.Name, systems(it.Setting.Attributes)}
 			if prior, ok := clash(settings, d); ok {
-				c.report(lint.CodeJustDuplicateSetting, d.name.Span, "setting `%s` first set on line %d is set again on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
+				c.report(hostcheck.CodeJustDuplicateSetting, d.name.Span, "setting `%s` first set on line %d is set again on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
 			}
 			settings = append(settings, d)
 		case ItemFunction:
 			d := definition{"function", it.Function.Name, systems(it.Function.Attributes)}
 			if prior, ok := clash(functions, d); ok {
-				c.report(lint.CodeJustDuplicateFunction, d.name.Span, "function `%s` first defined on line %d is redefined on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
+				c.report(hostcheck.CodeJustDuplicateFunction, d.name.Span, "function `%s` first defined on line %d is redefined on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
 			}
 			functions = append(functions, d)
 		case ItemUnexport, ItemImport, ItemModule:
@@ -179,19 +180,19 @@ func (c *checker) features(it Item) {
 			switch {
 			case c.lists:
 			case conditional && !isComparison(cond):
-				c.report(lint.CodeJustNeedsSetting, cond.Span, "an `if` or `assert` condition other than a comparison needs `set lists`")
+				c.report(hostcheck.CodeJustNeedsSetting, cond.Span, "an `if` or `assert` condition other than a comparison needs `set lists`")
 			case isComparison(x) && !conditions[x]:
-				c.report(lint.CodeJustNeedsSetting, x.OpSpan, "`%s` outside the condition of an `if` needs `set lists`", x.Op)
+				c.report(hostcheck.CodeJustNeedsSetting, x.OpSpan, "`%s` outside the condition of an `if` needs `set lists`", x.Op)
 			case x.Kind == ExprNot:
-				c.report(lint.CodeJustNeedsSetting, Span{Start: x.Span.Start, End: x.Span.Start + 1}, "`!` needs `set lists`")
+				c.report(hostcheck.CodeJustNeedsSetting, Span{Start: x.Span.Start, End: x.Span.Start + 1}, "`!` needs `set lists`")
 			case x.Kind == ExprBinary && (x.Op == "&&" || x.Op == "||" || x.Op == "++"):
-				c.report(lint.CodeJustNeedsSetting, x.OpSpan, "`%s` needs `set lists`", x.Op)
+				c.report(hostcheck.CodeJustNeedsSetting, x.OpSpan, "`%s` needs `set lists`", x.Op)
 			case x.Kind == ExprList && !interpreter(it, x):
-				c.report(lint.CodeJustNeedsSetting, x.Span, "list literals need `set lists`")
+				c.report(hostcheck.CodeJustNeedsSetting, x.Span, "list literals need `set lists`")
 			case x.Kind == ExprIf && len(x.Args) < 3:
-				c.report(lint.CodeJustNeedsSetting, Span{Start: x.Span.Start, End: x.Span.Start + len("if")}, "`if` without `else` needs `set lists`")
+				c.report(hostcheck.CodeJustNeedsSetting, Span{Start: x.Span.Start, End: x.Span.Start + len("if")}, "`if` without `else` needs `set lists`")
 			case x.Kind == ExprCall && slices.Contains(listFunctions, x.Name.Text):
-				c.report(lint.CodeJustNeedsSetting, x.Name.Span, "the `%s()` function needs `set lists`", x.Name.Text)
+				c.report(hostcheck.CodeJustNeedsSetting, x.Name.Span, "the `%s()` function needs `set lists`", x.Name.Text)
 			}
 		})
 	}
@@ -258,7 +259,7 @@ func (c *checker) scriptAttributes(r *Recipe) {
 	}
 	for _, name := range scriptAttributes {
 		if _, ok := attributeNamed(r.Attributes, name); ok {
-			c.report(lint.CodeJustAttributeArguments, r.Name.Span, "shell recipe `%s` has script recipe attribute `%s`", r.Name.Text, name)
+			c.report(hostcheck.CodeJustAttributeArguments, r.Name.Span, "shell recipe `%s` has script recipe attribute `%s`", r.Name.Text, name)
 		}
 	}
 }
@@ -274,7 +275,7 @@ func (c *checker) recipe(r *Recipe, args []argAttribute) {
 			continue
 		}
 		if !c.lists {
-			c.report(lint.CodeJustNeedsSetting, Span{Start: d.Span.Start, End: d.Span.Start + 1}, "mapped dependencies need `set lists`")
+			c.report(hostcheck.CodeJustNeedsSetting, Span{Start: d.Span.Start, End: d.Span.Start + 1}, "mapped dependencies need `set lists`")
 		}
 	}
 	c.indentation(r)
@@ -285,14 +286,14 @@ func (c *checker) parameters(r *Recipe) {
 	defaulted := false
 	for _, p := range r.Params {
 		if seen[p.Name.Text] {
-			c.report(lint.CodeJustParameterOrder, p.Name.Span, "recipe `%s` has duplicate parameter `%s`", r.Name.Text, p.Name.Text)
+			c.report(hostcheck.CodeJustParameterOrder, p.Name.Span, "recipe `%s` has duplicate parameter `%s`", r.Name.Text, p.Name.Text)
 		}
 		seen[p.Name.Text] = true
 		switch {
 		case p.Default != nil:
 			defaulted = true
 		case defaulted && p.Variadic == Singular:
-			c.report(lint.CodeJustParameterOrder, p.Name.Span, "non-default parameter `%s` follows default parameter", p.Name.Text)
+			c.report(hostcheck.CodeJustParameterOrder, p.Name.Span, "non-default parameter `%s` follows default parameter", p.Name.Text)
 		}
 	}
 }
@@ -310,7 +311,7 @@ func (c *checker) indentation(r *Recipe) {
 			continue
 		}
 		if linewise && !continued && len(indent) > len(r.Indent) && strings.HasPrefix(indent, r.Indent) {
-			c.report(lint.CodeJustIndentation, Span{Start: l.Indent.Start, End: l.Span.End}, "recipe line has extra leading whitespace; join it to the line above with a trailing `\\` or start the recipe with a shebang")
+			c.report(hostcheck.CodeJustIndentation, Span{Start: l.Indent.Start, End: l.Span.End}, "recipe line has extra leading whitespace; join it to the line above with a trailing `\\` or start the recipe with a shebang")
 		}
 		continued = l.Continued
 	}
@@ -390,7 +391,7 @@ func (c *checker) attributes(it Item) []argAttribute {
 func (c *checker) placement(kind ItemKind, label string, name Name, attrs []Attribute) {
 	for _, a := range attrs {
 		if knownAttribute(a) && !allowedOn(kind, a.Name.Text) {
-			c.report(lint.CodeJustAttributeArguments, name.Span, "%s `%s` has invalid attribute `%s`", label, name.Text, a.Name.Text)
+			c.report(hostcheck.CodeJustAttributeArguments, name.Span, "%s `%s` has invalid attribute `%s`", label, name.Text, a.Name.Text)
 		}
 	}
 }
@@ -420,7 +421,7 @@ func (c *checker) attribute(a Attribute) (argAttribute, bool) {
 	switch a.Name.Text {
 	case "cache":
 		if !c.unstable {
-			c.report(lint.CodeJustNeedsSetting, a.Name.Span, "cached recipes are unstable and need `set unstable`")
+			c.report(hostcheck.CodeJustNeedsSetting, a.Name.Span, "cached recipes are unstable and need `set unstable`")
 		}
 	case "continue":
 		c.continueSignals(a)
@@ -440,7 +441,7 @@ func (c *checker) repeated(firsts map[string]Attribute, key string, a Attribute,
 	case !ok:
 		firsts[key] = a
 	case !slices.Contains(repeatable, key):
-		c.report(lint.CodeJustAttributeArguments, a.Name.Span, "%s first used on line %d is duplicated on line %d", label, c.f.line(prior.Name.Span.Start), c.f.line(a.Name.Span.Start))
+		c.report(hostcheck.CodeJustAttributeArguments, a.Name.Span, "%s first used on line %d is duplicated on line %d", label, c.f.line(prior.Name.Span.Start), c.f.line(a.Name.Span.Start))
 	}
 }
 
@@ -449,7 +450,7 @@ func (c *checker) distinctArgument(args []argAttribute, arg argAttribute) []argA
 	if i < 0 {
 		return append(args, arg)
 	}
-	c.report(lint.CodeJustAttributeArguments, arg.attribute.Name.Span, "attribute for argument `%s` first used on line %d is duplicated on line %d", arg.parameter, c.f.line(args[i].attribute.Name.Span.Start), c.f.line(arg.attribute.Name.Span.Start))
+	c.report(hostcheck.CodeJustAttributeArguments, arg.attribute.Name.Span, "attribute for argument `%s` first used on line %d is duplicated on line %d", arg.parameter, c.f.line(args[i].attribute.Name.Span.Start), c.f.line(arg.attribute.Name.Span.Start))
 	return args
 }
 
@@ -463,11 +464,11 @@ func (c *checker) attributeArguments(a Attribute) {
 		i := keyIndex(a.Name.Text, arg.Key.Text)
 		switch {
 		case i < 0:
-			c.report(lint.CodeJustAttributeArguments, arg.Key.Span, "unknown key `%s` for `%s` attribute", arg.Key.Text, a.Name.Text)
+			c.report(hostcheck.CodeJustAttributeArguments, arg.Key.Span, "unknown key `%s` for `%s` attribute", arg.Key.Text, a.Name.Text)
 		case !keys[i].accepts(arg) && arg.Value == nil:
-			c.report(lint.CodeJustAttributeArguments, arg.Key.Span, "attribute key `%s` requires a value", arg.Key.Text)
+			c.report(hostcheck.CodeJustAttributeArguments, arg.Key.Span, "attribute key `%s` requires a value", arg.Key.Text)
 		case !keys[i].accepts(arg):
-			c.report(lint.CodeJustAttributeArguments, arg.Key.Span, "attribute key `%s` takes no value", arg.Key.Text)
+			c.report(hostcheck.CodeJustAttributeArguments, arg.Key.Span, "attribute key `%s` takes no value", arg.Key.Text)
 		}
 		seen[arg.Key.Text] = true
 	}
@@ -476,7 +477,7 @@ func (c *checker) attributeArguments(a Attribute) {
 func (c *checker) continueSignals(a Attribute) {
 	for _, arg := range a.Args {
 		if lit, ok := stringLiteral(arg.Value); ok && arg.Key.Text == "" && !slices.Contains(continueSignals, lit.Value) {
-			c.report(lint.CodeJustAttributeArguments, arg.Span, "invalid signal `%s`: expected one of `%s`", lit.Value, strings.Join(continueSignals, "`, `"))
+			c.report(hostcheck.CodeJustAttributeArguments, arg.Span, "invalid signal `%s`: expected one of `%s`", lit.Value, strings.Join(continueSignals, "`, `"))
 		}
 	}
 }
@@ -529,21 +530,21 @@ func (c *checker) argAttribute(a Attribute) (argAttribute, bool) {
 	pattern, patterned := a.keyed("pattern")
 	for _, key := range optionKeys {
 		if k, ok := a.keyed(key); ok && !option && attributeKeys[a.Name.Text][keyIndex(a.Name.Text, key)].accepts(k) {
-			c.report(lint.CodeJustAttributeArguments, k.Key.Span, "argument attribute `%s` only valid with `long` or `short`", key)
+			c.report(hostcheck.CodeJustAttributeArguments, k.Key.Span, "argument attribute `%s` only valid with `long` or `short`", key)
 		}
 	}
 	if k, _ := a.keyed("flag"); flag && k.Value == nil && option {
 		switch {
 		case valued && value.Value != nil:
-			c.report(lint.CodeJustAttributeArguments, k.Key.Span, "argument `%s` may not have both `flag` and `value` attributes", parameter)
+			c.report(hostcheck.CodeJustAttributeArguments, k.Key.Span, "argument `%s` may not have both `flag` and `value` attributes", parameter)
 		case patterned && pattern.Value != nil:
-			c.report(lint.CodeJustAttributeArguments, k.Key.Span, "argument `%s` may not have both `flag` and `pattern` attributes", parameter)
+			c.report(hostcheck.CodeJustAttributeArguments, k.Key.Span, "argument `%s` may not have both `flag` and `pattern` attributes", parameter)
 		}
 	}
 	arg.max, arg.min = c.argumentCount(a, "max"), c.argumentCount(a, "min")
 	if arg.min != nil && arg.max != nil && *arg.min > *arg.max {
 		k, _ := a.keyed("min")
-		c.report(lint.CodeJustAttributeArguments, k.Key.Span, "argument attribute `min` `%d` exceeds `max` `%d`", *arg.min, *arg.max)
+		c.report(hostcheck.CodeJustAttributeArguments, k.Key.Span, "argument attribute `min` `%d` exceeds `max` `%d`", *arg.min, *arg.max)
 	}
 	return arg, known
 }
@@ -564,13 +565,13 @@ func (c *checker) argOption(a Attribute, key string, arg argAttribute) *argOptio
 	}
 	switch {
 	case strings.Contains(value, "="):
-		c.report(lint.CodeJustAttributeArguments, k.Value.Span, "option name for parameter `%s` contains an equal sign", arg.parameter)
+		c.report(hostcheck.CodeJustAttributeArguments, k.Value.Span, "option name for parameter `%s` contains an equal sign", arg.parameter)
 	case strings.HasPrefix(value, "-"):
-		c.report(lint.CodeJustAttributeArguments, k.Value.Span, "option name for parameter `%s` starts with a dash", arg.parameter)
+		c.report(hostcheck.CodeJustAttributeArguments, k.Value.Span, "option name for parameter `%s` starts with a dash", arg.parameter)
 	case value == "":
-		c.report(lint.CodeJustAttributeArguments, k.Value.Span, "option name for parameter `%s` is empty", arg.parameter)
+		c.report(hostcheck.CodeJustAttributeArguments, k.Value.Span, "option name for parameter `%s` is empty", arg.parameter)
 	case key == "short" && utf8.RuneCountInString(value) != 1:
-		c.report(lint.CodeJustAttributeArguments, k.Value.Span, "short option name for parameter `%s` must be a single character", arg.parameter)
+		c.report(hostcheck.CodeJustAttributeArguments, k.Value.Span, "short option name for parameter `%s` must be a single character", arg.parameter)
 	}
 	return option
 }
@@ -585,12 +586,12 @@ func (c *checker) argumentCount(a Attribute, key string) *uint64 {
 		return nil
 	}
 	if !argumentCount.MatchString(value) {
-		c.report(lint.CodeJustAttributeArguments, k.Value.Span, "invalid `%s` value `%s`", key, value)
+		c.report(hostcheck.CodeJustAttributeArguments, k.Value.Span, "invalid `%s` value `%s`", key, value)
 		return nil
 	}
 	n, err := strconv.ParseUint(value, 10, 64)
 	if err != nil {
-		c.report(lint.CodeJustAttributeArguments, k.Value.Span, "invalid `%s` value `%s`: too large", key, value)
+		c.report(hostcheck.CodeJustAttributeArguments, k.Value.Span, "invalid `%s` value `%s`: too large", key, value)
 		return nil
 	}
 	return &n
@@ -607,7 +608,7 @@ func (c *checker) argumentPattern(a Attribute) {
 	}
 	for _, v := range values {
 		if err := checkRegex(v); err != nil {
-			c.report(lint.CodeJustAttributeArguments, pattern.Key.Span, "argument pattern `%s` is not a regular expression just accepts: %v", v, err)
+			c.report(hostcheck.CodeJustAttributeArguments, pattern.Key.Span, "argument pattern `%s` is not a regular expression just accepts: %v", v, err)
 			return
 		}
 	}
@@ -620,7 +621,7 @@ func (c *checker) listArguments(args []argAttribute) {
 	for _, a := range args {
 		for _, key := range listArgumentKeys {
 			if k, ok := a.attribute.keyed(key); ok {
-				c.report(lint.CodeJustNeedsSetting, k.Key.Span, "`[arg(%s)]` needs `set lists`", key)
+				c.report(hostcheck.CodeJustNeedsSetting, k.Key.Span, "`[arg(%s)]` needs `set lists`", key)
 			}
 		}
 	}
@@ -639,7 +640,7 @@ func (c *checker) argAttributes(r RecipeHeader, args []argAttribute) {
 		}
 		delete(unused, p.Name.Text)
 		if _, flag := a.attribute.keyed("flag"); flag && p.Default != nil {
-			c.report(lint.CodeJustAttributeArguments, p.Name.Span, "flag parameter `%s` may not have a default", p.Name.Text)
+			c.report(hostcheck.CodeJustAttributeArguments, p.Name.Span, "flag parameter `%s` may not have a default", p.Name.Text)
 		}
 		_, multiple := a.attribute.keyed("multiple")
 		if multiple || p.Variadic != Singular {
@@ -647,14 +648,14 @@ func (c *checker) argAttributes(r RecipeHeader, args []argAttribute) {
 		}
 		for _, key := range []string{"max", "min"} {
 			if k, ok := a.attribute.keyed(key); ok {
-				c.report(lint.CodeJustAttributeArguments, k.Key.Span, "argument attribute `%s` only valid with `multiple` or a variadic parameter", key)
+				c.report(hostcheck.CodeJustAttributeArguments, k.Key.Span, "argument attribute `%s` only valid with `multiple` or a variadic parameter", key)
 				break
 			}
 		}
 	}
 	for _, a := range args {
 		if _, undefined := unused[a.parameter]; undefined && r.Colon {
-			c.report(lint.CodeJustAttributeArguments, a.name.Span, "argument attribute for undefined argument `%s`", a.parameter)
+			c.report(hostcheck.CodeJustAttributeArguments, a.name.Span, "argument attribute for undefined argument `%s`", a.parameter)
 		}
 	}
 }
@@ -666,7 +667,7 @@ func (c *checker) duplicateOptions(recipe Name, args []argAttribute) {
 	for _, a := range sorted {
 		if o := a.long; o != nil && o.known {
 			if longs[o.value] {
-				c.report(lint.CodeJustAttributeArguments, o.span(), "recipe `%s` defines option `--%s` multiple times", recipe.Text, o.value)
+				c.report(hostcheck.CodeJustAttributeArguments, o.span(), "recipe `%s` defines option `--%s` multiple times", recipe.Text, o.value)
 				continue
 			}
 			longs[o.value] = true
@@ -674,7 +675,7 @@ func (c *checker) duplicateOptions(recipe Name, args []argAttribute) {
 		if o := a.short; o != nil && o.known && o.value != "" {
 			short, _ := utf8.DecodeRuneInString(o.value)
 			if shorts[short] {
-				c.report(lint.CodeJustAttributeArguments, o.span(), "recipe `%s` defines option `-%c` multiple times", recipe.Text, short)
+				c.report(hostcheck.CodeJustAttributeArguments, o.span(), "recipe `%s` defines option `-%c` multiple times", recipe.Text, short)
 			}
 			shorts[short] = true
 		}
@@ -749,7 +750,7 @@ type constFailure struct {
 
 func (c *checker) constant(e *Expr) {
 	if failure, failed := c.constFailure(e); failed {
-		c.report(lint.CodeJustConstContext, failure.span, "%s", failure.message)
+		c.report(hostcheck.CodeJustConstContext, failure.span, "%s", failure.message)
 	}
 }
 

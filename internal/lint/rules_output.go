@@ -7,21 +7,23 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/printf"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
 var outputFamily = family{
-	codes: map[Code]meta{
-		2005: {severity: SeverityStyle, summary: "echo only repeats the output of a command substitution."},
-		2028: {severity: SeverityInfo, summary: "echo does not reliably interpret backslash escapes."},
-		2059: {severity: SeverityInfo, bug: true, summary: "A printf format contains an expansion, so data can be read as format directives."},
-		2182: {severity: SeverityError, summary: "A printf format has no conversion specifiers, so its arguments are ignored."},
-		2183: {severity: SeverityWarning, summary: "A printf format expects a different number of arguments than it is given."},
-		2291: {severity: SeverityInfo, bug: true, summary: "Unquoted runs of spaces between echo arguments collapse to a single space."},
+	codes: map[finding.Code]rule.Spec{
+		2005: {Severity: finding.SeverityStyle, Summary: "echo only repeats the output of a command substitution."},
+		2028: {Severity: finding.SeverityInfo, Summary: "echo does not reliably interpret backslash escapes."},
+		2059: {Severity: finding.SeverityInfo, Bug: true, Summary: "A printf format contains an expansion, so data can be read as format directives."},
+		2182: {Severity: finding.SeverityError, Summary: "A printf format has no conversion specifiers, so its arguments are ignored."},
+		2183: {Severity: finding.SeverityWarning, Summary: "A printf format expects a different number of arguments than it is given."},
+		2291: {Severity: finding.SeverityInfo, Bug: true, Summary: "Unquoted runs of spaces between echo arguments collapse to a single space."},
 	},
 	commands: []commandRule{
 		{match: matchExact, names: []string{"echo"}, check: checkUselessEcho},
@@ -31,7 +33,7 @@ var outputFamily = family{
 	},
 }
 
-func (p *pass) unwrapEchoFix(c command) []Fix {
+func (p *pass) unwrapEchoFix(c command) []finding.Fix {
 	cs, csOK := parser.SolePart(c.args[0]).(*syntax.CmdSubst)
 	if !csOK {
 		return nil
@@ -46,7 +48,7 @@ func (p *pass) unwrapEchoFix(c command) []Fix {
 	if !ok {
 		return nil
 	}
-	return []Fix{reviewFix("Run the command directly", textedit.Edit{Start: start.Start, End: end.End, NewText: p.spanText(inner)})}
+	return []finding.Fix{finding.ReviewFix("Run the command directly", textedit.Edit{Start: start.Start, End: end.End, NewText: p.spanText(inner)})}
 }
 
 func checkUselessEcho(p *pass, c command) {
@@ -168,9 +170,9 @@ func checkPrintfArguments(p *pass, c command) {
 	text, literal := parser.Text(call.format, "_")
 	if !literal || p.holdsUnexpandable(call.format.Parts) {
 		if !strings.Contains(text, "%") && !p.constantWord(call.format) {
-			var fixes []Fix
+			var fixes []finding.Fix
 			if span, ok := p.span(call.format); ok && len(call.data) == 0 {
-				fixes = append(fixes, reviewFix("Print it with the format '%s'", textedit.Edit{Start: span.Start, End: span.Start, NewText: "'%s' "}))
+				fixes = append(fixes, finding.ReviewFix("Print it with the format '%s'", textedit.Edit{Start: span.Start, End: span.Start, NewText: "'%s' "}))
 			}
 			p.reportNode(2059, call.format, "This printf format contains an expansion; pass the data as an argument to a fixed format such as '%s'.", fixes...)
 		}

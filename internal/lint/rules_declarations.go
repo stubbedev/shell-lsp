@@ -6,23 +6,25 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
-const codeInvalidDeclaredName = nativeBase + 2003
+const codeInvalidDeclaredName = finding.NativeBase + 2003
 
 var declarationFamily = family{
-	codes: map[Code]meta{
-		codeInvalidDeclaredName: {severity: SeverityError},
-		2155:                    {severity: SeverityWarning, summary: "Declaring and assigning in one command masks the status of the command substitution."},
-		2163:                    {severity: SeverityWarning, summary: "export of $name exports the variable named by its value, not the variable itself."},
-		2168:                    {severity: SeverityError, summary: "local is used outside a function."},
-		2290:                    {severity: SeverityError, summary: "A space before = or += in a declaration turns the assignment into a separate word."},
-		2316:                    {severity: SeverityError, summary: "A word given to a declaration command is parsed as a variable name, not as a modifier."},
-		2318:                    {severity: SeverityWarning, summary: "A variable assigned in a declaration is read again in the same declaration before it takes effect."},
+	codes: map[finding.Code]rule.Spec{
+		codeInvalidDeclaredName: {Severity: finding.SeverityError},
+		2155:                    {Severity: finding.SeverityWarning, Summary: "Declaring and assigning in one command masks the status of the command substitution."},
+		2163:                    {Severity: finding.SeverityWarning, Summary: "export of $name exports the variable named by its value, not the variable itself."},
+		2168:                    {Severity: finding.SeverityError, Summary: "local is used outside a function."},
+		2290:                    {Severity: finding.SeverityError, Summary: "A space before = or += in a declaration turns the assignment into a separate word."},
+		2316:                    {Severity: finding.SeverityError, Summary: "A word given to a declaration command is parsed as a variable name, not as a modifier."},
+		2318:                    {Severity: finding.SeverityWarning, Summary: "A variable assigned in a declaration is read again in the same declaration before it takes effect."},
 	},
 	commands: []commandRule{
 		{match: matchExact, names: declaringCommands, check: checkMaskedStatus},
@@ -102,7 +104,7 @@ func checkMaskedStatus(p *pass, c command) {
 	}
 }
 
-func (p *pass) separateDeclarationFix(c command, flags options, a *syntax.Assign) []Fix {
+func (p *pass) separateDeclarationFix(c command, flags options, a *syntax.Assign) []finding.Fix {
 	assignments := 0
 	for _, arg := range c.decl.Args {
 		if !arg.Naked {
@@ -129,12 +131,12 @@ func (p *pass) separateDeclarationFix(c command, flags options, a *syntax.Assign
 		if len(c.decl.Args) != 1 {
 			return nil
 		}
-		return []Fix{reviewFix("Assign "+name+" before "+c.name+" it", textedit.Edit{Start: declSpan.Start, End: declSpan.End, NewText: assignment + "\n" + indent + c.name + " " + name})}
+		return []finding.Fix{finding.ReviewFix("Assign "+name+" before "+c.name+" it", textedit.Edit{Start: declSpan.Start, End: declSpan.End, NewText: assignment + "\n" + indent + c.name + " " + name})}
 	case "local", "declare", "typeset":
 		if flags.Has("-r", "-n") {
 			return nil
 		}
-		return []Fix{reviewFix("Declare "+name+" and assign it separately", textedit.Edit{Start: assignSpan.Start, End: assignSpan.End, NewText: name + "\n" + indent + assignment})}
+		return []finding.Fix{finding.ReviewFix("Declare "+name+" and assign it separately", textedit.Edit{Start: assignSpan.Start, End: assignSpan.End, NewText: name + "\n" + indent + assignment})}
 	}
 	return nil
 }

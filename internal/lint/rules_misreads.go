@@ -6,17 +6,19 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var misreadsFamily = family{
-	codes: map[Code]meta{
-		1007: {severity: SeverityWarning, summary: "A space after = ends the assignment, so the variable is set to empty for the next command only."},
-		1008: {severity: SeverityError, summary: "The shebang names an interpreter that is not a shell this linter recognises."},
-		1010: {severity: SeverityWarning, summary: "A keyword is read as a plain word because no ; or line break comes before it."},
-		1037: {severity: SeverityError, summary: "$ followed by several digits expands only the first digit as a positional parameter."},
-		1064: {severity: SeverityError, summary: "A function body is not a compound command."},
+	codes: map[finding.Code]rule.Spec{
+		1007: {Severity: finding.SeverityWarning, Summary: "A space after = ends the assignment, so the variable is set to empty for the next command only."},
+		1008: {Severity: finding.SeverityError, Summary: "The shebang names an interpreter that is not a shell this linter recognises."},
+		1010: {Severity: finding.SeverityWarning, Summary: "A keyword is read as a plain word because no ; or line break comes before it."},
+		1037: {Severity: finding.SeverityError, Summary: "$ followed by several digits expands only the first digit as a positional parameter."},
+		1064: {Severity: finding.SeverityError, Summary: "A function body is not a compound command."},
 	},
 	nodes: []nodeRule{
 		onNode(checkSpaceAfterEquals),

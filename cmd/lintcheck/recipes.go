@@ -12,8 +12,8 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/corpus"
 	"github.com/stubbedev/shell-lsp/internal/filelint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
 )
 
@@ -22,7 +22,7 @@ const recipesBaselineFile = "corpus/recipes.md"
 type recipeFinding struct {
 	path      string
 	line, col int
-	code      lint.Code
+	code      finding.Code
 }
 
 func (f recipeFinding) String() string {
@@ -85,14 +85,14 @@ func recipeFindings(ctx context.Context, files []corpus.HostFile) ([]recipeFindi
 		}
 		text := file.Doc.Source().Text()
 		report := filelint.Check(file, navigation.Env{Loader: hosts.workspace(f.Root), Roots: []string{f.Root}}, filelint.Settings{Environment: g.Environment()})
-		placed := make([]lint.Finding, len(report.Findings))
-		for i, finding := range report.Findings {
-			finding.Span.Start = file.Doc.SourceOffset(finding.Span.Start)
-			placed[i] = finding
+		placed := make([]finding.Finding, len(report.Findings))
+		for i, observation := range report.Findings {
+			observation.Span.Start = file.Doc.SourceOffset(observation.Span.Start)
+			placed[i] = observation
 		}
-		for _, finding := range sortedFindings(placed) {
-			line, col := lineColumn(text, finding.Span.Start)
-			out = append(out, recipeFinding{path: f.Path, line: line, col: col, code: finding.Code})
+		for _, observation := range sortedFindings(placed) {
+			line, col := lineColumn(text, observation.Span.Start)
+			out = append(out, recipeFinding{path: f.Path, line: line, col: col, code: observation.Code})
 		}
 	}
 	return out, nil
@@ -106,7 +106,7 @@ func renderRecipes(files int, findings []recipeFinding) string {
 	sb.WriteString("finding a line. CI fails when anything here changes.\n\n")
 	fmt.Fprintf(&sb, "%d files checked, %d findings.\n\n", files, len(findings))
 	sb.WriteString(tableRow("Code", "Findings") + "\n" + tableRow("---", "---:") + "\n")
-	counts := map[lint.Code]int{}
+	counts := map[finding.Code]int{}
 	for _, f := range findings {
 		counts[f.code]++
 	}

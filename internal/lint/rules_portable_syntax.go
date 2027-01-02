@@ -1,24 +1,26 @@
 package lint
 
 import (
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var portableSyntaxFamily = family{
-	codes: map[Code]meta{
-		3001: {shells: posixOrDash, summary: "Process substitution is undefined in POSIX sh and dash."},
-		3005: {shells: strictShells, summary: "C-style for ((...)) loops are undefined in POSIX sh."},
-		3006: {shells: strictShells, summary: "The arithmetic command ((...)) is undefined in POSIX sh."},
-		3008: {shells: strictShells, summary: "select loops are undefined in POSIX sh."},
-		3024: {shells: strictShells, summary: "Appending with += is undefined in POSIX sh."},
-		3029: {shells: strictShells, summary: "The |& operator is undefined in POSIX sh."},
-		3030: {shells: strictShells, summary: "Arrays are undefined in POSIX sh."},
-		3032: {shells: strictShells, summary: "coproc is undefined in POSIX sh."},
-		3033: {shells: posixOrDash, summary: "A function name that is not a valid identifier is undefined in POSIX sh and dash."},
-		3034: {shells: strictShells, summary: "Reading a file with $(< file) is undefined in POSIX sh."},
-		3035: {shells: strictShells, summary: "Reading a file with `< file` is undefined in POSIX sh."},
+	codes: map[finding.Code]rule.Spec{
+		3001: {Shells: posixOrDash, Summary: "Process substitution is undefined in POSIX sh and dash."},
+		3005: {Shells: strictShells, Summary: "C-style for ((...)) loops are undefined in POSIX sh."},
+		3006: {Shells: strictShells, Summary: "The arithmetic command ((...)) is undefined in POSIX sh."},
+		3008: {Shells: strictShells, Summary: "select loops are undefined in POSIX sh."},
+		3024: {Shells: strictShells, Summary: "Appending with += is undefined in POSIX sh."},
+		3029: {Shells: strictShells, Summary: "The |& operator is undefined in POSIX sh."},
+		3030: {Shells: strictShells, Summary: "Arrays are undefined in POSIX sh."},
+		3032: {Shells: strictShells, Summary: "coproc is undefined in POSIX sh."},
+		3033: {Shells: posixOrDash, Summary: "A function name that is not a valid identifier is undefined in POSIX sh and dash."},
+		3034: {Shells: strictShells, Summary: "Reading a file with $(< file) is undefined in POSIX sh."},
+		3035: {Shells: strictShells, Summary: "Reading a file with `< file` is undefined in POSIX sh."},
 	},
 	nodes: []nodeRule{onNodes(checkPortableSyntax, &syntax.ProcSubst{}, &syntax.ForClause{}, &syntax.ArithmCmd{}, &syntax.Assign{}, &syntax.BinaryCmd{}, &syntax.ArrayExpr{}, &syntax.CoprocClause{}, &syntax.FuncDecl{}, &syntax.CmdSubst{})},
 }
@@ -73,10 +75,10 @@ func checkFileReadShortcut(p *pass, cs *syntax.CmdSubst) {
 	if stmt.Cmd != nil || len(stmt.Redirs) == 0 {
 		return
 	}
-	var fixes []Fix
+	var fixes []finding.Fix
 	if r := stmt.Redirs[0]; len(stmt.Redirs) == 1 && r.Op == syntax.RdrIn && r.N == nil {
 		if file, ok := p.span(r.Word); ok {
-			fixes = append(fixes, safeFix("Read the file with cat", textedit.Edit{Start: parser.Offset(r.OpPos), End: file.Start, NewText: "cat "}))
+			fixes = append(fixes, finding.SafeFix("Read the file with cat", textedit.Edit{Start: parser.Offset(r.OpPos), End: file.Start, NewText: "cat "}))
 		}
 	}
 	if cs.Backquotes {

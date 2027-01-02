@@ -4,14 +4,16 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var taintFamily = family{
-	codes: map[Code]meta{
-		2089: {severity: SeverityWarning, summary: "Quotes or backslashes stored in a value do not group words when it is expanded."},
-		2090: {severity: SeverityWarning, summary: "Quotes or backslashes stored in a variable are passed on literally when it is expanded."},
+	codes: map[finding.Code]rule.Spec{
+		2089: {Severity: finding.SeverityWarning, Summary: "Quotes or backslashes stored in a value do not group words when it is expanded."},
+		2090: {Severity: finding.SeverityWarning, Summary: "Quotes or backslashes stored in a variable are passed on literally when it is expanded."},
 	},
 	nodes: []nodeRule{onNodes(trackQuoteTaint, &syntax.Assign{}, &syntax.WordIter{}, &syntax.ParamExp{})},
 }

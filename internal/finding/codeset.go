@@ -1,4 +1,4 @@
-package lint
+package finding
 
 import (
 	"fmt"
@@ -30,7 +30,7 @@ func CodesOf(codes ...Code) CodeSet {
 func ParseCodeSet(list string) (CodeSet, error) {
 	var set CodeSet
 	for item := range strings.SplitSeq(list, ",") {
-		one, err := parseCodeItem(item)
+		one, err := ParseCodeItem(item)
 		if err != nil {
 			return CodeSet{}, err
 		}
@@ -39,7 +39,7 @@ func ParseCodeSet(list string) (CodeSet, error) {
 	return set, nil
 }
 
-func parseCodeItem(item string) (CodeSet, error) {
+func ParseCodeItem(item string) (CodeSet, error) {
 	item = strings.TrimSpace(item)
 	if item == directive.All {
 		return CodeSet{all: true}, nil
@@ -67,7 +67,7 @@ func (s CodeSet) Union(other CodeSet) CodeSet {
 	return CodeSet{all: s.all || other.all, ranges: slices.Concat(s.ranges, other.ranges)}
 }
 
-func (s CodeSet) single() (Code, bool) {
+func (s CodeSet) Single() (Code, bool) {
 	if s.all || len(s.ranges) != 1 || s.ranges[0].to-s.ranges[0].from != 1 {
 		return 0, false
 	}

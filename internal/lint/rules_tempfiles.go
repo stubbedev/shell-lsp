@@ -5,16 +5,18 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
-const codeLeakedTempFile = nativeBase + 2006
+const codeLeakedTempFile = finding.NativeBase + 2006
 
 var tempFileFamily = family{
-	codes: map[Code]meta{
-		codeLeakedTempFile: {severity: SeverityInfo, bug: true},
+	codes: map[finding.Code]rule.Spec{
+		codeLeakedTempFile: {Severity: finding.SeverityInfo, Bug: true},
 	},
 	commands: []commandRule{
 		{match: matchExact, names: []string{"mktemp"}, check: checkLeakedTempFile},
@@ -208,7 +210,7 @@ func mentionsVariable(text, name string) bool {
 	return false
 }
 
-func (p *pass) cleanupTrapFix(stmt *syntax.Stmt, depth int, name, remove string) []Fix {
+func (p *pass) cleanupTrapFix(stmt *syntax.Stmt, depth int, name, remove string) []finding.Fix {
 	if _, top := p.ancestor(depth + 1).(*syntax.File); !top || p.trapsExit() {
 		return nil
 	}
@@ -216,7 +218,7 @@ func (p *pass) cleanupTrapFix(stmt *syntax.Stmt, depth int, name, remove string)
 	if !ok {
 		return nil
 	}
-	return []Fix{reviewFix("Remove it when the script exits", textedit.Edit{Start: span.End, End: span.End, NewText: "\ntrap '" + remove + " -- \"$" + name + "\"' EXIT"})}
+	return []finding.Fix{finding.ReviewFix("Remove it when the script exits", textedit.Edit{Start: span.End, End: span.End, NewText: "\ntrap '" + remove + " -- \"$" + name + "\"' EXIT"})}
 }
 
 func (p *pass) trapsExit() bool {

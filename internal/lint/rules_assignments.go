@@ -6,28 +6,30 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 const (
-	codeSubscriptInPairList = nativeBase + 2023
-	codeOddPairList         = nativeBase + 2024
+	codeSubscriptInPairList = finding.NativeBase + 2023
+	codeOddPairList         = finding.NativeBase + 2024
 )
 
 var assignmentsFamily = family{
-	codes: map[Code]meta{
-		codeSubscriptInPairList: {severity: SeverityWarning},
-		codeOddPairList:         {severity: SeverityWarning},
-		2097:                    {severity: SeverityWarning, summary: "A prefix assignment only affects the command's environment, not expansions on the same line."},
-		2098:                    {severity: SeverityWarning, summary: "An expansion runs before a prefix assignment on the same line takes effect."},
-		2123:                    {severity: SeverityWarning, summary: "PATH is replaced with something that is not a list of directories."},
-		2141:                    {severity: SeverityWarning, summary: "An escape like \\n inside a quoted IFS value is a literal backslash and letter, not a control character."},
-		2147:                    {severity: SeverityWarning, summary: "A quoted ~ in PATH is not expanded."},
-		2190:                    {severity: SeverityWarning, summary: "An element of an associative array has no key."},
-		2191:                    {severity: SeverityWarning, summary: "An = in an array element is literal text rather than part of [index]=value."},
-		2192:                    {severity: SeverityWarning, summary: "An array element has an index but no value."},
+	codes: map[finding.Code]rule.Spec{
+		codeSubscriptInPairList: {Severity: finding.SeverityWarning},
+		codeOddPairList:         {Severity: finding.SeverityWarning},
+		2097:                    {Severity: finding.SeverityWarning, Summary: "A prefix assignment only affects the command's environment, not expansions on the same line."},
+		2098:                    {Severity: finding.SeverityWarning, Summary: "An expansion runs before a prefix assignment on the same line takes effect."},
+		2123:                    {Severity: finding.SeverityWarning, Summary: "PATH is replaced with something that is not a list of directories."},
+		2141:                    {Severity: finding.SeverityWarning, Summary: "An escape like \\n inside a quoted IFS value is a literal backslash and letter, not a control character."},
+		2147:                    {Severity: finding.SeverityWarning, Summary: "A quoted ~ in PATH is not expanded."},
+		2190:                    {Severity: finding.SeverityWarning, Summary: "An element of an associative array has no key."},
+		2191:                    {Severity: finding.SeverityWarning, Summary: "An = in an array element is literal text rather than part of [index]=value."},
+		2192:                    {Severity: finding.SeverityWarning, Summary: "An array element has an index but no value."},
 	},
 	nodes: []nodeRule{
 		onNode(checkPrefixAssignmentUse),
@@ -258,7 +260,7 @@ func (p *pass) checkIndexedElement(elem *syntax.ArrayElem) {
 		if value > equals+1 && value < len(p.text) && !strings.ContainsRune(")\n#", rune(p.text[value])) {
 			edits = append(edits, textedit.Edit{Start: equals + 1, End: value})
 		}
-		p.report(2191, at, "This = stands alone, so it is literal text rather than part of [index]=value; remove the spaces around it.", reviewFix("Remove the spaces around =", edits...))
+		p.report(2191, at, "This = stands alone, so it is literal text rather than part of [index]=value; remove the spaces around it.", finding.ReviewFix("Remove the spaces around =", edits...))
 		return
 	}
 	if start, ok := elementValueStart(elem); !ok || start != equals+1 {
@@ -293,7 +295,7 @@ func (p *pass) numberedElement(w *syntax.Word) bool {
 		if !ok {
 			continue
 		}
-		p.report(2191, span, "This = is literal text in an array element; to set an index write [index]=value, otherwise quote it.", p.quoteFix(span, Safe))
+		p.report(2191, span, "This = is literal text in an array element; to set an index write [index]=value, otherwise quote it.", p.quoteFix(span, finding.Safe))
 	}
 	return found
 }

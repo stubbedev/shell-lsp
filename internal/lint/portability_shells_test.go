@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/referencetest"
 )
@@ -16,7 +17,7 @@ var portabilityReferences = map[dialect.Dialect]referencetest.Shell{
 	dialect.Busybox: referencetest.Busybox,
 }
 
-var portabilityProbes = map[Code][]string{
+var portabilityProbes = map[finding.Code][]string{
 	3001: {`[ "$(cat <(echo x))" = x ]`, `echo x > >(cat)`},
 	3002: {`case ab in @(ab)) ;; *) false ;; esac`},
 	3004: {`[ $"x" = x ]`},
@@ -83,30 +84,30 @@ var portabilityProbes = map[Code][]string{
 	3426: {`(exit 257); [ "$?" = 1 ]`},
 }
 
-var undecidedPortability = map[Code]string{
+var undecidedPortability = map[finding.Code]string{
 	3025: "a /dev/tcp or /dev/udp redirection only succeeds against a listening peer, which a snippet cannot provide on its own",
 }
 
-func portabilityCodes() []Code {
-	var out []Code
+func portabilityCodes() []finding.Code {
+	var out []finding.Code
 	for _, code := range Codes() {
-		if catalog[code].shells != 0 {
+		if catalog[code].Shells != 0 {
 			out = append(out, code)
 		}
 	}
 	return out
 }
 
-func findingFor(script string, d dialect.Dialect, code Code) (Finding, bool) {
+func findingFor(script string, d dialect.Dialect, code finding.Code) (finding.Finding, bool) {
 	findings := Check(parser.Parse(script+"\n", d), nil, Options{})
-	i := slices.IndexFunc(findings, func(f Finding) bool { return f.Code == code })
+	i := slices.IndexFunc(findings, func(f finding.Finding) bool { return f.Code == code })
 	if i < 0 {
-		return Finding{}, false
+		return finding.Finding{}, false
 	}
 	return findings[i], true
 }
 
-func reportsCode(script string, d dialect.Dialect, code Code) bool {
+func reportsCode(script string, d dialect.Dialect, code finding.Code) bool {
 	_, ok := findingFor(script, d, code)
 	return ok
 }
@@ -137,7 +138,7 @@ func TestEveryStrictShellHasAReference(t *testing.T) {
 
 	var reported dialect.Set
 	for _, code := range portabilityCodes() {
-		reported |= catalog[code].shells
+		reported |= catalog[code].Shells
 	}
 	for d := range (reported &^ dialect.SetOf(dialect.Posix)).Members() {
 		if _, ok := portabilityReferences[d]; !ok {
@@ -154,7 +155,7 @@ func TestPortabilityProbesUseTheirConstruct(t *testing.T) {
 
 	for code, scripts := range portabilityProbes {
 		for _, script := range scripts {
-			if !slices.ContainsFunc(slices.Collect(catalog[code].shells.Members()), func(d dialect.Dialect) bool { return reportsCode(script, d, code) }) {
+			if !slices.ContainsFunc(slices.Collect(catalog[code].Shells.Members()), func(d dialect.Dialect) bool { return reportsCode(script, d, code) }) {
 				t.Errorf("%s is not reported in any of its shells for its probe %q", code, script)
 			}
 		}
@@ -175,7 +176,7 @@ func TestPortabilityShellsMatchRealShells(t *testing.T) {
 						continue
 					}
 					if runs := reference.Succeeds(t, script); runs == reported {
-						t.Errorf("%s: reported in %s = %t (its shells include it = %t), but %s runs the probe = %t: %s", code, shellLabel(d), reported, catalog[code].shells.Has(d), reference.Name, runs, script)
+						t.Errorf("%s: reported in %s = %t (its shells include it = %t), but %s runs the probe = %t: %s", code, shellLabel(d), reported, catalog[code].Shells.Has(d), reference.Name, runs, script)
 					}
 				}
 			}

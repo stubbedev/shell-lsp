@@ -7,13 +7,13 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/corpus"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/filelint"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 )
 
 const returnsOutOfRange = "f() { return 300; }\nf\n"
 
-func reports(findings []finding, code lint.Code) bool {
-	return slices.ContainsFunc(findings, func(f finding) bool { return f.code == code })
+func reports(findings []observation, code finding.Code) bool {
+	return slices.ContainsFunc(findings, func(f observation) bool { return f.code == code })
 }
 
 func TestOursLintsAnMkshUnitWithTheMkshFlavor(t *testing.T) {

@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
@@ -84,8 +85,8 @@ func (c *checker) boolComparison(b *syntax.Binary) {
 	if (left == right) == (b.Op == syntax.OpEq) {
 		value = trueLiteral
 	}
-	c.report(lint.CodeNixBoolComparison, b.Span(), "this compares two Boolean literals, so its value is already known",
-		c.offer("Use `"+value+"`", lint.Safe, textedit.Edit{Start: b.Span().Start, End: b.Span().End, NewText: value}))
+	c.report(hostcheck.CodeNixBoolComparison, b.Span(), "this compares two Boolean literals, so its value is already known",
+		c.offer("Use `"+value+"`", finding.Safe, textedit.Edit{Start: b.Span().Start, End: b.Span().End, NewText: value}))
 }
 
 func (c *checker) boolSimplification(u *syntax.Unary) {
@@ -105,8 +106,8 @@ func (c *checker) boolSimplification(u *syntax.Unary) {
 		opener, closer = "(", ")"
 	}
 	span := p.Span()
-	c.report(lint.CodeNixBoolSimplification, u.Span(), "`!(a == b)` is what `a != b` says",
-		c.offer("Use `!=`", lint.Safe,
+	c.report(hostcheck.CodeNixBoolSimplification, u.Span(), "`!(a == b)` is what `a != b` says",
+		c.offer("Use `!=`", finding.Safe,
 			textedit.Edit{Start: u.Span().Start, End: eq.Span().Start, NewText: opener},
 			textedit.Edit{Start: eq.OpSpan.Start, End: eq.OpSpan.End, NewText: syntax.OpNe.String()},
 			textedit.Edit{Start: eq.Span().End, End: span.End, NewText: closer}))
@@ -120,8 +121,8 @@ func (c *checker) emptyListConcat(b *syntax.Binary) {
 		}
 		kept = b.Left
 	}
-	c.report(lint.CodeNixEmptyListConcat, b.Span(), "joining with an empty list changes nothing",
-		c.offer("Remove the empty list", lint.Safe, textedit.Edit{Start: b.Span().Start, End: b.Span().End, NewText: c.textOf(kept.Span())}))
+	c.report(hostcheck.CodeNixEmptyListConcat, b.Span(), "joining with an empty list changes nothing",
+		c.offer("Remove the empty list", finding.Safe, textedit.Edit{Start: b.Span().Start, End: b.Span().End, NewText: c.textOf(kept.Span())}))
 }
 
 func emptyList(e syntax.Expr) bool {
@@ -146,15 +147,15 @@ func (c *checker) manualInheritFrom(a *syntax.Assign) {
 	if _, parenthesized := value.Target.(*syntax.Paren); !parenthesized {
 		from = "(" + from + ")"
 	}
-	c.report(lint.CodeNixManualInheritFrom, a.Span(), fmt.Sprintf("`%s = %s.%s;` is what `inherit %s %s;` says", attr.Name, c.textOf(value.Target.Span()), attr.Name, from, attr.Name),
-		c.offer("Use `inherit`", lint.Safe, textedit.Edit{Start: a.Span().Start, End: a.Span().End, NewText: "inherit " + from + " " + attr.Name + ";"}))
+	c.report(hostcheck.CodeNixManualInheritFrom, a.Span(), fmt.Sprintf("`%s = %s.%s;` is what `inherit %s %s;` says", attr.Name, c.textOf(value.Target.Span()), attr.Name, from, attr.Name),
+		c.offer("Use `inherit`", finding.Safe, textedit.Edit{Start: a.Span().Start, End: a.Span().End, NewText: "inherit " + from + " " + attr.Name + ";"}))
 }
 
 func (c *checker) legacyLet(l *syntax.LegacyLet) {
 	start := l.Span().Start
 	keyword := syntax.Span{Start: start, End: start + len(letKeyword)}
-	c.report(lint.CodeNixLegacyLet, keyword, "`let { }` is an undocumented form; it means a `rec` set with `.body` selected",
-		c.offer("Use `rec { }.body`", lint.Safe,
+	c.report(hostcheck.CodeNixLegacyLet, keyword, "`let { }` is an undocumented form; it means a `rec` set with `.body` selected",
+		c.offer("Use `rec { }.body`", finding.Safe,
 			textedit.Edit{Start: keyword.Start, End: keyword.End, NewText: recKeyword},
 			textedit.Edit{Start: l.Span().End, End: l.Span().End, NewText: "." + scope.LegacyBody}))
 }
@@ -165,13 +166,13 @@ func (c *checker) collapsibleLet(outer *syntax.Let) {
 		return
 	}
 	start := inner.Span().Start
-	var fixes []lint.Fix
+	var fixes []finding.Fix
 	if len(inner.Bindings) > 0 {
 		end := outer.Bindings[len(outer.Bindings)-1].Span().End
 		first := inner.Bindings[0].Span().Start
-		fixes = c.offer("Merge the `let` blocks", lint.Safe, textedit.Edit{Start: end, End: first, NewText: c.leadingBlank(first)})
+		fixes = c.offer("Merge the `let` blocks", finding.Safe, textedit.Edit{Start: end, End: first, NewText: c.leadingBlank(first)})
 	}
-	c.report(lint.CodeNixCollapsibleLet, syntax.Span{Start: start, End: start + len(letKeyword)}, "this `let` is the whole body of another, so the two can be one", fixes)
+	c.report(hostcheck.CodeNixCollapsibleLet, syntax.Span{Start: start, End: start + len(letKeyword)}, "this `let` is the whole body of another, so the two can be one", fixes)
 }
 
 func (c *checker) leadingBlank(at int) string {
@@ -247,8 +248,8 @@ func (c *checker) etaReduction(l *syntax.Lambda, p *syntax.IdentParam) {
 	if !fnIdent || !argIdent || arg.Name != p.Name.Name || fn.Name == p.Name.Name || c.bindingOwnValue(fn, l) {
 		return
 	}
-	c.report(lint.CodeNixEtaReduction, l.Span(), fmt.Sprintf("this function only passes its argument to `%s`", fn.Name),
-		c.offer("Use `"+fn.Name+"`", lint.Review, textedit.Edit{Start: l.Span().Start, End: l.Span().End, NewText: fn.Name}))
+	c.report(hostcheck.CodeNixEtaReduction, l.Span(), fmt.Sprintf("this function only passes its argument to `%s`", fn.Name),
+		c.offer("Use `"+fn.Name+"`", finding.Review, textedit.Edit{Start: l.Span().Start, End: l.Span().End, NewText: fn.Name}))
 }
 
 func (c *checker) bindingOwnValue(fn *syntax.Ident, l *syntax.Lambda) bool {
@@ -266,8 +267,8 @@ func (c *checker) emptyPattern(l *syntax.Lambda, p *syntax.PatternParam) {
 	if !c.optional || len(p.Formals) != 0 || p.Alias != nil || importsModule(l.Body) {
 		return
 	}
-	c.report(lint.CodeNixEmptyPattern, p.Span(), "this pattern names nothing; `_` says the argument goes unread",
-		c.offer("Use `_`", lint.Review, textedit.Edit{Start: p.Span().Start, End: p.Span().End, NewText: "_"}))
+	c.report(hostcheck.CodeNixEmptyPattern, p.Span(), "this pattern names nothing; `_` says the argument goes unread",
+		c.offer("Use `_`", finding.Review, textedit.Edit{Start: p.Span().Start, End: p.Span().End, NewText: "_"}))
 }
 
 func importsModule(body syntax.Expr) bool {
@@ -290,14 +291,14 @@ func (c *checker) redundantPatternBind(p *syntax.PatternParam) {
 		return
 	}
 	name := p.Alias.Name
-	c.report(lint.CodeNixRedundantPatternBind, p.Span(), fmt.Sprintf("`%s@{ ... }` captures nothing that `%s` alone does not", name, name),
-		c.offer("Use `"+name+"`", lint.Review, textedit.Edit{Start: p.Span().Start, End: p.Span().End, NewText: name}))
+	c.report(hostcheck.CodeNixRedundantPatternBind, p.Span(), fmt.Sprintf("`%s@{ ... }` captures nothing that `%s` alone does not", name, name),
+		c.offer("Use `"+name+"`", finding.Review, textedit.Edit{Start: p.Span().Start, End: p.Span().End, NewText: name}))
 }
 
 func (c *checker) unquotedURI(u *syntax.URI) {
 	span := u.Span()
-	c.report(lint.CodeNixUnquotedURI, span, "an unquoted URI is a deprecated form of a string",
-		c.offer("Quote the URI", lint.Safe, textedit.Edit{Start: span.Start, End: span.End, NewText: `"` + c.textOf(span) + `"`}))
+	c.report(hostcheck.CodeNixUnquotedURI, span, "an unquoted URI is a deprecated form of a string",
+		c.offer("Quote the URI", finding.Safe, textedit.Edit{Start: span.Start, End: span.End, NewText: `"` + c.textOf(span) + `"`}))
 }
 
 func (c *checker) builtinName(e syntax.Expr) (string, bool) {
@@ -360,7 +361,7 @@ func (c *checker) identifier(id *syntax.Ident) {
 
 func (c *checker) builtinRead(name string, span syntax.Span) {
 	if name == "toPath" {
-		c.report(lint.CodeNixDeprecatedToPath, span, "`toPath` is deprecated; add to a path with `/. + s`, or use the string as it is", nil)
+		c.report(hostcheck.CodeNixDeprecatedToPath, span, "`toPath` is deprecated; add to a path with `/. + s`, or use the string as it is", nil)
 	}
 	c.impureBuiltin(name, span)
 }
@@ -379,8 +380,8 @@ func (c *checker) uselessHasAttr(e *syntax.If) {
 		otherwise = "(" + otherwise + ")"
 	}
 	replacement := c.textOf(then.Span()) + " " + orKeyword + " " + otherwise
-	c.report(lint.CodeNixUselessHasAttr, e.Span(), "this `if` is what `or` says",
-		c.offer("Use `or`", lint.Safe, textedit.Edit{Start: e.Span().Start, End: e.Span().End, NewText: replacement}))
+	c.report(hostcheck.CodeNixUselessHasAttr, e.Span(), "this `if` is what `or` says",
+		c.offer("Use `or`", finding.Safe, textedit.Edit{Start: e.Span().Start, End: e.Span().End, NewText: replacement}))
 }
 
 func sameSelection(cond *syntax.HasAttr, then *syntax.Select) bool {
@@ -500,25 +501,25 @@ func (c *checker) repeatedKeys(set *syntax.AttrSet) {
 			continue
 		}
 		if len(a.Path) > 1 {
-			c.report(lint.CodeNixRepeatedKeys, attr.Span(), fmt.Sprintf("`%s` starts %d bindings here, which one nested set could hold", attr.Name, counts[attr.Name]), nil)
+			c.report(hostcheck.CodeNixRepeatedKeys, attr.Span(), fmt.Sprintf("`%s` starts %d bindings here, which one nested set could hold", attr.Name, counts[attr.Name]), nil)
 		}
 		delete(counts, attr.Name)
 	}
 }
 
-func OptionalLintFindings(text string, enabled lint.CodeSet) []lint.Finding {
+func OptionalLintFindings(text string, enabled finding.CodeSet) []finding.Finding {
 	tree := syntax.Parse(text)
 	if len(tree.Errors) > 0 {
 		return nil
 	}
 	table := scope.Resolve(tree)
-	kept := slices.DeleteFunc(unsuppressed(tree, newChecker(tree, table, nil, true).run()), func(f lint.Finding) bool {
+	kept := slices.DeleteFunc(unsuppressed(tree, newChecker(tree, table, nil, true).run()), func(f finding.Finding) bool {
 		return !enabled.Has(f.Code)
 	})
-	lint.SortHostFindings(kept)
+	finding.Sort(kept)
 	return kept
 }
 
-func OptionalLintCodes() []lint.Code {
-	return []lint.Code{lint.CodeNixEtaReduction, lint.CodeNixEmptyPattern, lint.CodeNixRepeatedKeys, lint.CodeNixUsedUnderscore, lint.CodeNixTopLevelWith, lint.CodeNixStoreCopy, lint.CodeNixPkgsLib}
+func OptionalLintCodes() []finding.Code {
+	return []finding.Code{hostcheck.CodeNixEtaReduction, hostcheck.CodeNixEmptyPattern, hostcheck.CodeNixRepeatedKeys, hostcheck.CodeNixUsedUnderscore, hostcheck.CodeNixTopLevelWith, hostcheck.CodeNixStoreCopy, hostcheck.CodeNixPkgsLib}
 }

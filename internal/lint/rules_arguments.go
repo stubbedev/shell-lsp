@@ -8,18 +8,20 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var argumentsFamily = family{
-	codes: map[Code]meta{
-		2035: {severity: SeverityInfo, bug: true, summary: "A file matched by a glob may start with a dash and be read as an option."},
-		2101: {severity: SeverityWarning, summary: "A character class like [:digit:] is not inside a second pair of brackets."},
-		2102: {severity: SeverityInfo, bug: true, summary: "A bracket expression lists the same character twice, which suggests it was meant to match numbers."},
-		2162: {severity: SeverityInfo, bug: true, summary: "read without -r treats backslashes as escapes and drops them."},
-		2336: {severity: SeverityWarning, summary: "cp -r is implementation-defined for special files."},
+	codes: map[finding.Code]rule.Spec{
+		2035: {Severity: finding.SeverityInfo, Bug: true, Summary: "A file matched by a glob may start with a dash and be read as an option."},
+		2101: {Severity: finding.SeverityWarning, Summary: "A character class like [:digit:] is not inside a second pair of brackets."},
+		2102: {Severity: finding.SeverityInfo, Bug: true, Summary: "A bracket expression lists the same character twice, which suggests it was meant to match numbers."},
+		2162: {Severity: finding.SeverityInfo, Bug: true, Summary: "read without -r treats backslashes as escapes and drops them."},
+		2336: {Severity: finding.SeverityWarning, Summary: "cp -r is implementation-defined for special files."},
 	},
 	nodes: []nodeRule{
 		onNode(checkLeadingGlobArguments),
@@ -198,7 +200,7 @@ func checkReadWithoutRaw(p *pass, call *syntax.CallExpr) {
 	}
 	if span, ok := p.span(command.word); ok {
 		p.report(2162, span, "read without -r treats backslashes as escapes and drops them; use read -r unless that is intended.",
-			reviewFix("Add -r", textedit.Edit{Start: span.End, End: span.End, NewText: " -r"}))
+			finding.ReviewFix("Add -r", textedit.Edit{Start: span.End, End: span.End, NewText: " -r"}))
 	}
 }
 
@@ -263,7 +265,7 @@ func checkRecursiveCopy(p *pass, call *syntax.CallExpr) {
 			return
 		}
 		at := span.Start + strings.IndexByte(p.spanText(span), 'r')
-		p.report(2336, span, "cp -r is implementation-defined for special files; use the portable -R.", safeFix("Replace -r with -R", textedit.Edit{Start: at, End: at + 1, NewText: "R"}))
+		p.report(2336, span, "cp -r is implementation-defined for special files; use the portable -R.", finding.SafeFix("Replace -r with -R", textedit.Edit{Start: at, End: at + 1, NewText: "R"}))
 		return
 	}
 }

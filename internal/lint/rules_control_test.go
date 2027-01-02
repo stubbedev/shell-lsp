@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
@@ -37,13 +38,13 @@ func TestStdinConsumerSeverities(t *testing.T) {
 	t.Parallel()
 
 	src := "while read -r host; do\n  ssh \"$host\" uptime\ndone < hosts\n"
-	got := map[Severity]int{}
+	got := map[finding.Severity]int{}
 	for _, f := range Check(parser.Parse(src, dialect.Bash), nil, Options{}) {
 		if f.Code == 2095 {
 			got[f.Severity]++
 		}
 	}
-	if got[SeverityInfo] != 1 || got[SeverityWarning] != 1 || len(got) != 2 {
+	if got[finding.SeverityInfo] != 1 || got[finding.SeverityWarning] != 1 || len(got) != 2 {
 		t.Errorf("SC2095 severities = %v, want one info on the loop and one warning on ssh", got)
 	}
 }

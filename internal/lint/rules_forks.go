@@ -5,20 +5,22 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 const (
-	codeShellDoesIt     = nativeBase + 2020
-	codeCatSubstitution = nativeBase + 2021
+	codeShellDoesIt     = finding.NativeBase + 2020
+	codeCatSubstitution = finding.NativeBase + 2021
 )
 
 var forksFamily = family{
-	codes: map[Code]meta{
-		codeShellDoesIt:     {severity: SeverityStyle},
-		codeCatSubstitution: {severity: SeverityStyle, optional: optionalUselessCat},
+	codes: map[finding.Code]rule.Spec{
+		codeShellDoesIt:     {Severity: finding.SeverityStyle},
+		codeCatSubstitution: {Severity: finding.SeverityStyle, Optional: rule.OptionalUselessCat},
 	},
 	nodes: []nodeRule{onNode(checkForkingSubstitution), onNode(checkGrepForLiteral)},
 }
@@ -101,12 +103,12 @@ func plainParameter(w *syntax.Word, mustQuote bool) (string, bool) {
 	return name, true
 }
 
-func (p *pass) suggest(code Code, cs *syntax.CmdSubst, message, rewrite string) {
+func (p *pass) suggest(code finding.Code, cs *syntax.CmdSubst, message, rewrite string) {
 	span, ok := p.span(cs)
 	if !ok {
 		return
 	}
-	p.report(code, span, message, reviewFix("Rewrite as "+rewrite, textedit.Edit{Start: span.Start, End: span.End, NewText: rewrite}))
+	p.report(code, span, message, finding.ReviewFix("Rewrite as "+rewrite, textedit.Edit{Start: span.Start, End: span.End, NewText: rewrite}))
 }
 
 func checkForkingSubstitution(p *pass, cs *syntax.CmdSubst) {
@@ -331,7 +333,7 @@ func checkGrepForLiteral(p *pass, stmt *syntax.Stmt) {
 	}
 	rewrite := "[[ $" + braced(f.name) + " == *" + doubleQuoted(needle) + "* ]]"
 	p.report(codeShellDoesIt, span, "This pipes one value through grep to test whether it contains a fixed string; "+rewrite+" tests it in the shell.",
-		reviewFix("Rewrite as "+rewrite, textedit.Edit{Start: span.Start, End: span.End, NewText: rewrite}))
+		finding.ReviewFix("Rewrite as "+rewrite, textedit.Edit{Start: span.Start, End: span.End, NewText: rewrite}))
 }
 
 func braced(name string) string {

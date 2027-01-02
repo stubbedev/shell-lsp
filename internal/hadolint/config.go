@@ -7,7 +7,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/bake"
 	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/yaml"
 )
 
@@ -35,8 +35,8 @@ type Label struct {
 
 type Config struct {
 	Path                string
-	Ignored             []lint.Code
-	Overrides           map[lint.Code]lint.Severity
+	Ignored             []finding.Code
+	Overrides           map[finding.Code]finding.Severity
 	TrustedRegistries   []string
 	LabelSchema         []Label
 	StrictLabels        bool
@@ -138,17 +138,17 @@ func stringList(n *yaml.Node) ([]string, error) {
 	return out, nil
 }
 
-func codeList(n *yaml.Node) ([]lint.Code, error) {
+func codeList(n *yaml.Node) ([]finding.Code, error) {
 	texts, err := stringList(n)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]lint.Code, 0, len(texts))
+	out := make([]finding.Code, 0, len(texts))
 	for i, text := range texts {
 		if text == "" || char.Digit(text[0]) {
 			return nil, fail(n.Items[i], "expected a check code with its prefix, as in DL%s or SC%s, found %q", text, text, text)
 		}
-		code, err := lint.ParseCode(text)
+		code, err := finding.ParseCode(text)
 		if err != nil {
 			return nil, fail(n.Items[i], "%v", err)
 		}
@@ -181,7 +181,7 @@ func (cfg *Config) override(n *yaml.Node) error {
 	if n.Kind != yaml.Mapping {
 		return fail(n, "expected a mapping of levels to codes, found %s", n.Kind)
 	}
-	cfg.Overrides = map[lint.Code]lint.Severity{}
+	cfg.Overrides = map[finding.Code]finding.Severity{}
 	for _, p := range n.Pairs {
 		if !slices.Contains(overrideLevels, p.Key.Value) {
 			return fail(p.Key, "unknown level %q; override takes error, warning, info and style", p.Key.Value)
@@ -189,7 +189,7 @@ func (cfg *Config) override(n *yaml.Node) error {
 		if p.Value.Null() {
 			continue
 		}
-		severity, _ := lint.SeverityNamed(p.Key.Value)
+		severity, _ := finding.SeverityNamed(p.Key.Value)
 		codes, err := codeList(p.Value)
 		if err != nil {
 			return err
@@ -227,7 +227,7 @@ func IsConfigError(err error) bool {
 	return errors.As(err, &ce) || errors.As(err, &ye)
 }
 
-func (cfg Config) Enables(code lint.Code) bool {
+func (cfg Config) Enables(code finding.Code) bool {
 	_, ok := cfg.Overrides[code]
 	return ok
 }

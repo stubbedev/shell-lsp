@@ -8,8 +8,9 @@ import (
 	"time"
 
 	"github.com/stubbedev/shell-lsp/docs"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 var documentedCode = regexp.MustCompile(`#\s+(SL\d{4})\b`)
@@ -46,7 +47,7 @@ func precedingMarks(example string) map[int]string {
 	return out
 }
 
-func docLanguageOf(code lint.Code) docLanguage {
+func docLanguageOf(code finding.Code) docLanguage {
 	switch {
 	case code.Just():
 		return docLanguage{fence: "just", file: "justfile", marks: trailingMarks}
@@ -76,7 +77,7 @@ func TestRulesDocHostExamplesReportTheirCodes(t *testing.T) {
 	examples := 0
 	for _, section := range strings.Split(docs.Rules, "\n## ")[1:] {
 		heading, body, _ := strings.Cut(section, "\n")
-		code, err := lint.ParseCode(heading)
+		code, err := finding.ParseCode(heading)
 		if err != nil || !code.Host() {
 			continue
 		}
@@ -90,12 +91,12 @@ func TestRulesDocHostExamplesReportTheirCodes(t *testing.T) {
 			example, _, _ := strings.Cut(block, "```")
 			found := map[int][]string{}
 			findings := findingsAlone(t, language.file)(example)
-			if code == lint.CodeNixUnescapedAntiquotation {
+			if code == hostcheck.CodeNixUnescapedAntiquotation {
 				findings = append(findings, nix.UnescapedAntiquotationFindings(example)...)
 			}
 			if code.Nix() {
-				findings = append(findings, nix.OptionalLintFindings(example, lint.CodesOf(nix.OptionalLintCodes()...))...)
-				locked, err := documentedLock.FindingsFor("/w/flake.nix", example, lint.CodesOf(lint.CodeNixMissingNixpkgsFollows))
+				findings = append(findings, nix.OptionalLintFindings(example, finding.CodesOf(nix.OptionalLintCodes()...))...)
+				locked, err := documentedLock.FindingsFor("/w/flake.nix", example, finding.CodesOf(hostcheck.CodeNixMissingNixpkgsFollows))
 				if err != nil {
 					t.Fatal(err)
 				}

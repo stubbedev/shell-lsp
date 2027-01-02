@@ -6,12 +6,13 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/referencetest"
 )
 
 var forkRewrites = []struct {
-	code   Code
+	code   finding.Code
 	script string
 	want   string
 }{
@@ -50,7 +51,7 @@ func TestForkRewrites(t *testing.T) {
 
 	for _, tc := range forkRewrites {
 		got, safety := applyFix(t, tc.script, tc.code)
-		if got != tc.want || safety != Review {
+		if got != tc.want || safety != finding.Review {
 			t.Errorf("%s %q fixed to %q (%d), want %q (review)", tc.code, tc.script, got, safety, tc.want)
 		}
 	}
@@ -89,7 +90,7 @@ func TestForkRewritesAreNotOfferedWhenTheyWouldDiffer(t *testing.T) {
 	}
 }
 
-func findingsFor(script string) []Finding {
+func findingsFor(script string) []finding.Finding {
 	d := dialect.Detect(nil, dialect.Input{URI: "file:///fix", Text: script})
 	return Check(parser.Parse(script, d), nil, Options{Optional: []string{directive.All}})
 }
@@ -134,15 +135,15 @@ func TestPatternOptionsInSourcedFilesAreInformational(t *testing.T) {
 
 	for _, tc := range []struct {
 		script   string
-		severity Severity
+		severity finding.Severity
 		says     string
 	}{
-		{"#!/bin/zsh\n[[ $1 == ^x ]] && print y\n", SeverityWarning, "so zsh matches it literally"},
-		{"# shellcheck shell=zsh\n[[ $1 == ^x ]] && print y\n", SeverityInfo, "unless whatever sources or autoloads this file"},
-		{"# shellcheck shell=bash\nrm -- @(a|b)\n", SeverityInfo, "here or in the script that sources this file"},
+		{"#!/bin/zsh\n[[ $1 == ^x ]] && print y\n", finding.SeverityWarning, "so zsh matches it literally"},
+		{"# shellcheck shell=zsh\n[[ $1 == ^x ]] && print y\n", finding.SeverityInfo, "unless whatever sources or autoloads this file"},
+		{"# shellcheck shell=bash\nrm -- @(a|b)\n", finding.SeverityInfo, "here or in the script that sources this file"},
 		{"# shellcheck shell=zsh\nsetopt $opts\n[[ $1 == ^x ]] && print y\n", 0, ""},
 	} {
-		f, found := Finding{}, false
+		f, found := finding.Finding{}, false
 		for _, g := range findingsFor(tc.script) {
 			if g.Code == codePatternNeedsOption {
 				f, found = g, true

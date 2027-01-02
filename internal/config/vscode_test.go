@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 )
 
 var extensionOnlySettings = []string{Section + ".path", Section + ".trace.server"}
@@ -164,7 +164,7 @@ func TestVSCodeExtensionOffersEveryProfile(t *testing.T) {
 		}
 		got = append(got, name)
 	}
-	if want := lint.ProfileNames(); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
+	if want := rule.ProfileNames(); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
 		t.Errorf("lint.profile enum = %v, want %v", got, want)
 	}
 }

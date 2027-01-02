@@ -5,21 +5,23 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var loopsFamily = family{
-	codes: map[Code]meta{
-		2013: {severity: SeverityInfo, bug: true, summary: "A for loop over command output splits it into words, not lines."},
-		2041: {severity: SeverityWarning, summary: "A single-quoted loop item is one literal word, not a command whose output is iterated."},
-		2042: {severity: SeverityWarning, summary: "Loop items are separated by spaces, not commas."},
-		2043: {severity: SeverityWarning, summary: "A loop over a single constant item runs exactly once."},
-		2044: {severity: SeverityWarning, summary: "Iterating over find output breaks on file names with spaces or newlines."},
-		2045: {severity: SeverityError, summary: "Iterating over ls output breaks on file names with spaces or newlines."},
-		2066: {severity: SeverityError, summary: "Double quotes make a loop list a single item, so the loop runs once."},
-		2258: {severity: SeverityWarning, summary: "A trailing comma becomes part of a loop item."},
+	codes: map[finding.Code]rule.Spec{
+		2013: {Severity: finding.SeverityInfo, Bug: true, Summary: "A for loop over command output splits it into words, not lines."},
+		2041: {Severity: finding.SeverityWarning, Summary: "A single-quoted loop item is one literal word, not a command whose output is iterated."},
+		2042: {Severity: finding.SeverityWarning, Summary: "Loop items are separated by spaces, not commas."},
+		2043: {Severity: finding.SeverityWarning, Summary: "A loop over a single constant item runs exactly once."},
+		2044: {Severity: finding.SeverityWarning, Summary: "Iterating over find output breaks on file names with spaces or newlines."},
+		2045: {Severity: finding.SeverityError, Summary: "Iterating over ls output breaks on file names with spaces or newlines."},
+		2066: {Severity: finding.SeverityError, Summary: "Double quotes make a loop list a single item, so the loop runs once."},
+		2258: {Severity: finding.SeverityWarning, Summary: "A trailing comma becomes part of a loop item."},
 	},
 	nodes: []nodeRule{onNode(checkForLoop)},
 }
@@ -87,7 +89,7 @@ func (p *pass) checkListingLoop(cs *syntax.CmdSubst, span parser.Span) {
 	switch roughText(call.Args[0]) {
 	case "ls":
 		if hasDashArgument(call.Args[1:]) {
-			p.reportWithSeverity(2045, SeverityWarning, span, "Iterating over ls output breaks on file names with spaces or newlines; loop over a glob such as for f in ./* instead.")
+			p.reportWithSeverity(2045, finding.SeverityWarning, span, "Iterating over ls output breaks on file names with spaces or newlines; loop over a glob such as for f in ./* instead.")
 			return
 		}
 		p.report(2045, span, "Iterating over ls output breaks on file names with spaces or newlines; loop over a glob such as for f in *.txt instead.")
@@ -162,6 +164,6 @@ func (p *pass) checkTrailingComma(item *syntax.Word) {
 	if !ok || !litOK {
 		return
 	}
-	fix := reviewFix("Remove the trailing comma", textedit.Edit{Start: lit.End - 1, End: lit.End})
+	fix := finding.ReviewFix("Remove the trailing comma", textedit.Edit{Start: lit.End - 1, End: lit.End})
 	p.report(2258, span, "The trailing comma becomes part of this loop item; separate items with spaces only.", fix)
 }

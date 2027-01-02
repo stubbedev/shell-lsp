@@ -10,8 +10,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 type tokenKind uint8
@@ -78,23 +79,23 @@ func isNameByte(c byte) bool {
 	return char.NameStart(c) || c == char.Minus || char.Digit(c)
 }
 
-func (p *reader) fail(code lint.Code, span Span, format string, args ...any) {
+func (p *reader) fail(code finding.Code, span Span, format string, args ...any) {
 	p.report(code, span, fmt.Sprintf(format, args...))
 	p.failure = span
 	panic(bail{})
 }
 
 func (p *reader) lexError(span Span, message string) {
-	p.report(lint.CodeJustSyntax, span, message)
+	p.report(hostcheck.CodeJustSyntax, span, message)
 }
 
-func (p *reader) known(kind model.Kind, name Name, code lint.Code) {
+func (p *reader) known(kind model.Kind, name Name, code finding.Code) {
 	if _, ok := Builtins.Lookup(kind, name.Text); !ok {
 		p.report(code, name.Span, fmt.Sprintf("unknown %s `%s`", kind, name.Text))
 	}
 }
 
-func (p *reader) report(code lint.Code, span Span, message string) {
+func (p *reader) report(code finding.Code, span Span, message string) {
 	e := Error{Code: code, Span: span, Message: message}
 	if !slices.Contains(p.file.Errors, e) {
 		p.file.Errors = append(p.file.Errors, e)
@@ -489,10 +490,10 @@ func describe(t token) string {
 }
 
 func (p *reader) unexpected(t token, wanted string) {
-	p.mismatch(lint.CodeJustSyntax, t, "expected "+wanted)
+	p.mismatch(hostcheck.CodeJustSyntax, t, "expected "+wanted)
 }
 
-func (p *reader) mismatch(code lint.Code, t token, message string) {
+func (p *reader) mismatch(code finding.Code, t token, message string) {
 	span := t.span
 	switch {
 	case t.kind == tokEOF && t.span.Start > 0 && p.text[t.span.Start-1] == char.Newline:
@@ -717,7 +718,7 @@ func (p *reader) attributes() {
 
 func (p *reader) attribute(bracket int) {
 	name := p.name()
-	p.known(model.KindAttribute, name, lint.CodeJustUnknownAttribute)
+	p.known(model.KindAttribute, name, hostcheck.CodeJustUnknownAttribute)
 	p.pending = append(p.pending, Attribute{Name: name, Span: name.Span, Bracket: bracket, Partial: true})
 	attr := &p.pending[len(p.pending)-1]
 	switch t := p.peek(); {
@@ -736,9 +737,9 @@ func (p *reader) attribute(bracket int) {
 			arg := p.attributeArg(attributeKeys[name.Text] != nil)
 			switch {
 			case arg.Key.Text == "" && slices.ContainsFunc(attr.Args, func(prior AttributeArg) bool { return prior.Key.Text != "" }):
-				p.report(lint.CodeJustAttributeArguments, arg.Span, "positional attribute arguments cannot follow keyword attribute arguments")
+				p.report(hostcheck.CodeJustAttributeArguments, arg.Span, "positional attribute arguments cannot follow keyword attribute arguments")
 			case arg.Key.Text != "" && slices.ContainsFunc(attr.Args, func(prior AttributeArg) bool { return prior.Key.Text == arg.Key.Text }):
-				p.report(lint.CodeJustAttributeArguments, arg.Key.Span, fmt.Sprintf("duplicate key `%s` for `%s` attribute", arg.Key.Text, name.Text))
+				p.report(hostcheck.CodeJustAttributeArguments, arg.Key.Span, fmt.Sprintf("duplicate key `%s` for `%s` attribute", arg.Key.Text, name.Text))
 			}
 			attr.Args = append(attr.Args, arg)
 			if _, ok := p.accept(","); ok {
@@ -756,7 +757,7 @@ func (p *reader) attribute(bracket int) {
 
 func (p *reader) literalArguments(a Attribute) {
 	if arg, ok := nonLiteralArgument(a); ok {
-		p.report(lint.CodeJustAttributeArguments, arg.Span, fmt.Sprintf("the arguments of attribute `%s` must be string literals", a.Name.Text))
+		p.report(hostcheck.CodeJustAttributeArguments, arg.Span, fmt.Sprintf("the arguments of attribute `%s` must be string literals", a.Name.Text))
 	}
 }
 
@@ -835,7 +836,7 @@ func (p *reader) setting(start int, attrs []Attribute) {
 		p.define(ItemSetting, s.Name)
 		s.Value = p.settingValue(s.Name, spec)
 	} else {
-		p.known(model.KindSetting, s.Name, lint.CodeJustUnknownSetting)
+		p.known(model.KindSetting, s.Name, hostcheck.CodeJustUnknownSetting)
 		if _, ok := p.accept(":="); ok {
 			s.Value = p.expression()
 		}
@@ -854,12 +855,12 @@ func (p *reader) settingValue(name Name, spec settingSpec) *Expr {
 		}
 		t := p.next()
 		if t.kind != tokName || t.text != "true" && t.text != "false" {
-			p.mismatch(lint.CodeJustSettingValue, t, fmt.Sprintf("setting `%s` takes `true` or `false`", name.Text))
+			p.mismatch(hostcheck.CodeJustSettingValue, t, fmt.Sprintf("setting `%s` takes `true` or `false`", name.Text))
 		}
 		return &Expr{Kind: ExprVariable, Span: t.span, Name: Name{Text: t.text, Span: t.span}}
 	}
 	if t := p.next(); t.kind != tokPunct || t.text != ":=" {
-		p.mismatch(lint.CodeJustSettingValue, t, fmt.Sprintf("setting `%s` needs a value", name.Text))
+		p.mismatch(hostcheck.CodeJustSettingValue, t, fmt.Sprintf("setting `%s` needs a value", name.Text))
 	}
 	switch {
 	case spec.kind == settingList:
@@ -873,11 +874,11 @@ func (p *reader) settingValue(name Name, spec settingSpec) *Expr {
 func (p *reader) interpreter(name Name) *Expr {
 	open := p.next()
 	if open.kind != tokPunct || open.text != "[" {
-		p.mismatch(lint.CodeJustSettingValue, open, fmt.Sprintf("setting `%s` takes a list such as `['bash', '-c']`", name.Text))
+		p.mismatch(hostcheck.CodeJustSettingValue, open, fmt.Sprintf("setting `%s` takes a list such as `['bash', '-c']`", name.Text))
 	}
 	p.depth++
 	if t := p.peek(); t.kind == tokPunct && t.text == "]" {
-		p.mismatch(lint.CodeJustSettingValue, t, fmt.Sprintf("setting `%s` needs at least the command", name.Text))
+		p.mismatch(hostcheck.CodeJustSettingValue, t, fmt.Sprintf("setting `%s` needs at least the command", name.Text))
 	}
 	p.depth--
 	return p.list(open)
@@ -887,10 +888,10 @@ func (p *reader) literalSetting(name Name, valid func(string) error) *Expr {
 	v := p.expression()
 	switch {
 	case v.Kind != ExprString || v.Str.Prefix != 0 || v.Str.Indented():
-		p.report(lint.CodeJustSettingValue, name.Span, fmt.Sprintf("`%s` setting must be a plain string literal", name.Text))
+		p.report(hostcheck.CodeJustSettingValue, name.Span, fmt.Sprintf("`%s` setting must be a plain string literal", name.Text))
 	default:
 		if err := valid(v.Str.Value); err != nil {
-			p.report(lint.CodeJustSettingValue, v.Span, err.Error())
+			p.report(hostcheck.CodeJustSettingValue, v.Span, err.Error())
 		}
 	}
 	return v
@@ -1004,7 +1005,7 @@ func (p *reader) recipe(start int, attrs []Attribute, doc string) {
 		}
 		switch t := p.peek(); {
 		case t.kind == tokName:
-			p.fail(lint.CodeJustParameterOrder, t.span, "parameter `%s` follows variadic parameter", t.text)
+			p.fail(hostcheck.CodeJustParameterOrder, t.span, "parameter `%s` follows variadic parameter", t.text)
 		case t.kind != tokPunct || t.text != ":":
 			p.unexpected(p.next(), "`:`")
 		}
@@ -1078,7 +1079,7 @@ func (p *reader) parenDependency() Dependency {
 		}
 		if t, ok := p.accept("*"); ok {
 			if len(starred) == 1 {
-				p.report(lint.CodeJustDependencyArguments, t.span, "a mapped dependency takes only one starred argument")
+				p.report(hostcheck.CodeJustDependencyArguments, t.span, "a mapped dependency takes only one starred argument")
 			}
 			starred = append(starred, t)
 			arg := p.value()
@@ -1093,9 +1094,9 @@ func (p *reader) parenDependency() Dependency {
 	switch {
 	case len(starred) > 1:
 	case dep.Star && len(starred) == 0:
-		p.report(lint.CodeJustDependencyArguments, dep.Span, "a mapped dependency needs a starred argument such as `*items`")
+		p.report(hostcheck.CodeJustDependencyArguments, dep.Span, "a mapped dependency needs a starred argument such as `*items`")
 	case !dep.Star && len(starred) > 0:
-		p.report(lint.CodeJustDependencyArguments, starred[0].span, "a starred argument needs a mapped dependency such as `*(recipe *items)`")
+		p.report(hostcheck.CodeJustDependencyArguments, starred[0].span, "a starred argument needs a mapped dependency such as `*(recipe *items)`")
 	}
 	return dep
 }
@@ -1216,7 +1217,7 @@ func (p *reader) interpolation() *Expr {
 	depth, braces := p.depth, p.braces
 	p.depth, p.braces = 1, 0
 	if t := p.peek(); t.kind == tokPunct && t.text == interpolationClose {
-		p.fail(lint.CodeJustSyntax, t.span, "an interpolation needs an expression")
+		p.fail(hostcheck.CodeJustSyntax, t.span, "an interpolation needs an expression")
 	}
 	expr := p.expression()
 	p.expect(interpolationClose)

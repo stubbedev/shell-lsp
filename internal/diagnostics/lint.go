@@ -4,30 +4,30 @@ import (
 	"fmt"
 
 	"github.com/stubbedev/shell-lsp/internal/docstore"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/lsp"
 )
 
-func severity(s lint.Severity) lsp.DiagnosticSeverity {
+func severity(s finding.Severity) lsp.DiagnosticSeverity {
 	switch s {
-	case lint.SeverityError:
+	case finding.SeverityError:
 		return lsp.SeverityError
-	case lint.SeverityWarning:
+	case finding.SeverityWarning:
 		return lsp.SeverityWarning
-	case lint.SeverityInfo:
+	case finding.SeverityInfo:
 		return lsp.SeverityInformation
-	case lint.SeverityStyle:
+	case finding.SeverityStyle:
 		return lsp.SeverityHint
 	}
 	panic(fmt.Sprintf("diagnostics: lint severity %d has no LSP severity", s))
 }
 
-var tags = map[lint.Tag]lsp.DiagnosticTag{
-	lint.TagUnnecessary: lsp.TagUnnecessary,
-	lint.TagDeprecated:  lsp.TagDeprecated,
+var tags = map[finding.Tag]lsp.DiagnosticTag{
+	finding.TagUnnecessary: lsp.TagUnnecessary,
+	finding.TagDeprecated:  lsp.TagDeprecated,
 }
 
-func Lint(findings []lint.Finding, at docstore.Positions, codeDescriptions bool) []lsp.Diagnostic {
+func Lint(findings []finding.Finding, at docstore.Positions, codeDescriptions bool) []lsp.Diagnostic {
 	out := make([]lsp.Diagnostic, 0, len(findings))
 	for _, f := range findings {
 		d := lsp.Diagnostic{

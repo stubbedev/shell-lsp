@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/fixturelabel"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/referencetest"
@@ -90,7 +91,7 @@ func implemented(findings []string) []string {
 	var out []string
 	for _, f := range findings {
 		code, _, _ := strings.Cut(f, " ")
-		n, err := ParseCode(code)
+		n, err := finding.ParseCode(code)
 		if err != nil {
 			continue
 		}

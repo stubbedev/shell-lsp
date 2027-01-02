@@ -8,36 +8,42 @@ import (
 	"go/types"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stubbedev/shell-lsp/internal/finding"
 )
 
 func TestEveryCodeInTheSourceIsInTheCatalog(t *testing.T) {
 	t.Parallel()
 
 	fset := token.NewFileSet()
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var files []*ast.File
-	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(fset, e.Name(), nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		files = append(files, f)
-	}
 	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
+	checked := map[string]*types.Package{}
 	conf := types.Config{
-		Importer: importerFunc(func(p string) (*types.Package, error) { return types.NewPackage(p, path.Base(p)), nil }),
-		Error:    func(error) {},
+		Importer: importerFunc(func(p string) (*types.Package, error) {
+			if pkg, ok := checked[p]; ok {
+				return pkg, nil
+			}
+			return types.NewPackage(p, path.Base(p)), nil
+		}),
+		Error: func(error) {},
 	}
-	pkg, _ := conf.Check("lint", fset, files, info)
-	codeType := pkg.Scope().Lookup("Code").Type()
+	const findingPath = "github.com/stubbedev/shell-lsp/internal/finding"
+	var files []*ast.File
+	for _, source := range []struct{ path, dir string }{
+		{findingPath, "../finding"},
+		{"github.com/stubbedev/shell-lsp/internal/hostcheck", "../hostcheck"},
+		{"github.com/stubbedev/shell-lsp/internal/lint", "."},
+	} {
+		parsed := sourceFiles(t, fset, source.dir)
+		checked[source.path], _ = conf.Check(source.path, fset, parsed, info)
+		if source.path != findingPath {
+			files = append(files, parsed...)
+		}
+	}
+	codeType := checked[findingPath].Scope().Lookup("Code").Type()
 	codeValue := func(expr ast.Expr) (constant.Value, bool) {
 		tv, ok := info.Types[expr]
 		return tv.Value, ok && tv.Value != nil && types.Identical(tv.Type, codeType)
@@ -54,8 +60,8 @@ func TestEveryCodeInTheSourceIsInTheCatalog(t *testing.T) {
 				case number == 0:
 				default:
 					sites++
-					if _, ok := catalog[Code(number)]; !ok {
-						t.Errorf("%s: %s is used but missing from the catalog", fset.Position(expr.Pos()), Code(number))
+					if _, ok := catalog[finding.Code(number)]; !ok {
+						t.Errorf("%s: %s is used but missing from the catalog", fset.Position(expr.Pos()), finding.Code(number))
 					}
 				}
 				return false
@@ -87,6 +93,26 @@ func TestEveryCodeInTheSourceIsInTheCatalog(t *testing.T) {
 	if sites < len(catalog) {
 		t.Errorf("found %d code sites, fewer than the %d catalog entries; the scan no longer sees the source", sites, len(catalog))
 	}
+}
+
+func sourceFiles(t *testing.T, fset *token.FileSet, dir string) []*ast.File {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []*ast.File
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(dir, e.Name()), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, f)
+	}
+	return files
 }
 
 type importerFunc func(path string) (*types.Package, error)

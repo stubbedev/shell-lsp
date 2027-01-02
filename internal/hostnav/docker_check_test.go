@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
 	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
 	"github.com/stubbedev/shell-lsp/internal/host/oracle"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 )
 
 func buildkitVerdict(t *testing.T, text string) (oracle.Verdict, []string) {
@@ -34,7 +34,7 @@ func buildkitVerdict(t *testing.T, text string) (oracle.Verdict, []string) {
 	return r.Verdict(), slices.Compact(checks)
 }
 
-func agreeOnChecks(t *testing.T, text string, recorded []string, findings []lint.Finding) {
+func agreeOnChecks(t *testing.T, text string, recorded []string, findings []finding.Finding) {
 	t.Helper()
 	var reported []dockerfile.BuildKitCheck
 	for _, line := range recorded {

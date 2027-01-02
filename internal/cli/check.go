@@ -20,6 +20,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/editorconfig"
 	"github.com/stubbedev/shell-lsp/internal/filelint"
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/hadolint"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
@@ -31,6 +32,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/platform"
 	"github.com/stubbedev/shell-lsp/internal/project"
 	"github.com/stubbedev/shell-lsp/internal/regularfile"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/statixconfig"
 	"github.com/stubbedev/shell-lsp/internal/workspace"
 )
@@ -108,7 +110,7 @@ func writeOptionalChecks(out io.Writer) {
 
 func warnUnknownOptional(stderr io.Writer, names []string, from string) {
 	for _, name := range names {
-		if !lint.EnablesOptional(name) {
+		if !rule.EnablesOptional(name) {
 			fmt.Fprintf(stderr, "%s check: %s names %q, which is not an optional check of shell-lsp (see --list-optional); it is ignored\n", programName, from, name)
 		}
 	}
@@ -374,7 +376,7 @@ func (c *checker) lint(t target) linted {
 		if err != nil {
 			return linted{config: err}
 		}
-		s.lint.Exclude = s.lint.Exclude.Union(lint.CodesOf(disabled...))
+		s.lint.Exclude = s.lint.Exclude.Union(finding.CodesOf(disabled...))
 	}
 	env := c.navigationEnv(s.roots)
 	h, isHost := hostnav.Of(file)
@@ -408,7 +410,7 @@ func (c *checker) hostEnv(language host.Language) hostnav.Env {
 	return env
 }
 
-func (c *checker) provenFindings(h hostnav.Host, s fileSettings, env navigation.Env) []lint.Finding {
+func (c *checker) provenFindings(h hostnav.Host, s fileSettings, env navigation.Env) []finding.Finding {
 	file := h.File()
 	if h.Language() != host.Nix || !nix.MayWrap(file.Native.Index) {
 		return nil
@@ -513,11 +515,11 @@ func (c *checker) parse(t target, s fileSettings) (*workspace.File, error) {
 	return file, nil
 }
 
-func sourceFindings(doc *docstore.Document, findings []lint.Finding) []lint.Finding {
+func sourceFindings(doc *docstore.Document, findings []finding.Finding) []finding.Finding {
 	if !doc.Projected() {
 		return findings
 	}
-	out := make([]lint.Finding, len(findings))
+	out := make([]finding.Finding, len(findings))
 	for i, f := range findings {
 		f.Span = parser.Span{Start: doc.SourceOffset(f.Span.Start), End: doc.SourceOffset(f.Span.End)}
 		f.Fixes = nil
@@ -534,11 +536,11 @@ func sourceFindings(doc *docstore.Document, findings []lint.Finding) []lint.Find
 	return out
 }
 
-func (c *checker) filter(exclude lint.CodeSet, findings []lint.Finding) []lint.Finding {
-	kept := slices.DeleteFunc(findings, func(f lint.Finding) bool {
+func (c *checker) filter(exclude finding.CodeSet, findings []finding.Finding) []finding.Finding {
+	kept := slices.DeleteFunc(findings, func(f finding.Finding) bool {
 		return f.Severity > c.opts.severity || exclude.Has(f.Code) || (c.opts.include != nil && !c.opts.include.Has(f.Code))
 	})
-	slices.SortStableFunc(kept, func(a, b lint.Finding) int {
+	slices.SortStableFunc(kept, func(a, b finding.Finding) int {
 		return cmp.Or(cmp.Compare(a.Span.Start, b.Span.Start), cmp.Compare(a.Code, b.Code), cmp.Compare(a.Span.End, b.Span.End))
 	})
 	return kept

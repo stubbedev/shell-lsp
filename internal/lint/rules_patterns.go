@@ -7,28 +7,30 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/glob"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
 const (
-	codePatternNeedsOption = nativeBase + 2016
-	codeUnsetCaptures      = nativeBase + 2017
-	codeReplacementMatch   = nativeBase + 2018
-	codeBadPattern         = nativeBase + 2019
-	codeRegexEscape        = nativeBase + 2022
+	codePatternNeedsOption = finding.NativeBase + 2016
+	codeUnsetCaptures      = finding.NativeBase + 2017
+	codeReplacementMatch   = finding.NativeBase + 2018
+	codeBadPattern         = finding.NativeBase + 2019
+	codeRegexEscape        = finding.NativeBase + 2022
 )
 
 var patternsFamily = family{
-	codes: map[Code]meta{
-		codePatternNeedsOption: {severity: SeverityWarning},
-		codeUnsetCaptures:      {severity: SeverityWarning},
-		codeReplacementMatch:   {severity: SeverityWarning},
-		codeBadPattern:         {severity: SeverityError},
-		codeRegexEscape:        {severity: SeverityWarning},
+	codes: map[finding.Code]rule.Spec{
+		codePatternNeedsOption: {Severity: finding.SeverityWarning},
+		codeUnsetCaptures:      {Severity: finding.SeverityWarning},
+		codeReplacementMatch:   {Severity: finding.SeverityWarning},
+		codeBadPattern:         {Severity: finding.SeverityError},
+		codeRegexEscape:        {Severity: finding.SeverityWarning},
 	},
 	nodes:  []nodeRule{onNode(checkReplacementAmpersand), onNode(checkRegexEscapes)},
 	finish: []func(*pass){checkPatterns, checkUnsetCaptures},
@@ -69,12 +71,12 @@ func (p *pass) checkBadPattern(site glob.Site) {
 func (p *pass) script() bool { return strings.HasPrefix(p.tree.Text(), "#!") }
 
 func (p *pass) reportNeed(need glob.Need, message, standalone, sourced, enable string) {
-	severity := p.meta(codePatternNeedsOption).severity
+	severity := p.meta(codePatternNeedsOption).Severity
 	if p.script() {
 		message += standalone
 	} else {
 		message += sourced
-		severity = SeverityInfo
+		severity = finding.SeverityInfo
 	}
 	p.reportWithSeverity(codePatternNeedsOption, severity, need.Span, message, p.enableOptionFix(need, enable)...)
 }
@@ -150,7 +152,7 @@ func (p *pass) topLevelStatement(offset int) (parser.Span, bool) {
 	return parser.Span{}, false
 }
 
-func (p *pass) enableOptionFix(need glob.Need, enable string) []Fix {
+func (p *pass) enableOptionFix(need glob.Need, enable string) []finding.Fix {
 	at, ok := p.topLevelStatement(need.Span.Start)
 	if p.dialect == dialect.Zsh {
 		if fn, inFunction := p.tree.EnclosingFunction(p.tree.ScopeAt(need.Span.Start)); inFunction {
@@ -163,7 +165,7 @@ func (p *pass) enableOptionFix(need glob.Need, enable string) []Fix {
 	}
 	start := textline.Start(p.tree.Text(), at.Start)
 	indent := textline.Indent(p.tree.Text(), at.Start)
-	return []Fix{reviewFix("Run `"+enable+"` first", textedit.Edit{Start: start, End: start, NewText: indent + enable + "\n"})}
+	return []finding.Fix{finding.ReviewFix("Run `"+enable+"` first", textedit.Edit{Start: start, End: start, NewText: indent + enable + "\n"})}
 }
 
 func (p *pass) firstStatementOf(fn *syntax.FuncDecl) (parser.Span, bool) {
@@ -262,7 +264,7 @@ func checkReplacementAmpersand(p *pass, pe *syntax.ParamExp) {
 				at := span.Start + i
 				p.report(codeReplacementMatch, parser.Span{Start: at, End: at + 1},
 					"Since bash 5.2, an unquoted & in the replacement stands for the matched text; write \\& for a literal &, which every bash reads the same way.",
-					reviewFix("Escape the &", textedit.Edit{Start: at, End: at, NewText: `\`}))
+					finding.ReviewFix("Escape the &", textedit.Edit{Start: at, End: at, NewText: `\`}))
 			}
 		}
 	}
@@ -318,9 +320,9 @@ func (p *pass) checkRegexEscapesIn(node syntax.Node, text string, skip int, quot
 			if c == 'D' {
 				message = fmt.Sprintf("POSIX regular expressions have no `%s`, so =~ matches it as %s; write `%s` for a non-digit.", escape, matches, class)
 			}
-			var fixes []Fix
+			var fixes []finding.Fix
 			if !quoted || !literalQuotes {
-				fixes = []Fix{reviewFix("Replace "+escape+" with "+class, textedit.Edit{Start: at.Start, End: at.End, NewText: class})}
+				fixes = []finding.Fix{finding.ReviewFix("Replace "+escape+" with "+class, textedit.Edit{Start: at.Start, End: at.End, NewText: class})}
 			}
 			p.report(codeRegexEscape, at, message, fixes...)
 		case literalQuotes && !quoted && strings.IndexByte(gnuEscapes, c) >= 0:

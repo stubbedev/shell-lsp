@@ -3,14 +3,16 @@ package lint
 import (
 	"strconv"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var subshellFamily = family{
-	codes: map[Code]meta{
-		2030: {severity: SeverityInfo, bug: true, summary: "A variable changed in a subshell loses the change when the subshell exits."},
-		2031: {severity: SeverityInfo, bug: true, summary: "A variable read here still has its value from before a change made in a subshell."},
+	codes: map[finding.Code]rule.Spec{
+		2030: {Severity: finding.SeverityInfo, Bug: true, Summary: "A variable changed in a subshell loses the change when the subshell exits."},
+		2031: {Severity: finding.SeverityInfo, Bug: true, Summary: "A variable read here still has its value from before a change made in a subshell."},
 	},
 	nodes: []nodeRule{onNodes(checkLostModification, &syntax.ParamExp{}, &syntax.Word{})},
 }

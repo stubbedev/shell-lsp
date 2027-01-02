@@ -5,27 +5,29 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
-const codeEmptyRange = nativeBase + 2011
+const codeEmptyRange = finding.NativeBase + 2011
 
 var testLogicFamily = family{
-	codes: map[Code]meta{
-		codeEmptyRange: {severity: SeverityWarning},
-		2053:           {severity: SeverityWarning, summary: "An unquoted right-hand side of == or != in [[ ]] is matched as a glob pattern."},
-		2055:           {severity: SeverityWarning, summary: "A value always differs from at least one of two others, so a != ... -o != ... test is always true."},
-		2056:           {severity: SeverityWarning, summary: "A value always differs from at least one of two others, so a != ... || != ... list is always true."},
-		2057:           {severity: SeverityWarning, summary: "A comparison uses an operator that test does not understand."},
-		2058:           {severity: SeverityWarning, summary: "A test uses an operator that does not exist."},
-		2065:           {severity: SeverityWarning, summary: "> or < inside test is a file redirection, not a comparison."},
-		2081:           {severity: SeverityError, summary: "[ ] compares a glob pattern as literal text and never matches it."},
-		2252:           {severity: SeverityWarning, summary: "A value always differs from at least one of several constants, so a || chain of != tests is always true."},
-		2330:           {severity: SeverityError, summary: "busybox sh expands a glob on the right of == or != in [[ ]] against file names before comparing."},
-		2333:           {severity: SeverityWarning, summary: "A value cannot equal two different constants at once, so the condition is always false."},
-		2334:           {severity: SeverityWarning, summary: "A value cannot equal two different numbers at once, so the && is always false."},
+	codes: map[finding.Code]rule.Spec{
+		codeEmptyRange: {Severity: finding.SeverityWarning},
+		2053:           {Severity: finding.SeverityWarning, Summary: "An unquoted right-hand side of == or != in [[ ]] is matched as a glob pattern."},
+		2055:           {Severity: finding.SeverityWarning, Summary: "A value always differs from at least one of two others, so a != ... -o != ... test is always true."},
+		2056:           {Severity: finding.SeverityWarning, Summary: "A value always differs from at least one of two others, so a != ... || != ... list is always true."},
+		2057:           {Severity: finding.SeverityWarning, Summary: "A comparison uses an operator that test does not understand."},
+		2058:           {Severity: finding.SeverityWarning, Summary: "A test uses an operator that does not exist."},
+		2065:           {Severity: finding.SeverityWarning, Summary: "> or < inside test is a file redirection, not a comparison."},
+		2081:           {Severity: finding.SeverityError, Summary: "[ ] compares a glob pattern as literal text and never matches it."},
+		2252:           {Severity: finding.SeverityWarning, Summary: "A value always differs from at least one of several constants, so a || chain of != tests is always true."},
+		2330:           {Severity: finding.SeverityError, Summary: "busybox sh expands a glob on the right of == or != in [[ ]] against file names before comparing."},
+		2333:           {Severity: finding.SeverityWarning, Summary: "A value cannot equal two different constants at once, so the condition is always false."},
+		2334:           {Severity: finding.SeverityWarning, Summary: "A value cannot equal two different numbers at once, so the && is always false."},
 	},
 	commands: []commandRule{
 		{match: matchBase, names: []string{"test"}, check: checkTestRedirect},

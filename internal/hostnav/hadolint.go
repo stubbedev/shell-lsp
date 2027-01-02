@@ -2,10 +2,10 @@ package hostnav
 
 import (
 	"github.com/stubbedev/shell-lsp/internal/bake"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/hadolint"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/workspace"
 )
@@ -54,9 +54,9 @@ func (h Hadolint) runs() []*hadolint.Run {
 	})
 }
 
-func (h Hadolint) Findings() []lint.Finding {
+func (h Hadolint) Findings() []finding.Finding {
 	if h.dockerfile == nil {
-		var out []lint.Finding
+		var out []finding.Finding
 		for _, d := range h.embedded {
 			out = append(out, d.findings()...)
 		}
@@ -65,14 +65,14 @@ func (h Hadolint) Findings() []lint.Finding {
 	return hadolint.Check(hadolint.Input{File: h.dockerfile, Runs: h.runs(), Config: h.config, Contexts: h.contexts})
 }
 
-func (h Hadolint) Host(findings []lint.Finding) []lint.Finding {
+func (h Hadolint) Host(findings []finding.Finding) []finding.Finding {
 	if h.dockerfile == nil {
 		return h.suppressEmbedded(findings, func(offset int) int { return offset })
 	}
 	return h.suppression.Apply(findings, func(offset int) int { return offset })
 }
 
-func (h Hadolint) Shell(findings []lint.Finding) []lint.Finding {
+func (h Hadolint) Shell(findings []finding.Finding) []finding.Finding {
 	if h.dockerfile == nil {
 		if len(h.embedded) == 0 {
 			return findings
@@ -82,13 +82,13 @@ func (h Hadolint) Shell(findings []lint.Finding) []lint.Finding {
 	return h.suppression.Apply(findings, h.file.Doc.SourceOffset)
 }
 
-func (h Hadolint) suppressEmbedded(findings []lint.Finding, hostOffset func(int) int) []lint.Finding {
+func (h Hadolint) suppressEmbedded(findings []finding.Finding, hostOffset func(int) int) []finding.Finding {
 	if len(h.embedded) == 0 {
 		return findings
 	}
-	out := make([]lint.Finding, 0, len(findings))
+	out := make([]finding.Finding, 0, len(findings))
 	for _, f := range findings {
-		kept := []lint.Finding{f}
+		kept := []finding.Finding{f}
 		for _, d := range h.embedded {
 			if applied, inside := d.suppress(f, hostOffset(f.Span.Start)); inside {
 				kept = applied

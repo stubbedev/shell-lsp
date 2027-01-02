@@ -7,8 +7,9 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/format"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 )
 
 func TestParseDefaults(t *testing.T) {
@@ -19,7 +20,7 @@ func TestParseDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Parse(%q) error = %v", raw, err)
 		}
-		if got.Dialect != nil || !got.Lint.Enabled || got.Lint.Profile != lint.ProfileRecommended || len(got.Lint.Exclude) != 0 {
+		if got.Dialect != nil || !got.Lint.Enabled || got.Lint.Profile != rule.ProfileRecommended || len(got.Lint.Exclude) != 0 {
 			t.Errorf("Parse(%q) = %+v, want defaults", raw, got)
 		}
 	}
@@ -35,10 +36,10 @@ func TestParseFull(t *testing.T) {
 	if got.Dialect == nil || *got.Dialect != dialect.Zsh.Shell() {
 		t.Errorf("Dialect = %v, want zsh", got.Dialect)
 	}
-	if got.Lint.Enabled || got.Lint.Profile != lint.ProfileMinimal {
+	if got.Lint.Enabled || got.Lint.Profile != rule.ProfileMinimal {
 		t.Errorf("Lint = %+v, want disabled with the minimal profile", got.Lint)
 	}
-	if !slices.Equal(got.Lint.Exclude, []lint.Code{2034, 1090, 2154}) {
+	if !slices.Equal(got.Lint.Exclude, []finding.Code{2034, 1090, 2154}) {
 		t.Errorf("Exclude = %v", got.Lint.Exclude)
 	}
 	if !slices.Equal(got.Lint.Optional, []string{"require-variable-braces"}) {

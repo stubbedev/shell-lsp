@@ -4,21 +4,23 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var bracketsFamily = family{
-	codes: map[Code]meta{
-		1014: {severity: SeverityWarning, summary: "Brackets around a command test the command's name as a string instead of running it."},
-		1019: {severity: SeverityError, summary: "A unary test operator has no operand."},
-		1020: {severity: SeverityError, summary: "A ] glued to the previous word is part of that word and does not end the test."},
-		1021: {severity: SeverityError, summary: "An escaped \\) glued to the previous word does not close the group."},
-		1026: {severity: SeverityError, summary: "A nested [ does not group conditions inside [ ]."},
-		1027: {severity: SeverityError, summary: "A comparison operator has no right-hand operand."},
-		1034: {severity: SeverityError, summary: "A test opens with a single [ but closes with ]]."},
-		1035: {severity: SeverityError, summary: "A test bracket needs a space between it and the next word."},
+	codes: map[finding.Code]rule.Spec{
+		1014: {Severity: finding.SeverityWarning, Summary: "Brackets around a command test the command's name as a string instead of running it."},
+		1019: {Severity: finding.SeverityError, Summary: "A unary test operator has no operand."},
+		1020: {Severity: finding.SeverityError, Summary: "A ] glued to the previous word is part of that word and does not end the test."},
+		1021: {Severity: finding.SeverityError, Summary: "An escaped \\) glued to the previous word does not close the group."},
+		1026: {Severity: finding.SeverityError, Summary: "A nested [ does not group conditions inside [ ]."},
+		1027: {Severity: finding.SeverityError, Summary: "A comparison operator has no right-hand operand."},
+		1034: {Severity: finding.SeverityError, Summary: "A test opens with a single [ but closes with ]]."},
+		1035: {Severity: finding.SeverityError, Summary: "A test bracket needs a space between it and the next word."},
 	},
 	nodes: []nodeRule{
 		onNode(checkSingleBracketTest),
@@ -215,7 +217,7 @@ func (t *bracketTest) operand() bool {
 	switch {
 	case strings.HasSuffix(text, "]") && !strings.HasSuffix(text, `\]`) && !strings.Contains(text, "["):
 		t.p.report(1020, parser.Span{Start: w.end, End: w.end}, "Put a space before the closing ]; glued to "+text[:len(text)-1]+" it is part of that word and does not end the test.",
-			reviewFix("Add a space before ]", textedit.Edit{Start: w.end - 1, End: w.end - 1, NewText: " "}))
+			finding.ReviewFix("Add a space before ]", textedit.Edit{Start: w.end - 1, End: w.end - 1, NewText: " "}))
 		return false
 	case strings.HasSuffix(text, `\)`):
 		t.p.report(1021, parser.Span{Start: w.end, End: w.end}, `Put a space before the escaped \); glued to the word it is part of that word and does not close the group.`)

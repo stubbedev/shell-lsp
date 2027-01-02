@@ -6,23 +6,25 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 const (
-	codeEvalInjection       = nativeBase + 1001
-	codeShellInjection      = nativeBase + 1002
-	codeArithmeticInjection = nativeBase + 1003
-	codeSourceInjection     = nativeBase + 1004
+	codeEvalInjection       = finding.NativeBase + 1001
+	codeShellInjection      = finding.NativeBase + 1002
+	codeArithmeticInjection = finding.NativeBase + 1003
+	codeSourceInjection     = finding.NativeBase + 1004
 )
 
 var injectionFamily = family{
-	codes: map[Code]meta{
-		codeEvalInjection:       {severity: SeverityWarning},
-		codeShellInjection:      {severity: SeverityWarning},
-		codeArithmeticInjection: {severity: SeverityWarning, optional: optionalArithmeticInjection},
-		codeSourceInjection:     {severity: SeverityWarning},
+	codes: map[finding.Code]rule.Spec{
+		codeEvalInjection:       {Severity: finding.SeverityWarning},
+		codeShellInjection:      {Severity: finding.SeverityWarning},
+		codeArithmeticInjection: {Severity: finding.SeverityWarning, Optional: rule.OptionalArithmeticInjection},
+		codeSourceInjection:     {Severity: finding.SeverityWarning},
 	},
 	nodes: []nodeRule{
 		onNode(checkInjectedCommand),
@@ -361,7 +363,7 @@ func shellScript(name string, args []*syntax.Word) (string, *syntax.Word, bool) 
 	return "", nil, false
 }
 
-func (p *pass) reportInjection(code Code, w *syntax.Word, scope parser.ScopeID, sink string) {
+func (p *pass) reportInjection(code finding.Code, w *syntax.Word, scope parser.ScopeID, sink string) {
 	t := p.untrusted()
 	pe, src, tainted := t.expansion(w, scope)
 	if !tainted || t.validatedBefore(pe.Param.Value, parser.Offset(pe.Pos()), scope) || p.restrictedByCase(pe) {

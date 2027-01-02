@@ -3,17 +3,19 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var structureFamily = family{
-	codes: map[Code]meta{
-		2249: {severity: SeverityInfo, optional: optionalDefaultCase, summary: "A case statement has no *) branch for unexpected values."},
-		2262: {severity: SeverityWarning, summary: "An alias is used in the same parsing unit that defines it, where it does not take effect yet."},
-		2263: {severity: SeverityInfo, bug: true, summary: "A command runs as a program instead of the alias defined in the same parsing unit."},
-		2264: {severity: SeverityError, summary: "A function that wraps a command calls itself unconditionally and recurses forever."},
+	codes: map[finding.Code]rule.Spec{
+		2249: {Severity: finding.SeverityInfo, Optional: rule.OptionalDefaultCase, Summary: "A case statement has no *) branch for unexpected values."},
+		2262: {Severity: finding.SeverityWarning, Summary: "An alias is used in the same parsing unit that defines it, where it does not take effect yet."},
+		2263: {Severity: finding.SeverityInfo, Bug: true, Summary: "A command runs as a program instead of the alias defined in the same parsing unit."},
+		2264: {Severity: finding.SeverityError, Summary: "A function that wraps a command calls itself unconditionally and recurses forever."},
 	},
 	nodes: []nodeRule{
 		onNode(checkDefaultCase),
@@ -58,7 +60,7 @@ func checkSelfRecursion(p *pass, decl *syntax.FuncDecl) {
 		}
 		start := parser.Offset(name.Pos())
 		p.reportNode(2264, name, decl.Name.Value+" calls itself unconditionally, which recurses forever; use command "+decl.Name.Value+" to run the real command.",
-			reviewFix("Call the command with command "+decl.Name.Value, textedit.Edit{Start: start, End: start, NewText: "command "}))
+			finding.ReviewFix("Call the command with command "+decl.Name.Value, textedit.Edit{Start: start, End: start, NewText: "command "}))
 	}
 }
 
@@ -110,7 +112,7 @@ func checkAliasesInParsingUnit(p *pass) {
 	suppressed := p.suppressions()
 	for _, use := range uses {
 		span, ok := p.span(use.def.word)
-		if !ok || p.silenced(suppressed, Finding{Code: 2262, Span: span}) {
+		if !ok || p.silenced(suppressed, finding.Finding{Code: 2262, Span: span}) {
 			continue
 		}
 		p.report(2262, span, "The alias "+use.def.name+" is used in the same parsing unit that defines it, where it does not take effect yet; define it on an earlier line or use a function.")

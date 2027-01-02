@@ -3,23 +3,25 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 )
 
 var heredocsFamily = family{
-	codes: map[Code]meta{
-		1039: {severity: SeverityError, summary: "An indented terminator does not end the here-document."},
-		1040: {severity: SeverityError, summary: "A terminator indented with spaces does not end a <<- here-document, which strips only tabs."},
-		1118: {severity: SeverityError, summary: "A here-document terminator followed by whitespace does not end the here-document."},
-		1119: {severity: SeverityError, summary: "A here-document terminator followed by ) does not end the here-document."},
-		1120: {severity: SeverityError, summary: "A here-document terminator followed by a comment does not end the here-document."},
-		1121: {severity: SeverityError, summary: "A here-document terminator followed by an operator does not end the here-document."},
-		1122: {severity: SeverityError, summary: "A here-document terminator followed by more text does not end the here-document."},
+	codes: map[finding.Code]rule.Spec{
+		1039: {Severity: finding.SeverityError, Summary: "An indented terminator does not end the here-document."},
+		1040: {Severity: finding.SeverityError, Summary: "A terminator indented with spaces does not end a <<- here-document, which strips only tabs."},
+		1118: {Severity: finding.SeverityError, Summary: "A here-document terminator followed by whitespace does not end the here-document."},
+		1119: {Severity: finding.SeverityError, Summary: "A here-document terminator followed by ) does not end the here-document."},
+		1120: {Severity: finding.SeverityError, Summary: "A here-document terminator followed by a comment does not end the here-document."},
+		1121: {Severity: finding.SeverityError, Summary: "A here-document terminator followed by an operator does not end the here-document."},
+		1122: {Severity: finding.SeverityError, Summary: "A here-document terminator followed by more text does not end the here-document."},
 	},
 	finish: []func(*pass){checkHeredocEnds},
 }
 
-var endTokenCodes = map[parser.EndTokenMistake]Code{
+var endTokenCodes = map[parser.EndTokenMistake]finding.Code{
 	parser.TrailingWhitespace: 1118,
 	parser.ClosingParenthesis: 1119,
 	parser.TrailingComment:    1120,

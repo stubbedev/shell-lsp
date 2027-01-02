@@ -7,28 +7,30 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
 var charactersFamily = family{
-	codes: map[Code]meta{
-		1017: {severity: SeverityError, summary: "The file contains a literal carriage return, usually from Windows line endings."},
-		1018: {severity: SeverityError, summary: "A Unicode space is not a plain space, so the shell does not split words on it."},
-		1077: {severity: SeverityError, summary: "An acute accent is used where a backtick was meant."},
-		1078: {severity: SeverityWarning, summary: "A quote that spans several lines closes right before more text, which suggests it is unbalanced."},
-		1079: {severity: SeverityInfo, bug: true, summary: "A quote that looks like it opens a new string closes an earlier multi-line one."},
-		1083: {severity: SeverityWarning, summary: "A brace here is a literal character, not part of an expansion or a block."},
-		1087: {severity: SeverityError, summary: "$name[ expands the variable and appends a literal bracket instead of indexing the array."},
-		1101: {severity: SeverityError, summary: "A backslash escapes trailing whitespace instead of the line break, so the command ends there."},
-		1109: {severity: SeverityError, summary: "An HTML entity copied from a web page is used instead of the character itself."},
-		1110: {severity: SeverityWarning, summary: "A curly quote is a literal character, not shell quoting."},
-		1111: {severity: SeverityWarning, summary: "A curly double quote is a literal character inside double quotes or a here-document."},
-		1112: {severity: SeverityWarning, summary: "A curly single quote is a literal character inside single quotes."},
-		1132: {severity: SeverityWarning, summary: "An unquoted & inside a word, such as in a URL, sends the command to the background."},
-		1135: {severity: SeverityStyle, summary: "Closing quotes right after $ only to keep it literal is confusing."},
-		1143: {severity: SeverityError, summary: "A commented-out line ends a continued command, so the lines below run separately."},
+	codes: map[finding.Code]rule.Spec{
+		1017: {Severity: finding.SeverityError, Summary: "The file contains a literal carriage return, usually from Windows line endings."},
+		1018: {Severity: finding.SeverityError, Summary: "A Unicode space is not a plain space, so the shell does not split words on it."},
+		1077: {Severity: finding.SeverityError, Summary: "An acute accent is used where a backtick was meant."},
+		1078: {Severity: finding.SeverityWarning, Summary: "A quote that spans several lines closes right before more text, which suggests it is unbalanced."},
+		1079: {Severity: finding.SeverityInfo, Bug: true, Summary: "A quote that looks like it opens a new string closes an earlier multi-line one."},
+		1083: {Severity: finding.SeverityWarning, Summary: "A brace here is a literal character, not part of an expansion or a block."},
+		1087: {Severity: finding.SeverityError, Summary: "$name[ expands the variable and appends a literal bracket instead of indexing the array."},
+		1101: {Severity: finding.SeverityError, Summary: "A backslash escapes trailing whitespace instead of the line break, so the command ends there."},
+		1109: {Severity: finding.SeverityError, Summary: "An HTML entity copied from a web page is used instead of the character itself."},
+		1110: {Severity: finding.SeverityWarning, Summary: "A curly quote is a literal character, not shell quoting."},
+		1111: {Severity: finding.SeverityWarning, Summary: "A curly double quote is a literal character inside double quotes or a here-document."},
+		1112: {Severity: finding.SeverityWarning, Summary: "A curly single quote is a literal character inside single quotes."},
+		1132: {Severity: finding.SeverityWarning, Summary: "An unquoted & inside a word, such as in a URL, sends the command to the background."},
+		1135: {Severity: finding.SeverityStyle, Summary: "Closing quotes right after $ only to keep it literal is confusing."},
+		1143: {Severity: finding.SeverityError, Summary: "A commented-out line ends a continued command, so the lines below run separately."},
 	},
 	nodes: []nodeRule{
 		onNode(checkUnicodeSpaces),
@@ -186,7 +188,7 @@ func (p *pass) quotedHeredoc(r *syntax.Redirect) bool {
 	return p.quotedHeredocs[parser.Offset(r.OpPos)]
 }
 
-func (p *pass) reportCharacters(code Code, start int, value, set, message string) {
+func (p *pass) reportCharacters(code finding.Code, start int, value, set, message string) {
 	if isASCII(value) {
 		return
 	}

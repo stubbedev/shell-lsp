@@ -7,18 +7,18 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/semantic"
 )
 
 const maxDetail = 80
 
-var Checks = model.Checks{Of: rules, Deprecated: lint.CodeDockerMaintainerDeprecated}
+var Checks = model.Checks{Of: rules, Deprecated: hostcheck.CodeDockerMaintainerDeprecated}
 
 func rules(kind model.Kind) model.Rules {
 	switch kind {
 	case model.KindVariable:
-		return model.Rules{Unknown: lint.CodeDockerUndefinedVariable, Unused: lint.CodeDockerUnusedArg}
+		return model.Rules{Unknown: hostcheck.CodeDockerUndefinedVariable, Unused: hostcheck.CodeDockerUnusedArg}
 	case model.KindRecipe, model.KindAlias, model.KindParameter, model.KindFunction, model.KindModule, model.KindTarget, model.KindSetting, model.KindAttribute, model.KindKeyword, model.KindStage:
 		return model.Rules{}
 	}

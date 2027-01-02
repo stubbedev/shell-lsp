@@ -7,26 +7,28 @@ import (
 	"sync"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var controlFamily = family{
-	codes: map[Code]meta{
-		2095: {severity: SeverityWarning, summary: "A command inside a while read loop reads stdin and may consume the loop's input."},
-		2103: {severity: SeverityInfo, summary: "Changing back with cd after commands can leave the script in the wrong directory if a cd fails."},
-		2104: {severity: SeverityError, summary: "break or continue in a function does not leave the function."},
-		2105: {severity: SeverityError, summary: "break or continue is used outside a loop."},
-		2106: {severity: SeverityWarning, summary: "break or continue in a subshell only exits the subshell, not the surrounding loop."},
-		2119: {severity: SeverityInfo, bug: true, summary: "A function reads positional parameters, but this call passes none."},
-		2120: {severity: SeverityWarning, summary: "A function reads positional parameters, but no call passes any arguments."},
-		2129: {severity: SeverityStyle, summary: "Several commands in a row append to the same file, opening it each time."},
-		2164: {severity: SeverityWarning, summary: "The commands after a failed cd run in the wrong directory."},
-		2165: {severity: SeverityWarning, summary: "A nested loop reuses the outer loop's variable."},
-		2167: {severity: SeverityWarning, summary: "A nested loop overwrites the outer loop's variable."},
-		2188: {severity: SeverityWarning, summary: "A redirection stands alone without a command."},
-		2189: {severity: SeverityError, summary: "A pipeline element is only a redirection, with no command to feed."},
+	codes: map[finding.Code]rule.Spec{
+		2095: {Severity: finding.SeverityWarning, Summary: "A command inside a while read loop reads stdin and may consume the loop's input."},
+		2103: {Severity: finding.SeverityInfo, Summary: "Changing back with cd after commands can leave the script in the wrong directory if a cd fails."},
+		2104: {Severity: finding.SeverityError, Summary: "break or continue in a function does not leave the function."},
+		2105: {Severity: finding.SeverityError, Summary: "break or continue is used outside a loop."},
+		2106: {Severity: finding.SeverityWarning, Summary: "break or continue in a subshell only exits the subshell, not the surrounding loop."},
+		2119: {Severity: finding.SeverityInfo, Bug: true, Summary: "A function reads positional parameters, but this call passes none."},
+		2120: {Severity: finding.SeverityWarning, Summary: "A function reads positional parameters, but no call passes any arguments."},
+		2129: {Severity: finding.SeverityStyle, Summary: "Several commands in a row append to the same file, opening it each time."},
+		2164: {Severity: finding.SeverityWarning, Summary: "The commands after a failed cd run in the wrong directory."},
+		2165: {Severity: finding.SeverityWarning, Summary: "A nested loop reuses the outer loop's variable."},
+		2167: {Severity: finding.SeverityWarning, Summary: "A nested loop overwrites the outer loop's variable."},
+		2188: {Severity: finding.SeverityWarning, Summary: "A redirection stands alone without a command."},
+		2189: {Severity: finding.SeverityError, Summary: "A pipeline element is only a redirection, with no command to feed."},
 	},
 	nodes: []nodeRule{
 		onNodes(checkStatementLists, &syntax.File{}, &syntax.Block{}, &syntax.Subshell{}, &syntax.IfClause{}, &syntax.WhileClause{}, &syntax.ForClause{}, &syntax.RepeatClause{}, &syntax.CaseItem{}, &syntax.CmdSubst{}, &syntax.ProcSubst{}),
@@ -362,18 +364,18 @@ func plainReturn(stmt *syntax.Stmt) bool {
 	return ok && name == "return"
 }
 
-func (p *pass) leaveOnFailure(stmt *syntax.Stmt) []Fix {
+func (p *pass) leaveOnFailure(stmt *syntax.Stmt) []finding.Fix {
 	if stmt.Negated || stmt.Background || stmt.Coprocess || stmt.Disown {
 		return nil
 	}
 	at := commandEnd(stmt)
-	leave := func(keyword string) Fix {
-		return reviewFix("Add || "+keyword, textedit.Edit{Start: at, End: at, NewText: " || " + keyword})
+	leave := func(keyword string) finding.Fix {
+		return finding.ReviewFix("Add || "+keyword, textedit.Edit{Start: at, End: at, NewText: " || " + keyword})
 	}
 	if p.bats || slices.ContainsFunc(p.stack, func(n syntax.Node) bool { _, ok := n.(*syntax.FuncDecl); return ok }) {
-		return []Fix{leave("return"), leave("exit")}
+		return []finding.Fix{leave("return"), leave("exit")}
 	}
-	return []Fix{leave("exit")}
+	return []finding.Fix{leave("exit")}
 }
 
 func loopVariable(f *syntax.ForClause) (string, bool) {
@@ -436,9 +438,9 @@ func checkEmptyRedirection(p *pass, stmt *syntax.Stmt) {
 		return
 	}
 	at := parser.Offset(stmt.Pos())
-	fix := safeFix("Redirect the output of :", textedit.Edit{Start: at, End: at, NewText: ": "})
+	fix := finding.SafeFix("Redirect the output of :", textedit.Edit{Start: at, End: at, NewText: ": "})
 	if p.dialect == dialect.Zsh || stmt.Negated {
-		fix.Safety = Review
+		fix.Safety = finding.Review
 	}
 	p.report(2188, span, "This redirection has no command; use : > file or true > file to make the intent explicit.", fix)
 }
@@ -567,8 +569,8 @@ func (p *pass) stdinConsumer(call *syntax.CallExpr, loop parser.Span) {
 	if name == "HandBrakeCLI" {
 		at = span.End
 	}
-	p.reportWithSeverity(2095, SeverityInfo, loop, "This loop reads its input from stdin, and "+name+" inside it can swallow that input; see the command below.")
-	p.report(2095, span, name+" reads stdin and may consume the input of the surrounding while read loop; add "+strings.TrimSpace(insert)+".", reviewFix("Add "+strings.TrimSpace(insert), textedit.Edit{Start: at, End: at, NewText: insert}))
+	p.reportWithSeverity(2095, finding.SeverityInfo, loop, "This loop reads its input from stdin, and "+name+" inside it can swallow that input; see the command below.")
+	p.report(2095, span, name+" reads stdin and may consume the input of the surrounding while read loop; add "+strings.TrimSpace(insert)+".", finding.ReviewFix("Add "+strings.TrimSpace(insert), textedit.Edit{Start: at, End: at, NewText: insert}))
 }
 
 func checkFunctionArguments(p *pass) {
@@ -591,7 +593,7 @@ func checkFunctionArguments(p *pass) {
 		if slices.ContainsFunc(uses, func(cmd parser.Command) bool { return len(cmd.Args) > 0 }) {
 			continue
 		}
-		if p.silenced(suppressed(), Finding{Code: 2120, Span: fn.Span}) {
+		if p.silenced(suppressed(), finding.Finding{Code: 2120, Span: fn.Span}) {
 			continue
 		}
 		p.report(2120, fn.Span, fn.Name+" reads positional parameters, but no call passes any arguments.")

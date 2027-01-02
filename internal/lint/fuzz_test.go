@@ -5,6 +5,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
@@ -22,7 +23,7 @@ func FuzzCheck(f *testing.F) {
 		}
 		for _, d := range []dialect.Dialect{dialect.Bash, dialect.Zsh, dialect.Posix, dialect.Dash, dialect.Ksh, dialect.Busybox} {
 			findings := Check(parser.Parse(src, d), nil, Options{Optional: []string{directive.All}})
-			fixSets := make([][]Fix, 0, len(findings))
+			fixSets := make([][]finding.Fix, 0, len(findings))
 			for _, finding := range findings {
 				if finding.Span.Start < 0 || finding.Span.Start > finding.Span.End || finding.Span.End > len(src) {
 					t.Fatalf("%s: %v span %+v out of bounds for %d bytes", d, finding.Code, finding.Span, len(src))
@@ -36,7 +37,7 @@ func FuzzCheck(f *testing.F) {
 				}
 				fixSets = append(fixSets, finding.Fixes)
 			}
-			textedit.Apply(src, SafeEdits(fixSets))
+			textedit.Apply(src, finding.SafeEdits(fixSets))
 		}
 	})
 }

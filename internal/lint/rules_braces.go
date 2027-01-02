@@ -7,15 +7,17 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var bracesFamily = family{
-	codes: map[Code]meta{
-		2051: {severity: SeverityWarning, summary: "Braces are expanded before variables, so a range built from variables is not a range."},
-		2175: {severity: SeverityStyle, summary: "A brace range given to eval unquoted is expanded before the variable is substituted."},
-		3009: {shells: strictShells, summary: "Brace expansion is undefined in POSIX sh."},
+	codes: map[finding.Code]rule.Spec{
+		2051: {Severity: finding.SeverityWarning, Summary: "Braces are expanded before variables, so a range built from variables is not a range."},
+		2175: {Severity: finding.SeverityStyle, Summary: "A brace range given to eval unquoted is expanded before the variable is substituted."},
+		3009: {Shells: strictShells, Summary: "Brace expansion is undefined in POSIX sh."},
 	},
 	nodes: []nodeRule{onNode(checkBraceExpansions)},
 }

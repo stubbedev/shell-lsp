@@ -5,20 +5,21 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
 
 func TestElevatedRedirectionSeverity(t *testing.T) {
 	t.Parallel()
 
-	for script, want := range map[string][]Severity{
-		"sudo wc -l < /etc/shadow\n":          {SeverityInfo},
-		"sudo echo 1 > /proc/sys/vm/swappy\n": {SeverityWarning},
-		"doas echo line >> /etc/hosts\n":      {SeverityWarning},
-		"run0 ls &> /var/log/listing\n":       {SeverityWarning},
-		"sudo sort < /etc/hosts > /etc/out\n": {SeverityInfo, SeverityWarning},
+	for script, want := range map[string][]finding.Severity{
+		"sudo wc -l < /etc/shadow\n":          {finding.SeverityInfo},
+		"sudo echo 1 > /proc/sys/vm/swappy\n": {finding.SeverityWarning},
+		"doas echo line >> /etc/hosts\n":      {finding.SeverityWarning},
+		"run0 ls &> /var/log/listing\n":       {finding.SeverityWarning},
+		"sudo sort < /etc/hosts > /etc/out\n": {finding.SeverityInfo, finding.SeverityWarning},
 	} {
-		var got []Severity
+		var got []finding.Severity
 		for _, f := range Check(parser.Parse(script, dialect.Bash), nil, Options{}) {
 			if f.Code == 2024 {
 				got = append(got, f.Severity)

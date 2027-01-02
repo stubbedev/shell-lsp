@@ -10,7 +10,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/host/hcl/syntax"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/projection"
 )
@@ -80,11 +80,11 @@ var Checks = model.Checks{Of: rules}
 func rules(kind model.Kind) model.Rules {
 	switch kind {
 	case model.KindVariable:
-		return model.Rules{Unknown: lint.CodeHCLUnknownVariable, Circular: lint.CodeHCLCircular}
+		return model.Rules{Unknown: hostcheck.CodeHCLUnknownVariable, Circular: hostcheck.CodeHCLCircular}
 	case model.KindTarget:
-		return model.Rules{Unknown: lint.CodeHCLUnknownTarget, Circular: lint.CodeHCLCircular}
+		return model.Rules{Unknown: hostcheck.CodeHCLUnknownTarget, Circular: hostcheck.CodeHCLCircular}
 	case model.KindFunction:
-		return model.Rules{Unknown: lint.CodeHCLUnknownFunction, Arity: lint.CodeHCLFunctionArguments}
+		return model.Rules{Unknown: hostcheck.CodeHCLUnknownFunction, Arity: hostcheck.CodeHCLFunctionArguments}
 	case model.KindRecipe, model.KindAlias, model.KindParameter, model.KindModule, model.KindSetting, model.KindAttribute, model.KindKeyword, model.KindStage:
 		return model.Rules{}
 	}

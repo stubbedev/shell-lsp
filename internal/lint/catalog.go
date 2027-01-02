@@ -3,20 +3,11 @@ package lint
 import (
 	"slices"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 )
 
-type meta struct {
-	severity Severity
-	shells   dialect.Set
-	tag      Tag
-	optional optionalCheck
-	summary  string
-	bug      bool
-}
-
-func Codes() []Code {
-	out := make([]Code, 0, len(catalog))
+func Codes() []finding.Code {
+	out := make([]finding.Code, 0, len(catalog))
 	for code := range catalog {
 		out = append(out, code)
 	}

@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/gitrepo"
 	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
 	"github.com/stubbedev/shell-lsp/internal/host/oracle"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/platform"
 )
 
@@ -134,9 +134,9 @@ func TestConfigDifferencesHaveReasons(t *testing.T) {
 	}
 }
 
-func code(t *testing.T, text string) lint.Code {
+func code(t *testing.T, text string) finding.Code {
 	t.Helper()
-	c, err := lint.ParseCode(text)
+	c, err := finding.ParseCode(text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,10 +167,10 @@ format: json
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(cfg.Ignored, []lint.Code{code(t, "DL3008"), code(t, "SC2086")}) {
+	if !slices.Equal(cfg.Ignored, []finding.Code{code(t, "DL3008"), code(t, "SC2086")}) {
 		t.Errorf("Ignored = %v", cfg.Ignored)
 	}
-	if cfg.Overrides[code(t, "DL3001")] != lint.SeverityError || cfg.Overrides[code(t, "DL3059")] != lint.SeverityStyle {
+	if cfg.Overrides[code(t, "DL3001")] != finding.SeverityError || cfg.Overrides[code(t, "DL3059")] != finding.SeverityStyle {
 		t.Errorf("Overrides = %v; the most severe level should win", cfg.Overrides)
 	}
 	if !slices.Equal(cfg.TrustedRegistries, []string{"docker.io", "*.gcr.io"}) {
@@ -191,10 +191,10 @@ func TestParseConfigFollowsAliases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(cfg.Ignored, []lint.Code{code(t, "DL3006"), code(t, "SC2086")}) {
+	if !slices.Equal(cfg.Ignored, []finding.Code{code(t, "DL3006"), code(t, "SC2086")}) {
 		t.Errorf("Ignored = %v", cfg.Ignored)
 	}
-	if cfg.Overrides[code(t, "DL3006")] != lint.SeverityError || cfg.Overrides[code(t, "SC2086")] != lint.SeverityError {
+	if cfg.Overrides[code(t, "DL3006")] != finding.SeverityError || cfg.Overrides[code(t, "SC2086")] != finding.SeverityError {
 		t.Errorf("Overrides = %v; the aliased list should be raised to error", cfg.Overrides)
 	}
 }

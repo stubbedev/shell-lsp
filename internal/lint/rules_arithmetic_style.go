@@ -3,16 +3,18 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var arithmeticStyleFamily = family{
-	codes: map[Code]meta{
-		2004: {severity: SeverityStyle, summary: "The $ on a variable inside arithmetic is unnecessary."},
-		2007: {severity: SeverityStyle, tag: TagDeprecated, summary: "$[ ] is an obsolete arithmetic form."},
-		2080: {severity: SeverityError, summary: "A leading 0 makes a number octal, where 8 and 9 are not valid digits."},
+	codes: map[finding.Code]rule.Spec{
+		2004: {Severity: finding.SeverityStyle, Summary: "The $ on a variable inside arithmetic is unnecessary."},
+		2007: {Severity: finding.SeverityStyle, Tag: finding.TagDeprecated, Summary: "$[ ] is an obsolete arithmetic form."},
+		2080: {Severity: finding.SeverityError, Summary: "A leading 0 makes a number octal, where 8 and 9 are not valid digits."},
 	},
 	nodes: []nodeRule{
 		onNode(checkArithmeticDollar),
@@ -44,7 +46,7 @@ func checkArithmeticDollar(p *pass, pe *syntax.ParamExp) {
 		return
 	}
 	p.report(2004, span, "Arithmetic already expands variable names, so the $ in "+text+" is unnecessary; write "+inner+" instead.",
-		reviewFix("Write "+inner, textedit.Edit{Start: span.Start, End: span.End, NewText: inner}))
+		finding.ReviewFix("Write "+inner, textedit.Edit{Start: span.Start, End: span.End, NewText: inner}))
 }
 
 func (p *pass) inArithmeticContext(depth int) bool {
@@ -72,9 +74,9 @@ func checkBracketArithmetic(p *pass, exp *syntax.ArithmExp) {
 	if !ok {
 		return
 	}
-	var fixes []Fix
+	var fixes []finding.Fix
 	if strings.HasPrefix(p.text[span.Start:], "$[") && strings.HasSuffix(p.text[:span.End], "]") {
-		fixes = append(fixes, safeFix("Rewrite as $(( ))", textedit.Edit{Start: span.Start, End: span.Start + len("$["), NewText: "$(("}, textedit.Edit{Start: span.End - 1, End: span.End, NewText: "))"}))
+		fixes = append(fixes, finding.SafeFix("Rewrite as $(( ))", textedit.Edit{Start: span.Start, End: span.Start + len("$["), NewText: "$(("}, textedit.Edit{Start: span.End - 1, End: span.End, NewText: "))"}))
 	}
 	p.report(2007, span, "$[ ] is an obsolete arithmetic form; use $(( )) instead.", fixes...)
 }

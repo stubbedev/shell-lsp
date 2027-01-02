@@ -6,29 +6,31 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var portableExpansionsFamily = family{
-	codes: map[Code]meta{
-		3002: {shells: strictShells, summary: "Extended globs are undefined in POSIX sh."},
-		3004: {shells: strictShells, summary: "Locale-translated $\"...\" strings are undefined in POSIX sh."},
-		3007: {shells: strictShells, summary: "$[...] arithmetic is undefined in POSIX sh."},
-		3018: {shells: posixOrDash, summary: "The ++ and -- operators are undefined in POSIX sh and dash."},
-		3019: {shells: posixOrDash, summary: "Exponentiation with ** is undefined in POSIX sh and dash."},
-		3026: {shells: posixOrDash, summary: "Negating a bracket expression with ^ is undefined in POSIX sh and dash before 0.5.13."},
-		3028: {shells: strictShells, summary: "A bash-specific variable is undefined in POSIX sh."},
-		3052: {shells: posixOrDash, summary: "Arithmetic base prefixes like 16# are undefined in POSIX sh and dash."},
-		3053: {shells: strictShells, summary: "Indirect expansion with ${!name} is undefined in POSIX sh."},
-		3054: {shells: strictShells, summary: "Array subscripts are undefined in POSIX sh."},
-		3055: {shells: strictShells, summary: "Listing array keys with ${!array[@]} is undefined in POSIX sh."},
-		3056: {shells: strictShells, summary: "Listing variable names by prefix with ${!prefix*} is undefined in POSIX sh."},
-		3057: {shells: posixOrDash, summary: "Substring expansion ${var:offset} is undefined in POSIX sh and dash."},
-		3058: {shells: strictShells, summary: "Applying a length or trim operator to $@ or $* is undefined in POSIX sh."},
-		3059: {shells: strictShells, summary: "Case modification in parameter expansion is undefined in POSIX sh."},
-		3060: {shells: posixOrDash, summary: "Pattern substitution ${var/pattern/replacement} is undefined in POSIX sh and dash."},
+	codes: map[finding.Code]rule.Spec{
+		3002: {Shells: strictShells, Summary: "Extended globs are undefined in POSIX sh."},
+		3004: {Shells: strictShells, Summary: "Locale-translated $\"...\" strings are undefined in POSIX sh."},
+		3007: {Shells: strictShells, Summary: "$[...] arithmetic is undefined in POSIX sh."},
+		3018: {Shells: posixOrDash, Summary: "The ++ and -- operators are undefined in POSIX sh and dash."},
+		3019: {Shells: posixOrDash, Summary: "Exponentiation with ** is undefined in POSIX sh and dash."},
+		3026: {Shells: posixOrDash, Summary: "Negating a bracket expression with ^ is undefined in POSIX sh and dash before 0.5.13."},
+		3028: {Shells: strictShells, Summary: "A bash-specific variable is undefined in POSIX sh."},
+		3052: {Shells: posixOrDash, Summary: "Arithmetic base prefixes like 16# are undefined in POSIX sh and dash."},
+		3053: {Shells: strictShells, Summary: "Indirect expansion with ${!name} is undefined in POSIX sh."},
+		3054: {Shells: strictShells, Summary: "Array subscripts are undefined in POSIX sh."},
+		3055: {Shells: strictShells, Summary: "Listing array keys with ${!array[@]} is undefined in POSIX sh."},
+		3056: {Shells: strictShells, Summary: "Listing variable names by prefix with ${!prefix*} is undefined in POSIX sh."},
+		3057: {Shells: posixOrDash, Summary: "Substring expansion ${var:offset} is undefined in POSIX sh and dash."},
+		3058: {Shells: strictShells, Summary: "Applying a length or trim operator to $@ or $* is undefined in POSIX sh."},
+		3059: {Shells: strictShells, Summary: "Case modification in parameter expansion is undefined in POSIX sh."},
+		3060: {Shells: posixOrDash, Summary: "Pattern substitution ${var/pattern/replacement} is undefined in POSIX sh and dash."},
 	},
 	nodes: []nodeRule{onNodes(checkPortableExpansions, &syntax.ExtGlob{}, &syntax.DblQuoted{}, &syntax.ArithmExp{}, &syntax.UnaryArithm{}, &syntax.BinaryArithm{}, &syntax.Word{}, &syntax.ParamExp{})},
 }
@@ -92,9 +94,9 @@ func checkCaretBracket(p *pass, w *syntax.Word) {
 		}
 		offset := parser.Offset(lit.ValuePos)
 		caret := offset + start + 1
-		var fixes []Fix
+		var fixes []finding.Fix
 		if caret < len(p.text) && p.text[caret] == char.Caret {
-			fixes = append(fixes, safeFix("Replace [^ with [!", textedit.Edit{Start: caret, End: caret + 1, NewText: "!"}))
+			fixes = append(fixes, finding.SafeFix("Replace [^ with [!", textedit.Edit{Start: caret, End: caret + 1, NewText: "!"}))
 		}
 		p.nonPortable(portabilityIssue{code: 3026, feature: "Negating a bracket expression with ^", alternative: "[!...]", dashSince: dashRelease0513}, parser.Span{Start: offset + start, End: offset + end}, fixes...)
 	}

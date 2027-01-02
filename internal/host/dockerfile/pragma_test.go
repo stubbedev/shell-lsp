@@ -4,16 +4,16 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 )
 
 func TestParsePragma(t *testing.T) {
 	t.Parallel()
 
-	codes := func(texts ...string) []lint.Code {
-		out := make([]lint.Code, len(texts))
+	codes := func(texts ...string) []finding.Code {
+		out := make([]finding.Code, len(texts))
 		for i, text := range texts {
-			code, err := lint.ParseCode(text)
+			code, err := finding.ParseCode(text)
 			if err != nil {
 				t.Fatal(err)
 			}

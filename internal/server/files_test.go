@@ -10,8 +10,8 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/jsonrpc"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/lsp"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/workspace"
@@ -258,7 +258,7 @@ func TestAFullInvalidationRereadsEveryConfigurationFile(t *testing.T) {
 			return err
 		}},
 		{"flake.lock", "{", `{"nodes": {"root": {}}, "root": "root", "version": 7}`, func() error {
-			_, err := srv.flakeLocks.FindingsFor(flake, flakeText, lint.CodeSet{})
+			_, err := srv.flakeLocks.FindingsFor(flake, flakeText, finding.CodeSet{})
 			return err
 		}},
 	} {

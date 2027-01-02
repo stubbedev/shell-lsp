@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
 
@@ -52,7 +53,7 @@ func TestShebangLines(t *testing.T) {
 	} {
 		tree := parser.Parse(script, dialect.Posix)
 		var got []string
-		for _, f := range Check(tree, nil, Options{Exclude: CodesOf(2239)}) {
+		for _, f := range Check(tree, nil, Options{Exclude: finding.CodesOf(2239)}) {
 			got = append(got, f.Code.String()+" "+position(script, f.Span.Start))
 		}
 		slices.Sort(got)

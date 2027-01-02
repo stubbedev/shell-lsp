@@ -6,20 +6,14 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
-const codeUnusedDirective = nativeBase + 2009
-
-var unusedDirectivesFamily = family{
-	codes: map[Code]meta{
-		codeUnusedDirective: {severity: SeverityInfo, optional: optionalUnusedDirectives},
-	},
-}
-
-var sourceDependentCodes = []Code{1090, 1091, 1094, 2154}
+var sourceDependentCodes = []finding.Code{1090, 1091, 1094, 2154}
 
 func (s *suppressions) disabledCodes() []DisabledCode {
 	if len(s.items) == 0 {
@@ -33,13 +27,13 @@ func (s *suppressions) disabledCodes() []DisabledCode {
 }
 
 func (p *pass) reportUnusedDirectives(suppressed *suppressions) {
-	if !p.active(codeUnusedDirective) {
+	if !p.active(rule.CodeUnusedDirective) {
 		return
 	}
 	items := suppressed.items
 	silencedHere := map[int]bool{}
 	for _, item := range items {
-		if item.codes.Has(codeUnusedDirective) {
+		if item.codes.Has(rule.CodeUnusedDirective) {
 			silencedHere[item.place.directive] = true
 		}
 	}
@@ -51,22 +45,22 @@ func (p *pass) reportUnusedDirectives(suppressed *suppressions) {
 		if !unused[i] {
 			continue
 		}
-		var fixes []Fix
+		var fixes []finding.Fix
 		if item.place.item >= 0 {
 			fixes = append(fixes, p.removeDisabled(items, unused, i))
 		}
-		p.report(codeUnusedDirective, item.span, p.unusedMessage(item), fixes...)
+		p.report(rule.CodeUnusedDirective, item.span, p.unusedMessage(item), fixes...)
 	}
 }
 
 func (p *pass) reportableWhenUnused(item disabledItem) bool {
-	if item.codes.Has(codeUnusedDirective) || p.directives[item.place.directive].placement != placedBeforeCommand {
+	if item.codes.Has(rule.CodeUnusedDirective) || p.directives[item.place.directive].placement != placedBeforeCommand {
 		return false
 	}
 	if slices.ContainsFunc(sourceDependentCodes, item.codes.Has) {
 		return false
 	}
-	code, single := item.codes.single()
+	code, single := item.codes.Single()
 	if !single {
 		return true
 	}
@@ -74,12 +68,12 @@ func (p *pass) reportableWhenUnused(item disabledItem) bool {
 	if !known {
 		return !code.Parser()
 	}
-	return p.settings.runs(m.optional)
+	return p.settings.runs(m.Optional)
 }
 
 func (p *pass) unusedMessage(item disabledItem) string {
 	name := item.text
-	if code, single := item.codes.single(); single {
+	if code, single := item.codes.Single(); single {
 		name = code.String()
 		if _, known := catalog[code]; !known {
 			return name + " is not a check shell-lsp runs, so disabling it silences nothing here."
@@ -88,7 +82,7 @@ func (p *pass) unusedMessage(item disabledItem) string {
 	return "Nothing here is silenced by disabling " + name + ", so it can be removed from the directive."
 }
 
-func (p *pass) removeDisabled(items []disabledItem, unused []bool, i int) Fix {
+func (p *pass) removeDisabled(items []disabledItem, unused []bool, i int) finding.Fix {
 	at := items[i].place
 	d := p.directives[at.directive]
 	commentUnused := d.parsed.Problem == nil
@@ -108,21 +102,21 @@ func (p *pass) removeDisabled(items []disabledItem, unused []bool, i int) Fix {
 	listed := directive.Items(d.parsed.Pairs[at.pair])
 	switch {
 	case commentUnused:
-		return safeFix("Remove the unused directive", p.removeComment(d.span))
+		return finding.SafeFix("Remove the unused directive", p.removeComment(d.span))
 	case pairUnused || len(listed) == 1:
 		pair := d.parsed.Pairs[at.pair]
 		start := d.at(pair.KeyOffset)
 		for start > d.span.Start && char.Blank(p.text[start-1]) {
 			start--
 		}
-		return safeFix("Remove the unused disable list", textedit.Edit{Start: start, End: d.at(pair.ValueEnd)})
+		return finding.SafeFix("Remove the unused disable list", textedit.Edit{Start: start, End: d.at(pair.ValueEnd)})
 	}
 	k := at.item
 	title := "Remove " + items[i].text + " from the directive"
 	if k+1 < len(listed) {
-		return safeFix(title, textedit.Edit{Start: d.at(listed[k].Offset), End: d.at(listed[k+1].Offset)})
+		return finding.SafeFix(title, textedit.Edit{Start: d.at(listed[k].Offset), End: d.at(listed[k+1].Offset)})
 	}
-	return safeFix(title, textedit.Edit{Start: d.at(listed[k-1].End), End: d.at(listed[k].End)})
+	return finding.SafeFix(title, textedit.Edit{Start: d.at(listed[k-1].End), End: d.at(listed[k].End)})
 }
 
 func (p *pass) removeComment(span parser.Span) textedit.Edit {

@@ -16,6 +16,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/filelint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
 	"github.com/stubbedev/shell-lsp/internal/parallel"
@@ -26,8 +27,8 @@ const shellcheckTimeout = 5 * time.Minute
 
 var errShellcheckCrashed = errors.New("shellcheck crashed")
 
-type finding struct {
-	code      lint.Code
+type observation struct {
+	code      finding.Code
 	line, col int
 }
 
@@ -37,7 +38,7 @@ type position struct {
 
 var endOfScript = position{line: math.MaxInt}
 
-func (f finding) reachedBy(stop position) bool {
+func (f observation) reachedBy(stop position) bool {
 	return f.line < stop.line || f.line == stop.line && f.col <= stop.col
 }
 
@@ -58,7 +59,7 @@ func (s side) sign() string {
 type mismatch struct {
 	side side
 	path string
-	finding
+	observation
 	source string
 }
 
@@ -69,7 +70,7 @@ type tally struct {
 type comparison struct {
 	compared, stopped, unparsed, skipped int
 	crashed                              []string
-	tallies                              map[lint.Code]tally
+	tallies                              map[finding.Code]tally
 	mismatches                           []mismatch
 }
 
@@ -82,17 +83,17 @@ const (
 	crashed
 )
 
-var shellcheckStrayTokenStops = []lint.Code{1070, 1088, 1089}
+var shellcheckStrayTokenStops = []finding.Code{1070, 1088, 1089}
 
 type checkResult struct {
 	outcome      outcome
 	stop         position
-	ours, theirs []finding
+	ours, theirs []observation
 	err          error
 }
 
-func implementedCodes() []lint.Code {
-	codes := append(slices.DeleteFunc(lint.Codes(), func(c lint.Code) bool { return !c.ShellCheck() }), filelint.ParseFailure)
+func implementedCodes() []finding.Code {
+	codes := append(slices.DeleteFunc(lint.Codes(), func(c finding.Code) bool { return !c.ShellCheck() }), filelint.ParseFailure)
 	slices.Sort(codes)
 	return codes
 }
@@ -119,7 +120,7 @@ func largestFirst(units []unit) []int {
 
 func compareWithShellcheck(ctx context.Context, listing unitListing) (comparison, error) {
 	implemented := implementedCodes()
-	known := map[lint.Code]bool{}
+	known := map[finding.Code]bool{}
 	for _, code := range implemented {
 		known[code] = true
 	}
@@ -129,7 +130,7 @@ func compareWithShellcheck(ctx context.Context, listing unitListing) (comparison
 		i := order[n]
 		results[i] = check(ctx, listing.units[i])
 	})
-	c := comparison{skipped: listing.skipped, tallies: map[lint.Code]tally{}}
+	c := comparison{skipped: listing.skipped, tallies: map[finding.Code]tally{}}
 	for _, code := range implemented {
 		c.tallies[code] = tally{}
 	}
@@ -180,9 +181,9 @@ func check(ctx context.Context, u unit) checkResult {
 	return checkResult{outcome: result, stop: stop, ours: ours(u), theirs: theirs}
 }
 
-func parseOutcome(theirs []finding) (outcome, position) {
-	ranChecks := slices.ContainsFunc(theirs, func(f finding) bool { return !f.code.Parser() })
-	if !ranChecks && slices.ContainsFunc(theirs, func(f finding) bool { return f.code == filelint.ParseFailure }) {
+func parseOutcome(theirs []observation) (outcome, position) {
+	ranChecks := slices.ContainsFunc(theirs, func(f observation) bool { return !f.code.Parser() })
+	if !ranChecks && slices.ContainsFunc(theirs, func(f observation) bool { return f.code == filelint.ParseFailure }) {
 		return unparsed, endOfScript
 	}
 	stop := endOfScript
@@ -194,8 +195,8 @@ func parseOutcome(theirs []finding) (outcome, position) {
 	return checked, stop
 }
 
-func splitAt(findings map[finding]bool, stop position) (reached, past map[finding]bool) {
-	reached, past = map[finding]bool{}, map[finding]bool{}
+func splitAt(findings map[observation]bool, stop position) (reached, past map[observation]bool) {
+	reached, past = map[observation]bool{}, map[observation]bool{}
 	for f := range findings {
 		if f.reachedBy(stop) {
 			reached[f] = true
@@ -222,7 +223,7 @@ func cmpMismatch(a, b mismatch) int {
 	return a.col - b.col
 }
 
-func (c *comparison) addUnparsed(ours map[finding]bool) {
+func (c *comparison) addUnparsed(ours map[observation]bool) {
 	for f := range ours {
 		t := c.tallies[f.code]
 		t.oursUnparsed++
@@ -230,14 +231,14 @@ func (c *comparison) addUnparsed(ours map[finding]bool) {
 	}
 }
 
-func (c *comparison) add(u unit, ours, theirs map[finding]bool) {
+func (c *comparison) add(u unit, ours, theirs map[observation]bool) {
 	lines := strings.Split(u.text, "\n")
-	record := func(sd side, f finding) {
+	record := func(sd side, f observation) {
 		source := ""
 		if f.line >= 1 && f.line <= len(lines) {
 			source = strings.TrimSpace(lines[f.line-1])
 		}
-		c.mismatches = append(c.mismatches, mismatch{side: sd, path: u.name(), finding: f, source: source})
+		c.mismatches = append(c.mismatches, mismatch{side: sd, path: u.name(), observation: f, source: source})
 	}
 	for f := range ours {
 		t := c.tallies[f.code]
@@ -260,8 +261,8 @@ func (c *comparison) add(u unit, ours, theirs map[finding]bool) {
 	}
 }
 
-func keep(findings []finding, known map[lint.Code]bool) map[finding]bool {
-	out := map[finding]bool{}
+func keep(findings []observation, known map[finding.Code]bool) map[observation]bool {
+	out := map[observation]bool{}
 	for _, f := range findings {
 		if known[f.code] {
 			out[f] = true
@@ -278,7 +279,7 @@ func (noSources) Load(path string) (*workspace.File, error) {
 
 func (noSources) Generation() uint64 { return 0 }
 
-func ours(u unit) []finding {
+func ours(u unit) []observation {
 	doc := docstore.NewDocument("", "", 0, u.text)
 	file := workspace.Parse("", doc, nil, func(dialect.Input) dialect.Detection { return u.detection })
 	var settings filelint.Settings
@@ -286,15 +287,15 @@ func ours(u unit) []finding {
 		settings.Shell = &u.detection.Shell
 	}
 	at := doc.Positions(docstore.EncodingUTF32)
-	var out []finding
+	var out []observation
 	for _, f := range filelint.Check(file, navigation.Env{Loader: noSources{}}, settings).Findings {
 		p := at.Position(f.Span.Start)
-		out = append(out, finding{code: f.Code, line: int(p.Line) + 1, col: int(p.Character) + 1})
+		out = append(out, observation{code: f.Code, line: int(p.Line) + 1, col: int(p.Character) + 1})
 	}
 	return out
 }
 
-func shellcheck(ctx context.Context, args []string, text string) ([]finding, error) {
+func shellcheck(ctx context.Context, args []string, text string) ([]observation, error) {
 	ctx, cancel := context.WithTimeout(ctx, shellcheckTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "shellcheck", slices.Concat([]string{"--format=json1", "--norc"}, args, []string{"-"})...) //nolint:gosec
@@ -320,9 +321,9 @@ func shellcheck(ctx context.Context, args []string, text string) ([]finding, err
 	if err := json.Unmarshal(stdout.Bytes(), &parsed); err != nil {
 		return nil, fmt.Errorf("decoding shellcheck output: %w", err)
 	}
-	out := make([]finding, 0, len(parsed.Comments))
+	out := make([]observation, 0, len(parsed.Comments))
 	for _, c := range parsed.Comments {
-		out = append(out, finding{code: lint.Code(c.Code), line: c.Line, col: c.Column}) //nolint:gosec
+		out = append(out, observation{code: finding.Code(c.Code), line: c.Line, col: c.Column}) //nolint:gosec
 	}
 	return out, nil
 }

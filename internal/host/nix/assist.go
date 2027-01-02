@@ -5,17 +5,17 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/similar"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
-func (c *checker) undefinedFixes(u scope.Use) []lint.Fix {
-	var out []lint.Fix
+func (c *checker) undefinedFixes(u scope.Use) []finding.Fix {
+	var out []finding.Fix
 	span := u.Node.Span()
 	names := c.table.NamesAt(span.Start).Visible
 	candidates := func(yield func(string) bool) {
@@ -26,10 +26,10 @@ func (c *checker) undefinedFixes(u scope.Use) []lint.Fix {
 		}
 	}
 	if closest, found := similar.Closest(u.Name, candidates); found {
-		out = append(out, c.offer("Change to `"+closest+"`", lint.Review, textedit.Edit{Start: span.Start, End: span.End, NewText: closest})...)
+		out = append(out, c.offer("Change to `"+closest+"`", finding.Review, textedit.Edit{Start: span.Start, End: span.End, NewText: closest})...)
 	}
 	if edit, found := c.addedFormal(u.Name, span.Start); found {
-		out = append(out, c.offer("Add `"+u.Name+"` to the arguments of this function", lint.Review, edit)...)
+		out = append(out, c.offer("Add `"+u.Name+"` to the arguments of this function", finding.Review, edit)...)
 	}
 	return out
 }

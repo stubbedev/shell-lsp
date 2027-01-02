@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/format"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
@@ -22,7 +23,7 @@ func TestEveryFixKeepsFixturesParsing(t *testing.T) {
 		baseline := len(tree.Errors)
 		for _, f := range Check(tree, nil, opts) {
 			for _, fix := range f.Fixes {
-				if fix.Title == "" || (fix.Safety != Safe && fix.Safety != Review) || len(fix.Edits) == 0 {
+				if fix.Title == "" || (fix.Safety != finding.Safe && fix.Safety != finding.Review) || len(fix.Edits) == 0 {
 					t.Errorf("%s: %s offers a malformed fix %+v", c.ID(), f.Code, fix)
 					continue
 				}
@@ -55,7 +56,7 @@ func TestFixAllConvergesOnFixtures(t *testing.T) {
 		converged := false
 		for range fixAllRounds {
 			tree := parser.Parse(text, d)
-			edits := SafeEdits(fixSets(Check(tree, nil, opts)))
+			edits := finding.SafeEdits(fixSets(Check(tree, nil, opts)))
 			if len(edits) == 0 {
 				converged = true
 				break
@@ -80,8 +81,8 @@ func TestFixAllConvergesOnFixtures(t *testing.T) {
 	}
 }
 
-func fixSets(findings []Finding) [][]Fix {
-	out := make([][]Fix, len(findings))
+func fixSets(findings []finding.Finding) [][]finding.Fix {
+	out := make([][]finding.Fix, len(findings))
 	for i, f := range findings {
 		out[i] = f.Fixes
 	}

@@ -1,27 +1,14 @@
 package lint
 
 import (
-	"errors"
 	"slices"
-	"strconv"
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 )
-
-func TestCodesRoundTripThroughText(t *testing.T) {
-	t.Parallel()
-
-	for _, code := range []Code{1, 2034, nativeBase - 1, nativeBase + 1, nativeBase + 1001, hadolintBase - 1, hadolintBase + 1, hadolintBase + 3008, familyEnd - 1} {
-		if got, err := ParseCode(code.String()); err != nil || got != code {
-			t.Errorf("ParseCode(%s) = %v, %v", code, got, err)
-		}
-	}
-	if (nativeBase+1001).String() != "SL1001" || Code(2034).String() != "SC2034" || (hadolintBase+3008).String() != "DL3008" {
-		t.Errorf("codes render as %s, %s and %s", nativeBase+1001, Code(2034), hadolintBase+3008)
-	}
-}
 
 func TestOptionalChecksNameEveryOptIn(t *testing.T) {
 	t.Parallel()
@@ -37,17 +24,17 @@ func TestOptionalChecksNameEveryOptIn(t *testing.T) {
 	if !slices.IsSorted(names) || len(slices.Compact(slices.Clone(names))) != len(names) {
 		t.Errorf("OptionalChecks() = %v, want sorted unique names", names)
 	}
-	for c := notOptional + 1; c < optionalCheckCount; c++ {
-		if found, ok := optionalNamed(c.String()); !ok || found != c {
+	for c := rule.NotOptional + 1; c < rule.OptionalCount; c++ {
+		if found, ok := rule.OptionalNamed(c.String()); !ok || found != c {
 			t.Errorf("optional check %d has the name %q, which does not name it back", c, c)
 		}
 	}
 	for _, name := range []string{"check-unassigned-uppercase", "require-variable-braces", "arithmetic-injection", "all"} {
-		if !EnablesOptional(name) {
+		if !rule.EnablesOptional(name) {
 			t.Errorf("EnablesOptional(%q) = false", name)
 		}
 	}
-	if EnablesOptional("") || EnablesOptional("require-braces") {
+	if rule.EnablesOptional("") || rule.EnablesOptional("require-braces") {
 		t.Error("EnablesOptional accepted a name that is not an optional check")
 	}
 }
@@ -55,8 +42,8 @@ func TestOptionalChecksNameEveryOptIn(t *testing.T) {
 func TestNoExtendedAnalysisDefaultsTheDirectiveOff(t *testing.T) {
 	t.Parallel()
 
-	codes := func(script string, opts Options) []Code {
-		var out []Code
+	codes := func(script string, opts Options) []finding.Code {
+		var out []finding.Code
 		for _, f := range Check(parser.Parse(script, dialect.Posix), nil, opts) {
 			out = append(out, f.Code)
 		}
@@ -71,26 +58,6 @@ func TestNoExtendedAnalysisDefaultsTheDirectiveOff(t *testing.T) {
 	}
 	if got := codes("#!/bin/sh\n# shellcheck extended-analysis=true\nexit 0; echo never\n", Options{NoExtendedAnalysis: true}); !slices.Contains(got, 2317) {
 		t.Errorf("a file-wide directive did not override NoExtendedAnalysis: %v", got)
-	}
-}
-
-func TestParseCode(t *testing.T) {
-	t.Parallel()
-
-	for input, want := range map[string]Code{"SC2034": 2034, "sc1090": 1090, " 2154 ": 2154, "SL1001": nativeBase + 1001, "sl7": nativeBase + 7, "DL3008": hadolintBase + 3008, "dl1001": hadolintBase + 1001} {
-		if got, err := ParseCode(input); err != nil || got != want {
-			t.Errorf("ParseCode(%q) = %v, %v; want %v", input, got, err, want)
-		}
-	}
-	for input, cause := range map[string]error{"nope": strconv.ErrSyntax, "SC99999": strconv.ErrRange, "SC0": nil, "SC10000": nil, "SL0": nil, "SL12000": nil, "DL0": nil, "DL10000": nil} {
-		_, err := ParseCode(input)
-		if err == nil {
-			t.Errorf("ParseCode(%q) succeeded, want an error", input)
-			continue
-		}
-		if cause != nil && !errors.Is(err, cause) {
-			t.Errorf("ParseCode(%q) = %v, want it to wrap %v", input, err, cause)
-		}
 	}
 }
 
@@ -129,7 +96,7 @@ func TestShadowedPatternsNameTheOtherLine(t *testing.T) {
 	t.Parallel()
 
 	tree := parser.Parse("#!/bin/sh\ncase $1 in\n  *) echo a ;;\n  b) echo b ;;\nesac\n", dialect.Posix)
-	want := map[Code]string{
+	want := map[finding.Code]string{
 		2221: "This pattern also matches everything the pattern on line 4 matches, so that one is never reached.",
 		2222: "This pattern never matches because the pattern on line 3 catches everything it would.",
 	}

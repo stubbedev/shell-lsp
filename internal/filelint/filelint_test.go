@@ -9,9 +9,10 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/gitrepo"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/workspace"
 )
 
@@ -23,8 +24,8 @@ func (l loader) Load(path string) (*workspace.File, error) { return l.ws.Load(pa
 
 func (loader) Generation() uint64 { return 0 }
 
-func codes(findings []lint.Finding) []lint.Code {
-	out := make([]lint.Code, len(findings))
+func codes(findings []finding.Finding) []finding.Code {
+	out := make([]finding.Code, len(findings))
 	for i, f := range findings {
 		out[i] = f.Code
 	}
@@ -50,10 +51,10 @@ func TestCheckFollowsSourcedFilesAndHonoursSettings(t *testing.T) {
 	}
 	env := navigation.Env{Loader: loader{ws}, Roots: []string{dir}}
 	got := codes(Check(file, env, Settings{}).Findings)
-	if !slices.Equal(got, []lint.Code{2086}) {
+	if !slices.Equal(got, []finding.Code{2086}) {
 		t.Errorf("findings = %v; the sourced file defines LIBVAR, so only SC2086 remains", got)
 	}
-	if got := codes(Check(file, env, Settings{Exclude: lint.CodesOf(2086)}).Findings); len(got) != 0 {
+	if got := codes(Check(file, env, Settings{Exclude: finding.CodesOf(2086)}).Findings); len(got) != 0 {
 		t.Errorf("Exclude kept %v", got)
 	}
 	if got := codes(Check(file, env, Settings{Optional: []string{"require-variable-braces"}}).Findings); !slices.Contains(got, 2250) {
@@ -63,7 +64,7 @@ func TestCheckFollowsSourcedFilesAndHonoursSettings(t *testing.T) {
 
 const usesPipefailAndExtendedGlob = "answer=${1:-YES}\nif [[ ${answer} == (#i)yes ]]; then\n  print matched\nfi\nprint -r -- ${answer} | tr \"[:lower:]\" \"[:upper:]\"\n"
 
-func strictFindings(t *testing.T, files map[string]string, names ...string) map[string][]lint.Code {
+func strictFindings(t *testing.T, files map[string]string, names ...string) map[string][]finding.Code {
 	t.Helper()
 	dir := t.TempDir()
 	for name, text := range files {
@@ -73,13 +74,13 @@ func strictFindings(t *testing.T, files map[string]string, names ...string) map[
 	}
 	ws := workspace.New(func(string) (*workspace.File, bool) { return nil, false }, workspace.Detect, gitrepo.Environment{})
 	env := navigation.Env{Loader: loader{ws}, Roots: []string{dir}}
-	out := map[string][]lint.Code{}
+	out := map[string][]finding.Code{}
 	for _, name := range names {
 		file, err := ws.Load(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		out[name] = codes(Check(file, env, Settings{Profile: lint.ProfileStrict}).Findings)
+		out[name] = codes(Check(file, env, Settings{Profile: rule.ProfileStrict}).Findings)
 	}
 	return out
 }
@@ -96,7 +97,7 @@ func TestCheckTakesShellOptionsFromSourcedFiles(t *testing.T) {
 		"subshell.zsh": "#!/usr/bin/env zsh\nsource \"$(dirname \"$0\")/sub-lib.zsh\"\n" + usesPipefailAndExtendedGlob,
 		"sub-lib.zsh":  "(setopt pipe_fail extended_glob)\n",
 	}, "nested.zsh", "function.zsh", "subshell.zsh")
-	for name, want := range map[string][]lint.Code{
+	for name, want := range map[string][]finding.Code{
 		"nested.zsh":   nil,
 		"function.zsh": nil,
 		"subshell.zsh": {12016, 2312},
@@ -201,16 +202,16 @@ func TestNixStringsReportOnlyWhatTheShellWouldDo(t *testing.T) {
 
 	for _, tt := range []struct {
 		name, nix string
-		want      []lint.Code
+		want      []finding.Code
 	}{
 		{"a store path needs no quotes", "{ installPhase = ''\n  mkdir -p $out/bin\n''; }", nil},
 		{"nor a name built from one", "{ installPhase = ''\n  d=$out/bin\n  mkdir -p $d\n''; }", nil},
 		{"a declared output", "{ outputs = [ \"out\" \"dev\" ]; installPhase = ''\n  mkdir -p $dev\n''; }", nil},
-		{"an undeclared variable stays reported", "{ installPhase = ''\n  mkdir -p $custom\n''; }", []lint.Code{2086}},
-		{"$out is not a store path in a dev shell", "{ shellHook = ''\n  mkdir -p $out\n''; }", []lint.Code{2086}},
-		{"or in a plain script", "writeShellScript \"a\" ''\n  out=\"a b\"\n  mkdir -p $out\n''", []lint.Code{2086}},
+		{"an undeclared variable stays reported", "{ installPhase = ''\n  mkdir -p $custom\n''; }", []finding.Code{2086}},
+		{"$out is not a store path in a dev shell", "{ shellHook = ''\n  mkdir -p $out\n''; }", []finding.Code{2086}},
+		{"or in a plain script", "writeShellScript \"a\" ''\n  out=\"a b\"\n  mkdir -p $out\n''", []finding.Code{2086}},
 		{"Home Manager's deliberate word splitting", "{ home.activation.a = ''\n  $DRY_RUN_CMD mkdir $VERBOSE_ARG x\n''; }", nil},
-		{"the same names elsewhere are not provided", "{ programs.bash.initExtra = ''\n  mkdir $VERBOSE_ARG x\n''; }", []lint.Code{2086}},
+		{"the same names elsewhere are not provided", "{ programs.bash.initExtra = ''\n  mkdir $VERBOSE_ARG x\n''; }", []finding.Code{2086}},
 		{"a sourced function is for later", "{ programs.zsh.initContent = ''\n  hop() { echo hi; }\n''; }", nil},
 		{"a sourced variable is for later", "{ programs.zsh.initContent = ''\n  HOP=1\n''; }", nil},
 		{"a session variable is not this fragment's to assign", "{ programs.bash.initExtra = ''\n  echo \"$session_var\"\n''; }", nil},
@@ -220,15 +221,15 @@ func TestNixStringsReportOnlyWhatTheShellWouldDo(t *testing.T) {
 		{"a hole is a literal in a case pattern", "{ programs.zsh.initContent = ''\n  case $1 in\n    ${verbs}) echo hi ;;\n  esac\n''; }", nil},
 		{"a store path cannot be followed", "{ programs.zsh.initContent = ''\n  source ${pkgs.a}/b\n  source ${c}\n''; }", nil},
 		{"nor a run-time path", "{ programs.zsh.initContent = ''\n  f=\"$HOME/x\"\n  source \"$f\"\n''; }", nil},
-		{"a real mistake is still found", "{ programs.bash.initExtra = ''\n  rm -rf $1\n''; }", []lint.Code{2086}},
+		{"a real mistake is still found", "{ programs.bash.initExtra = ''\n  rm -rf $1\n''; }", []finding.Code{2086}},
 		{"a cd that ends a sourced function leaves no command to go wrong", "{ programs.zsh.initContent = ''\n  hop() { cd \"$1\"; }\n''; }", nil},
 		{"nor does one before a plain return", "{ programs.zsh.initContent = ''\n  hop() {\n    if [ -n \"$1\" ]; then\n      cd \"$1\"\n      return\n    fi\n    echo none\n  }\n''; }", nil},
-		{"a sourced cd with a command after it is still found", "{ programs.bash.initExtra = ''\n  hop() { cd \"$1\"; ls; }\n''; }", []lint.Code{2164}},
-		{"a sourced function the fragment calls is still found", "{ programs.bash.initExtra = ''\n  hop() { cd \"$1\"; ls; }\n  hop /tmp\n  rm -f ./x\n''; }", []lint.Code{2164}},
-		{"a plain script keeps ShellCheck's verdict on the same function", "writeShellScript \"a\" ''\n  hop() { cd \"$1\"; ls; }\n''", []lint.Code{2329, 2164}},
+		{"a sourced cd with a command after it is still found", "{ programs.bash.initExtra = ''\n  hop() { cd \"$1\"; ls; }\n''; }", []finding.Code{2164}},
+		{"a sourced function the fragment calls is still found", "{ programs.bash.initExtra = ''\n  hop() { cd \"$1\"; ls; }\n  hop /tmp\n  rm -f ./x\n''; }", []finding.Code{2164}},
+		{"a plain script keeps ShellCheck's verdict on the same function", "writeShellScript \"a\" ''\n  hop() { cd \"$1\"; ls; }\n''", []finding.Code{2329, 2164}},
 		{"a sourced function's local cannot exist on the server", "{ programs.bash.initExtra = ''\n  f() {\n    local value\n    value=$(date)\n    ssh host \"echo $value\"\n  }\n''; }", nil},
-		{"a sourced variable that is no local expands on the client", "{ programs.bash.initExtra = ''\n  value=1\n  ssh host \"echo $value\"\n''; }", []lint.Code{2029}},
-		{"a plain script keeps ShellCheck's verdict on the same local", "writeShellScript \"a\" ''\n  f() {\n    local value\n    value=$(date)\n    ssh host \"echo $value\"\n  }\n  f\n''", []lint.Code{2029}},
+		{"a sourced variable that is no local expands on the client", "{ programs.bash.initExtra = ''\n  value=1\n  ssh host \"echo $value\"\n''; }", []finding.Code{2029}},
+		{"a plain script keeps ShellCheck's verdict on the same local", "writeShellScript \"a\" ''\n  f() {\n    local value\n    value=$(date)\n    ssh host \"echo $value\"\n  }\n  f\n''", []finding.Code{2029}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -243,7 +244,7 @@ func TestNixStringsReportOnlyWhatTheShellWouldDo(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := codes(Check(file, navigation.Env{Loader: loader{ws}, Roots: []string{dir}}, Settings{}).Findings)
-			if !slices.Equal(got, append([]lint.Code{}, tt.want...)) {
+			if !slices.Equal(got, append([]finding.Code{}, tt.want...)) {
 				t.Errorf("%q reports %v, want %v", tt.nix, got, tt.want)
 			}
 		})
@@ -266,7 +267,7 @@ func TestFunctionsInConventionallySourcedFilesAreNotUnused(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		unused := slices.ContainsFunc(Check(file, env, Settings{}).Findings, func(f lint.Finding) bool { return f.Code.String() == "SL2001" })
+		unused := slices.ContainsFunc(Check(file, env, Settings{}).Findings, func(f finding.Finding) bool { return f.Code.String() == "SL2001" })
 		if unused != want {
 			t.Errorf("%s reports the uncalled function as unused: %v, want %v", name, unused, want)
 		}
@@ -282,10 +283,10 @@ func TestCheckReportsParseFailures(t *testing.T) {
 	}
 	env := navigation.Env{Loader: loader{}}
 	broken := parse("#!/bin/bash\necho $1\n}\n")
-	if got := codes(Check(broken, env, Settings{}).Findings); !slices.Equal(got, []lint.Code{2086, ParseFailure}) {
+	if got := codes(Check(broken, env, Settings{}).Findings); !slices.Equal(got, []finding.Code{2086, ParseFailure}) {
 		t.Errorf("findings = %v, want SC2086 and the parse failure", got)
 	}
-	if got := codes(Check(broken, env, Settings{Exclude: lint.CodesOf(1072)}).Findings); !slices.Equal(got, []lint.Code{2086}) {
+	if got := codes(Check(broken, env, Settings{Exclude: finding.CodesOf(1072)}).Findings); !slices.Equal(got, []finding.Code{2086}) {
 		t.Errorf("findings excluding SC1072 = %v, want only SC2086", got)
 	}
 	if got := codes(Check(parse("#!/usr/bin/env python3\nCONF = Path.home() / \".conf\"\n"), env, Settings{}).Findings); slices.Contains(got, ParseFailure) {

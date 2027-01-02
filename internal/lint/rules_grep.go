@@ -5,19 +5,21 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var grepFamily = family{
-	codes: map[Code]meta{
-		2022: {severity: SeverityInfo, bug: true, summary: "In a regex, x* repeats the character before it rather than matching anything after it."},
-		2062: {severity: SeverityWarning, summary: "An unquoted grep pattern may be expanded as a glob before grep sees it."},
-		2063: {severity: SeverityWarning, summary: "grep is given a glob, but it takes a regular expression."},
-		2196: {severity: SeverityInfo, tag: TagDeprecated, summary: "egrep is deprecated and missing from some systems."},
-		2197: {severity: SeverityInfo, tag: TagDeprecated, summary: "fgrep is deprecated and missing from some systems."},
-		2337: {severity: SeverityWarning, summary: "A command that may exit before reading all its input can make the writer upstream fail with SIGPIPE under pipefail."},
+	codes: map[finding.Code]rule.Spec{
+		2022: {Severity: finding.SeverityInfo, Bug: true, Summary: "In a regex, x* repeats the character before it rather than matching anything after it."},
+		2062: {Severity: finding.SeverityWarning, Summary: "An unquoted grep pattern may be expanded as a glob before grep sees it."},
+		2063: {Severity: finding.SeverityWarning, Summary: "grep is given a glob, but it takes a regular expression."},
+		2196: {Severity: finding.SeverityInfo, Tag: finding.TagDeprecated, Summary: "egrep is deprecated and missing from some systems."},
+		2197: {Severity: finding.SeverityInfo, Tag: finding.TagDeprecated, Summary: "fgrep is deprecated and missing from some systems."},
+		2337: {Severity: finding.SeverityWarning, Summary: "A command that may exit before reading all its input can make the writer upstream fail with SIGPIPE under pipefail."},
 	},
 	commands: []commandRule{
 		{match: matchBase, names: []string{"grep"}, check: checkGrepPattern},
@@ -27,13 +29,13 @@ var grepFamily = family{
 	},
 }
 
-func deprecatedGrep(code Code, replacement string) func(p *pass, c command) {
+func deprecatedGrep(code finding.Code, replacement string) func(p *pass, c command) {
 	return func(p *pass, c command) {
-		var fixes []Fix
+		var fixes []finding.Fix
 		if lit, ok := c.word.Parts[0].(*syntax.Lit); ok && len(c.word.Parts) == 1 {
 			base := path.Base(lit.Value)
 			end := parser.Offset(lit.ValueEnd)
-			fixes = append(fixes, safeFix("Replace "+base+" with "+replacement, textedit.Edit{Start: end - len(base), End: end, NewText: replacement}))
+			fixes = append(fixes, finding.SafeFix("Replace "+base+" with "+replacement, textedit.Edit{Start: end - len(base), End: end, NewText: replacement}))
 		}
 		p.reportNode(code, c.word, c.name+" is deprecated and missing from some systems; use "+replacement+" instead.", fixes...)
 	}

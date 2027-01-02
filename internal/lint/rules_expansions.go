@@ -3,25 +3,27 @@ package lint
 import (
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
-const codeUnknownTransformation = nativeBase + 2002
+const codeUnknownTransformation = finding.NativeBase + 2002
 
 var expansionsFamily = family{
-	codes: map[Code]meta{
-		codeUnknownTransformation: {severity: SeverityWarning},
-		2231:                      {severity: SeverityInfo, bug: true, summary: "An unquoted expansion next to a glob is split and globbed along with it."},
-		2247:                      {severity: SeverityWarning, summary: "$\" starts a translated string where a quoted substitution was meant."},
-		2256:                      {severity: SeverityWarning, summary: "$\"name\" is a translated string, not an expansion of the variable."},
-		2295:                      {severity: SeverityInfo, bug: true, summary: "An unquoted expansion inside a pattern is matched as a glob."},
-		2302:                      {severity: SeverityWarning, summary: "A loop iterates over an associative array's values but uses the loop variable as a key."},
-		2303:                      {severity: SeverityWarning, summary: "A value taken from an associative array is used as a key."},
-		2321:                      {severity: SeverityStyle, summary: "$(( )) around an array index is redundant, since indices are already arithmetic."},
-		2322:                      {severity: SeverityStyle, summary: "Doubled parentheses in arithmetic are redundant."},
-		2323:                      {severity: SeverityStyle, summary: "Parentheses around a whole arithmetic expression are redundant."},
+	codes: map[finding.Code]rule.Spec{
+		codeUnknownTransformation: {Severity: finding.SeverityWarning},
+		2231:                      {Severity: finding.SeverityInfo, Bug: true, Summary: "An unquoted expansion next to a glob is split and globbed along with it."},
+		2247:                      {Severity: finding.SeverityWarning, Summary: "$\" starts a translated string where a quoted substitution was meant."},
+		2256:                      {Severity: finding.SeverityWarning, Summary: "$\"name\" is a translated string, not an expansion of the variable."},
+		2295:                      {Severity: finding.SeverityInfo, Bug: true, Summary: "An unquoted expansion inside a pattern is matched as a glob."},
+		2302:                      {Severity: finding.SeverityWarning, Summary: "A loop iterates over an associative array's values but uses the loop variable as a key."},
+		2303:                      {Severity: finding.SeverityWarning, Summary: "A value taken from an associative array is used as a key."},
+		2321:                      {Severity: finding.SeverityStyle, Summary: "$(( )) around an array index is redundant, since indices are already arithmetic."},
+		2322:                      {Severity: finding.SeverityStyle, Summary: "Doubled parentheses in arithmetic are redundant."},
+		2323:                      {Severity: finding.SeverityStyle, Summary: "Parentheses around a whole arithmetic expression are redundant."},
 	},
 	nodes: []nodeRule{
 		onNode(checkLoopGlob),
@@ -71,7 +73,7 @@ func checkLoopGlob(p *pass, iter *syntax.WordIter) {
 			}
 			if split || globbed {
 				if span, ok := p.span(part); ok {
-					p.report(2231, span, "Quote this expansion so only the glob around it is expanded; its own value would otherwise be "+expansionFate(split, globbed)+" too.", p.quoteFix(span, Review))
+					p.report(2231, span, "Quote this expansion so only the glob around it is expanded; its own value would otherwise be "+expansionFate(split, globbed)+" too.", p.quoteFix(span, finding.Review))
 				}
 			}
 		}
@@ -100,7 +102,7 @@ func checkTranslatedString(p *pass, dq *syntax.DblQuoted) {
 	if !ok {
 		return
 	}
-	swap := reviewFix("Move the $ inside the quotes", textedit.Edit{Start: span.Start, End: span.Start + 2, NewText: `"$`})
+	swap := finding.ReviewFix("Move the $ inside the quotes", textedit.Edit{Start: span.Start, End: span.Start + 2, NewText: `"$`})
 	switch {
 	case lit.Value[0] == char.LeftParen || lit.Value[0] == char.LeftBrace:
 		p.report(2247, span, `$" starts a translated string; to quote a substitution, write "$`+lit.Value[:1]+` instead.`, swap)
@@ -143,7 +145,7 @@ func checkRemovalPattern(p *pass, pe *syntax.ParamExp) {
 
 func (p *pass) reportLiteralPattern(part syntax.WordPart) {
 	if span, ok := p.span(part); ok {
-		p.report(2295, span, "Quote "+p.spanText(span)+" inside the pattern so its value is matched literally rather than as a glob.", p.quoteFix(span, Review))
+		p.report(2295, span, "Quote "+p.spanText(span)+" inside the pattern so its value is matched literally rather than as a glob.", p.quoteFix(span, finding.Review))
 	}
 }
 
@@ -237,7 +239,7 @@ func checkArithmeticIndex(p *pass, a *syntax.Assign) {
 		return
 	}
 	p.report(2321, span, "Array indices are already arithmetic; drop the $(( )) around this index.",
-		safeFix("Remove the $(( ))", textedit.Edit{Start: span.Start, End: span.Start + 3}, textedit.Edit{Start: span.End - 2, End: span.End}))
+		finding.SafeFix("Remove the $(( ))", textedit.Edit{Start: span.Start, End: span.Start + 3}, textedit.Edit{Start: span.End - 2, End: span.End}))
 }
 
 func checkRedundantParentheses(p *pass, n syntax.Node) {
@@ -277,10 +279,10 @@ func (p *pass) wholeParentheses(expr syntax.ArithmExpr, context string) {
 	}
 }
 
-func (p *pass) reportParentheses(code Code, paren *syntax.ParenArithm, message string) {
+func (p *pass) reportParentheses(code finding.Code, paren *syntax.ParenArithm, message string) {
 	span, ok := p.span(paren)
 	if !ok {
 		return
 	}
-	p.report(code, span, message, safeFix("Remove the redundant parentheses", textedit.Edit{Start: span.Start, End: span.Start + 1}, textedit.Edit{Start: span.End - 1, End: span.End}))
+	p.report(code, span, message, finding.SafeFix("Remove the redundant parentheses", textedit.Edit{Start: span.Start, End: span.Start + 1}, textedit.Edit{Start: span.End - 1, End: span.End}))
 }

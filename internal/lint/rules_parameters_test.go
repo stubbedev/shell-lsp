@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
-func findingsWith(t *testing.T, src string, code Code, optional ...string) []Finding {
+func findingsWith(t *testing.T, src string, code finding.Code, optional ...string) []finding.Finding {
 	t.Helper()
-	var out []Finding
+	var out []finding.Finding
 	for _, f := range Check(parser.Parse(src, dialect.Bash), nil, Options{Optional: optional}) {
 		if f.Code == code {
 			out = append(out, f)

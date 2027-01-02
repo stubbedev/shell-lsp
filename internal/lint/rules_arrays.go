@@ -6,16 +6,18 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var arraysFamily = family{
-	codes: map[Code]meta{
-		2128: {severity: SeverityWarning, summary: "Expanding an array without an index gives only its first element."},
-		2178: {severity: SeverityWarning, summary: "Assigning a plain string to an array only replaces its first element."},
-		2179: {severity: SeverityWarning, summary: "Appending a string to an array changes its first element instead of adding one."},
-		2180: {severity: SeverityWarning, summary: "Bash arrays have one dimension, so a second subscript does not index into an element."},
+	codes: map[finding.Code]rule.Spec{
+		2128: {Severity: finding.SeverityWarning, Summary: "Expanding an array without an index gives only its first element."},
+		2178: {Severity: finding.SeverityWarning, Summary: "Assigning a plain string to an array only replaces its first element."},
+		2179: {Severity: finding.SeverityWarning, Summary: "Appending a string to an array changes its first element instead of adding one."},
+		2180: {Severity: finding.SeverityWarning, Summary: "Bash arrays have one dimension, so a second subscript does not index into an element."},
 	},
 	nodes:  []nodeRule{onNodes(checkMultidimensional, &syntax.Assign{}, &syntax.ArrayElem{}, &syntax.ParamExp{})},
 	finish: []func(*pass){checkArrayUse},

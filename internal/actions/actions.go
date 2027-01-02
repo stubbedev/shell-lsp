@@ -8,9 +8,9 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/filelint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/format"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/shellcheckrc"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -34,10 +34,10 @@ const (
 
 type Diagnostic struct {
 	Index   int
-	Code    lint.Code
+	Code    finding.Code
 	Message string
 	Span    parser.Span
-	Fixes   []lint.Fix
+	Fixes   []finding.Fix
 }
 
 type RefactorKind string
@@ -73,7 +73,7 @@ type Action struct {
 	Edits       []textedit.Edit
 	Others      []FileEdits
 	Refactor    *Refactor
-	FixAllCode  *lint.Code
+	FixAllCode  *finding.Code
 	Settings    *SettingsEdit
 	CreateNix   *nix.NewFile
 }
@@ -194,7 +194,7 @@ func Actions(in Input) []Action {
 	return out
 }
 
-func FindingDiagnostics(findings []lint.Finding) []Diagnostic {
+func FindingDiagnostics(findings []finding.Finding) []Diagnostic {
 	out := make([]Diagnostic, len(findings))
 	for i, f := range findings {
 		out[i] = Diagnostic{Index: i, Code: f.Code, Message: f.Message, Span: f.Span, Fixes: f.Fixes}
@@ -205,11 +205,11 @@ func FindingDiagnostics(findings []lint.Finding) []Diagnostic {
 const FixAllTitle = "Apply all automatic fixes"
 
 func FixAll(diags []Diagnostic) []textedit.Edit {
-	fixSets := make([][]lint.Fix, len(diags))
+	fixSets := make([][]finding.Fix, len(diags))
 	for i, d := range diags {
 		fixSets[i] = d.Fixes
 	}
-	return lint.SafeEdits(fixSets)
+	return finding.SafeEdits(fixSets)
 }
 
 func quickFixes(in Input, d Diagnostic) []Action {
@@ -243,15 +243,15 @@ func directiveIgnores(tree *parser.Tree, d Diagnostic) []Action {
 	return out
 }
 
-func FixAllOf(code lint.Code, all []Diagnostic) (Change, bool) {
-	var chosen []lint.Fix
+func FixAllOf(code finding.Code, all []Diagnostic) (Change, bool) {
+	var chosen []finding.Fix
 	safe := true
 	for _, d := range all {
 		if d.Code != code || len(d.Fixes) == 0 {
 			continue
 		}
 		chosen = append(chosen, d.Fixes[0])
-		safe = safe && d.Fixes[0].Safety == lint.Safe
+		safe = safe && d.Fixes[0].Safety == finding.Safe
 	}
 	if len(chosen) < 2 {
 		return Change{}, false
@@ -260,14 +260,14 @@ func FixAllOf(code lint.Code, all []Diagnostic) (Change, bool) {
 	if !safe {
 		title = fmt.Sprintf("Fix all %s in this file (%d, review)", code, len(chosen))
 	}
-	return Change{Title: title, Edits: lint.MergedEdits(chosen)}, true
+	return Change{Title: title, Edits: finding.MergedEdits(chosen)}, true
 }
 
-func WorkspaceDisableTitle(code lint.Code) string {
+func WorkspaceDisableTitle(code finding.Code) string {
 	return fmt.Sprintf("Ignore %s in this workspace", code)
 }
 
-func DisableForWorkspace(settings func() (SettingsFile, bool), code lint.Code) (SettingsEdit, bool) {
+func DisableForWorkspace(settings func() (SettingsFile, bool), code finding.Code) (SettingsEdit, bool) {
 	if settings == nil {
 		return SettingsEdit{}, false
 	}
@@ -295,7 +295,7 @@ func disableForStatement(tree *parser.Tree, d Diagnostic) (textedit.Edit, bool) 
 	return shellcheckrc.StatementDisableEdit(text, start, leadingSpace(text, start), d.Code)
 }
 
-func disableForFile(tree *parser.Tree, code lint.Code) (textedit.Edit, bool) {
+func disableForFile(tree *parser.Tree, code finding.Code) (textedit.Edit, bool) {
 	return shellcheckrc.HeaderDisableEdit(tree.Text(), code)
 }
 

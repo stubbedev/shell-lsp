@@ -2,20 +2,22 @@ package lint
 
 import (
 	"github.com/stubbedev/shell-lsp/internal/embedded"
+	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
-var embeddedSyntaxCodes = [...]Code{
-	embedded.Awk: nativeBase + 3001,
-	embedded.Sed: nativeBase + 3002,
-	embedded.Jq:  nativeBase + 3003,
+var embeddedSyntaxCodes = [...]finding.Code{
+	embedded.Awk: finding.NativeBase + 3001,
+	embedded.Sed: finding.NativeBase + 3002,
+	embedded.Jq:  finding.NativeBase + 3003,
 }
 
 var embeddedFamily = family{
-	codes: func() map[Code]meta {
-		out := make(map[Code]meta, len(embeddedSyntaxCodes))
+	codes: func() map[finding.Code]rule.Spec {
+		out := make(map[finding.Code]rule.Spec, len(embeddedSyntaxCodes))
 		for _, code := range embeddedSyntaxCodes {
-			out[code] = meta{severity: SeverityError}
+			out[code] = rule.Spec{Severity: finding.SeverityError}
 		}
 		return out
 	}(),

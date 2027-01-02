@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -103,7 +104,7 @@ func runsIn(target, from dialect.Dialect, code string) bool {
 	if len(tree.Errors) > 0 {
 		return false
 	}
-	return !slices.ContainsFunc(lint.Check(tree, nil, lint.Options{DialectSource: lint.DialectForced}), func(f lint.Finding) bool { return f.Code.Portability() })
+	return !slices.ContainsFunc(lint.Check(tree, nil, lint.Options{DialectSource: lint.DialectForced}), func(f finding.Finding) bool { return f.Code.Portability() })
 }
 
 func blankLineAt(text string, at int) bool {

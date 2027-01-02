@@ -4,8 +4,9 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 func lineAfter(text string, offset int) int {
@@ -21,17 +22,17 @@ func lineStart(text string, offset int) int {
 }
 
 func (c *checker) pragmas() {
-	if !c.enabled(lint.DL1001) {
+	if !c.enabled(hostcheck.DL1001) {
 		return
 	}
 	for _, p := range c.File.Pragmas() {
 		if p.Kind == dockerfile.PragmaIgnore {
-			c.report(lint.DL1001, p.Span, "this comment hides findings from %s; fix them, or ignore them in .hadolint.yaml", codeNames(p.Codes))
+			c.report(hostcheck.DL1001, p.Span, "this comment hides findings from %s; fix them, or ignore them in .hadolint.yaml", codeNames(p.Codes))
 		}
 	}
 }
 
-func codeNames(codes []lint.Code) string {
+func codeNames(codes []finding.Code) string {
 	names := make([]string, len(codes))
 	for i, c := range codes {
 		names[i] = c.String()

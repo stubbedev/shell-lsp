@@ -8,12 +8,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/gitrepo"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
 	"github.com/stubbedev/shell-lsp/internal/host/justfile"
 	"github.com/stubbedev/shell-lsp/internal/host/oracle"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
 	"github.com/stubbedev/shell-lsp/internal/workspace"
 )
@@ -70,7 +71,7 @@ func writeTree(t testing.TB, files map[string]string) string {
 }
 
 func findingsAlone(t *testing.T, name string) hosttest.Analyze {
-	return func(text string) []lint.Finding {
+	return func(text string) []finding.Finding {
 		dir := writeTree(t, map[string]string{name: text})
 		return groupFor(t, newWorkspace(), filepath.Join(dir, name), nil).Findings()
 	}
@@ -88,18 +89,18 @@ func TestJustChecksAgreeWithJust(t *testing.T) {
 
 const justOracleSystem = "linux"
 
-var justParsePhase = []lint.Code{
-	lint.CodeJustSyntax, lint.CodeJustUnknownAttribute, lint.CodeJustAttributeArguments, lint.CodeJustNeedsSetting,
-	lint.CodeJustUnknownSetting, lint.CodeJustSettingValue,
+var justParsePhase = []finding.Code{
+	hostcheck.CodeJustSyntax, hostcheck.CodeJustUnknownAttribute, hostcheck.CodeJustAttributeArguments, hostcheck.CodeJustNeedsSetting,
+	hostcheck.CodeJustUnknownSetting, hostcheck.CodeJustSettingValue,
 }
 
 func justReports(analyze hosttest.Analyze) hosttest.Reports {
-	return func(text string, _ oracle.Verdict, findings []lint.Finding) []lint.Finding {
+	return func(text string, _ oracle.Verdict, findings []finding.Finding) []finding.Finding {
 		enabled, blanked := enabledOnly(text)
 		if !blanked {
 			return findings
 		}
-		analysis := func(f lint.Finding) bool { return !slices.Contains(justParsePhase, f.Code) }
+		analysis := func(f finding.Finding) bool { return !slices.Contains(justParsePhase, f.Code) }
 		out := slices.DeleteFunc(slices.Clone(findings), analysis)
 		for _, f := range analyze(enabled) {
 			if analysis(f) {
@@ -148,7 +149,7 @@ func TestNixSyntaxErrorsAreFindings(t *testing.T) {
 	t.Parallel()
 
 	findings := findingsAlone(t, "default.nix")("{ a = ; buildPhase = ''\n  make\n''; }\n")
-	if len(findings) != 1 || findings[0].Code != lint.CodeNixSyntax || findings[0].Span.Start != 6 {
+	if len(findings) != 1 || findings[0].Code != hostcheck.CodeNixSyntax || findings[0].Span.Start != 6 {
 		t.Errorf("findings = %+v", findings)
 	}
 	if clean := findingsAlone(t, "default.nix")("{ a = 1; }\n"); len(clean) != 0 {
@@ -160,7 +161,7 @@ func TestNixChecksAreFindings(t *testing.T) {
 	t.Parallel()
 
 	findings := findingsAlone(t, "default.nix")("# shellcheck disable=SL8005\nlet a = 1; in b\n")
-	if len(findings) != 1 || findings[0].Code != lint.CodeNixUndefinedVariable || findings[0].Severity != lint.SeverityError {
+	if len(findings) != 1 || findings[0].Code != hostcheck.CodeNixUndefinedVariable || findings[0].Severity != finding.SeverityError {
 		t.Errorf("findings = %+v", findings)
 	}
 }

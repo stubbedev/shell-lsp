@@ -4,22 +4,24 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 const (
-	codeSubshellTrap   = nativeBase + 2004
-	codeSubshellExit   = nativeBase + 2005
-	codeUnbalancedPush = nativeBase + 2007
+	codeSubshellTrap   = finding.NativeBase + 2004
+	codeSubshellExit   = finding.NativeBase + 2005
+	codeUnbalancedPush = finding.NativeBase + 2007
 )
 
 var subshellScopeFamily = family{
-	codes: map[Code]meta{
-		codeSubshellTrap:   {severity: SeverityWarning},
-		codeSubshellExit:   {severity: SeverityWarning},
-		codeUnbalancedPush: {severity: SeverityInfo, bug: true},
+	codes: map[finding.Code]rule.Spec{
+		codeSubshellTrap:   {Severity: finding.SeverityWarning},
+		codeSubshellExit:   {Severity: finding.SeverityWarning},
+		codeUnbalancedPush: {Severity: finding.SeverityInfo, Bug: true},
 	},
 	commands: []commandRule{
 		{match: matchExact, names: []string{"trap"}, check: checkSubshellTrap},

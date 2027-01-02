@@ -8,8 +8,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 type Reported struct {
@@ -17,8 +18,8 @@ type Reported struct {
 	Line int
 }
 
-var aliasedBy = sync.OnceValue(func() map[lint.Code][]lint.Code {
-	out := map[lint.Code][]lint.Code{}
+var aliasedBy = sync.OnceValue(func() map[finding.Code][]finding.Code {
+	out := map[finding.Code][]finding.Code{}
 	for _, dl := range slices.Sorted(maps.Keys(aliases)) {
 		for _, sl := range aliases[dl] {
 			out[sl] = append(out[sl], dl)
@@ -38,12 +39,12 @@ func instructionAt(f *dockerfile.File, offset int) *dockerfile.Instruction {
 	return nil
 }
 
-func reportedAs(f *dockerfile.File, finding lint.Finding, in *dockerfile.Instruction) (lint.Code, bool) {
-	if finding.Code.Hadolint() {
-		return finding.Code, true
+func reportedAs(f *dockerfile.File, found finding.Finding, in *dockerfile.Instruction) (finding.Code, bool) {
+	if found.Code.Hadolint() {
+		return found.Code, true
 	}
-	codes := aliasedBy()[finding.Code]
-	pick := func(text string) (lint.Code, bool) {
+	codes := aliasedBy()[found.Code]
+	pick := func(text string) (finding.Code, bool) {
 		code := mustCode(text)
 		return code, slices.Contains(codes, code)
 	}
@@ -54,7 +55,7 @@ func reportedAs(f *dockerfile.File, finding lint.Finding, in *dockerfile.Instruc
 		return codes[0], true
 	case in == nil:
 		return pick("DL1000")
-	case finding.Code == lint.CodeDockerMultipleInstructions:
+	case found.Code == hostcheck.CodeDockerMultipleInstructions:
 		return pick(replacedBy[in.Name])
 	case in.Name == "ONBUILD":
 		return pick("DL3043")
@@ -66,15 +67,15 @@ func reportedAs(f *dockerfile.File, finding lint.Finding, in *dockerfile.Instruc
 
 func lineOf(text string, offset int) int { return strings.Count(text[:offset], "\n") + 1 }
 
-func Keys(f *dockerfile.File, findings []lint.Finding) []string {
+func Keys(f *dockerfile.File, findings []finding.Finding) []string {
 	set := map[string]bool{}
-	for _, finding := range findings {
-		in := instructionAt(f, finding.Span.Start)
-		code, ok := reportedAs(f, finding, in)
+	for _, found := range findings {
+		in := instructionAt(f, found.Span.Start)
+		code, ok := reportedAs(f, found, in)
 		if !ok {
 			continue
 		}
-		offset := finding.Span.Start
+		offset := found.Span.Start
 		if in != nil {
 			offset = in.Span.Start
 		}
@@ -93,7 +94,7 @@ func ReportedKeys(reported []Reported) []string {
 	return slices.Sorted(maps.Keys(set))
 }
 
-func Disagreements(f *dockerfile.File, reported []Reported, findings []lint.Finding) []string {
+func Disagreements(f *dockerfile.File, reported []Reported, findings []finding.Finding) []string {
 	theirs, ours := ReportedKeys(reported), Keys(f, findings)
 	var out []string
 	for _, k := range theirs {

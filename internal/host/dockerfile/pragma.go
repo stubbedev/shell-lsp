@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 )
 
 const pragmaTool = "hadolint"
@@ -21,7 +21,7 @@ const (
 type Pragma struct {
 	Kind  PragmaKind
 	Span  Span
-	Codes []lint.Code
+	Codes []finding.Code
 	Shell string
 }
 
@@ -68,9 +68,9 @@ func ParsePragma(comment string) (Pragma, bool) {
 	if i := strings.Index(list, "#"); i >= 0 {
 		list = list[:i]
 	}
-	var codes []lint.Code
+	var codes []finding.Code
 	for item := range strings.SplitSeq(list, ",") {
-		code, err := lint.ParseCode(strings.TrimFunc(item, blankRune))
+		code, err := finding.ParseCode(strings.TrimFunc(item, blankRune))
 		if err != nil {
 			return Pragma{}, false
 		}

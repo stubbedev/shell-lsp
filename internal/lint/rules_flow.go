@@ -5,18 +5,20 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var flowFamily = family{
-	codes: map[Code]meta{
-		2218: {severity: SeverityError, summary: "A function is called before the line that defines it runs."},
-		2317: {severity: SeverityInfo, summary: "A command can never run, because every path to it exits, returns or loops forever first."},
-		2319: {severity: SeverityWarning, summary: "$? after a test is the status of that test, not of the command it checked."},
-		2320: {severity: SeverityWarning, summary: "$? after echo or printf is the status of that command, not of the command before it."},
-		2324: {severity: SeverityWarning, summary: "+= on a plain variable appends text instead of adding a number."},
-		2329: {severity: SeverityInfo, summary: "A function is never invoked, and the script always exits before it could be sourced and called."},
+	codes: map[finding.Code]rule.Spec{
+		2218: {Severity: finding.SeverityError, Summary: "A function is called before the line that defines it runs."},
+		2317: {Severity: finding.SeverityInfo, Summary: "A command can never run, because every path to it exits, returns or loops forever first."},
+		2319: {Severity: finding.SeverityWarning, Summary: "$? after a test is the status of that test, not of the command it checked."},
+		2320: {Severity: finding.SeverityWarning, Summary: "$? after echo or printf is the status of that command, not of the command before it."},
+		2324: {Severity: finding.SeverityWarning, Summary: "+= on a plain variable appends text instead of adding a number."},
+		2329: {Severity: finding.SeverityInfo, Summary: "A function is never invoked, and the script always exits before it could be sourced and called."},
 	},
 	nodes: []nodeRule{
 		onNode(checkUnreachable),

@@ -5,27 +5,29 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var testOperandsFamily = family{
-	codes: map[Code]meta{
-		2143: {severity: SeverityStyle, summary: "A test checks whether grep's output is empty instead of using its exit status."},
-		2144: {severity: SeverityError, summary: "A file test operator is given a glob, which it does not expand into a list."},
-		2171: {severity: SeverityWarning, summary: "A closing bracket ends a test that was never opened."},
-		2181: {severity: SeverityStyle, summary: "$? is inspected after a command instead of testing the command directly."},
-		2198: {severity: SeverityWarning, summary: "[ ] receives each element of an array as a separate word, which breaks the test."},
-		2199: {severity: SeverityError, summary: "[[ ]] joins an array expansion into one string."},
-		2200: {severity: SeverityWarning, summary: "Brace expansion turns a [ ] operand into several words."},
-		2201: {severity: SeverityError, summary: "Brace expansion does not happen inside [[ ]]."},
-		2202: {severity: SeverityWarning, summary: "A glob in a [ ] operand can expand to several words."},
-		2203: {severity: SeverityError, summary: "[[ ]] does not expand a glob outside the right side of = and !=."},
-		2204: {severity: SeverityError, summary: "( ) runs a subshell, not a test."},
-		2205: {severity: SeverityWarning, summary: "( ) runs a subshell, not a comparison."},
-		2208: {severity: SeverityError, summary: "The variable name given to -v is expanded as a glob."},
-		2245: {severity: SeverityWarning, summary: "ksh applies a file test operator only to the first match of a glob."},
-		2255: {severity: SeverityError, summary: "A numeric operand in [ ] is an unquoted glob, not a number."},
+	codes: map[finding.Code]rule.Spec{
+		2143: {Severity: finding.SeverityStyle, Summary: "A test checks whether grep's output is empty instead of using its exit status."},
+		2144: {Severity: finding.SeverityError, Summary: "A file test operator is given a glob, which it does not expand into a list."},
+		2171: {Severity: finding.SeverityWarning, Summary: "A closing bracket ends a test that was never opened."},
+		2181: {Severity: finding.SeverityStyle, Summary: "$? is inspected after a command instead of testing the command directly."},
+		2198: {Severity: finding.SeverityWarning, Summary: "[ ] receives each element of an array as a separate word, which breaks the test."},
+		2199: {Severity: finding.SeverityError, Summary: "[[ ]] joins an array expansion into one string."},
+		2200: {Severity: finding.SeverityWarning, Summary: "Brace expansion turns a [ ] operand into several words."},
+		2201: {Severity: finding.SeverityError, Summary: "Brace expansion does not happen inside [[ ]]."},
+		2202: {Severity: finding.SeverityWarning, Summary: "A glob in a [ ] operand can expand to several words."},
+		2203: {Severity: finding.SeverityError, Summary: "[[ ]] does not expand a glob outside the right side of = and !=."},
+		2204: {Severity: finding.SeverityError, Summary: "( ) runs a subshell, not a test."},
+		2205: {Severity: finding.SeverityWarning, Summary: "( ) runs a subshell, not a comparison."},
+		2208: {Severity: finding.SeverityError, Summary: "The variable name given to -v is expanded as a glob."},
+		2245: {Severity: finding.SeverityWarning, Summary: "ksh applies a file test operator only to the first match of a glob."},
+		2255: {Severity: finding.SeverityError, Summary: "A numeric operand in [ ] is an unquoted glob, not a number."},
 	},
 	nodes: []nodeRule{
 		onNodes(checkTestOperands, &syntax.CallExpr{}, &syntax.TestClause{}),

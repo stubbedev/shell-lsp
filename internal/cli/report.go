@@ -14,8 +14,8 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/format"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
@@ -29,10 +29,10 @@ type level struct {
 }
 
 var levels = [...]level{
-	lint.SeverityError:   {gcc: "error", checkstyle: "error", sarif: "error", color: "\x1b[31m"},
-	lint.SeverityWarning: {gcc: "warning", checkstyle: "warning", sarif: "warning", color: "\x1b[33m"},
-	lint.SeverityInfo:    {gcc: "note", checkstyle: "info", sarif: "note", color: "\x1b[32m"},
-	lint.SeverityStyle:   {gcc: "note", checkstyle: "info", sarif: "note", color: "\x1b[32m"},
+	finding.SeverityError:   {gcc: "error", checkstyle: "error", sarif: "error", color: "\x1b[31m"},
+	finding.SeverityWarning: {gcc: "warning", checkstyle: "warning", sarif: "warning", color: "\x1b[33m"},
+	finding.SeverityInfo:    {gcc: "note", checkstyle: "info", sarif: "note", color: "\x1b[32m"},
+	finding.SeverityStyle:   {gcc: "note", checkstyle: "info", sarif: "note", color: "\x1b[32m"},
 }
 
 const (
@@ -44,7 +44,7 @@ const (
 type fileReport struct {
 	name     string
 	doc      *docstore.Document
-	findings []lint.Finding
+	findings []finding.Finding
 }
 
 type reportOptions struct {
@@ -134,7 +134,7 @@ func jsonComments(reports []fileReport) []jsonComment {
 				File: r.name, Line: start.line, EndLine: end.line, Column: start.column, EndColumn: end.column,
 				Level: f.Severity.String(), Code: int(f.Code), Message: f.Message,
 			}
-			if fix, ok := lint.AutoFix(f.Fixes); ok {
+			if fix, ok := finding.AutoFix(f.Fixes); ok {
 				c.Fix = &jsonFix{Replacements: make([]jsonReplacement, len(fix.Edits))}
 				for i, e := range fix.Edits {
 					from, to := placeOf(r.doc, e.Start), placeOf(r.doc, e.End)
@@ -199,7 +199,7 @@ func xmlAttribute(s string) string {
 }
 
 func fixedText(r fileReport) string {
-	edits := lint.FindingsSafeEdits(r.findings)
+	edits := finding.FindingsSafeEdits(r.findings)
 	if len(edits) == 0 {
 		return r.doc.Text()
 	}
@@ -250,15 +250,15 @@ func writeTTY(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
 	writeWikiLinks(out, reports, opts.wikiLinks)
 }
 
-func lineGroups(r fileReport) [][]lint.Finding {
-	var groups [][]lint.Finding
+func lineGroups(r fileReport) [][]finding.Finding {
+	var groups [][]finding.Finding
 	text := r.doc.Text()
 	for _, f := range r.findings {
 		if n := len(groups); n > 0 && textline.Start(text, groups[n-1][0].Span.Start) == textline.Start(text, f.Span.Start) {
 			groups[n-1] = append(groups[n-1], f)
 			continue
 		}
-		groups = append(groups, []lint.Finding{f})
+		groups = append(groups, []finding.Finding{f})
 	}
 	return groups
 }
@@ -286,14 +286,14 @@ func caret(text string, span parser.Span) string {
 	return "^" + strings.Repeat("-", n-2) + "^"
 }
 
-func didYouMean(text string, lineAt int, group []lint.Finding) (string, bool) {
-	fixes := make([]lint.Finding, 0, len(group))
+func didYouMean(text string, lineAt int, group []finding.Finding) (string, bool) {
+	fixes := make([]finding.Finding, 0, len(group))
 	for _, f := range group {
 		if len(f.Fixes) > 0 {
 			fixes = append(fixes, f)
 		}
 	}
-	edits := lint.FindingsSafeEdits(fixes)
+	edits := finding.FindingsSafeEdits(fixes)
 	if len(edits) == 0 {
 		return "", false
 	}
@@ -312,7 +312,7 @@ func didYouMean(text string, lineAt int, group []lint.Finding) (string, bool) {
 const wikiMessageLimit = 33
 
 func writeWikiLinks(out *bytes.Buffer, reports []fileReport, limit int) {
-	first := map[lint.Code]lint.Finding{}
+	first := map[finding.Code]finding.Finding{}
 	for _, r := range reports {
 		for _, f := range r.findings {
 			if _, seen := first[f.Code]; !seen {
@@ -323,13 +323,13 @@ func writeWikiLinks(out *bytes.Buffer, reports []fileReport, limit int) {
 	if limit == 0 || len(first) == 0 {
 		return
 	}
-	picked := slices.SortedFunc(func(yield func(lint.Finding) bool) {
+	picked := slices.SortedFunc(func(yield func(finding.Finding) bool) {
 		for _, f := range first {
 			if !yield(f) {
 				return
 			}
 		}
-	}, func(a, b lint.Finding) int {
+	}, func(a, b finding.Finding) int {
 		return cmp.Or(cmp.Compare(a.Severity, b.Severity), cmp.Compare(a.Code, b.Code))
 	})
 	out.WriteString("For more information:\n")
@@ -425,7 +425,7 @@ const (
 )
 
 func writeSARIF(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
-	var codes []lint.Code
+	var codes []finding.Code
 	for _, r := range reports {
 		for _, f := range r.findings {
 			codes = append(codes, f.Code)

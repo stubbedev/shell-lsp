@@ -9,7 +9,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/directive"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/prose"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
@@ -31,7 +31,7 @@ func SplitList(v string) []string {
 type File struct {
 	Path        string
 	Text        string
-	Disabled    lint.CodeSet
+	Disabled    finding.CodeSet
 	Enabled     []string
 	Shell       *dialect.Shell
 	SourcePaths []string
@@ -75,7 +75,7 @@ func (rc *File) set(pair directive.Pair) error {
 	key, _ := pair.Key()
 	switch key {
 	case directive.Disable:
-		set, err := lint.ParseCodeSet(pair.Value)
+		set, err := finding.ParseCodeSet(pair.Value)
 		if err != nil {
 			return err
 		}
@@ -112,7 +112,7 @@ func (rc *File) set(pair directive.Pair) error {
 	return nil
 }
 
-func DisableEdit(text string, code lint.Code) (textedit.Edit, bool) {
+func DisableEdit(text string, code finding.Code) (textedit.Edit, bool) {
 	edit, merged, ok := mergeDisable(directive.SettingsLines(text), code)
 	if !ok || merged {
 		return edit, ok
@@ -120,7 +120,7 @@ func DisableEdit(text string, code lint.Code) (textedit.Edit, bool) {
 	return textedit.InsertLine(text, len(text), directive.Disable.String()+"="+code.String()), true
 }
 
-func HeaderDisableEdit(text string, code lint.Code) (textedit.Edit, bool) {
+func HeaderDisableEdit(text string, code finding.Code) (textedit.Edit, bool) {
 	edit, merged, ok := mergeDisable(directive.HeaderLines(text), code)
 	if !ok || merged {
 		return edit, ok
@@ -128,7 +128,7 @@ func HeaderDisableEdit(text string, code lint.Code) (textedit.Edit, bool) {
 	return directive.HeaderInsert(text, directive.Disable, code.String()), true
 }
 
-func StatementDisableEdit(text string, lineStart int, indent string, code lint.Code) (textedit.Edit, bool) {
+func StatementDisableEdit(text string, lineStart int, indent string, code finding.Code) (textedit.Edit, bool) {
 	edit, merged, ok := mergeDisable(directive.CommentLinesAbove(text, lineStart), code)
 	if !ok || merged {
 		return edit, ok
@@ -136,14 +136,14 @@ func StatementDisableEdit(text string, lineStart int, indent string, code lint.C
 	return textedit.InsertLine(text, lineStart, indent+directive.Render(directive.Disable, code.String())), true
 }
 
-func mergeDisable(lines []directive.Line, code lint.Code) (textedit.Edit, bool, bool) {
+func mergeDisable(lines []directive.Line, code finding.Code) (textedit.Edit, bool, bool) {
 	var merge *textedit.Edit
 	for _, line := range lines {
 		for _, pair := range line.Directive.Pairs {
 			if !pair.Is(directive.Disable) {
 				continue
 			}
-			if set, err := lint.ParseCodeSet(pair.Value); err == nil && set.Has(code) {
+			if set, err := finding.ParseCodeSet(pair.Value); err == nil && set.Has(code) {
 				return textedit.Edit{}, false, false
 			}
 			if merge == nil && pair.ValueEnd-pair.ValueOffset == len(pair.Value) {

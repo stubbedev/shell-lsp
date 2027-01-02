@@ -5,15 +5,17 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var redirectSafetyFamily = family{
-	codes: map[Code]meta{
-		2069: {severity: SeverityWarning, summary: "2>&1 placed before a file redirection still points stderr at the old target."},
-		2094: {severity: SeverityInfo, bug: true, summary: "A pipeline reads and writes the same file, which the output redirection truncates first."},
+	codes: map[finding.Code]rule.Spec{
+		2069: {Severity: finding.SeverityWarning, Summary: "2>&1 placed before a file redirection still points stderr at the old target."},
+		2094: {Severity: finding.SeverityInfo, Bug: true, Summary: "A pipeline reads and writes the same file, which the output redirection truncates first."},
 	},
 	nodes: []nodeRule{
 		onNode(checkRedirectOrder),
@@ -38,7 +40,7 @@ func checkRedirectOrder(p *pass, stmt *syntax.Stmt) {
 		return
 	}
 	p.report(2069, span, "Redirections apply left to right, so 2>&1 here still points stderr at the terminal; put it after the file redirection: > file 2>&1.",
-		reviewFix("Move 2>&1 after the file redirection",
+		finding.ReviewFix("Move 2>&1 after the file redirection",
 			textedit.Edit{Start: span.Start, End: span.End, NewText: p.spanText(target)},
 			textedit.Edit{Start: target.Start, End: target.End, NewText: p.spanText(span)}))
 }

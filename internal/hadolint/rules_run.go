@@ -8,7 +8,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/shelloptions"
 )
 
@@ -56,13 +56,13 @@ func (c *checker) runShell() {
 func (c *checker) command(run *Run, cmd Command) {
 	for _, w := range cmd.Words[:cmd.Start+1] {
 		if w.Literal && path.Base(w.Text) == "sudo" {
-			c.report(lint.DL3004, w.Span, "builds run as root already, so sudo is not needed; set USER for the instructions that should not")
+			c.report(hostcheck.DL3004, w.Span, "builds run as root already, so sudo is not needed; set USER for the instructions that should not")
 		}
 	}
 	name := cmd.Words[cmd.Start]
 	switch cmd.Name() {
 	case "cd":
-		c.report(lint.DL3003, name.Span, "cd changes the directory for this RUN only; WORKDIR sets it for every later instruction")
+		c.report(hostcheck.DL3003, name.Span, "cd changes the directory for this RUN only; WORKDIR sets it for every later instruction")
 	case "useradd":
 		c.useradd(run, cmd)
 	case "wget":
@@ -71,7 +71,7 @@ func (c *checker) command(run *Run, cmd Command) {
 		c.ln(cmd)
 	default:
 		if slices.Contains(pointless, cmd.Name()) {
-			c.report(lint.DL3001, name.Span, "`%s` is meant for a running system and does nothing useful while an image builds", cmd.Name())
+			c.report(hostcheck.DL3001, name.Span, "`%s` is meant for a running system and does nothing useful while an image builds", cmd.Name())
 		}
 	}
 }
@@ -89,7 +89,7 @@ func (c *checker) useradd(run *Run, cmd Command) {
 		}
 		uid, ok := c.value(run, o.Argument.Word, o.Argument.Offset)
 		if n, err := strconv.ParseUint(uid, 10, 64); ok && err == nil && n >= longUID {
-			c.report(lint.DL3046, o.Argument.Word.Span, "useradd without -l writes a lastlog entry sized by the UID %s, a huge sparse file in the image; add -l", uid)
+			c.report(hostcheck.DL3046, o.Argument.Word.Span, "useradd without -l writes a lastlog entry sized by the UID %s, a huge sparse file in the image; add -l", uid)
 		}
 	}
 }
@@ -117,7 +117,7 @@ func (c *checker) wget(cmd Command) {
 		quiet = quiet || o.Name == "-n" && strings.Contains(text, "v")
 	}
 	if !quiet {
-		c.report(lint.DL3047, cmd.Words[cmd.Start].Span, "wget draws its progress bar line by line into the build log; add `--progress=dot:giga`, `-nv` or `-q`")
+		c.report(hostcheck.DL3047, cmd.Words[cmd.Start].Span, "wget draws its progress bar line by line into the build log; add `--progress=dot:giga`, `-nv` or `-q`")
 	}
 }
 
@@ -140,7 +140,7 @@ func (c *checker) ln(cmd Command) {
 		last := targets[len(targets)-1]
 		dir, targets = &last, targets[:len(targets)-1]
 		if dir.Literal && path.Clean(dir.Text) == binSh && len(targets) == 1 {
-			c.report(lint.DL4005, dir.Span, "replacing /bin/sh changes the shell of every later RUN behind Docker's back; set SHELL instead")
+			c.report(hostcheck.DL4005, dir.Span, "replacing /bin/sh changes the shell of every later RUN behind Docker's back; set SHELL instead")
 			return
 		}
 	}
@@ -149,7 +149,7 @@ func (c *checker) ln(cmd Command) {
 	}
 	for _, t := range targets {
 		if t.Literal && path.Join(dir.Text, path.Base(t.Text)) == binSh {
-			c.report(lint.DL4005, t.Span, "replacing /bin/sh changes the shell of every later RUN behind Docker's back; set SHELL instead")
+			c.report(hostcheck.DL4005, t.Span, "replacing /bin/sh changes the shell of every later RUN behind Docker's back; set SHELL instead")
 		}
 	}
 }
@@ -193,7 +193,7 @@ func (c *checker) pipefail(run *Run) {
 			return
 		}
 	}
-	c.report(lint.DL4006, pipe, "a pipeline succeeds when its last command does, so a failure earlier in the pipe goes unnoticed; set `SHELL [\"/bin/bash\", \"-o\", \"pipefail\", \"-c\"]` or run `set -o pipefail` first")
+	c.report(hostcheck.DL4006, pipe, "a pipeline succeeds when its last command does, so a failure earlier in the pipe goes unnoticed; set `SHELL [\"/bin/bash\", \"-o\", \"pipefail\", \"-c\"]` or run `set -o pipefail` first")
 }
 
 func program(interpreter string) string {
@@ -227,7 +227,7 @@ func (c *checker) downloaders() {
 				continue
 			}
 			if established != name {
-				c.report(lint.DL4001, cmd.Words[cmd.Start].Span, "this stage already downloads with `%s`; use it here too instead of adding `%s`", established, name)
+				c.report(hostcheck.DL4001, cmd.Words[cmd.Start].Span, "this stage already downloads with `%s`; use it here too instead of adding `%s`", established, name)
 			}
 		}
 	}
@@ -263,7 +263,7 @@ func (c *checker) consecutive() {
 		for _, in := range s.Instructions {
 			run := byInstruction[in]
 			if run != nil && previous != nil && small(run) && small(previous) && flagKey(in, c.File.Text) == flagKey(previous.Instruction, c.File.Text) {
-				c.report(lint.DL3059, in.Keyword.Span, "this RUN follows another RUN and adds a layer of its own; join them with &&")
+				c.report(hostcheck.DL3059, in.Keyword.Span, "this RUN follows another RUN and adds a layer of its own; join them with &&")
 			}
 			previous = run
 		}

@@ -6,9 +6,11 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/shellcheckrc"
 	"github.com/stubbedev/shell-lsp/internal/workspace"
 )
@@ -16,9 +18,9 @@ import (
 type Settings struct {
 	RC       shellcheckrc.File
 	Shell    *dialect.Shell
-	Exclude  lint.CodeSet
+	Exclude  finding.CodeSet
 	Optional []string
-	Profile  lint.Profile
+	Profile  rule.Profile
 	Extended *bool
 
 	Environment []string
@@ -34,7 +36,7 @@ func (s Settings) Forced() *dialect.Detection {
 	return nil
 }
 
-func (s Settings) Excluded() lint.CodeSet { return s.Exclude.Union(s.RC.Disabled) }
+func (s Settings) Excluded() finding.CodeSet { return s.Exclude.Union(s.RC.Disabled) }
 
 func (s Settings) DialectSource(file *workspace.File) lint.DialectSource {
 	switch {
@@ -50,19 +52,19 @@ func Check(file *workspace.File, env navigation.Env, s Settings) lint.Report {
 	return NewMemory().Check(file, env, s)
 }
 
-const ParseFailure = lint.Code(1072)
+const ParseFailure = finding.Code(1072)
 
-func ParseFailures(file *workspace.File, s Settings) []lint.Finding {
+func ParseFailures(file *workspace.File, s Settings) []finding.Finding {
 	if excluded(file, s).Has(ParseFailure) {
 		return nil
 	}
-	var out []lint.Finding
+	var out []finding.Finding
 	for _, variant := range file.Variants() {
 		if lint.Foreign(variant.Tree, s.DialectSource(variant)) {
 			continue
 		}
 		for _, e := range variant.Tree.Errors {
-			out = append(out, lint.Finding{Code: ParseFailure, Severity: lint.SeverityError, Span: e.Span, Message: e.Message})
+			out = append(out, finding.Finding{Code: ParseFailure, Severity: finding.SeverityError, Span: e.Span, Message: e.Message})
 		}
 	}
 	return out
@@ -103,7 +105,7 @@ func options(file *workspace.File, s Settings) lint.Options {
 
 func shown(file *workspace.File, report lint.Report) lint.Report {
 	if file.Doc.Projected() {
-		report.Findings = slices.DeleteFunc(report.Findings, func(f lint.Finding) bool {
+		report.Findings = slices.DeleteFunc(report.Findings, func(f finding.Finding) bool {
 			return file.Doc.Synthetic(f.Span.Start) || file.Doc.OnlyStandIn(f.Span.Start, f.Span.End)
 		})
 		for i, f := range report.Findings {
@@ -113,17 +115,17 @@ func shown(file *workspace.File, report lint.Report) lint.Report {
 	return report
 }
 
-var unresolvableSources = lint.CodesOf(1090, 1091)
+var unresolvableSources = finding.CodesOf(1090, 1091)
 
-func excluded(file *workspace.File, s Settings) lint.CodeSet {
+func excluded(file *workspace.File, s Settings) finding.CodeSet {
 	if file.Native != nil && file.Native.Language == host.Nix {
 		return s.Excluded().Union(unresolvableSources)
 	}
 	return s.Excluded()
 }
 
-func expressible(doc *docstore.Document, fixes []lint.Fix) []lint.Fix {
-	var out []lint.Fix
+func expressible(doc *docstore.Document, fixes []finding.Fix) []finding.Fix {
+	var out []finding.Fix
 	for _, fix := range fixes {
 		if _, ok := doc.SourceEdits(fix.Edits); ok {
 			out = append(out, fix)

@@ -8,33 +8,35 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var builtinFamily = family{
-	codes: map[Code]meta{
-		2064: {severity: SeverityWarning, summary: "An expansion in a trap handler is expanded when the trap is set, not when it fires."},
-		2121: {severity: SeverityWarning, summary: "set does not assign variables."},
-		2139: {severity: SeverityWarning, summary: "An expansion in an alias body is expanded when the alias is defined, not when it is used."},
-		2142: {severity: SeverityError, summary: "Aliases cannot take positional parameters."},
-		2151: {severity: SeverityError, summary: "return is given more than one status."},
-		2152: {severity: SeverityError, summary: "return is given a status that is not an integer."},
-		2172: {severity: SeverityWarning, summary: "Signal numbers differ between systems."},
-		2173: {severity: SeverityError, summary: "SIGKILL and SIGSTOP cannot be trapped."},
-		2184: {severity: SeverityWarning, summary: "An unquoted argument to unset may have its index brackets expanded as a glob."},
-		2229: {severity: SeverityWarning, summary: "read $name reads into the variable named by the value, not the variable itself."},
-		2240: {severity: SeverityWarning, summary: "Arguments after the file given to . are not passed to it in sh."},
-		2241: {severity: SeverityError, summary: "exit is given more than one status."},
-		2242: {severity: SeverityError, summary: "exit is given a status that is not an integer."},
-		2293: {severity: SeverityStyle, summary: "eval is given ${array[@]@Q}, although it joins its arguments with spaces anyway."},
-		2294: {severity: SeverityWarning, summary: "eval joins array elements into one string and re-splits it, losing their boundaries."},
-		2313: {severity: SeverityWarning, summary: "An unquoted array index in a read target may be expanded as a glob."},
-		2339: {severity: SeverityError, summary: "dash and busybox sh reject a negative status for return or exit."},
-		2340: {severity: SeverityWarning, summary: "An exit status outside 0 to 255 wraps around to another status."},
-		2341: {severity: SeverityWarning, summary: "A return status outside 0 to 255 wraps around to another status."},
-		3426: {shells: posixOnly, summary: "A return or exit status outside 0 to 255 is undefined in POSIX sh."},
+	codes: map[finding.Code]rule.Spec{
+		2064: {Severity: finding.SeverityWarning, Summary: "An expansion in a trap handler is expanded when the trap is set, not when it fires."},
+		2121: {Severity: finding.SeverityWarning, Summary: "set does not assign variables."},
+		2139: {Severity: finding.SeverityWarning, Summary: "An expansion in an alias body is expanded when the alias is defined, not when it is used."},
+		2142: {Severity: finding.SeverityError, Summary: "Aliases cannot take positional parameters."},
+		2151: {Severity: finding.SeverityError, Summary: "return is given more than one status."},
+		2152: {Severity: finding.SeverityError, Summary: "return is given a status that is not an integer."},
+		2172: {Severity: finding.SeverityWarning, Summary: "Signal numbers differ between systems."},
+		2173: {Severity: finding.SeverityError, Summary: "SIGKILL and SIGSTOP cannot be trapped."},
+		2184: {Severity: finding.SeverityWarning, Summary: "An unquoted argument to unset may have its index brackets expanded as a glob."},
+		2229: {Severity: finding.SeverityWarning, Summary: "read $name reads into the variable named by the value, not the variable itself."},
+		2240: {Severity: finding.SeverityWarning, Summary: "Arguments after the file given to . are not passed to it in sh."},
+		2241: {Severity: finding.SeverityError, Summary: "exit is given more than one status."},
+		2242: {Severity: finding.SeverityError, Summary: "exit is given a status that is not an integer."},
+		2293: {Severity: finding.SeverityStyle, Summary: "eval is given ${array[@]@Q}, although it joins its arguments with spaces anyway."},
+		2294: {Severity: finding.SeverityWarning, Summary: "eval joins array elements into one string and re-splits it, losing their boundaries."},
+		2313: {Severity: finding.SeverityWarning, Summary: "An unquoted array index in a read target may be expanded as a glob."},
+		2339: {Severity: finding.SeverityError, Summary: "dash and busybox sh reject a negative status for return or exit."},
+		2340: {Severity: finding.SeverityWarning, Summary: "An exit status outside 0 to 255 wraps around to another status."},
+		2341: {Severity: finding.SeverityWarning, Summary: "A return status outside 0 to 255 wraps around to another status."},
+		3426: {Shells: posixOnly, Summary: "A return or exit status outside 0 to 255 is undefined in POSIX sh."},
 	},
 	commands: []commandRule{
 		{match: matchExact, names: []string{"trap"}, check: checkTrapHandler},
@@ -80,7 +82,7 @@ func checkTrapHandler(p *pass, c command) {
 	}
 }
 
-func (p *pass) singleQuoteFix(dq *syntax.DblQuoted) []Fix {
+func (p *pass) singleQuoteFix(dq *syntax.DblQuoted) []finding.Fix {
 	span, ok := p.span(dq)
 	if !ok || dq.Dollar || !dq.Right.IsValid() {
 		return nil
@@ -100,7 +102,7 @@ func (p *pass) singleQuoteFix(dq *syntax.DblQuoted) []Fix {
 	if strings.Contains(value, "'") {
 		return nil
 	}
-	return []Fix{reviewFix("Single-quote the handler", textedit.Edit{Start: span.Start, End: span.End, NewText: "'" + value + "'"})}
+	return []finding.Fix{finding.ReviewFix("Single-quote the handler", textedit.Edit{Start: span.Start, End: span.End, NewText: "'" + value + "'"})}
 }
 
 var (
@@ -130,7 +132,7 @@ func checkTrapSignalNumbers(p *pass, c command) {
 const statusModulus = 256
 
 type statusBuiltin struct {
-	tooMany, notInteger Code
+	tooMany, notInteger finding.Code
 	exits               bool
 }
 

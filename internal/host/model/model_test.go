@@ -8,28 +8,29 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 var testChecks = Checks{
 	Of: func(k Kind) Rules {
 		switch k {
 		case KindRecipe:
-			return Rules{Unknown: lint.CodeJustUnknownRecipe, Arity: lint.CodeJustDependencyArguments, Circular: lint.CodeJustCircular}
+			return Rules{Unknown: hostcheck.CodeJustUnknownRecipe, Arity: hostcheck.CodeJustDependencyArguments, Circular: hostcheck.CodeJustCircular}
 		case KindVariable:
-			return Rules{Unknown: lint.CodeJustUnknownVariable, Unused: lint.CodeJustUnusedVariable}
+			return Rules{Unknown: hostcheck.CodeJustUnknownVariable, Unused: hostcheck.CodeJustUnusedVariable}
 		case KindSetting:
-			return Rules{Unknown: lint.CodeJustUnknownSetting, UnknownWhen: Regardless}
+			return Rules{Unknown: hostcheck.CodeJustUnknownSetting, UnknownWhen: Regardless}
 		default:
 			return Rules{}
 		}
 	},
-	Missing: lint.CodeJustMissingFile,
+	Missing: hostcheck.CodeJustMissingFile,
 }
 
 func span(start, end int) Span { return Span{Start: start, End: end} }
 
-func codes(findings []lint.Finding) []string {
+func codes(findings []finding.Finding) []string {
 	out := make([]string, len(findings))
 	for i, f := range findings {
 		out[i] = f.Code.String() + " " + f.Message
@@ -214,7 +215,7 @@ func TestMissingInclude(t *testing.T) {
 	t.Parallel()
 
 	f := MissingInclude(testChecks, Include{Module: "tools", Candidates: []string{"tools.just", "tools/mod.just"}})
-	if f.Code != lint.CodeJustMissingFile || f.Message != "no source file for module `tools`; looked for `tools.just`, `tools/mod.just`" {
+	if f.Code != hostcheck.CodeJustMissingFile || f.Message != "no source file for module `tools`; looked for `tools.just`, `tools/mod.just`" {
 		t.Errorf("module = %+v", f)
 	}
 	if f := MissingInclude(testChecks, Include{Path: "ci.just"}); f.Message != "`ci.just` is not found" {

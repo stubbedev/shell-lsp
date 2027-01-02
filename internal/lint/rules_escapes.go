@@ -7,20 +7,22 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
-const codeTruncatingNul = nativeBase + 2010
+const codeTruncatingNul = finding.NativeBase + 2010
 
 var escapesFamily = family{
-	codes: map[Code]meta{
-		codeTruncatingNul: {severity: SeverityWarning},
-		1001:              {severity: SeverityInfo, summary: "A backslash before an ordinary character outside quotes does nothing."},
-		1003:              {severity: SeverityInfo, bug: true, summary: "A backslash cannot escape a single quote inside single quotes, so the quote ends the string."},
-		1011:              {severity: SeverityWarning, summary: "An apostrophe inside single quotes closes the string, leaving the rest outside the quotes."},
-		1012:              {severity: SeverityWarning, summary: "An escape like \\n or \\t outside quotes is just the letter, not a control character."},
+	codes: map[finding.Code]rule.Spec{
+		codeTruncatingNul: {Severity: finding.SeverityWarning},
+		1001:              {Severity: finding.SeverityInfo, Summary: "A backslash before an ordinary character outside quotes does nothing."},
+		1003:              {Severity: finding.SeverityInfo, Bug: true, Summary: "A backslash cannot escape a single quote inside single quotes, so the quote ends the string."},
+		1011:              {Severity: finding.SeverityWarning, Summary: "An apostrophe inside single quotes closes the string, leaving the rest outside the quotes."},
+		1012:              {Severity: finding.SeverityWarning, Summary: "An escape like \\n or \\t outside quotes is just the letter, not a control character."},
 	},
 	nodes: []nodeRule{
 		onNode(checkUnquotedEscapes),
@@ -62,7 +64,7 @@ func checkUnquotedEscapes(p *pass, lit *syntax.Lit) {
 		case strings.ContainsRune(meaningfulEscapes, r):
 		default:
 			p.report(1001, escape, "This backslash does nothing: outside quotes \\"+string(r)+" is just "+string(r)+".",
-				safeFix("Remove the backslash", textedit.Edit{Start: escape.Start, End: escape.Start + 1}))
+				finding.SafeFix("Remove the backslash", textedit.Edit{Start: escape.Start, End: escape.Start + 1}))
 		}
 	}
 }

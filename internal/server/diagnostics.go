@@ -16,6 +16,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/filelint"
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/hadolint"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
@@ -41,7 +42,7 @@ type diagnosticReport struct {
 	items    []lsp.Diagnostic
 }
 
-func (s *Server) findings(file *workspace.File, settings config.Settings, generation uint64) ([]lint.Finding, uint64) {
+func (s *Server) findings(file *workspace.File, settings config.Settings, generation uint64) ([]finding.Finding, uint64) {
 	report, stamp := s.lintReport(file, settings, generation)
 	return report.Findings, stamp
 }
@@ -103,7 +104,7 @@ func (s *Server) nearestShellcheckrc(path string) (shellcheckrc.File, bool, erro
 	return rc, found, err
 }
 
-func (s *Server) statixExcluded(path string) []lint.Code {
+func (s *Server) statixExcluded(path string) []finding.Code {
 	codes, err := s.statix.ExcludedFor(path)
 	if err != nil {
 		s.noticeOnce("statix:"+err.Error(), lsp.MessageWarning, "Ignoring the statix.toml that applies to "+path+": "+err.Error())
@@ -128,7 +129,7 @@ func (s *Server) hadolintConfig(path string, settings config.Settings) hadolint.
 func (s *Server) lintSettings(path string, settings config.Settings) filelint.Settings {
 	out := filelint.Settings{
 		Shell:    settings.Dialect,
-		Exclude:  lint.CodesOf(settings.Lint.Exclude...),
+		Exclude:  finding.CodesOf(settings.Lint.Exclude...),
 		Optional: settings.Lint.Optional,
 		Profile:  settings.Lint.Profile,
 	}
@@ -136,7 +137,7 @@ func (s *Server) lintSettings(path string, settings config.Settings) filelint.Se
 		out.RC = rc
 	}
 	if host.IsNixPath(path) {
-		out.Exclude = out.Exclude.Union(lint.CodesOf(s.statixExcluded(path)...))
+		out.Exclude = out.Exclude.Union(finding.CodesOf(s.statixExcluded(path)...))
 	}
 	return out
 }

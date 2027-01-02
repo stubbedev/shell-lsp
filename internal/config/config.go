@@ -7,8 +7,9 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/format"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 )
 
 const Section = "shellLsp"
@@ -31,8 +32,8 @@ type Format struct {
 
 type Lint struct {
 	Enabled  bool
-	Profile  lint.Profile
-	Exclude  []lint.Code
+	Profile  rule.Profile
+	Exclude  []finding.Code
 	Optional []string
 }
 
@@ -144,21 +145,21 @@ func parseLint(raw rawLint, l Lint) (Lint, error) {
 		l.Enabled = *raw.Enable
 	}
 	if raw.Profile != nil {
-		profile, ok := lint.ProfileNamed(*raw.Profile)
+		profile, ok := rule.ProfileNamed(*raw.Profile)
 		if !ok {
-			return Lint{}, fmt.Errorf("%s.lint.profile: unknown profile %q; use %s", Section, *raw.Profile, strings.Join(lint.ProfileNames(), ", "))
+			return Lint{}, fmt.Errorf("%s.lint.profile: unknown profile %q; use %s", Section, *raw.Profile, strings.Join(rule.ProfileNames(), ", "))
 		}
 		l.Profile = profile
 	}
 	for i, name := range raw.Optional {
-		if !lint.EnablesOptional(name) {
+		if !rule.EnablesOptional(name) {
 			return Lint{}, fmt.Errorf("%s.lint.optional[%d]: %q is not an optional check; use all or a name such as require-variable-braces", Section, i, name)
 		}
 	}
 	l.Optional = raw.Optional
-	l.Exclude = make([]lint.Code, 0, len(raw.Exclude))
+	l.Exclude = make([]finding.Code, 0, len(raw.Exclude))
 	for i, code := range raw.Exclude {
-		c, err := lint.ParseCode(code)
+		c, err := finding.ParseCode(code)
 		if err != nil {
 			return Lint{}, fmt.Errorf("%s.lint.exclude[%d]: %w", Section, i, err)
 		}

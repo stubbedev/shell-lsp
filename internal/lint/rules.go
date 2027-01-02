@@ -4,11 +4,14 @@ import (
 	"fmt"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 type family struct {
-	codes    map[Code]meta
+	codes    map[finding.Code]rule.Spec
 	nodes    []nodeRule
 	finish   []func(p *pass)
 	commands []commandRule
@@ -78,7 +81,6 @@ var families = []family{
 	executionFamily,
 	taintFamily,
 	directivesFamily,
-	unusedDirectivesFamily,
 	sourcesFamily,
 	relativeSourceFamily,
 	typosFamily,
@@ -91,8 +93,9 @@ var families = []family{
 	unusedFunctionsFamily,
 	embeddedFamily,
 	googleFamily,
-	hostFamily,
-	hadolintFamily,
+	{codes: rule.Directives},
+	{codes: hostcheck.Checks},
+	{codes: hostcheck.HadolintChecks},
 }
 
 type nodeDispatch [][]func(p *pass, n syntax.Node)
@@ -128,7 +131,7 @@ func nodes(prototypes ...syntax.Node) []nodeKind {
 }
 
 var (
-	catalog       map[Code]meta
+	catalog       map[finding.Code]rule.Spec
 	finishers     []func(p *pass)
 	nodeChecks    nodeDispatch
 	commandChecks commandDispatch
@@ -138,24 +141,24 @@ func init() {
 	catalog, finishers, nodeChecks, commandChecks = assemble(families)
 }
 
-func registered(code Code, m meta) meta {
+func registered(code finding.Code, m rule.Spec) rule.Spec {
 	switch {
-	case code.Portability() != (m.shells != 0):
+	case code.Portability() != (m.Shells != 0):
 		panic(fmt.Sprintf("lint: %s must name the shells it is reported in exactly when it is a portability code", code))
-	case m.shells == 0:
+	case m.Shells == 0:
 		return m
-	case m.severity != 0:
+	case m.Severity != 0:
 		panic(fmt.Sprintf("lint: %s takes its severity from its shells", code))
-	case m.shells.Has(dialect.Posix):
-		m.severity = SeverityWarning
+	case m.Shells.Has(dialect.Posix):
+		m.Severity = finding.SeverityWarning
 	default:
-		m.severity = SeverityError
+		m.Severity = finding.SeverityError
 	}
 	return m
 }
 
-func assemble(fs []family) (map[Code]meta, []func(p *pass), nodeDispatch, commandDispatch) {
-	codes := map[Code]meta{}
+func assemble(fs []family) (map[finding.Code]rule.Spec, []func(p *pass), nodeDispatch, commandDispatch) {
+	codes := map[finding.Code]rule.Spec{}
 	var finish []func(p *pass)
 	dispatch := make(nodeDispatch, nodeKinds)
 	var commands []commandRule

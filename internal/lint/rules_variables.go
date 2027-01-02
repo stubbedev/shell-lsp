@@ -10,18 +10,20 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/shelldocs"
 	"github.com/stubbedev/shell-lsp/internal/similar"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var variablesFamily = family{
-	codes: map[Code]meta{
-		2034: {severity: SeverityWarning, summary: "A variable is assigned but never read."},
-		2153: {severity: SeverityInfo, bug: true, summary: "A variable is never assigned, but one with a similar name is."},
-		2154: {severity: SeverityWarning, summary: "A variable is read but never assigned in this script."},
+	codes: map[finding.Code]rule.Spec{
+		2034: {Severity: finding.SeverityWarning, Summary: "A variable is assigned but never read."},
+		2153: {Severity: finding.SeverityInfo, Bug: true, Summary: "A variable is never assigned, but one with a similar name is."},
+		2154: {Severity: finding.SeverityWarning, Summary: "A variable is read but never assigned in this script."},
 	},
 	nodes:  []nodeRule{onNodes(collectVariables, &syntax.ParamExp{}, &syntax.Word{}, &syntax.Assign{}, &syntax.ArrayElem{}, &syntax.ForClause{}, &syntax.LetClause{}, &syntax.DeclClause{}, &syntax.CallExpr{}, &syntax.TestClause{}, &syntax.TestDecl{}, &syntax.FlagsArithm{}, &syntax.RepeatClause{}, &syntax.SglQuoted{}, &syntax.Lit{})},
 	finish: []func(*pass){reportVariables},
@@ -665,7 +667,7 @@ func (p *pass) reportUnassigned(f variableFacts) {
 
 func (p *pass) reportUnassignedRead(r variableSite, f variableFacts) {
 	closest, found := similar.Closest(r.name, maps.Keys(f.assigned))
-	if strings.ToUpper(r.name) == r.name && !p.settings.enabled(optionalUnassignedUppercase) {
+	if strings.ToUpper(r.name) == r.name && !p.settings.enabled(rule.OptionalUnassignedUppercase) {
 		if found {
 			p.report(2153, r.span, r.name+" is never assigned here; did you mean "+closest+"?")
 		}

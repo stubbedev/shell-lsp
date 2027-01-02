@@ -12,11 +12,11 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/assist"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/hadolint"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/projection"
@@ -201,16 +201,16 @@ func embeddedFixes(file *workspace.File, within parser.Span) []Fix {
 
 func (t *embeddedText) derivedFixes(within parser.Span) []Fix {
 	var out []Fix
-	for _, finding := range t.group.Findings() {
-		if t.Via.TouchesStandIn(finding.Span.Start, finding.Span.End) {
+	for _, found := range t.group.Findings() {
+		if t.Via.TouchesStandIn(found.Span.Start, found.Span.End) {
 			continue
 		}
-		placed := finding
-		placed.Span, placed.Fixes = t.placed(finding.Span), nil
+		placed := found
+		placed.Span, placed.Fixes = t.placed(found.Span), nil
 		if !touches(placed.Span, within) {
 			continue
 		}
-		for _, fix := range t.group.derivedFixes(finding) {
+		for _, fix := range t.group.derivedFixes(found) {
 			if edits, mapped := t.Via.Edits(fix.Edits); mapped && fix.Create == "" {
 				out = append(out, Fix{Title: fix.Title, Finding: placed, Edits: edits, Preferred: fix.Preferred})
 			}
@@ -219,17 +219,17 @@ func (t *embeddedText) derivedFixes(within parser.Span) []Fix {
 	return out
 }
 
-func embeddedFindings(file *workspace.File, known []lint.Finding) []lint.Finding {
-	var out []lint.Finding
+func embeddedFindings(file *workspace.File, known []finding.Finding) []finding.Finding {
+	var out []finding.Finding
 	for _, t := range embeddedTexts(file) {
 		missing := t.group.Language.Checks().Missing
 		found := t.group.moduleFindings()
 		if t.Placed {
-			found = slices.DeleteFunc(found, func(f lint.Finding) bool { return f.Code == missing })
+			found = slices.DeleteFunc(found, func(f finding.Finding) bool { return f.Code == missing })
 		}
-		for _, finding := range t.Findings(found) {
-			if !slices.ContainsFunc(known, func(k lint.Finding) bool { return k.Code == finding.Code && k.Span == finding.Span }) {
-				out = append(out, finding)
+		for _, found := range t.Findings(found) {
+			if !slices.ContainsFunc(known, func(k finding.Finding) bool { return k.Code == found.Code && k.Span == found.Span }) {
+				out = append(out, found)
 			}
 		}
 	}
@@ -286,7 +286,7 @@ type embeddedDockerfile struct {
 	hadolint Hadolint
 }
 
-func (d embeddedDockerfile) findings() []lint.Finding {
+func (d embeddedDockerfile) findings() []finding.Finding {
 	return d.text.Findings(d.hadolint.Host(d.hadolint.Findings()))
 }
 
@@ -294,10 +294,10 @@ func (d embeddedDockerfile) holds(offset int) bool {
 	return d.text.Content.Start <= offset && offset < d.text.Content.End
 }
 
-func (d embeddedDockerfile) suppress(f lint.Finding, at int) ([]lint.Finding, bool) {
+func (d embeddedDockerfile) suppress(f finding.Finding, at int) ([]finding.Finding, bool) {
 	if !d.holds(at) {
 		return nil, false
 	}
 	inner, _ := d.text.Via.Offset(projection.HostOffset(at))
-	return d.hadolint.suppression.Apply([]lint.Finding{f}, func(int) int { return int(inner) }), true
+	return d.hadolint.suppression.Apply([]finding.Finding{f}, func(int) int { return int(inner) }), true
 }

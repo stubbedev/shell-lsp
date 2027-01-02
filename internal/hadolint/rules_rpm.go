@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 var (
@@ -80,9 +80,9 @@ func (c *checker) dnf(run *Run) {
 	}
 	reported := false
 	for _, inv := range invs {
-		yes, clean, pin := lint.DL3038, lint.DL3040, lint.DL3041
+		yes, clean, pin := hostcheck.DL3038, hostcheck.DL3040, hostcheck.DL3041
 		if inv.tool == "yum" {
-			yes, clean, pin = lint.DL3030, lint.DL3032, lint.DL3033
+			yes, clean, pin = hostcheck.DL3030, hostcheck.DL3032, hostcheck.DL3033
 		}
 		if inv.dnfTransaction() && !inv.dnfAssumesYes() {
 			c.report(yes, inv.subcommand.Span, "`%s %s` stops to ask for confirmation, which fails the build; add `-y`", inv.tool, inv.subcommand.Text)
@@ -117,20 +117,20 @@ func (c *checker) zypper(run *Run) {
 	reported := false
 	for _, inv := range invs {
 		if inv.runs("dist-upgrade", "dup") {
-			c.report(lint.DL3035, inv.subcommand.Span, "`zypper %s` upgrades the whole base image to another release; pin a newer base image instead", inv.subcommand.Text)
+			c.report(hostcheck.DL3035, inv.subcommand.Span, "`zypper %s` upgrades the whole base image to another release; pin a newer base image instead", inv.subcommand.Text)
 		}
 		if inv.runs(zypperTransactions...) && !inv.has("-n", "--non-interactive", "-y", "--no-confirm") {
-			c.report(lint.DL3034, inv.subcommand.Span, "`zypper %s` stops to ask for confirmation, which fails the build; add `--non-interactive`", inv.subcommand.Text)
+			c.report(hostcheck.DL3034, inv.subcommand.Span, "`zypper %s` stops to ask for confirmation, which fails the build; add `--non-interactive`", inv.subcommand.Text)
 		}
 		if inv.runs(zypperDownloading...) && c.persists(run) && !cleaned && !reported {
 			reported = true
-			c.report(lint.DL3036, inv.subcommand.Span, "the packages and metadata `zypper %s` downloads stay in the image; run `zypper clean --all` in the same RUN", inv.subcommand.Text)
+			c.report(hostcheck.DL3036, inv.subcommand.Span, "the packages and metadata `zypper %s` downloads stay in the image; run `zypper clean --all` in the same RUN", inv.subcommand.Text)
 		}
 		if !inv.runs(zypperInstalling...) || slices.ContainsFunc(inv.value("-t", "--type"), func(kind string) bool { return kind != "package" }) {
 			continue
 		}
 		c.unpinned(run, inv.operands, zypperPinned, func(pkg Word, name string) {
-			c.report(lint.DL3037, pkg.Span, "pin the version of `%s`, as in `%s=<version>`, so a rebuild installs the same package", name, name)
+			c.report(hostcheck.DL3037, pkg.Span, "pin the version of `%s`, as in `%s=<version>`, so a rebuild installs the same package", name, name)
 		})
 	}
 }

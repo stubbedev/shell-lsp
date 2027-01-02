@@ -7,7 +7,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 var pip = getopt.Grammar{Short: "C:c:e:f:hi:Ir:t:qUv", Long: merged(
@@ -108,7 +108,7 @@ func (c *checker) languages() {
 			case "yarn":
 				if !yarnCleaned && !yarnReported && c.persists(run) && c.yarnInstalls(cmd) {
 					yarnReported = true
-					c.report(lint.DL3060, cmd.Words[cmd.Start].Span, "the yarn cache stays in the image; run `yarn cache clean` in the same RUN")
+					c.report(hostcheck.DL3060, cmd.Words[cmd.Start].Span, "the yarn cache stays in the image; run `yarn cache clean` in the same RUN")
 				}
 			}
 		}
@@ -144,13 +144,13 @@ func (c *checker) pip(run *Run, cmd Command, args []Word) {
 		return
 	}
 	if cmd.Name() != "pipx" && c.persists(run) && !parsed.Has("--no-cache-dir") && !run.cachedUnder(pipCache) && !c.pipCacheOff(run, cmd) {
-		c.report(lint.DL3042, sub.Span, "pip keeps the downloaded packages in its cache inside the image; add `--no-cache-dir`")
+		c.report(hostcheck.DL3042, sub.Span, "pip keeps the downloaded packages in its cache inside the image; add `--no-cache-dir`")
 	}
 	if parsed.Has("-r", "--requirement", "-c", "--constraint") {
 		return
 	}
 	c.unpinned(run, packages, pipPinned, func(pkg Word, name string) {
-		c.report(lint.DL3013, pkg.Span, "pin the version of `%s`, as in `%s==<version>`, so a rebuild installs the same package", name, name)
+		c.report(hostcheck.DL3013, pkg.Span, "pin the version of `%s`, as in `%s==<version>`, so a rebuild installs the same package", name, name)
 	})
 }
 
@@ -189,7 +189,7 @@ func (c *checker) npm(run *Run, cmd Command) {
 		return
 	}
 	c.unpinned(run, packages, npmPinned, func(pkg Word, name string) {
-		c.report(lint.DL3016, pkg.Span, "pin the version of `%s`, as in `%s@<version>`, so a rebuild installs the same package", name, name)
+		c.report(hostcheck.DL3016, pkg.Span, "pin the version of `%s`, as in `%s@<version>`, so a rebuild installs the same package", name, name)
 	})
 }
 
@@ -226,7 +226,7 @@ func (c *checker) gem(run *Run, cmd Command) {
 		return
 	}
 	c.unpinned(run, gems, gemPinned, func(g Word, name string) {
-		c.report(lint.DL3028, g.Span, "pin the version of `%s`, as in `%s:<version>` or with `-v`, so a rebuild installs the same gem", name, name)
+		c.report(hostcheck.DL3028, g.Span, "pin the version of `%s`, as in `%s:<version>` or with `-v`, so a rebuild installs the same gem", name, name)
 	})
 }
 
@@ -273,7 +273,7 @@ func (c *checker) goInstall(run *Run, cmd Command) {
 	}
 	c.unpinned(run, packages, goPinned, func(pkg Word, name string) {
 		module, _, _ := strings.Cut(name, "@")
-		c.report(lint.DL3062, pkg.Span, "pin the version of `%s`, as in `%s@<version>`, so a rebuild installs the same module", module, module)
+		c.report(hostcheck.DL3062, pkg.Span, "pin the version of `%s`, as in `%s@<version>`, so a rebuild installs the same module", module, module)
 	})
 }
 

@@ -4,16 +4,18 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 )
 
 var trFamily = family{
-	codes: map[Code]meta{
-		2018: {severity: SeverityInfo, bug: true, summary: "The range a-z misses accented and other non-ASCII lowercase letters."},
-		2019: {severity: SeverityInfo, bug: true, summary: "The range A-Z misses accented and other non-ASCII uppercase letters."},
-		2020: {severity: SeverityInfo, bug: true, summary: "tr maps single characters, not words, so a repeated letter only uses its last mapping."},
-		2021: {severity: SeverityInfo, bug: true, summary: "Brackets around a tr range are matched as literal characters."},
-		2060: {severity: SeverityWarning, summary: "An unquoted tr set may be expanded as a glob before tr sees it."},
+	codes: map[finding.Code]rule.Spec{
+		2018: {Severity: finding.SeverityInfo, Bug: true, Summary: "The range a-z misses accented and other non-ASCII lowercase letters."},
+		2019: {Severity: finding.SeverityInfo, Bug: true, Summary: "The range A-Z misses accented and other non-ASCII uppercase letters."},
+		2020: {Severity: finding.SeverityInfo, Bug: true, Summary: "tr maps single characters, not words, so a repeated letter only uses its last mapping."},
+		2021: {Severity: finding.SeverityInfo, Bug: true, Summary: "Brackets around a tr range are matched as literal characters."},
+		2060: {Severity: finding.SeverityWarning, Summary: "An unquoted tr set may be expanded as a glob before tr sees it."},
 	},
 	commands: []commandRule{
 		{match: matchBase, names: []string{"tr"}, check: checkTr},

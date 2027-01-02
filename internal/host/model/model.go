@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/semantic"
 )
@@ -355,8 +355,8 @@ type Deferred struct {
 	Symbol  int
 	Span    Span
 	Message string
-	Used    lint.Code
-	Unused  lint.Code
+	Used    finding.Code
+	Unused  finding.Code
 	Fails   []Window
 }
 
@@ -375,7 +375,7 @@ type Index struct {
 	Tokens      []semantic.Token
 	Runnables   []Runnable
 	NameParts   []Span
-	Findings    []lint.Finding
+	Findings    []finding.Finding
 	Exports     []string
 	ExportAll   bool
 	Broken      bool
@@ -596,21 +596,21 @@ const (
 )
 
 type Rules struct {
-	Unknown     lint.Code
+	Unknown     finding.Code
 	UnknownWhen Certainty
 	Exact       bool
-	Arity       lint.Code
-	Circular    lint.Code
+	Arity       finding.Code
+	Circular    finding.Code
 	Expanded    Expansion
-	Unused      lint.Code
+	Unused      finding.Code
 }
 
 type Checks struct {
 	Of         func(Kind) Rules
-	Deprecated lint.Code
-	Missing    lint.Code
-	Absent     lint.Code
-	NotPhony   lint.Code
+	Deprecated finding.Code
+	Missing    finding.Code
+	Absent     finding.Code
+	NotPhony   finding.Code
 }
 
 func (c Checks) Active() bool {

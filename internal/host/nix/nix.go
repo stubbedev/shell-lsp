@@ -6,10 +6,10 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/projection"
 )
 
@@ -41,7 +41,7 @@ type Embedding struct {
 	Map       *projection.Map
 	Detection dialect.Detection
 	Index     *model.Index
-	Findings  []lint.Finding
+	Findings  []finding.Finding
 	Hosted    []HostedText
 }
 

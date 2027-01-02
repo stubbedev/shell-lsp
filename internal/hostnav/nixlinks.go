@@ -8,10 +8,13 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/directive"
 	"github.com/stubbedev/shell-lsp/internal/filelint"
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 )
 
 func (g *Group) nixDocument() *nix.Document { return g.Self.Native.Nix() }
@@ -44,29 +47,29 @@ func checksNixOptional(settings filelint.Settings, check string) bool {
 	enabled := func(names []string) bool {
 		return slices.Contains(names, check) || slices.Contains(names, directive.All)
 	}
-	return settings.Profile == lint.ProfileStrict || enabled(settings.Optional) || enabled(settings.RC.Enabled)
+	return settings.Profile == rule.ProfileStrict || enabled(settings.Optional) || enabled(settings.RC.Enabled)
 }
 
-func OptionalNixFindings(h Host, settings filelint.Settings) []lint.Finding {
+func OptionalNixFindings(h Host, settings filelint.Settings) []finding.Finding {
 	if h.Language() != host.Nix {
 		return nil
 	}
 	text := h.File().Doc.Source().Text()
-	var out []lint.Finding
+	var out []finding.Finding
 	if checksNixOptional(settings, nix.UnusedDirectivesCheck()) {
 		out = nix.UnusedDirectiveFindings(text)
 	}
 	if checksNixOptional(settings, nix.UnescapedAntiquotationsCheck()) {
 		out = append(out, nix.UnescapedAntiquotationFindings(text)...)
 	}
-	var lints []lint.Code
+	var lints []finding.Code
 	for _, code := range nix.OptionalLintCodes() {
 		if info, known := lint.Describe(code); known && checksNixOptional(settings, info.Optional) {
 			lints = append(lints, code)
 		}
 	}
 	if len(lints) > 0 {
-		out = append(out, nix.OptionalLintFindings(text, lint.CodesOf(lints...))...)
+		out = append(out, nix.OptionalLintFindings(text, finding.CodesOf(lints...))...)
 	}
 	return out
 }
@@ -123,14 +126,14 @@ func (g *Group) nixDirectoryEntry(p nix.PathLiteral) (string, bool) {
 	return entry, g.exists(entry)
 }
 
-func FlakeLockFindings(h Host, locks *nix.LockFiles, settings filelint.Settings) ([]lint.Finding, error) {
+func FlakeLockFindings(h Host, locks *nix.LockFiles, settings filelint.Settings) ([]finding.Finding, error) {
 	if h.Language() != host.Nix {
 		return nil, nil
 	}
 	file := h.File()
-	var enabled lint.CodeSet
-	if info, known := lint.Describe(lint.CodeNixMissingNixpkgsFollows); known && checksNixOptional(settings, info.Optional) {
-		enabled = lint.CodesOf(lint.CodeNixMissingNixpkgsFollows)
+	var enabled finding.CodeSet
+	if info, known := lint.Describe(hostcheck.CodeNixMissingNixpkgsFollows); known && checksNixOptional(settings, info.Optional) {
+		enabled = finding.CodesOf(hostcheck.CodeNixMissingNixpkgsFollows)
 	}
 	return locks.FindingsFor(file.Path, file.Doc.Source().Text(), enabled)
 }

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/stubbedev/shell-lsp/internal/directive"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/platform"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
@@ -118,7 +118,7 @@ func TestDisableEdit(t *testing.T) {
 		{"disable=SC2086\n", "SC2086", "", false},
 		{"disable='SC2034'\n", "SC2086", "disable='SC2034'\ndisable=SC2086\n", true},
 	} {
-		code, err := lint.ParseCode(tc.code)
+		code, err := finding.ParseCode(tc.code)
 		if err != nil {
 			t.Fatal(err)
 		}

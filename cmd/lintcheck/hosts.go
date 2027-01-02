@@ -15,18 +15,19 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/atomicfile"
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/corpus"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/gitrepo"
 	"github.com/stubbedev/shell-lsp/internal/hadolint"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
 	"github.com/stubbedev/shell-lsp/internal/host/oracle"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/hostnav"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/regularfile"
 	"github.com/stubbedev/shell-lsp/internal/workspace"
 )
 
-var makeReadCodes = []lint.Code{lint.CodeMakeSyntax, lint.CodeMakeConditional, lint.CodeMakeDefine, lint.CodeMakeRecipePrefix, lint.CodeMakeRecipeOutsideRule}
+var makeReadCodes = []finding.Code{hostcheck.CodeMakeSyntax, hostcheck.CodeMakeConditional, hostcheck.CodeMakeDefine, hostcheck.CodeMakeRecipePrefix, hostcheck.CodeMakeRecipeOutsideRule}
 
 const (
 	hostsBaselineFile = "corpus/hosts.txt"
@@ -157,7 +158,7 @@ func hadolintConfig(configs *hadolint.Resolver, f corpus.HostFile) (hadolint.Con
 	return cfg, nil
 }
 
-func hadolintDisagreements(ctx context.Context, f corpus.HostFile, cfg hadolint.Config, df *dockerfile.File, findings []lint.Finding) []string {
+func hadolintDisagreements(ctx context.Context, f corpus.HostFile, cfg hadolint.Config, df *dockerfile.File, findings []finding.Finding) []string {
 	found, err := oracle.Hadolint(ctx, f.File, cfg.Path, isolatedEnv())
 	if err != nil {
 		return []string{"Hadolint fails: " + strings.ReplaceAll(err.Error(), f.File, f.Path)}
@@ -197,13 +198,13 @@ func analyseHosts(ctx context.Context, files []corpus.HostFile) ([]hostReport, e
 		r := hostReport{path: f.Path, elapsed: time.Since(start)}
 		text := file.Doc.Source().Text()
 		var errorLines, readLines []int
-		for _, finding := range sortedFindings(findings) {
-			line, column := lineColumn(text, finding.Span.Start)
-			r.lines = append(r.lines, fmt.Sprintf("%d:%d %s", line, column, finding.Code))
-			if finding.Severity == lint.SeverityError {
+		for _, observation := range sortedFindings(findings) {
+			line, column := lineColumn(text, observation.Span.Start)
+			r.lines = append(r.lines, fmt.Sprintf("%d:%d %s", line, column, observation.Code))
+			if observation.Severity == finding.SeverityError {
 				errorLines = append(errorLines, line)
 			}
-			if slices.Contains(makeReadCodes, finding.Code) {
+			if slices.Contains(makeReadCodes, observation.Code) {
 				readLines = append(readLines, line)
 			}
 		}
@@ -312,9 +313,9 @@ func sameLanguage(ws *workspace.Workspace, files []corpus.HostFile, self corpus.
 	}
 }
 
-func sortedFindings(findings []lint.Finding) []lint.Finding {
+func sortedFindings(findings []finding.Finding) []finding.Finding {
 	out := slices.Clone(findings)
-	slices.SortStableFunc(out, func(a, b lint.Finding) int {
+	slices.SortStableFunc(out, func(a, b finding.Finding) int {
 		return cmp.Or(cmp.Compare(a.Span.Start, b.Span.Start), cmp.Compare(a.Code, b.Code))
 	})
 	return out

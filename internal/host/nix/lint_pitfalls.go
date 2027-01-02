@@ -5,9 +5,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
@@ -48,13 +49,13 @@ func flakeShaped(root syntax.Expr) bool {
 
 func (c *checker) impureBuiltin(name string, span syntax.Span) {
 	if c.flake && slices.Contains(impureReads, name) {
-		c.report(lint.CodeNixImpureInFlake, span, fmt.Sprintf("`%s` is not available when a flake is evaluated purely, so this fails or reads nothing without `--impure`", name), nil)
+		c.report(hostcheck.CodeNixImpureInFlake, span, fmt.Sprintf("`%s` is not available when a flake is evaluated purely, so this fails or reads nothing without `--impure`", name), nil)
 	}
 }
 
 func (c *checker) searchPath(p *syntax.Path) {
 	if c.flake && p.Kind == syntax.SearchPath {
-		c.report(lint.CodeNixImpureInFlake, p.Span(), "a `<...>` lookup fails when a flake is evaluated purely; use an input instead", nil)
+		c.report(hostcheck.CodeNixImpureInFlake, p.Span(), "a `<...>` lookup fails when a flake is evaluated purely; use an input instead", nil)
 	}
 }
 
@@ -71,7 +72,7 @@ func (c *checker) application(a *syntax.Apply) {
 	if !unpinnedArgument(arg, keys) {
 		return
 	}
-	c.report(lint.CodeNixUnpinnedFetch, a.Fn.Span(), fmt.Sprintf("`%s` without `%s` fetches whatever is there today, and fails in a pure evaluation", name, keys[0]), nil)
+	c.report(hostcheck.CodeNixUnpinnedFetch, a.Fn.Span(), fmt.Sprintf("`%s` without `%s` fetches whatever is there today, and fails in a pure evaluation", name, keys[0]), nil)
 }
 
 func unpinnedArgument(arg syntax.Expr, keys []string) bool {
@@ -131,7 +132,7 @@ func (c *checker) overrides(s *scope.Scope, literal *syntax.AttrSet) {
 		}
 		for _, d := range s.Defs {
 			if d.Name == name && !d.Implicit && len(d.Uses()) > 0 {
-				c.report(lint.CodeNixRecOverride, a.Path[0].Span(), fmt.Sprintf("the `rec` set on the left of `//` keeps reading its own `%s`, not this one", name), nil)
+				c.report(hostcheck.CodeNixRecOverride, a.Path[0].Span(), fmt.Sprintf("the `rec` set on the left of `//` keeps reading its own `%s`, not this one", name), nil)
 			}
 		}
 	}
@@ -162,7 +163,7 @@ func (c *checker) moduleShape(lambda *syntax.Lambda, pattern *syntax.PatternPara
 	}
 	body := moduleBody(lambda)
 	if e, isIf := body.(*syntax.If); isIf && pattern.Ellipsis && moduleBranches(e) && c.strictlyReads(e.Cond, config, 0) {
-		c.report(lint.CodeNixModuleRecursion, e.Cond.Span(), "the module system must evaluate this module's shape before `config` exists, so a module that branches on `config` recurses forever; use `lib.mkIf`", nil)
+		c.report(hostcheck.CodeNixModuleRecursion, e.Cond.Span(), "the module system must evaluate this module's shape before `config` exists, so a module that branches on `config` recurses forever; use `lib.mkIf`", nil)
 		return
 	}
 	set, isSet := body.(*syntax.AttrSet)
@@ -216,10 +217,10 @@ func (c *checker) configBranch(value syntax.Expr, config *scope.Def) {
 	if !ok || !c.strictlyReads(e.Cond, config, 0) {
 		return
 	}
-	c.report(lint.CodeNixModuleRecursion, e.Cond.Span(), "`config = if` on a value from `config` recurses forever: the module system needs this set's attributes to compute `config`", c.mkIfFix(e))
+	c.report(hostcheck.CodeNixModuleRecursion, e.Cond.Span(), "`config = if` on a value from `config` recurses forever: the module system needs this set's attributes to compute `config`", c.mkIfFix(e))
 }
 
-func (c *checker) mkIfFix(e *syntax.If) []lint.Fix {
+func (c *checker) mkIfFix(e *syntax.If) []finding.Fix {
 	otherwise, ok := syntax.Unparenthesized(e.Else).(*syntax.AttrSet)
 	if !ok || len(otherwise.Bindings) != 0 {
 		return nil
@@ -228,7 +229,7 @@ func (c *checker) mkIfFix(e *syntax.If) []lint.Fix {
 		return nil
 	}
 	replacement := LibName + "." + mkIfCall + " " + c.argument(e.Cond) + " " + c.argument(e.Then)
-	return c.offer("Use `lib.mkIf`", lint.Review, textedit.Edit{Start: e.Span().Start, End: e.Span().End, NewText: replacement})
+	return c.offer("Use `lib.mkIf`", finding.Review, textedit.Edit{Start: e.Span().Start, End: e.Span().End, NewText: replacement})
 }
 
 func (c *checker) argument(e syntax.Expr) string {
@@ -257,7 +258,7 @@ func (c *checker) importsBranch(value syntax.Expr, config *scope.Def) {
 }
 
 func (c *checker) importsRecursion(cond syntax.Expr) {
-	c.report(lint.CodeNixModuleRecursion, cond.Span(), "`imports` is read before `config` exists, so choosing imports from `config` recurses forever", nil)
+	c.report(hostcheck.CodeNixModuleRecursion, cond.Span(), "`imports` is read before `config` exists, so choosing imports from `config` recurses forever", nil)
 }
 
 func (c *checker) optionalListCall(a *syntax.Apply) bool {
@@ -340,7 +341,7 @@ func (c *checker) topLevelWith() {
 		return
 	}
 	start := w.Span().Start
-	c.report(lint.CodeNixTopLevelWith, syntax.Span{Start: start, End: start + len(withKeyword)}, "a `with` around a whole file hides where every name comes from, and hides typos from the undefined-name check", nil)
+	c.report(hostcheck.CodeNixTopLevelWith, syntax.Span{Start: start, End: start + len(withKeyword)}, "a `with` around a whole file hides where every name comes from, and hides typos from the undefined-name check", nil)
 }
 
 func (c *checker) storeCopy(i *syntax.Interpolation) {
@@ -351,7 +352,7 @@ func (c *checker) storeCopy(i *syntax.Interpolation) {
 	if !ok || p.Kind == syntax.SearchPath {
 		return
 	}
-	c.report(lint.CodeNixStoreCopy, i.Span(), "interpolating a path copies all of it into the Nix store", nil)
+	c.report(hostcheck.CodeNixStoreCopy, i.Span(), "interpolating a path copies all of it into the Nix store", nil)
 }
 
 func (c *checker) pkgsLib(n *syntax.Select) {
@@ -375,7 +376,7 @@ func (c *checker) pkgsLib(n *syntax.Select) {
 		return
 	}
 	end := n.Path[0].Span().End
-	c.report(lint.CodeNixPkgsLib, syntax.Span{Start: at, End: end}, "`lib` is in scope here, so `pkgs.lib` is the long way to it", c.offer("Use `lib`", lint.Review, textedit.Edit{Start: at, End: end, NewText: LibName}))
+	c.report(hostcheck.CodeNixPkgsLib, syntax.Span{Start: at, End: end}, "`lib` is in scope here, so `pkgs.lib` is the long way to it", c.offer("Use `lib`", finding.Review, textedit.Edit{Start: at, End: end, NewText: LibName}))
 }
 
 type flakeInput struct {
@@ -451,7 +452,7 @@ func (c *checker) unusedFlakeInputs() {
 	}
 	for _, input := range declared {
 		if !used[input.name] {
-			c.report(lint.CodeNixUnusedFlakeInput, input.attr.Span(), fmt.Sprintf("the flake declares the input `%s`, but neither `outputs` nor a `follows` reads it", input.name), nil)
+			c.report(hostcheck.CodeNixUnusedFlakeInput, input.attr.Span(), fmt.Sprintf("the flake declares the input `%s`, but neither `outputs` nor a `follows` reads it", input.name), nil)
 		}
 	}
 }

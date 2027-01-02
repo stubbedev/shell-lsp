@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/stubbedev/shell-lsp/internal/docstore"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
 	"github.com/stubbedev/shell-lsp/internal/parser"
@@ -90,7 +91,7 @@ func (m *Memory) check(run uint64, file *workspace.File, env navigation.Env, s S
 		u := placeUnit(scripts)
 		merge(&merged, c.report(u, c.keyOf(u, c.sharedKey), c.sharedImport()))
 	}
-	lint.SortFindings(merged.Findings)
+	finding.Sort(merged.Findings)
 	return shown(file, merged)
 }
 
@@ -302,11 +303,11 @@ func (u scriptUnit) placedSpan(s parser.Span) parser.Span {
 	return parser.Span{Start: u.start(s.Start), End: max(u.start(s.Start), u.end(s.End))}
 }
 
-func (u scriptUnit) placedFindings(findings []lint.Finding) []lint.Finding {
+func (u scriptUnit) placedFindings(findings []finding.Finding) []finding.Finding {
 	if len(findings) == 0 {
 		return nil
 	}
-	out := make([]lint.Finding, len(findings))
+	out := make([]finding.Finding, len(findings))
 	for i, f := range findings {
 		f.Span = u.placedSpan(f.Span)
 		f.Fixes = u.placedFixes(f.Fixes)
@@ -315,11 +316,11 @@ func (u scriptUnit) placedFindings(findings []lint.Finding) []lint.Finding {
 	return out
 }
 
-func (u scriptUnit) placedFixes(fixes []lint.Fix) []lint.Fix {
+func (u scriptUnit) placedFixes(fixes []finding.Fix) []finding.Fix {
 	if len(fixes) == 0 {
 		return nil
 	}
-	out := make([]lint.Fix, len(fixes))
+	out := make([]finding.Fix, len(fixes))
 	for i, fix := range fixes {
 		edits := make([]textedit.Edit, len(fix.Edits))
 		for j, e := range fix.Edits {

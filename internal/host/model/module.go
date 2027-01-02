@@ -10,7 +10,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 type Module struct {
@@ -549,7 +550,7 @@ func (m *Module) opaque() bool {
 	return slices.ContainsFunc(m.Files, func(ix *Index) bool { return ix.Opaque })
 }
 
-func (m *Module) Findings(file int, checks Checks, used Usage) []lint.Finding {
+func (m *Module) Findings(file int, checks Checks, used Usage) []finding.Finding {
 	ix := m.Files[file]
 	certain := m.Complete && !m.Broken() && !m.opaque()
 	expansions := m.expansions()
@@ -565,7 +566,7 @@ func (m *Module) Findings(file int, checks Checks, used Usage) []lint.Finding {
 			return r.expandedAt(file, c.at)
 		})
 	}
-	var out []lint.Finding
+	var out []finding.Finding
 	for _, r := range ix.Refs {
 		res := m.Resolve(file, r)
 		if checks.Of(r.Kind).Exact {
@@ -578,12 +579,12 @@ func (m *Module) Findings(file int, checks Checks, used Usage) []lint.Finding {
 		case res.Missing || r.Soft || r.Inert || dormant(r) || r.Declares && m.required(r):
 		case !res.Found():
 			if rules := checks.Of(r.Kind); rules.Unknown != 0 && (certain || rules.UnknownWhen == Regardless) {
-				out = append(out, lint.HostFinding(rules.Unknown, r.Span, fmt.Sprintf("unknown %s `%s`", r.Kind, qualified(r))))
+				out = append(out, hostcheck.Finding(rules.Unknown, r.Span, fmt.Sprintf("unknown %s `%s`", r.Kind, qualified(r))))
 			}
 		case res.Builtin != nil:
 			out = append(out, arity(checks, r, res.Builtin.Kind, res.Builtin.Arity)...)
 			if res.Builtin.Deprecated != "" && checks.Deprecated != 0 {
-				out = append(out, lint.HostFinding(checks.Deprecated, r.Span, fmt.Sprintf("%s `%s` is deprecated: %s", r.Kind, r.Name, res.Builtin.Deprecated)))
+				out = append(out, hostcheck.Finding(checks.Deprecated, r.Span, fmt.Sprintf("%s `%s` is deprecated: %s", r.Kind, r.Name, res.Builtin.Deprecated)))
 			}
 		default:
 			s := res.Targets[0].Info()
@@ -603,12 +604,12 @@ func (m *Module) Findings(file int, checks Checks, used Usage) []lint.Finding {
 		if slices.ContainsFunc(contexts, func(c context) bool { return d.failsAt(file, c.at) }) {
 			code = d.Used
 		}
-		out = append(out, lint.HostFinding(code, d.Span, d.Message))
+		out = append(out, hostcheck.Finding(code, d.Span, d.Message))
 	}
 	for i, s := range ix.Symbols {
 		code := checks.Of(s.Kind).Unused
 		if code != 0 && s.Unused && certain && !used[Target{Module: m, File: file, Symbol: i}] {
-			out = append(out, lint.HostFinding(code, s.Selection, fmt.Sprintf("%s `%s` is never used", s.Kind, s.Name)))
+			out = append(out, hostcheck.Finding(code, s.Selection, fmt.Sprintf("%s `%s` is never used", s.Kind, s.Name)))
 		}
 	}
 	return out
@@ -618,12 +619,12 @@ func qualified(r Ref) string {
 	return strings.Join(append(slices.Clone(r.Qualifier()), r.Name), "::")
 }
 
-func arity(checks Checks, r Ref, kind Kind, a Arity) []lint.Finding {
+func arity(checks Checks, r Ref, kind Kind, a Arity) []finding.Finding {
 	code := checks.Of(kind).Arity
 	if code == 0 || int(r.Args) == NoArgs || a.Accepts(int(r.Args)) {
 		return nil
 	}
-	return []lint.Finding{lint.HostFinding(code, r.Span, fmt.Sprintf("%s `%s` takes %s but is given %d", kind, qualified(r), a, r.Args))}
+	return []finding.Finding{hostcheck.Finding(code, r.Span, fmt.Sprintf("%s `%s` takes %s but is given %d", kind, qualified(r), a, r.Args))}
 }
 
 func (a Arity) String() string {
@@ -753,8 +754,8 @@ func (m *Module) edges(n node, c context) []edge {
 	return out
 }
 
-func (m *Module) cycles(file int, checks Checks, expansions map[Target][]context) []lint.Finding {
-	var out []lint.Finding
+func (m *Module) cycles(file int, checks Checks, expansions map[Target][]context) []finding.Finding {
+	var out []finding.Finding
 	search := newCycleSearch(m)
 	for i, s := range m.Files[file].Symbols {
 		rules := checks.Of(s.Kind)
@@ -776,7 +777,7 @@ func (m *Module) cycles(file int, checks Checks, expansions map[Target][]context
 			if len(names) > 2 {
 				message = fmt.Sprintf("%s `%s` is circular: `%s`", s.Kind, s.Name, strings.Join(names, " -> "))
 			}
-			out = append(out, lint.HostFinding(code, e.ref.Span, message))
+			out = append(out, hostcheck.Finding(code, e.ref.Span, message))
 		}
 	}
 	return out
@@ -812,7 +813,7 @@ func (s *cycleSearch) pathBack(from, goal node, seen map[node]bool, c context) (
 	return nil, false
 }
 
-func (m *Module) absent(file int, code lint.Code) []lint.Finding {
+func (m *Module) absent(file int, code finding.Code) []finding.Finding {
 	type blocker struct {
 		via    string
 		module string
@@ -843,7 +844,7 @@ func (m *Module) absent(file int, code lint.Code) []lint.Finding {
 			}
 		}
 	}
-	var out []lint.Finding
+	var out []finding.Finding
 	ix := m.Files[file]
 	for i, s := range ix.Symbols {
 		b, ok := blocked[node{file, i}]
@@ -854,41 +855,41 @@ func (m *Module) absent(file int, code lint.Code) []lint.Finding {
 		if !strings.Contains(b.via, "::") {
 			message = fmt.Sprintf("%s `%s` cannot run: it depends on `%s`, which needs the absent module `%s`", s.Kind, s.Name, b.via, b.module)
 		}
-		out = append(out, lint.HostFinding(code, s.Selection, message))
+		out = append(out, hostcheck.Finding(code, s.Selection, message))
 	}
 	return out
 }
 
-func (m *Module) notPhony(file int, code lint.Code) []lint.Finding {
+func (m *Module) notPhony(file int, code finding.Code) []finding.Finding {
 	phony := map[string]bool{}
 	for _, ix := range m.Files {
 		for _, name := range ix.Phony {
 			phony[name] = true
 		}
 	}
-	var out []lint.Finding
+	var out []finding.Finding
 	ix := m.Files[file]
 	for _, i := range ix.Fileless {
 		if s := ix.Symbols[i]; !phony[s.Name] {
 			phony[s.Name] = true
-			out = append(out, lint.HostFinding(code, s.Selection, fmt.Sprintf("`%s` creates no file of that name; list it in .PHONY so a file called `%s` cannot keep it from running", s.Name, s.Name)))
+			out = append(out, hostcheck.Finding(code, s.Selection, fmt.Sprintf("`%s` creates no file of that name; list it in .PHONY so a file called `%s` cannot keep it from running", s.Name, s.Name)))
 		}
 	}
 	return out
 }
 
-func MissingInclude(checks Checks, inc Include) lint.Finding {
+func MissingInclude(checks Checks, inc Include) finding.Finding {
 	if inc.Module != "" {
-		return lint.HostFinding(checks.Missing, inc.Span, fmt.Sprintf("no source file for module `%s`; looked for %s", inc.Module, strings.Join(quoted(inc.Candidates), ", ")))
+		return hostcheck.Finding(checks.Missing, inc.Span, fmt.Sprintf("no source file for module `%s`; looked for %s", inc.Module, strings.Join(quoted(inc.Candidates), ", ")))
 	}
-	return lint.HostFinding(checks.Missing, inc.Span, fmt.Sprintf("`%s` is not found", inc.Path))
+	return hostcheck.Finding(checks.Missing, inc.Span, fmt.Sprintf("`%s` is not found", inc.Path))
 }
 
-func UnreadableInclude(checks Checks, inc Include, err error) lint.Finding {
+func UnreadableInclude(checks Checks, inc Include, err error) finding.Finding {
 	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
 		err = pathErr.Err
 	}
-	return lint.HostFinding(checks.Missing, inc.Span, fmt.Sprintf("`%s` cannot be read: %v", inc.Path, err))
+	return hostcheck.Finding(checks.Missing, inc.Span, fmt.Sprintf("`%s` cannot be read: %v", inc.Path, err))
 }
 
 func quoted(names []string) []string {

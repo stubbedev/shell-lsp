@@ -9,6 +9,7 @@ import (
 	"github.com/stubbedev/shell-lsp/docs"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
 
@@ -65,7 +66,7 @@ func TestDescribe(t *testing.T) {
 	t.Parallel()
 
 	info, ok := Describe(codeDownloadedScript)
-	if !ok || info.Severity != SeverityWarning || info.Summary != "Downloaded code runs unchecked." {
+	if !ok || info.Severity != finding.SeverityWarning || info.Summary != "Downloaded code runs unchecked." {
 		t.Errorf("Describe(SL1005) = %+v, %t", info, ok)
 	}
 	if !strings.HasPrefix(info.Example, "curl -fsSL https://example.com/install.sh | sh    # SL1005\n") {
@@ -106,7 +107,7 @@ func TestEveryCodeHasASummary(t *testing.T) {
 		case !strings.HasSuffix(info.Summary, ".") || strings.ContainsRune(info.Summary, '\n'):
 			t.Errorf("the summary of %s is not one sentence ending in a period: %q", info.Code, info.Summary)
 		}
-		if info.Code.Native() && catalog[info.Code].summary != "" {
+		if info.Code.Native() && catalog[info.Code].Summary != "" {
 			t.Errorf("%s has a catalog summary, but native codes take theirs from docs/rules.md", info.Code)
 		}
 	}

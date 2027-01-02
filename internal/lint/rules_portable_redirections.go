@@ -3,20 +3,22 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
 var portableRedirectionsFamily = family{
-	codes: map[Code]meta{
-		3011: {shells: strictShells, summary: "Here-strings with <<< are undefined in POSIX sh."},
-		3020: {shells: posixOrDash, summary: "Redirecting both streams with &> is undefined in POSIX sh and dash."},
-		3021: {shells: posixOrDash, summary: "Redirecting both streams to a file with >& is undefined in POSIX sh and dash."},
-		3022: {shells: strictShells, summary: "Named file descriptors like {fd}> are undefined in POSIX sh."},
-		3023: {shells: posixOrDash, summary: "File descriptor numbers above 9 are undefined in POSIX sh and dash."},
-		3025: {shells: strictShells, summary: "Network pseudo-devices such as /dev/tcp are undefined in POSIX sh."},
-		3031: {shells: strictShells, summary: "Redirecting to or from a glob is undefined in POSIX sh."},
+	codes: map[finding.Code]rule.Spec{
+		3011: {Shells: strictShells, Summary: "Here-strings with <<< are undefined in POSIX sh."},
+		3020: {Shells: posixOrDash, Summary: "Redirecting both streams with &> is undefined in POSIX sh and dash."},
+		3021: {Shells: posixOrDash, Summary: "Redirecting both streams to a file with >& is undefined in POSIX sh and dash."},
+		3022: {Shells: strictShells, Summary: "Named file descriptors like {fd}> are undefined in POSIX sh."},
+		3023: {Shells: posixOrDash, Summary: "File descriptor numbers above 9 are undefined in POSIX sh and dash."},
+		3025: {Shells: strictShells, Summary: "Network pseudo-devices such as /dev/tcp are undefined in POSIX sh."},
+		3031: {Shells: strictShells, Summary: "Redirecting to or from a glob is undefined in POSIX sh."},
 	},
 	nodes: []nodeRule{onNode(checkPortableRedirection)},
 }
@@ -41,7 +43,7 @@ func checkPortableRedirection(p *pass, r *syntax.Redirect) {
 	case syntax.RdrAll:
 		op, end := parser.Offset(r.OpPos), parser.Offset(r.Word.End())
 		p.nonPortable(portabilityIssue{code: 3020, feature: "Redirecting both streams with &>", alternative: ">file 2>&1"}, span,
-			safeFix("Replace &> with > and 2>&1", textedit.Edit{Start: op, End: op + len("&>"), NewText: ">"}, textedit.Edit{Start: end, End: end, NewText: " 2>&1"}))
+			finding.SafeFix("Replace &> with > and 2>&1", textedit.Edit{Start: op, End: op + len("&>"), NewText: ">"}, textedit.Edit{Start: end, End: end, NewText: " 2>&1"}))
 	case syntax.DplOut:
 		if r.N == nil && !isDescriptorTarget(r.Word) {
 			p.nonPortable(portabilityIssue{code: 3021, feature: "Redirecting both streams to a file with >&", alternative: ">file 2>&1"}, span)

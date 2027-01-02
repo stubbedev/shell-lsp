@@ -6,39 +6,41 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
 var comparisonsFamily = family{
-	codes: map[Code]meta{
-		2049: {severity: SeverityWarning, summary: "=~ is given a glob, but it takes a regex."},
-		2050: {severity: SeverityWarning, summary: "Both sides of a comparison are constant, so the test always has the same result."},
-		2070: {severity: SeverityError, summary: "-n with an unquoted operand inside [ ] is true even when the value is empty."},
-		2071: {severity: SeverityError, summary: "A string comparison operator is used to compare numbers."},
-		2072: {severity: SeverityError, summary: "Shell tests compare integers only, not decimals."},
-		2073: {severity: SeverityError, summary: "An unescaped < or > inside [ ] is a redirection, not a comparison."},
-		2074: {severity: SeverityError, summary: "=~ is used inside [ ], which has no regex matching."},
-		2075: {severity: SeverityError, summary: "< or > is escaped or quoted inside [[ ]], where it must not be."},
-		2076: {severity: SeverityWarning, summary: "A quoted right-hand side of =~ is matched literally instead of as a regex."},
-		2077: {severity: SeverityError, summary: "A comparison without spaces around its operator only tests that the word is non-empty."},
-		2078: {severity: SeverityError, summary: "A test of a constant string is always true."},
-		2107: {severity: SeverityError, summary: "&& is used inside [ ], where it cannot combine tests."},
-		2108: {severity: SeverityError, summary: "-a does not combine tests inside [[ ]]."},
-		2109: {severity: SeverityError, summary: "|| is used inside [ ], where it cannot combine tests."},
-		2110: {severity: SeverityError, summary: "-o does not combine tests inside [[ ]]."},
-		2122: {severity: SeverityError, summary: "<= and >= are not test operators."},
-		2157: {severity: SeverityError, summary: "A test operand always contains literal text, so the test always has the same result."},
-		2158: {severity: SeverityError, summary: "[ false ] only tests that the string false is non-empty, so it is always true."},
-		2159: {severity: SeverityError, summary: "[ 0 ] only tests that the string 0 is non-empty, so it is always true."},
-		2160: {severity: SeverityStyle, summary: "[ true ] does the same as running true."},
-		2161: {severity: SeverityStyle, summary: "[ 1 ] is always true."},
-		2166: {severity: SeverityWarning, summary: "-a or -o inside [ ] is ambiguous and obsolescent."},
-		2170: {severity: SeverityError, summary: "A numeric comparison operator is given an operand that is not a number."},
-		2193: {severity: SeverityWarning, summary: "No string can match both sides of a comparison, so it never succeeds."},
-		2309: {severity: SeverityWarning, summary: "A numeric operator inside [[ ]] evaluates its operand as arithmetic."},
+	codes: map[finding.Code]rule.Spec{
+		2049: {Severity: finding.SeverityWarning, Summary: "=~ is given a glob, but it takes a regex."},
+		2050: {Severity: finding.SeverityWarning, Summary: "Both sides of a comparison are constant, so the test always has the same result."},
+		2070: {Severity: finding.SeverityError, Summary: "-n with an unquoted operand inside [ ] is true even when the value is empty."},
+		2071: {Severity: finding.SeverityError, Summary: "A string comparison operator is used to compare numbers."},
+		2072: {Severity: finding.SeverityError, Summary: "Shell tests compare integers only, not decimals."},
+		2073: {Severity: finding.SeverityError, Summary: "An unescaped < or > inside [ ] is a redirection, not a comparison."},
+		2074: {Severity: finding.SeverityError, Summary: "=~ is used inside [ ], which has no regex matching."},
+		2075: {Severity: finding.SeverityError, Summary: "< or > is escaped or quoted inside [[ ]], where it must not be."},
+		2076: {Severity: finding.SeverityWarning, Summary: "A quoted right-hand side of =~ is matched literally instead of as a regex."},
+		2077: {Severity: finding.SeverityError, Summary: "A comparison without spaces around its operator only tests that the word is non-empty."},
+		2078: {Severity: finding.SeverityError, Summary: "A test of a constant string is always true."},
+		2107: {Severity: finding.SeverityError, Summary: "&& is used inside [ ], where it cannot combine tests."},
+		2108: {Severity: finding.SeverityError, Summary: "-a does not combine tests inside [[ ]]."},
+		2109: {Severity: finding.SeverityError, Summary: "|| is used inside [ ], where it cannot combine tests."},
+		2110: {Severity: finding.SeverityError, Summary: "-o does not combine tests inside [[ ]]."},
+		2122: {Severity: finding.SeverityError, Summary: "<= and >= are not test operators."},
+		2157: {Severity: finding.SeverityError, Summary: "A test operand always contains literal text, so the test always has the same result."},
+		2158: {Severity: finding.SeverityError, Summary: "[ false ] only tests that the string false is non-empty, so it is always true."},
+		2159: {Severity: finding.SeverityError, Summary: "[ 0 ] only tests that the string 0 is non-empty, so it is always true."},
+		2160: {Severity: finding.SeverityStyle, Summary: "[ true ] does the same as running true."},
+		2161: {Severity: finding.SeverityStyle, Summary: "[ 1 ] is always true."},
+		2166: {Severity: finding.SeverityWarning, Summary: "-a or -o inside [ ] is ambiguous and obsolescent."},
+		2170: {Severity: finding.SeverityError, Summary: "A numeric comparison operator is given an operand that is not a number."},
+		2193: {Severity: finding.SeverityWarning, Summary: "No string can match both sides of a comparison, so it never succeeds."},
+		2309: {Severity: finding.SeverityWarning, Summary: "A numeric operator inside [[ ]] evaluates its operand as arithmetic."},
 	},
 	nodes: []nodeRule{
 		onNodes(checkComparisons, &syntax.CallExpr{}, &syntax.TestClause{}),
@@ -174,7 +176,7 @@ func (p *pass) checkLogicalTest(t testCommand, at parser.Span, op syntax.BinTest
 	p.report(2166, at, "-o inside [ ] is ambiguous and obsolescent; write [ p ] || [ q ] instead.", p.splitTestFix(t)...)
 }
 
-func (p *pass) splitTestFix(t testCommand) []Fix {
+func (p *pass) splitTestFix(t testCommand) []finding.Fix {
 	root, ok := t.expr.(*syntax.BinaryTest)
 	if !ok || t.malformed() || !p.standsAlone(t.node) {
 		return nil
@@ -192,7 +194,7 @@ func (p *pass) splitTestFix(t testCommand) []Fix {
 		joiner = " || "
 	}
 	tests := make([]string, len(operands))
-	safety := Safe
+	safety := finding.Safe
 	for i, operand := range operands {
 		s, ok := p.span(operand)
 		if !ok {
@@ -201,17 +203,17 @@ func (p *pass) splitTestFix(t testCommand) []Fix {
 		tests[i] = "[ " + p.spanText(s) + " ]"
 		walkTest(operand, func(e syntax.TestExpr, _ *syntax.UnaryTest) {
 			if mayVanish(e) {
-				safety = Review
+				safety = finding.Review
 			}
 		})
 		syntax.Walk(operand, func(n syntax.Node) bool {
 			if w, ok := n.(*syntax.Word); ok && mayVanish(w) {
-				safety = Review
+				safety = finding.Review
 			}
 			return true
 		})
 	}
-	return []Fix{{Title: "Split into" + joiner + "joined tests", Safety: safety, Edits: []textedit.Edit{{Start: span.Start, End: span.End, NewText: strings.Join(tests, joiner)}}}}
+	return []finding.Fix{{Title: "Split into" + joiner + "joined tests", Safety: safety, Edits: []textedit.Edit{{Start: span.Start, End: span.End, NewText: strings.Join(tests, joiner)}}}}
 }
 
 func connectiveOperands(e syntax.TestExpr, op syntax.BinTestOperator) ([]syntax.TestExpr, bool) {
@@ -247,7 +249,7 @@ func (p *pass) standsAlone(cmd syntax.Command) bool {
 	return !ok || (bin.X == stmt && (bin.Op == syntax.AndStmt || bin.Op == syntax.OrStmt))
 }
 
-var constantTestCodes = map[string]Code{"false": 2158, "0": 2159, "true": 2160, "1": 2161}
+var constantTestCodes = map[string]finding.Code{"false": 2158, "0": 2159, "true": 2160, "1": 2161}
 
 func (p *pass) checkNullaryTest(w *syntax.Word) {
 	span, ok := p.span(w)
@@ -280,7 +282,7 @@ func (p *pass) checkNullaryTest(w *syntax.Word) {
 	}
 }
 
-func (p *pass) spaceOperatorFix(w *syntax.Word, at parser.Span) []Fix {
+func (p *pass) spaceOperatorFix(w *syntax.Word, at parser.Span) []finding.Fix {
 	word, ok := p.span(w)
 	if !ok {
 		return nil
@@ -296,7 +298,7 @@ func (p *pass) spaceOperatorFix(w *syntax.Word, at parser.Span) []Fix {
 	if start <= word.Start || end >= word.End || p.text[start:end] != op || strings.ContainsAny(p.spanText(word), `"'\\`) {
 		return nil
 	}
-	return []Fix{reviewFix("Put spaces around "+op, textedit.Edit{Start: start, End: end, NewText: " " + op + " "})}
+	return []finding.Fix{finding.ReviewFix("Put spaces around "+op, textedit.Edit{Start: start, End: end, NewText: " " + op + " "})}
 }
 
 func (p *pass) equalsWithoutSpaces(w *syntax.Word) (parser.Span, bool) {

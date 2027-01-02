@@ -8,7 +8,9 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/finding"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/rule"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
@@ -152,13 +154,13 @@ type disabledItem struct {
 	scope    parser.Span
 	span     parser.Span
 	text     string
-	codes    CodeSet
+	codes    finding.CodeSet
 	place    itemPlace
 	hits     int
 	findings []int
 }
 
-func (d disabledItem) matches(code Code, at int) bool {
+func (d disabledItem) matches(code finding.Code, at int) bool {
 	return at >= d.scope.Start && at <= d.scope.End && d.codes.Has(code)
 }
 
@@ -167,11 +169,11 @@ type suppressions struct {
 	heredocs []parser.Heredoc
 }
 
-func (s *suppressions) covers(f Finding) bool {
+func (s *suppressions) covers(f finding.Finding) bool {
 	return len(s.cover(f, -1)) > 0
 }
 
-func (s *suppressions) cover(f Finding, index int) []int {
+func (s *suppressions) cover(f finding.Finding, index int) []int {
 	if len(s.items) == 0 {
 		return nil
 	}
@@ -211,7 +213,7 @@ func outermostHeredocs(all []parser.Heredoc) []parser.Heredoc {
 	return out
 }
 
-func (p *pass) silenced(s *suppressions, f Finding) bool {
+func (p *pass) silenced(s *suppressions, f finding.Finding) bool {
 	p.probes = append(p.probes, f)
 	return s.covers(f)
 }
@@ -245,7 +247,7 @@ func disabledItems(d directiveComment, pair directive.Pair, scope parser.Span, p
 	}
 	var out []disabledItem
 	for i, item := range items {
-		codes, err := parseCodeItem(item.Text)
+		codes, err := finding.ParseCodeItem(item.Text)
 		if err != nil {
 			continue
 		}
@@ -262,8 +264,8 @@ func disabledItems(d directiveComment, pair directive.Pair, scope parser.Span, p
 }
 
 type fileWide struct {
-	optional optionalSet
-	profile  Profile
+	optional rule.OptionalSet
+	profile  rule.Profile
 	extended bool
 	shell    bool
 }
@@ -271,7 +273,7 @@ type fileWide struct {
 func fileWideSettings(directives []directiveComment, firstCommand int, opts Options) fileWide {
 	out := fileWide{profile: opts.Profile, extended: !opts.NoExtendedAnalysis, shell: namesShell(directives)}
 	for _, name := range opts.Optional {
-		out.optional.enable(name)
+		out.optional.Enable(name)
 	}
 	extendedSet := false
 	for _, d := range directives {
@@ -280,7 +282,7 @@ func fileWideSettings(directives []directiveComment, firstCommand int, opts Opti
 		}
 		for _, value := range d.parsed.Values(directive.Enable) {
 			for name := range strings.SplitSeq(value, ",") {
-				out.optional.enable(name)
+				out.optional.Enable(name)
 			}
 		}
 		if value, found := d.parsed.Value(directive.ExtendedAnalysis); found && !extendedSet {
@@ -309,11 +311,11 @@ func parseBool(value string) (bool, bool) {
 	return false, false
 }
 
-func (f fileWide) runs(c optionalCheck) bool { return c == notOptional || f.enabled(c) }
+func (f fileWide) runs(c rule.Optional) bool { return c == rule.NotOptional || f.enabled(c) }
 
-func (f fileWide) enabled(c optionalCheck) bool { return f.chosen(c) || f.profile.enables(c) }
+func (f fileWide) enabled(c rule.Optional) bool { return f.chosen(c) || f.profile.Enables(c) }
 
-func (f fileWide) chosen(c optionalCheck) bool { return f.optional.has(c) }
+func (f fileWide) chosen(c rule.Optional) bool { return f.optional.Has(c) }
 
 func firstCommandStart(tree *parser.Tree) int {
 	if len(tree.File.Stmts) > 0 {
