@@ -46,36 +46,58 @@ func movableFunction(s *site) (movable, bool) {
 	return movable{name: decl.Name.Value, stmt: stmt}, true
 }
 
-func moveTargets(s *site) []string {
-	if _, ok := movableFunction(s); !ok {
-		return nil
+// move is what the offers to move one function to each sourced file share.
+type move struct {
+	movable
+	destinations []string
+	sources      map[string]Source
+	runsIn       map[dialect.Dialect]bool
+}
+
+func moveAt(s *site) (move, bool) {
+	found, ok := movableFunction(s)
+	if !ok {
+		return move{}, false
 	}
-	var uris []string
+	m := move{movable: found, sources: map[string]Source{}, runsIn: map[dialect.Dialect]bool{}}
+	always := unconditionalCommands(s.Tree, found.stmt.Start)
+	listed := map[string]bool{}
 	for _, src := range s.sources() {
-		if !slices.Contains(uris, src.URI) {
-			uris = append(uris, src.URI)
+		if !listed[src.URI] {
+			listed[src.URI] = true
+			m.destinations = append(m.destinations, src.URI)
+		}
+		_, defined := src.Tree.FunctionNamed(m.name)
+		if _, chosen := m.sources[src.URI]; !chosen && !defined && always[src.Command.Span] {
+			m.sources[src.URI] = src
 		}
 	}
-	return uris
+	return m, true
+}
+
+func moveTargets(s *site) []string {
+	m, _ := s.move()
+	return m.destinations
 }
 
 func moveFunction(s *site) (Change, bool) {
-	m, ok := movableFunction(s)
+	m, ok := s.move()
 	if !ok {
 		return Change{}, false
 	}
-	i := slices.IndexFunc(s.sources(), func(src Source) bool {
-		_, defined := src.Tree.FunctionNamed(m.name)
-		return src.URI == s.target && !defined && sourcedBefore(s.Tree, src.Command, m.stmt.Start)
-	})
-	if i < 0 {
+	src, ok := m.sources[s.target]
+	if !ok {
 		return Change{}, false
 	}
-	src := s.sources()[i]
 	text := s.Tree.Text()
 	start := textline.CommentBlockStart(text, textline.Start(text, m.stmt.Start))
 	end := textline.End(text, m.stmt.End)
-	if !runsIn(src.Tree.Dialect, s.Tree.Dialect, text[start:end]) {
+	runs, known := m.runsIn[src.Tree.Dialect]
+	if !known {
+		runs = runsIn(src.Tree.Dialect, s.Tree.Dialect, text[start:end])
+		m.runsIn[src.Tree.Dialect] = runs
+	}
+	if !runs {
 		return Change{}, false
 	}
 	removeEnd := textline.Next(text, end)
@@ -112,10 +134,8 @@ func blankLineAt(text string, at int) bool {
 	return at < len(text) && textline.BlankAfter(text, at)
 }
 
-func sourcedBefore(tree *parser.Tree, cmd parser.Command, at int) bool {
-	if cmd.Span.End > at {
-		return false
-	}
+func unconditionalCommands(tree *parser.Tree, before int) map[textspan.Span]bool {
+	commands := map[textspan.Span]bool{}
 	for _, stmt := range tree.File.Stmts {
 		first := stmt
 		for {
@@ -129,9 +149,9 @@ func sourcedBefore(tree *parser.Tree, cmd parser.Command, at int) bool {
 		if !ok || stmt.Background || stmt.Coprocess || first.Background {
 			continue
 		}
-		if span, ok := tree.NodeSpan(call); ok && span == cmd.Span {
-			return true
+		if span, ok := tree.NodeSpan(call); ok && span.End <= before {
+			commands[span] = true
 		}
 	}
-	return false
+	return commands
 }

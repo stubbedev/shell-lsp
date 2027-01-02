@@ -6,8 +6,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
 	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/shell/ide/actions"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
 const actionCapabilities = `"capabilities": {"textDocument": {"diagnostic": {}, "codeAction": {"codeActionLiteralSupport": {}, "resolveSupport": {"properties": ["edit"]}}}, "workspace": {"workspaceEdit": {"documentChanges": true}}}`
@@ -131,5 +134,30 @@ func TestCodeActionsAsCommandsForLegacyClients(t *testing.T) {
 	i := slices.IndexFunc(got, func(cmd lsp.Command) bool { return cmd.Title == "Declare count as local" })
 	if i < 0 || got[i].Command != "shellLsp.applyEdit" || len(got[i].Arguments) != 1 {
 		t.Errorf("commands = %+v", got)
+	}
+}
+
+func TestALongFixAllIsOfferedOnceForAllOfItsDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	code := finding.Code(2086)
+	for _, tt := range []struct{ edits, offers int }{{repeatableFixAllEdits - 1, 3}, {repeatableFixAllEdits, 1}} {
+		var offered []actions.Action
+		for i := range 3 {
+			offered = append(offered,
+				actions.Action{Title: "Quote", Diagnostics: []int{i}},
+				actions.Action{Title: "Fix all", Diagnostics: []int{i}, Edits: make([]textedit.Edit, tt.edits), FixAllCode: &code})
+		}
+		var covered []int
+		offers := 0
+		for _, a := range mergeFixAlls(offered) {
+			if a.FixAllCode != nil {
+				offers++
+				covered = append(covered, a.Diagnostics...)
+			}
+		}
+		if offers != tt.offers || !slices.Equal(covered, []int{0, 1, 2}) {
+			t.Errorf("a fix-all of %d edits is offered %d times for diagnostics %v, want %d times for all three", tt.edits, offers, covered, tt.offers)
+		}
 	}
 }

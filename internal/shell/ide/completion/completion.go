@@ -510,12 +510,14 @@ func (c completer) variables() []Item {
 		seen[it.Label] = true
 		items = append(items, it)
 	}
+	hidden := map[string]bool{}
 	for _, def := range c.Tree.Definitions {
-		if seen[def.Name] || !strings.HasPrefix(def.Name, c.site.prefix) {
+		if seen[def.Name] || hidden[def.Name] || !strings.HasPrefix(def.Name, c.site.prefix) {
 			continue
 		}
 		visible := c.Tree.VisibleAt(def.Name, scope, c.Offset)
 		if visible.Len() == 0 {
+			hidden[def.Name] = true
 			continue
 		}
 		sort := "1"

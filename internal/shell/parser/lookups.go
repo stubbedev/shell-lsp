@@ -69,8 +69,17 @@ func Tightened[T any](s []T) []T {
 func (ix *Index) buildLookups() {
 	ix.localScopes = map[string][]ScopeID{}
 	for _, def := range ix.Definitions {
-		if def.Local && !slices.Contains(ix.localScopes[def.Name], def.Within) {
-			ix.localScopes[def.Name] = append(ix.localScopes[def.Name], def.Within)
+		if !def.Local {
+			continue
+		}
+		if scopes := ix.localScopes[def.Name]; len(scopes) == 0 || scopes[len(scopes)-1] != def.Within {
+			ix.localScopes[def.Name] = append(scopes, def.Within)
+		}
+	}
+	for name, scopes := range ix.localScopes {
+		if !slices.IsSorted(scopes) {
+			slices.Sort(scopes)
+			ix.localScopes[name] = slices.Compact(scopes)
 		}
 	}
 	ix.bindings = map[binding]uint32{}

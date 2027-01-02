@@ -8,6 +8,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stubbedev/shell-lsp/internal/project/workspace"
+	"github.com/stubbedev/shell-lsp/internal/testkit/scalingtest"
 )
 
 func (f fixture) offset(t *testing.T, name, needle string, nth int) int {
@@ -339,5 +342,63 @@ func TestAKeyOfADeclaredAssociativeArrayIsNotAReference(t *testing.T) {
 	}
 	if got, want := strings.Join(render(f, refs), " "), "main.sh:2:key:w"; got != want {
 		t.Errorf("key references:\n got %s\nwant %s, the m[key] key being a string", got, want)
+	}
+}
+
+func TestReferencesAcrossAProjectTakeTimeLinearInItsFiles(t *testing.T) {
+	shapes := []struct {
+		name   string
+		source func(i, n int) string
+	}{
+		{"a chain", func(i, n int) string { return fmt.Sprintf(". ./s%d.sh\n", min(i+1, n-1)) }},
+		{"one library", func(int, int) string { return ". ./s0.sh\n" }},
+		{"one script sourcing the rest", func(i, n int) string {
+			if i > 0 {
+				return ""
+			}
+			var src strings.Builder
+			for target := 1; target < n; target++ {
+				fmt.Fprintf(&src, ". ./s%d.sh\n", target)
+			}
+			return src.String()
+		}},
+	}
+	for _, shape := range shapes {
+		t.Run(shape.name, func(t *testing.T) {
+			scalingtest.Linear(t, "references in "+shape.name, 30, func(n int) func() {
+				files := map[string]string{}
+				for i := range n {
+					files[fmt.Sprintf("s%d.sh", i)] = shape.source(i, n) + "used() { :; }\nused\n"
+				}
+				f := newFixture(t, files)
+				file := f.load(t, "s0.sh")
+				loaded, err := f.files(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				known := func(context.Context) ([]*workspace.File, error) { return loaded, nil }
+				at := strings.Index(file.Tree.Text(), "used")
+				return func() {
+					if _, err := References(t.Context(), file, at, f.env, known, true); err != nil {
+						t.Error(err)
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestReferencesPassThroughFilesOutsideTheWorkspace(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, map[string]string{"lib.sh": "used() { :; }\n", "between.sh": ". ./lib.sh\n", "main.sh": ". ./between.sh\nused\n"})
+	lib, main := f.load(t, "lib.sh"), f.load(t, "main.sh")
+	known := func(context.Context) ([]*workspace.File, error) { return []*workspace.File{lib, main}, nil }
+	found, err := References(t.Context(), lib, 0, f.env, known, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 2 || found[1].File.Path != main.Path {
+		t.Errorf("references = %+v, want the definition and the call in main.sh", found)
 	}
 }

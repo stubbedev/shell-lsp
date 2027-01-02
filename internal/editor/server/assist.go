@@ -2,13 +2,12 @@ package server
 
 import (
 	"context"
-	"slices"
+	"sync"
 
 	"github.com/stubbedev/shell-lsp/internal/document/docstore"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
 	"github.com/stubbedev/shell-lsp/internal/project/assist"
 	"github.com/stubbedev/shell-lsp/internal/project/hostnav"
-	"github.com/stubbedev/shell-lsp/internal/project/navigation"
 	"github.com/stubbedev/shell-lsp/internal/project/workspace"
 	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/shell/embedded"
@@ -29,21 +28,13 @@ type DocumentLinkOptions struct {
 }
 
 func (s *Server) functionLookup(file *workspace.File) assist.FunctionLookup {
-	var chain []*workspace.File
-	loaded := false
+	imports := sync.OnceValue(func() parser.ImportLookup { return parser.NewImportLookup(s.imports(file)) })
 	return func(name string) (*parser.Tree, parser.Function, bool) {
 		if fn, ok := file.Tree.FunctionNamed(name); ok {
 			return file.Tree, fn, true
 		}
-		if !loaded {
-			chain, loaded = navigation.Chain(file, s.navigationEnv()), true
-		}
-		for _, f := range chain {
-			if fn, ok := f.Tree.FunctionNamed(name); ok {
-				return f.Tree, fn, true
-			}
-		}
-		return nil, parser.Function{}, false
+		imported, fn, ok := imports().Function(name)
+		return imported.Tree, fn, ok
 	}
 }
 
@@ -193,9 +184,13 @@ func (s *Server) handleDocumentLink(ctx context.Context, docs *docstore.View, p 
 	for _, l := range g.Links() {
 		out = append(out, lsp.DocumentLink{Range: source.Range(l.Span), Target: fileuri.FromPath(l.Path)})
 	}
+	linked := make(map[lsp.Range]bool, len(out))
+	for _, l := range out {
+		linked[l.Range] = true
+	}
 	for _, l := range g.SourceLinks() {
-		r := source.Range(l.Span)
-		if !slices.ContainsFunc(out, func(d lsp.DocumentLink) bool { return d.Range == r }) {
+		if r := source.Range(l.Span); !linked[r] {
+			linked[r] = true
 			out = append(out, lsp.DocumentLink{Range: r, Target: l.Target})
 		}
 	}

@@ -116,6 +116,7 @@ type Document struct {
 	lineStart []int32
 	lineEnds  []lineEnd
 	nonASCII  int
+	units     *unitTable
 	source    *Document
 	mapping   *projection.Map
 }
@@ -269,7 +270,7 @@ func (d *Document) setText(raw string) {
 	d.text = text
 	d.lineEnds = ends
 	d.lineStart = appendLineStarts(make([]int32, 1, strings.Count(text, "\n")+1), text, 0)
-	d.nonASCII = countNonASCII(text)
+	d.nonASCII, d.units = countNonASCII(text), &unitTable{}
 }
 
 func (d *Document) lineAtOrAfter(offset int) int {
@@ -347,6 +348,7 @@ func (d *Document) replace(start, end int, text string) {
 		starts = append(starts, s+int32(shift)) //nolint:gosec // offsets of a document, which the transport caps well below 2^31
 	}
 	d.nonASCII += countNonASCII(text) - countNonASCII(d.text[start:end])
+	d.units = &unitTable{}
 	d.text = d.text[:start] + text + d.text[end:]
 	d.lineStart = starts
 }
@@ -390,21 +392,7 @@ func (d *Document) PositionToOffset(pos lsp.Position, enc Encoding) int {
 		return len(d.text)
 	}
 	start, end := int(d.lineStart[line]), d.lineEnd(line)
-	if d.nonASCII == 0 {
-		return min(start+int(pos.Character), end)
-	}
-	offset := start
-	var units uint32
-	for offset < end {
-		r, size := utf8.DecodeRuneInString(d.text[offset:end])
-		next := units + codeUnits(r, size, enc)
-		if next > pos.Character {
-			break
-		}
-		units = next
-		offset += size
-	}
-	return offset
+	return d.offsetAfter(start, end, pos.Character, enc)
 }
 
 func (d *Document) OffsetToPosition(offset int, enc Encoding) lsp.Position {
@@ -419,10 +407,7 @@ func (d *Document) OffsetToPosition(offset int, enc Encoding) lsp.Position {
 	}
 	line := d.lineAtOrAfter(offset+1) - 1
 	start := int(d.lineStart[line])
-	if d.nonASCII == 0 {
-		return lsp.Position{Line: uint32(line), Character: uint32(offset - start)} //nolint:gosec // line and column index into text, so they are bounded by len(text)
-	}
-	return lsp.Position{Line: uint32(line), Character: enc.Units(d.text[start:offset])} //nolint:gosec // line indexes into text, so it is bounded by len(text)
+	return lsp.Position{Line: uint32(line), Character: d.unitsBetween(start, offset, enc)} //nolint:gosec // line indexes into text, so it is bounded by len(text)
 }
 
 func (d *Document) RangeFor(start, end int, enc Encoding) lsp.Range {

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -93,13 +94,11 @@ func place(out []placedToken, at docstore.Positions, tokens []semantic.Token) []
 	return out
 }
 
-func before(a, b lsp.Position) bool {
-	return a.Line < b.Line || a.Line == b.Line && a.Character < b.Character
-}
+func before(a, b lsp.Position) bool { return comparePositions(a, b) < 0 }
 
 func encodeTokens(placed []placedToken, within *lsp.Range) []uint32 {
 	slices.SortStableFunc(placed, func(a, b placedToken) int {
-		return cmp.Or(cmp.Compare(a.r.Start.Line, b.r.Start.Line), cmp.Compare(a.r.Start.Character, b.r.Start.Character))
+		return comparePositions(a.r.Start, b.r.Start)
 	})
 	data := make([]uint32, 0, len(placed)*5)
 	var prevLine, prevChar uint32
@@ -141,17 +140,29 @@ func placeOrdered(at docstore.Positions, tokens []semantic.Token) []placedToken 
 	return out
 }
 
-func (s *Server) placedTokens(snap *snapshot) []placedToken {
+// tokensWithin takes the tokens in their order, of which none overlap, and a
+// range or nil for all of them.
+func tokensWithin(tokens []semantic.Token, at docstore.Positions, within *lsp.Range) []semantic.Token {
+	if within == nil {
+		return tokens
+	}
+	span, _ := at.Span(*within)
+	first := sort.Search(len(tokens), func(i int) bool { return tokens[i].Span.End >= span.Start })
+	last := first + sort.Search(len(tokens)-first, func(i int) bool { return tokens[first+i].Span.Start > span.End })
+	return tokens[first:last]
+}
+
+func (s *Server) placedTokens(snap *snapshot, within *lsp.Range) []placedToken {
 	if snap.Native == nil {
-		return place(nil, snap.positions(), s.semanticTokens(snap.File))
+		return place(nil, snap.positions(), tokensWithin(s.semanticTokens(snap.File), snap.positions(), within))
 	}
 	source := sourcePositions(snap.File, snap.encoding)
 	if snap.Native.Language == host.Nix {
-		return placeOrdered(source, s.nixTokens(snap.File))
+		return placeOrdered(source, tokensWithin(s.nixTokens(snap.File), source, within))
 	}
 	var shell []placedToken
 	for _, variant := range snap.Variants() {
-		shell = place(shell, snap.positions(), s.semanticTokens(variant))
+		shell = place(shell, snap.positions(), tokensWithin(s.semanticTokens(variant), snap.positions(), within))
 	}
 	shell = slices.DeleteFunc(shell, func(p placedToken) bool {
 		_, inside := snap.positions().Offset(p.r.Start)
@@ -211,7 +222,7 @@ func (s *Server) handleSemanticTokensFull(_ context.Context, docs *docstore.View
 	if err != nil {
 		return nil, err
 	}
-	return s.semantic.remember(p.TextDocument.URI, encodeTokens(s.placedTokens(snap), nil)), nil
+	return s.semantic.remember(p.TextDocument.URI, encodeTokens(s.placedTokens(snap, nil), nil)), nil
 }
 
 func (s *Server) handleSemanticTokensDelta(_ context.Context, docs *docstore.View, p lsp.SemanticTokensDeltaParams) (any, error) {
@@ -219,7 +230,7 @@ func (s *Server) handleSemanticTokensDelta(_ context.Context, docs *docstore.Vie
 	if err != nil {
 		return nil, err
 	}
-	data := encodeTokens(s.placedTokens(snap), nil)
+	data := encodeTokens(s.placedTokens(snap, nil), nil)
 	previous, ok := s.semantic.previous(p.TextDocument.URI, p.PreviousResultID)
 	current := s.semantic.remember(p.TextDocument.URI, data)
 	if !ok {
@@ -252,7 +263,7 @@ func (s *Server) handleSemanticTokensRange(_ context.Context, docs *docstore.Vie
 	if err != nil {
 		return nil, err
 	}
-	return lsp.SemanticTokens{Data: encodeTokens(s.placedTokens(snap), &p.Range)}, nil
+	return lsp.SemanticTokens{Data: encodeTokens(s.placedTokens(snap, &p.Range), &p.Range)}, nil
 }
 
 func spansCross(a, b textspan.Span) bool {

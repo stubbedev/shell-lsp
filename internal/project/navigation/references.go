@@ -96,6 +96,14 @@ func SymbolAt(file *workspace.File, offset int) (Symbol, bool) {
 	return sym, true
 }
 
+func pathsOf(files []*workspace.File) map[string]bool {
+	paths := make(map[string]bool, len(files))
+	for _, f := range files {
+		paths[f.Path] = true
+	}
+	return paths
+}
+
 func Group(ctx context.Context, file *workspace.File, env Env, files WorkspaceFiles) ([]*workspace.File, error) {
 	group := append([]*workspace.File{file}, Chain(file, env)...)
 	if files == nil {
@@ -105,12 +113,10 @@ func Group(ctx context.Context, file *workspace.File, env Env, files WorkspaceFi
 	if err != nil {
 		return nil, err
 	}
-	members := make(map[string]bool, len(group))
-	for _, f := range group {
-		members[f.Path] = true
-	}
+	members := pathsOf(group)
+	reaching := reachingWithin(maxChain, file.Path, candidates, env)
 	for _, other := range candidates {
-		if members[other.Path] {
+		if members[other.Path] || !reaching[other.Path] {
 			continue
 		}
 		if slices.ContainsFunc(Chain(other, env), func(f *workspace.File) bool { return f.Path == file.Path }) {
@@ -119,6 +125,42 @@ func Group(ctx context.Context, file *workspace.File, env Env, files WorkspaceFi
 		}
 	}
 	return group, nil
+}
+
+// reachingWithin finds the files that source path over at most steps others.
+func reachingWithin(steps int, path string, candidates []*workspace.File, env Env) map[string]bool {
+	sourcing := map[string][]string{}
+	known := pathsOf(candidates)
+	for queue := slices.Clone(candidates); len(queue) > 0; {
+		f := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		for _, ref := range Sources(f, env) {
+			if ref.Target == nil {
+				continue
+			}
+			sourcing[ref.Target.Path] = append(sourcing[ref.Target.Path], f.Path)
+			if !known[ref.Target.Path] {
+				known[ref.Target.Path] = true
+				queue = append(queue, ref.Target)
+			}
+		}
+	}
+	reaching := map[string]bool{}
+	next := sourcing[path]
+	for range steps {
+		if len(next) == 0 {
+			break
+		}
+		var found []string
+		for _, f := range next {
+			if !reaching[f] {
+				reaching[f] = true
+				found = append(found, sourcing[f]...)
+			}
+		}
+		next = found
+	}
+	return reaching
 }
 
 func Occurrences(sym Symbol, group []*workspace.File) []Occurrence {
@@ -233,43 +275,51 @@ func PrepareRename(ctx context.Context, file *workspace.File, offset int, env En
 		}
 		return Symbol{Name: n.binding.Name, Kind: KindVariable, Path: file.Path, Span: n.span}, n.occurrences(file), nil
 	}
+	r, err := renamableAt(ctx, file, offset, env, files)
+	return r.symbol, r.occurrences, err
+}
+
+type renamable struct {
+	symbol      Symbol
+	occurrences []Occurrence
+	group       []*workspace.File
+}
+
+func renamableAt(ctx context.Context, file *workspace.File, offset int, env Env, files WorkspaceFiles) (renamable, error) {
 	sym, ok := SymbolAt(file, offset)
 	if !ok {
-		return Symbol{}, nil, ErrNoSymbol
+		return renamable{}, ErrNoSymbol
 	}
 	group, err := Group(ctx, file, env, files)
 	if err != nil {
-		return Symbol{}, nil, err
+		return renamable{}, err
 	}
 	occs := Occurrences(sym, group)
 	if !slices.ContainsFunc(occs, func(o Occurrence) bool { return o.Write }) {
-		return Symbol{}, nil, fmt.Errorf("%w: %s %q is not defined in the workspace", ErrNotRenamable, sym.Kind, sym.Name)
+		return renamable{}, fmt.Errorf("%w: %s %q is not defined in the workspace", ErrNotRenamable, sym.Kind, sym.Name)
 	}
-	return sym, occs, nil
+	return renamable{symbol: sym, occurrences: occs, group: group}, nil
 }
 
 func Rename(ctx context.Context, file *workspace.File, offset int, newName string, env Env, files WorkspaceFiles) ([]Occurrence, error) {
 	if n, ok := programNameAt(file, offset); ok {
 		return programRename(file, n, newName)
 	}
-	sym, occs, err := PrepareRename(ctx, file, offset, env, files)
+	r, err := renamableAt(ctx, file, offset, env, files)
 	if err != nil {
 		return nil, err
 	}
+	sym := r.symbol
 	if !sym.Kind.ValidName(newName) {
 		return nil, fmt.Errorf("%w: %q is not a valid %s name", ErrInvalidName, newName, sym.Kind)
 	}
 	if newName == sym.Name {
 		return nil, nil
 	}
-	group, err := Group(ctx, file, env, files)
-	if err != nil {
-		return nil, err
-	}
 	target := sym
 	target.Name = newName
-	if conflicts := Occurrences(target, group); slices.ContainsFunc(conflicts, func(o Occurrence) bool { return o.Write }) {
+	if conflicts := Occurrences(target, r.group); slices.ContainsFunc(conflicts, func(o Occurrence) bool { return o.Write }) {
 		return nil, fmt.Errorf("%w: %s %q already exists in the same scope", ErrNameConflict, sym.Kind, newName)
 	}
-	return occs, nil
+	return r.occurrences, nil
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/shell-lsp/internal/testkit/scalingtest"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
@@ -296,4 +297,21 @@ func TestEditsJudgeTheWholeSet(t *testing.T) {
 	if got, ok := m.Edits([]textedit.Edit{one, two}); ok {
 		t.Errorf("the set was mapped to %+v though the region does not settle under it", got)
 	}
+}
+
+func TestEditsOfManyRegionsTakeLinearTime(t *testing.T) {
+	scalingtest.Linear(t, "writing back an edit per region", 200, func(n int) func() {
+		b := NewBuilder(strings.Repeat("a\n", n))
+		edits := make([]textedit.Edit, n)
+		for i := range n {
+			b.Region(upper)
+			b.Verbatim(2*i, 2*i+2)
+			edits[i] = textedit.Edit{Start: 2 * i, End: 2*i + 1, NewText: "b"}
+		}
+		m := b.Map()
+		if written, ok := m.Edits(edits); !ok || len(written) != n {
+			t.Fatalf("%d edits written back (%t), want %d", len(written), ok, n)
+		}
+		return func() { m.Edits(edits) }
+	})
 }

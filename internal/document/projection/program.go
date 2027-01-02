@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
@@ -45,7 +46,12 @@ func (m *Map) namedWord(p program, w *syntax.Word, base ProjOffset) bool {
 }
 
 func (m *Map) wordProgram(w *syntax.Word, base ProjOffset, named []program) (program, bool) {
-	for _, p := range named {
+	start := base + ProjOffset(parser.Offset(w.Pos()))
+	first := sort.Search(len(named), func(i int) bool { return m.spans[named[i].hole].proj >= start })
+	for _, p := range named[first:] {
+		if m.spans[p.hole].proj > start+1 {
+			break
+		}
 		if m.namedWord(p, w, base) {
 			return p, true
 		}

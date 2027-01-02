@@ -53,7 +53,11 @@ func (s *Server) handleCodeAction(ctx context.Context, docs *docstore.View, acti
 	lazy := slices.Contains(caps.TextDocument.CodeAction.ResolveSupport.Properties, "edit") && !snap.Doc.Projected()
 	out := []any{}
 	h, hosted := hostnav.Of(snap.File)
-	for _, a := range actions.Actions(in) {
+	offered := actions.Actions(in)
+	if !lazy {
+		offered = mergeFixAlls(offered)
+	}
+	for _, a := range offered {
 		if !wants(only, a.Kind) || hosted && a.Kind == actions.SourceFixAll || a.Refactor != nil && !inShell || !expressible(snap, sources, a) {
 			continue
 		}
@@ -139,6 +143,29 @@ func (s *Server) hostFixAllEdits(snap *snapshot, h hostnav.Host) ([]textedit.Edi
 		}
 	}
 	return textedit.NonOverlapping(groups), true
+}
+
+const repeatableFixAllEdits = 256
+
+// mergeFixAlls offers a long fix of every finding of a code once, for all of
+// the diagnostics it was offered for. Each of them would otherwise carry the
+// edits of them all.
+func mergeFixAlls(offered []actions.Action) []actions.Action {
+	first := map[finding.Code]int{}
+	merged := offered[:0]
+	for _, a := range offered {
+		if a.FixAllCode == nil || len(a.Edits) < repeatableFixAllEdits {
+			merged = append(merged, a)
+			continue
+		}
+		if at, known := first[*a.FixAllCode]; known {
+			merged[at].Diagnostics = append(merged[at].Diagnostics, a.Diagnostics...)
+			continue
+		}
+		first[*a.FixAllCode] = len(merged)
+		merged = append(merged, a)
+	}
+	return merged
 }
 
 func expressible(snap *snapshot, sources func() actionSources, a actions.Action) bool {

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/shell/format"
@@ -312,10 +313,13 @@ type site struct {
 	walked  bool
 	sourced []Source
 	listed  bool
+	move    func() (move, bool)
 }
 
 func newSite(doc Document, sel textspan.Span) *site {
-	return &site{Document: doc, sel: sel}
+	s := &site{Document: doc, sel: sel}
+	s.move = sync.OnceValues(func() (move, bool) { return moveAt(s) })
+	return s
 }
 
 func (s *site) sources() []Source {

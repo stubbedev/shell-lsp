@@ -146,15 +146,20 @@ func (s *Server) candidatePaths(ctx context.Context, docs *docstore.View, skippe
 		return nil, err
 	}
 	paths = slices.DeleteFunc(paths, skipped)
+	onDisk := paths
 	for _, doc := range docs.Documents() {
 		if !doc.Local {
 			continue
 		}
-		if at, listed := slices.BinarySearch(paths, doc.Path); !listed {
-			paths = slices.Insert(paths, at, doc.Path)
+		if _, listed := slices.BinarySearch(onDisk, doc.Path); !listed {
+			paths = append(paths, doc.Path)
 		}
 	}
-	return paths, nil
+	if len(paths) == len(onDisk) {
+		return paths, nil
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths), nil
 }
 
 func (s *Server) candidates(docs *docstore.View, skipped func(path string) bool) navigation.WorkspaceFiles {

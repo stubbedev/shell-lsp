@@ -2,6 +2,7 @@ package parser
 
 import (
 	"slices"
+	"sort"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 )
@@ -51,21 +52,36 @@ func enclosingWord(ancestors []syntax.Node) (word *syntax.Word, sole bool, at in
 }
 
 func commandArgumentRole(pe *syntax.ParamExp, word *syntax.Word, sole bool, call *syntax.CallExpr) ReadRole {
-	at := slices.Index(call.Args, word)
-	if at < 1 {
+	if len(call.Args) < 2 || call.Args[0] == word {
 		return ValueRead
 	}
 	switch name, _ := Literal(call.Args[0]); name {
 	case "test", "[":
-		if operator, _ := Literal(call.Args[at-1]); sole && at >= 2 && (operator == "-z" || operator == "-n") {
+		if !sole {
+			return ValueRead
+		}
+		at := argumentIndex(call.Args, word)
+		if at < 2 {
+			return ValueRead
+		}
+		if operator, _ := Literal(call.Args[at-1]); operator == "-z" || operator == "-n" {
 			return ExistenceTest
 		}
 	case ":", "true":
-		if namesOnly(pe, syntax.AssignUnset, syntax.AssignUnsetOrNull) {
+		if namesOnly(pe, syntax.AssignUnset, syntax.AssignUnsetOrNull) && argumentIndex(call.Args, word) > 0 {
 			return DefaultAssign
 		}
 	}
 	return ValueRead
+}
+
+func argumentIndex(args []*syntax.Word, word *syntax.Word) int {
+	start := offset(word.Pos())
+	at := sort.Search(len(args), func(i int) bool { return offset(args[i].Pos()) >= start })
+	if at < len(args) && args[at] == word {
+		return at
+	}
+	return slices.Index(args, word)
 }
 
 func defaultsOwnValue(a *syntax.Assign, pe *syntax.ParamExp) bool {

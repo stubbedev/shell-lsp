@@ -2,7 +2,6 @@ package navigation
 
 import (
 	"context"
-	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/project/workspace"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
@@ -71,8 +70,9 @@ func functionLocations(ctx context.Context, file *workspace.File, name string, e
 	if err != nil {
 		return nil, err
 	}
+	searched := pathsOf(chain)
 	for _, f := range candidates {
-		if slices.ContainsFunc(chain, func(c *workspace.File) bool { return c.Path == f.Path }) {
+		if searched[f.Path] {
 			continue
 		}
 		found = append(found, functionsIn(f, name)...)

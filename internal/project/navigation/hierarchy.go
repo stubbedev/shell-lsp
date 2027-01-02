@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 
@@ -79,7 +80,6 @@ func IncomingCalls(ctx context.Context, item CallItem, env Env, files WorkspaceF
 }
 
 func OutgoingCalls(item CallItem, env Env) []Call {
-	group := append([]*workspace.File{item.File}, Chain(item.File, env)...)
 	spans := map[string][]textspan.Span{}
 	var order []string
 	for _, cmd := range item.File.Tree.Commands {
@@ -95,9 +95,19 @@ func OutgoingCalls(item CallItem, env Env) []Call {
 		}
 		spans[cmd.Name] = append(spans[cmd.Name], cmd.NameSpan)
 	}
+	callees := map[string][]CallItem{}
+	for _, f := range append([]*workspace.File{item.File}, Chain(item.File, env)...) {
+		found := map[string][]CallItem{}
+		for _, fn := range f.Tree.Functions {
+			if _, called := spans[fn.Name]; called && callees[fn.Name] == nil {
+				found[fn.Name] = append(found[fn.Name], functionItem(f, fn))
+			}
+		}
+		maps.Copy(callees, found)
+	}
 	var calls []Call
 	for _, name := range order {
-		for _, callee := range functionItems(group, name) {
+		for _, callee := range callees[name] {
 			calls = append(calls, Call{Item: callee, Spans: spans[name]})
 		}
 	}

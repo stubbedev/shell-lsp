@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/builtin/manpage"
 	"github.com/stubbedev/shell-lsp/internal/shell/builtin/shelldocs"
@@ -821,11 +820,7 @@ func (h hoverer) snippet(offset int) string {
 	start, end := textline.Bounds(h.text, offset)
 	line := strings.TrimSpace(h.text[start:end])
 	if len(line) > snippetWidth {
-		cut := snippetWidth
-		for cut > 0 && !utf8.RuneStart(line[cut]) {
-			cut--
-		}
-		line = line[:cut] + "…"
+		line = line[:runeStart(line, snippetWidth)] + ellipsis
 	}
 	return line
 }

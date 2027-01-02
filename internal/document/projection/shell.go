@@ -23,14 +23,14 @@ func (m *Map) ArgumentWords() []textspan.Span {
 			if !ok || len(call.Args) == 0 {
 				return true
 			}
-			commands := []*syntax.Word{call.Args[0]}
+			commands := map[*syntax.Word]bool{call.Args[0]: true}
 			for run := range wrappers.Invocations(call.Args) {
 				if len(run.Args) > 0 {
-					commands = append(commands, run.Args[0])
+					commands[run.Args[0]] = true
 				}
 			}
 			for _, w := range call.Args {
-				if !slices.Contains(commands, w) {
+				if !commands[w] {
 					out = append(out, textspan.Span{Start: base + parser.Offset(w.Pos()), End: base + parser.Offset(w.End())})
 				}
 			}
@@ -77,11 +77,11 @@ func (m *Map) Heredocs() []Heredoc {
 
 func heredocsOf(file *syntax.File, text string, base int) []Heredoc {
 	var out []Heredoc
-	var comments []syntax.Comment
+	comments := map[uint]string{}
 	parser.Walk(file, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.Comment:
-			comments = append(comments, *n)
+			comments[n.Pos().Line()] = n.Text
 		case *syntax.Stmt:
 			for _, r := range n.Redirs {
 				if h, ok := heredocOf(r, n, text, base); ok {
@@ -98,11 +98,7 @@ func heredocsOf(file *syntax.File, text string, base int) []Heredoc {
 				line = r.OpPos.Line()
 			}
 		}
-		for _, c := range comments {
-			if c.Pos().Line() == line {
-				out[i].Comment = c.Text
-			}
-		}
+		out[i].Comment = comments[line]
 	}
 	return out
 }

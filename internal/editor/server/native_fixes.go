@@ -50,15 +50,18 @@ func (s *Server) nativeFixes(ctx context.Context, docs *docstore.View, h hostnav
 	caps := s.session.clientCapabilities().Workspace.WorkspaceEdit
 	creates := caps.DocumentChanges && slices.Contains(caps.ResourceOperations, "create")
 	_, open := docs.Document(file.URI)
+	type reported struct {
+		at   lsp.Range
+		code string
+	}
+	diagnostics := make(map[reported][]lsp.Diagnostic, len(p.Context.Diagnostics))
+	for _, d := range p.Context.Diagnostics {
+		key := reported{d.Range, d.Code}
+		diagnostics[key] = append(diagnostics[key], d)
+	}
 	var out []lsp.CodeAction
 	for _, fix := range slices.Concat(g.Fixes(within), nixIgnoreFixes(g, h, within), s.nixProvenFixes(file, within)) {
-		action := lsp.CodeAction{Title: fix.Title, Kind: lsp.CodeActionKind(actions.QuickFix), IsPreferred: fix.Preferred}
-		finding := source.Range(fix.Finding.Span)
-		for _, d := range p.Context.Diagnostics {
-			if d.Range == finding && d.Code == fix.Finding.Code.String() {
-				action.Diagnostics = append(action.Diagnostics, d)
-			}
-		}
+		action := lsp.CodeAction{Title: fix.Title, Kind: lsp.CodeActionKind(actions.QuickFix), IsPreferred: fix.Preferred, Diagnostics: diagnostics[reported{source.Range(fix.Finding.Span), fix.Finding.Code.String()}]}
 		edit := lsp.WorkspaceEdit{}
 		switch {
 		case fix.Create != "":

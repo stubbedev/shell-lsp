@@ -4,17 +4,20 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/shell/lint"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
-	"github.com/stubbedev/shell-lsp/internal/text/textline"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 const (
 	sectionSeparator = "\n\n---\n\n"
 	previewLines     = 6
+	previewBytes     = 1 << 10
+	ellipsis         = "…"
 	exampleLines     = 6
 	exampleLanguage  = "bash"
 	diffLanguage     = "diff"
@@ -102,17 +105,68 @@ func changedLines(text string, edits []textedit.Edit) (before, after []string, o
 	if lo < 0 || hi > len(text) {
 		return nil, nil, false
 	}
-	start, end := textline.Start(text, lo), textline.End(text, hi)
-	shifted := make([]textedit.Edit, len(edits))
-	for i, e := range edits {
-		shifted[i] = textedit.Edit{Start: e.Start - start, End: e.End - start, NewText: e.NewText}
+	shown := previewWindow(text, lo, hi)
+	shifted := make([]textedit.Edit, 0, len(edits))
+	for _, e := range edits {
+		if e.Start > shown.span.End {
+			continue
+		}
+		newText := e.NewText
+		if e.End > shown.span.End {
+			newText = newText[:runeStart(newText, min(len(newText), previewBytes))]
+		}
+		shifted = append(shifted, textedit.Edit{Start: e.Start - shown.span.Start, End: min(e.End, shown.span.End) - shown.span.Start, NewText: newText})
 	}
-	before = strings.Split(text[start:end], "\n")
-	after = strings.Split(textedit.Apply(text[start:end], shifted), "\n")
+	original := text[shown.span.Start:shown.span.End]
+	before = shown.lines(original)
+	after = shown.lines(textedit.Apply(original, shifted))
 	if len(before) > previewLines || len(after) > previewLines {
 		return nil, nil, false
 	}
 	return before, after, true
+}
+
+// window is the part of a text that a preview shows: whole lines, or what
+// surrounds the start of the change when a line is too long to show.
+type window struct {
+	span                 textspan.Span
+	cutBefore, cutBehind bool
+}
+
+func previewWindow(text string, lo, hi int) window {
+	w := window{span: textspan.Span{Start: runeStart(text, max(0, lo-previewBytes)), End: runeStart(text, min(len(text), hi+previewBytes, lo+2*previewBytes))}}
+	if at := strings.LastIndexByte(text[w.span.Start:lo], char.Newline); at >= 0 {
+		w.span.Start += at + 1
+	} else {
+		w.cutBefore = w.span.Start > 0
+	}
+	if hi > w.span.End {
+		w.cutBehind = true
+		return w
+	}
+	if at := strings.IndexByte(text[hi:w.span.End], char.Newline); at >= 0 {
+		w.span.End = hi + at
+	} else {
+		w.cutBehind = w.span.End < len(text)
+	}
+	return w
+}
+
+func (w window) lines(text string) []string {
+	if w.cutBefore {
+		text = ellipsis + text
+	}
+	if w.cutBehind {
+		text += ellipsis
+	}
+	return strings.Split(text, "\n")
+}
+
+func runeStart(text string, at int) int {
+	for at > 0 && at < len(text) && !utf8.RuneStart(text[at]) {
+		at--
+	}
+	return at
 }
 
 func lineDiff(before, after []string) string {

@@ -3,10 +3,12 @@ package hover
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/lint"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
+	"github.com/stubbedev/shell-lsp/internal/testkit/scalingtest"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
@@ -147,4 +149,28 @@ func TestFencedOutrunsBackticksInTheBody(t *testing.T) {
 	if got := fenced("diff", "-a ```b```"); got != "````diff\n-a ```b```\n````" {
 		t.Errorf("fenced = %q", got)
 	}
+}
+
+func TestFixPreviewOfALongLineShowsWhatSurroundsTheChange(t *testing.T) {
+	t.Parallel()
+
+	const padding = 3 * previewBytes
+	src := "echo " + strings.Repeat("é", padding) + " $1 " + strings.Repeat("ü", padding) + "\n"
+	got, ok := lintedHover(t, src, " $1", true)
+	if !ok || !strings.Contains(got.Markdown, `é "$1" ü`) || !strings.Contains(got.Markdown, "-…é") || !strings.Contains(got.Markdown, "ü…\n") {
+		t.Errorf("hover = %q, %t; want the change with an ellipsis on both sides", got.Markdown, ok)
+	}
+	if len(got.Markdown) > 8*previewBytes || !utf8.ValidString(got.Markdown) {
+		t.Errorf("hover has %d bytes (valid UTF-8: %t), want at most %d", len(got.Markdown), utf8.ValidString(got.Markdown), 8*previewBytes)
+	}
+}
+
+func TestHoverOverNestedFindingsTakesLinearTime(t *testing.T) {
+	scalingtest.Linear(t, "hover inside nested substitutions", 100, func(n int) func() {
+		src := strings.Repeat("echo $(", n) + "echo $1" + strings.Repeat(")", n) + "\n"
+		tree := parser.Parse(src, dialect.Bash)
+		report := lint.Run(tree, nil, lint.Options{})
+		in := Input{Tree: tree, Offset: strings.Index(src, "$1") + 1, Lint: func() (lint.Report, bool) { return report, true }}
+		return func() { WithFindings(in, Result{}) }
+	})
 }

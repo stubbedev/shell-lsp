@@ -88,30 +88,6 @@ func authoredSymbols(doc *docstore.Document, symbols []structure.Symbol) []struc
 	return out
 }
 
-func within(inner, outer lsp.Range) bool {
-	before := func(a, b lsp.Position) bool { return a.Line < b.Line || a.Line == b.Line && a.Character <= b.Character }
-	return before(outer.Start, inner.Start) && before(inner.End, outer.End)
-}
-
-func nestShellSymbols(native, shell []lsp.DocumentSymbol) []lsp.DocumentSymbol {
-	for _, sym := range shell {
-		native = nestSymbol(native, sym)
-	}
-	return native
-}
-
-func nestSymbol(siblings []lsp.DocumentSymbol, sym lsp.DocumentSymbol) []lsp.DocumentSymbol {
-	if i := slices.IndexFunc(siblings, func(n lsp.DocumentSymbol) bool { return within(sym.Range, n.Range) }); i >= 0 {
-		siblings[i].Children = nestSymbol(siblings[i].Children, sym)
-		return siblings
-	}
-	siblings = append(siblings, sym)
-	slices.SortStableFunc(siblings, func(a, b lsp.DocumentSymbol) int {
-		return cmp.Or(cmp.Compare(a.Range.Start.Line, b.Range.Start.Line), cmp.Compare(a.Range.Start.Character, b.Range.Start.Character))
-	})
-	return siblings
-}
-
 func documentSymbols(at docstore.Positions, symbols []structure.Symbol) []lsp.DocumentSymbol {
 	out := make([]lsp.DocumentSymbol, len(symbols))
 	for i, sym := range symbols {

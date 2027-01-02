@@ -88,7 +88,7 @@ type Token struct {
 }
 
 func Tokens(tree *parser.Tree, imports []parser.Import, sourced map[textspan.Span]shelloptions.Effect, programs []embedded.Program) []Token {
-	g := generator{tree: tree, imports: imports, options: shelloptions.Scan(tree, sourced), text: tree.Text()}
+	g := generator{tree: tree, imports: parser.NewImportLookup(imports), options: shelloptions.Scan(tree, sourced), text: tree.Text()}
 	g.tokens = make([]Token, 0, 2*(len(tree.Comments)+len(tree.Keywords)+len(tree.Definitions)+len(tree.References)+2*len(tree.Commands))+embeddedTokens(programs))
 	g.index()
 	g.walk()
@@ -99,7 +99,7 @@ func Tokens(tree *parser.Tree, imports []parser.Import, sourced map[textspan.Spa
 
 type generator struct {
 	tree    *parser.Tree
-	imports []parser.Import
+	imports parser.ImportLookup
 	options shelloptions.PerShell
 	text    string
 	tokens  []Token
@@ -198,7 +198,7 @@ func (g *generator) commentGap(base int, gap string, at int) {
 func (g *generator) referenceModifiers(ref parser.Reference) Modifier {
 	attrs := g.tree.VisibleAttrs(ref.Name, ref.Within)
 	if g.tree.Visible(ref.Name, ref.Within).Len() == 0 {
-		imp, ok := parser.ImportedGlobal(g.imports, ref.Name)
+		imp, ok := g.imports.Global(ref.Name)
 		if !ok {
 			if shelldocs.KnownParameters(g.tree.Shell).Has(ref.Name) {
 				return ModDefaultLibrary
@@ -217,7 +217,7 @@ func (g *generator) commandModifiers(name string) Modifier {
 	if _, ok := g.tree.FunctionNamed(name); ok {
 		return 0
 	}
-	if _, _, ok := parser.ImportedFunction(g.imports, name); ok {
+	if _, _, ok := g.imports.Function(name); ok {
 		return 0
 	}
 	if entry, ok := shelldocs.Builtin(name); ok && entry.In(g.tree.Shell) {

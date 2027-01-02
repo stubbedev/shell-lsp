@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
@@ -45,8 +46,11 @@ func (ix *Index) Inherits(shell, from ShellID) bool {
 
 func (ix *Index) Binding(name string, scope ScopeID) (ScopeID, bool) {
 	locals := ix.localScopes[name]
+	if len(locals) == 0 {
+		return FileScope, false
+	}
 	for s := scope; ; s = ix.Scopes[s].Parent {
-		if slices.Contains(locals, s) {
+		if _, local := slices.BinarySearch(locals, s); local {
 			return s, true
 		}
 		if s == FileScope {
@@ -211,19 +215,53 @@ type Located struct {
 
 func (t *Tree) PathAt(offset int) []Located {
 	var path []Located
-	t.WalkExpanding(t.File, func(node syntax.Node) bool {
+	var visit func(syntax.Node) bool
+	descend := func(stmts []*syntax.Stmt, last []syntax.Comment) {
+		for _, stmt := range t.stmtsAround(stmts, offset) {
+			t.WalkExpanding(stmt, visit)
+		}
+		walkComments(last, visit)
+	}
+	visit = func(node syntax.Node) bool {
 		if node == nil {
 			return false
 		}
+		file, isFile := node.(*syntax.File)
 		span, ok := t.NodeSpan(node)
-		if !ok || !span.Touches(offset) {
-			_, isFile := node.(*syntax.File)
-			return isFile
+		touched := ok && span.Touches(offset)
+		if !touched && !isFile {
+			return false
 		}
-		path = append(path, Located{Node: node, Span: span})
-		return true
-	})
+		if touched {
+			path = append(path, Located{Node: node, Span: span})
+		}
+		switch n := node.(type) {
+		case *syntax.File:
+			descend(file.Stmts, file.Last)
+		case *syntax.Block:
+			descend(n.Stmts, n.Last)
+		case *syntax.Subshell:
+			descend(n.Stmts, n.Last)
+		default:
+			return true
+		}
+		return false
+	}
+	t.WalkExpanding(t.File, visit)
 	return path
+}
+
+// stmtsAround leaves out statements that cannot touch offset. One that starts
+// before another and ends after it has a here-document, whose body follows the
+// line on which the later ones start.
+func (t *Tree) stmtsAround(stmts []*syntax.Stmt, at int) []*syntax.Stmt {
+	end := sort.Search(len(stmts), func(i int) bool { return offset(stmts[i].Pos()) > at })
+	if end == 0 {
+		return nil
+	}
+	line := textline.Start(t.text, offset(stmts[end-1].Pos()))
+	start := sort.Search(end, func(i int) bool { return offset(stmts[i].Pos()) >= line })
+	return stmts[max(start-1, 0):end]
 }
 
 func (t *Tree) Unexpandable(l *syntax.Lit) bool {
@@ -318,12 +356,14 @@ func (t *Tree) PairList(arr *syntax.ArrayExpr) bool {
 func (t *Tree) LiteralKeys(name string) []string {
 	associative := t.Associative(name, t.Dialect)
 	var keys []string
+	seen := map[string]bool{}
 	add := func(index syntax.ArithmExpr) {
 		w, ok := index.(*syntax.Word)
 		if !ok {
 			return
 		}
-		if key, ok := Literal(w); ok && key != "" && key != "@" && key != "*" && !slices.Contains(keys, key) {
+		if key, ok := Literal(w); ok && key != "" && key != "@" && key != "*" && !seen[key] {
+			seen[key] = true
 			keys = append(keys, key)
 		}
 	}

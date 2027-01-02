@@ -58,15 +58,20 @@ type regionEdits struct {
 
 type editSet struct {
 	regions []regionEdits
+	index   map[*Region]int
 }
 
 func (set *editSet) record(r *Region, host string, e textedit.Edit) {
 	if r.settled == nil {
 		return
 	}
-	i := slices.IndexFunc(set.regions, func(have regionEdits) bool { return have.region == r })
-	if i < 0 {
+	i, known := set.index[r]
+	if !known {
+		if set.index == nil {
+			set.index = map[*Region]int{}
+		}
 		i = len(set.regions)
+		set.index[r] = i
 		set.regions = append(set.regions, regionEdits{region: r, host: host})
 	}
 	set.regions[i].edits = append(set.regions[i].edits, e)
