@@ -1,7 +1,6 @@
 package awk
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/embedded/lang"
@@ -29,7 +28,7 @@ type parser struct {
 	lang.Cursor[kind]
 	lex    lexer
 	peeked *token
-	params []string
+	params map[string]bool
 }
 
 func Parse(src string) lang.Result {
@@ -102,7 +101,7 @@ func (p *parser) terminators() {
 
 func (p *parser) program() {
 	for !p.attempt(0, p.items) {
-		p.params = p.params[:0]
+		p.params = nil
 	}
 }
 
@@ -196,10 +195,13 @@ func (p *parser) function() {
 	}
 	p.Advance()
 	open := p.Expect(tLParen)
-	p.params = p.params[:0]
+	p.params = nil
 	for p.Tok.Kind == tName {
 		p.Reclassify(p.Tok, lang.Parameter, lang.Declaration)
-		p.params = append(p.params, p.lex.src[p.Tok.Start:p.Tok.End])
+		if p.params == nil {
+			p.params = map[string]bool{}
+		}
+		p.params[p.lex.src[p.Tok.Start:p.Tok.End]] = true
 		p.Advance()
 		if p.Tok.Kind != tComma {
 			break
@@ -213,7 +215,7 @@ func (p *parser) function() {
 		p.Unexpected()
 	}
 	p.block()
-	p.params = p.params[:0]
+	p.params = nil
 }
 
 func (p *parser) block() {
@@ -720,7 +722,7 @@ func (p *parser) getlineTarget() {
 }
 
 func (p *parser) name() {
-	if slices.Contains(p.params, p.lex.src[p.Tok.Start:p.Tok.End]) {
+	if p.params[p.lex.src[p.Tok.Start:p.Tok.End]] {
 		p.Reclassify(p.Tok, lang.Parameter, 0)
 	}
 	p.Advance()

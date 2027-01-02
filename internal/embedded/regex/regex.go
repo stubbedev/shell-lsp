@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/scan"
 )
 
 type Flavor uint8
@@ -71,6 +72,7 @@ type scanner struct {
 	completed    references
 	closed       references
 	repeatable   bool
+	classEndAt   int
 	reference    int
 	referredAt   int
 	early        int
@@ -257,13 +259,15 @@ func (s *scanner) interval(at int, body string) outcome {
 }
 
 func (s *scanner) onigurumaInterval(at int) outcome {
-	end := strings.IndexByte(s.src[s.pos:], char.RightBrace)
-	if end < 0 {
-		s.repeatable = true
-		return proceed
+	rest := s.src[s.pos:]
+	end := scan.While(rest, char.Digit)
+	low, high := rest[:end], ""
+	if strings.HasPrefix(rest[end:], ",") {
+		high = rest[end+1:]
+		high = high[:scan.While(high, char.Digit)]
+		end += 1 + len(high)
 	}
-	low, high, ranged := strings.Cut(s.src[s.pos:s.pos+end], ",")
-	if low == "" || !isDigits(low) || (ranged && !isDigits(high)) {
+	if low == "" || !strings.HasPrefix(rest[end:], "}") {
 		s.repeatable = true
 		return proceed
 	}
@@ -447,6 +451,16 @@ func sameClass(a, b byte) bool {
 	return false
 }
 
+func (s *scanner) classEnd(from int) int {
+	if from > s.classEndAt && s.classEndAt >= 0 {
+		s.classEndAt = -1
+		if i := strings.Index(s.src[from:], ":]"); i >= 0 {
+			s.classEndAt = from + i
+		}
+	}
+	return s.classEndAt
+}
+
 func (s *scanner) onigurumaBracket(at int) outcome {
 	depth := 0
 	plain := true
@@ -455,8 +469,8 @@ func (s *scanner) onigurumaBracket(at int) outcome {
 		case c == char.Backslash:
 			plain = false
 			i++
-		case c == char.LeftBracket && strings.HasPrefix(s.src[i+1:], ":") && strings.Contains(s.src[i+2:], ":]"):
-			i += strings.Index(s.src[i+2:], ":]") + 3
+		case c == char.LeftBracket && strings.HasPrefix(s.src[i+1:], ":") && s.classEnd(i+2) >= 0:
+			i = s.classEnd(i+2) + 1
 		case c == char.LeftBracket:
 			if depth > 0 {
 				plain = false

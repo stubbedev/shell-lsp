@@ -1,7 +1,6 @@
 package sed
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/embedded/lang"
@@ -76,8 +75,15 @@ func (p *parser) run() {
 		open := p.blocks[len(p.blocks)-1]
 		p.res.Fail(open, open+1, lang.Unclosed(p.src, open, open+1))
 	}
+	if len(p.jumps) == 0 {
+		return
+	}
+	marked := make(map[string]bool, len(p.marks))
+	for _, m := range p.marks {
+		marked[m.name] = true
+	}
 	for _, jump := range p.jumps {
-		if !slices.ContainsFunc(p.marks, func(m label) bool { return m.name == jump.name }) {
+		if !marked[jump.name] {
 			p.res.Fail(jump.start, jump.end, "no label named "+lang.Quote(p.src, jump.start, jump.end))
 		}
 	}
@@ -90,7 +96,9 @@ func (p *parser) offer(context Context, start int) {
 }
 
 func (p *parser) skipFailedCommand() {
-	p.lastLines = slices.DeleteFunc(p.lastLines, func(at int) bool { return at >= p.commandAt })
+	for n := len(p.lastLines); n > 0 && p.lastLines[n-1] >= p.commandAt; n-- {
+		p.lastLines = p.lastLines[:n-1]
+	}
 	end := textline.End(p.src, max(p.commandAt, min(p.pos, len(p.src))))
 	if strings.ContainsAny(p.src[p.commandAt:end], "{}:") {
 		p.structure = false
