@@ -69,7 +69,7 @@ func (b *builder) keywords(node syntax.Node) {
 	case *syntax.CoprocClause:
 		b.keyword("coproc", n.Coproc)
 	case *syntax.Stmt:
-		if n.Negated && n.Position.IsValid() {
+		if (n.Negated || n.CancelledBangs > 0) && n.Position.IsValid() {
 			b.keyword("!", n.Position)
 		}
 	}

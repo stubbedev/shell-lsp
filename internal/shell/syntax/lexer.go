@@ -436,7 +436,7 @@ skipSpace:
 				p.rune()
 				p.rune()
 				p.tok = assgnParen
-			} else if p.quote == arrayElems {
+			} else if p.quote == arrayElems && p.tok == rightBrack && !p.wordCont {
 				p.rune()
 				p.tok = assgn
 			} else {
@@ -1556,35 +1556,29 @@ loop:
 
 // indexAssign peeks past the '[' just read, and any further subscripts like
 // the [2] in a[1][2]=x, to report whether the index is followed by '=' or
-// "+=". When unsure, such as with an index which is not a plain literal or
-// which does not fit in the buffer, it reports true.
+// "+=". It also reports true for an index which does not close on its line or
+// which holds a space, as those cannot be kept whole in a literal.
 func (p *Parser) indexAssign() bool {
-	const (
-		peekEOF  = -1
-		peekFull = -2 // the read buffer cannot fit more bytes
-	)
-	byteAt := func(i int) int {
-		for int(p.bsp)+i >= len(p.bs) {
-			if !p.fits(i) {
-				return peekFull
-			}
-			if p.fill() == 0 {
-				return peekEOF
-			}
-		}
-		return int(p.bs[int(p.bsp)+i])
-	}
+	byteAt := p.byteAhead
 	i := 0
 	for {
-		for b := byteAt(i); b != char.RightBracket; b = byteAt(i) {
+		blank := false
+		n, closed := closingAhead(char.RightBracket, func(k int) int {
+			b := byteAt(i + k)
 			switch b {
-			case peekEOF, peekFull, char.Space, char.Tab, char.CarriageReturn, char.Newline, char.Backslash, char.LeftBracket, char.LeftBrace, char.RightBrace:
-				return true
+			case char.Newline, char.CarriageReturn:
+				return -1
+			case char.Space, char.Tab:
+				blank = true
 			}
-			if regOps(rune(b)) {
-				return true
-			}
-			i++
+			return b
+		})
+		if !closed || blank {
+			return true
+		}
+		i += n
+		if p.lang.In(dialect.LangKsh93) {
+			i = p.skipMembers(i)
 		}
 		// Skip any further subscript, such as the [2] in a[1][2]=x.
 		if byteAt(i+1) != char.LeftBracket {
@@ -1604,8 +1598,6 @@ func (p *Parser) indexAssign() bool {
 			switch n {
 			case char.Newline:
 				i += 2
-			case peekFull:
-				return peekFull
 			default:
 				return char.Backslash
 			}
@@ -1616,7 +1608,17 @@ func (p *Parser) indexAssign() bool {
 	if b == char.Plus {
 		b = next()
 	}
-	return b == char.Equals || b == peekFull
+	return b == char.Equals
+}
+
+// skipMembers returns the offset of the last byte of the members which follow
+// the byte at offset i, like the .x in a[1].x=2.
+func (p *Parser) skipMembers(i int) int {
+	for p.byteAhead(i+1) == char.Dot {
+		for i++; paramNameRune(rune(p.byteAhead(i + 1))); i++ {
+		}
+	}
+	return i
 }
 
 func (p *Parser) advanceLitDquote(r rune) {

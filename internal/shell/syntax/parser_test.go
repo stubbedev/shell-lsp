@@ -659,13 +659,13 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"! !",
-		langErr("1:1: cannot negate a command multiple times"),
+		langErr("1:1: `!` cannot form a statement alone"),
+		langErr("1:1: cannot negate a command multiple times", dialect.LangPOSIX|dialect.LangZsh),
 		flipConfirm(dialect.LangBash), // bash allows lone `!`, unlike dash, mksh, and us.
 	),
 	errCase(
 		"! ! foo",
-		langErr("1:1: cannot negate a command multiple times"),
-		flipConfirm(dialect.LangBash|dialect.LangMirBSDKorn), // bash allows lone `!`, unlike dash, mksh, and us.
+		langErr("1:1: cannot negate a command multiple times", dialect.LangPOSIX|dialect.LangZsh),
 	),
 	errCase(
 		"}",
@@ -771,12 +771,12 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		";",
-		langErr("1:1: `;` can only immediately follow a statement"),
+		langErr("1:1: `;` can only immediately follow a statement", dialect.LangAll&^(dialect.LangZsh|dialect.LangKsh93)),
 	),
 	errCase(
 		"{ ; }",
 		langErr("1:1: `{` must be followed by a statement list"),
-		langErr("", dialect.LangZsh|dialect.LangMirBSDKorn|dialect.LangKsh93),
+		langErr("", dialect.LangZsh|dialect.LangKsh93),
 	),
 	errCase(
 		`"foo"(){ :; }`,
@@ -846,7 +846,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo & ; bar",
-		langErr("1:8: `;` can only immediately follow a statement"),
+		langErr("1:8: `;` can only immediately follow a statement", dialect.LangAll&^(dialect.LangZsh|dialect.LangKsh93)),
 	),
 	errCase(
 		"foo;;",
@@ -918,12 +918,12 @@ var errorCases = []errorCase{
 		langErr("1:1: invalid func name", dialect.LangPOSIX|dialect.LangMirBSDKorn),
 	),
 	errCase(
-		"a[$i] b",
+		"a[ $i ] b",
 		langErr("1:1: `a[b]` must be followed by `=`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 		flipConfirmAll, // is cmd
 	),
 	errCase(
-		"a[$i]+ b",
+		"a[ $i ]+ b",
 		langErr("1:1: `a[b]+` must be followed by `=`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 		flipConfirmAll, // is cmd
 	),
@@ -963,7 +963,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo | ! true",
-		langErr("1:8: `!` can only be used in full statements"),
+		langErr("1:8: `!` can only be used in full statements", dialect.LangAll&^dialect.LangKshLike),
 	),
 	errCase(
 		"echo >",
@@ -1328,7 +1328,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo foo &\n;",
-		langErr("2:1: `;` can only immediately follow a statement"),
+		langErr("2:1: `;` can only immediately follow a statement", dialect.LangAll&^(dialect.LangZsh|dialect.LangKsh93)),
 	),
 	errCase(
 		"echo $(foo",
@@ -1595,7 +1595,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo foo\n;",
-		langErr("2:1: `;` can only immediately follow a statement"),
+		langErr("2:1: `;` can only immediately follow a statement", dialect.LangAll&^(dialect.LangZsh|dialect.LangKsh93)),
 	),
 	errCase(
 		"<<$ <<0\n$(<<$<<",

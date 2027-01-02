@@ -65,6 +65,7 @@ func (p *Parser) elemReference(name *Lit, appendable bool) (ArithmExpr, []RefEle
 	if appended {
 		p.rune()
 	}
+	p.tok = rightBrack // tells next that a `=` belongs to the subscript
 	p.next()
 	return index, elems, appended
 }

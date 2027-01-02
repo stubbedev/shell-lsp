@@ -26,6 +26,12 @@ loop:
 			break
 		}
 		switch p.tok {
+		case semicolon:
+			if p.has(dialect.EmptyCommand) {
+				p.next()
+				gotEnd = true
+				continue
+			}
 		case _LitWord:
 			for _, stop := range stops {
 				if p.val == stop {
@@ -159,17 +165,8 @@ func (p *Parser) stopToken() bool {
 func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 	defer func(n int) { p.openNodes = n }(p.openNodes)
 	p.enterNode()
-	pos, ok := p.gotRsrv(TextBang)
-	s := p.stmtAt(pos)
-	if ok {
-		s.Negated = true
-		if p.stopToken() {
-			p.posErr(s.Pos(), msgNegatedAlone, exclMark)
-		}
-		if _, ok := p.gotRsrv(TextBang); ok {
-			p.posErr(s.Pos(), msgNegatedTwice)
-		}
-	}
+	s := p.stmtAt(p.pos)
+	p.bangs(s)
 	if s = p.pipeline(s); s == nil || p.err != nil {
 		return nil
 	}
@@ -240,6 +237,25 @@ func (p *Parser) gotLineCom(s *Stmt) {
 func (p *Parser) posixReserved(s *Stmt, pos Pos, construct dialect.Construct) {
 	if len(s.Redirs) == 0 {
 		p.require(pos, construct)
+	}
+}
+
+// bangs reads the `!` words which start a pipeline. Each pair cancels out.
+func (p *Parser) bangs(s *Stmt) {
+	for first := true; ; first = false {
+		if _, ok := p.gotRsrv(TextBang); !ok {
+			return
+		}
+		if !first && !p.has(dialect.RepeatedBang) {
+			p.posErr(s.Pos(), msgNegatedTwice)
+		}
+		if s.Negated {
+			s.CancelledBangs++
+		}
+		s.Negated = !s.Negated
+		if p.stopToken() {
+			p.posErr(s.Pos(), msgNegatedAlone, exclMark)
+		}
 	}
 }
 
@@ -458,7 +474,11 @@ func (p *Parser) pipelineFrom(s *Stmt) *Stmt {
 		b := &BinaryCmd{OpPos: p.pos, Op: BinCmdOperator(p.tok), X: s}
 		p.next()
 		p.got(_Newl)
-		if b.Y = p.command(p.stmtAt(p.pos)); b.Y == nil || p.err != nil {
+		stage := p.stmtAt(p.pos)
+		if p.has(dialect.StageBang) {
+			p.bangs(stage)
+		}
+		if b.Y = p.command(stage); b.Y == nil || p.err != nil {
 			if p.recoverError() {
 				b.Y = p.stmtAt(recoveredPos)
 			} else {
@@ -470,8 +490,8 @@ func (p *Parser) pipelineFrom(s *Stmt) *Stmt {
 		s.Cmd = b
 		s.Comments, b.X.Comments = b.X.Comments, nil
 		// in "! x | y", the bang applies to the entire pipeline
-		s.Negated = b.X.Negated
-		b.X.Negated = false
+		s.Negated, s.CancelledBangs = b.X.Negated, b.X.CancelledBangs
+		b.X.Negated, b.X.CancelledBangs = false, 0
 	}
 	return s
 }

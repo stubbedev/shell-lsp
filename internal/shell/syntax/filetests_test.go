@@ -2970,6 +2970,46 @@ var fileTests = []fileTestCase{
 		langSkip(dialect.LangZsh), // fails to confirm?
 	),
 	fileTest(
+		[]string{"! ! foo"},
+		langFile(&Stmt{CancelledBangs: 1, Cmd: litCall("foo")}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
+	),
+	fileTest(
+		[]string{"! ! ! foo"},
+		langFile(&Stmt{CancelledBangs: 1, Negated: true, Cmd: litCall("foo")}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
+	),
+	fileTest(
+		[]string{"foo | ! bar"},
+		langFile(&BinaryCmd{
+			Op: Pipe,
+			X:  litStmt("foo"),
+			Y:  &Stmt{Negated: true, Cmd: litCall("bar")},
+		}, dialect.LangMirBSDKorn|dialect.LangKsh93),
+	),
+	fileTest(
+		[]string{"foo\nbar", "foo; ; bar", "; foo; bar"},
+		langFile(litStmts("foo", "bar"), dialect.LangZsh|dialect.LangKsh93),
+	),
+	fileTest(
+		[]string{"a[$i]x b"},
+		langFile(call(word(lit("a["), litParamExp("i"), lit("]x")), litWord("b"))),
+	),
+	fileTest(
+		[]string{"a[$i].x=b"},
+		langFile(&CallExpr{Assigns: []*Assign{{
+			Name:  lit("a"),
+			Index: word(litParamExp("i")),
+			Elems: []RefElem{{Member: lit("x")}},
+			Value: litWord("b"),
+		}}}, dialect.LangKsh93),
+	),
+	fileTest(
+		[]string{"a=(x$y=z \"k\"=v)"},
+		langFile(&CallExpr{Assigns: []*Assign{{Name: lit("a"), Array: arrValues(
+			word(lit("x"), litParamExp("y"), lit("=z")),
+			word(dblQuoted(lit("k")), lit("=v")),
+		)}}}, dialect.LangBash|dialect.LangZsh|dialect.LangKsh93),
+	),
+	fileTest(
 		[]string{"foo &\nbar", "foo & bar", "foo&bar"},
 		langFile([]*Stmt{
 			{Cmd: litCall("foo"), Background: true},
@@ -3479,7 +3519,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"while false; do; done"},
 		langErr2("1:14: `do` must be followed by a statement list"),
-		langFile(&WhileClause{Cond: litStmts("false")}, dialect.LangZsh|dialect.LangMirBSDKorn),
+		langFile(&WhileClause{Cond: litStmts("false")}, dialect.LangZsh|dialect.LangMirBSDKorn|dialect.LangKsh93),
 		langSkip(dialect.LangMirBSDKorn), // only allows empty lists with newlines?
 	),
 	fileTest(

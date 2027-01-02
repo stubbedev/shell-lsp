@@ -226,10 +226,14 @@ type Stmt struct {
 	Cmd        Command
 	Position   Pos
 	Semicolon  Pos  // position of ';', '&', or '|&', if any
-	Negated    bool // ! stmt
+	Negated    bool // ! stmt, or any odd number of them
 	Background bool // stmt &
 	Coprocess  bool // mksh's |&
 	Disown     bool // zsh's &| or &!
+
+	// CancelledBangs counts the pairs of `!` in front of the statement which
+	// undo each other, like the one in `! ! foo`.
+	CancelledBangs int
 
 	Redirs []*Redirect // stmt >a <b
 }
@@ -244,7 +248,7 @@ func (s *Stmt) End() Pos {
 		}
 	} else {
 		end = s.Position
-		if s.Negated {
+		if s.Negated || s.CancelledBangs > 0 {
 			end = posAddCol(end, 1)
 		}
 		if s.Cmd != nil {

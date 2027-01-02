@@ -64,23 +64,23 @@ func (p *Parser) followRsrv(lpos Pos, left, val string) Pos {
 }
 
 func (p *Parser) followStmts(left string, lpos Pos, stops ...string) ([]*Stmt, []Comment) {
-	// Language variants disallowing empty command lists:
-	// * [dialect.LangPOSIX]: "A list is a sequence of one or more AND-OR lists...".
-	// * [dialect.LangBash]: "A list is a sequence of one or more pipelines..."
-	//
-	// Language variants allowing empty command lists:
-	// * [dialect.LangZsh]: "A list is a sequence of zero or more sublists...".
-	// * [dialect.LangMirBSDKorn]: "Lists of commands can be created by separating pipelines...";
-	//   note that the man page is not explicit, but the shell clearly allows e.g. `{ }`.
-	if p.got(semicolon) {
-		if p.has(dialect.EmptyList) {
-			return nil, nil // allow an empty list
-		}
+	// "A list is a sequence of one or more AND-OR lists..." in POSIX, while zsh
+	// takes none at all, mksh takes none but in a branch of an if, as in `{ }`,
+	// and ksh93 counts a lone `;` as a command, but not as a condition.
+	empty := dialect.EmptyList
+	semi := p.tok == semicolon && p.has(dialect.EmptyCommand)
+	switch left {
+	case TextThen, TextElse:
+		empty = dialect.EmptyBranch
+	case TextIf, TextElif, TextWhile, TextUntil:
+		semi = semi && p.has(empty)
+	}
+	if !semi && p.got(semicolon) {
 		p.followErr(lpos, left, noQuote(descStmtList))
 		return nil, nil
 	}
 	stmts, last := p.stmtList(stops...)
-	if len(stmts) < 1 && !p.has(dialect.EmptyList) {
+	if len(stmts) < 1 && !semi && !p.has(empty) {
 		if p.recoverError() {
 			return []*Stmt{{Position: recoveredPos}}, nil
 		}

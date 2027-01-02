@@ -13,7 +13,6 @@ runtime-check bash parser-rejects ksh93/src/cmd/ksh93/tests/path.sh
 runtime-check bash parser-rejects ksh93/src/cmd/ksh93/tests/signal.sh
 runtime-check bash parser-rejects ksh93/src/cmd/ksh93/tests/tilde.sh
 posix-extension dash shell-rejects linux/scripts/dev-needs.sh
-parser-gap zsh parser-rejects ohmyzsh/lib/clipboard.zsh
 parser-gap zsh parser-rejects ohmyzsh/plugins/genpass/genpass-apple
 parser-gap zsh parser-rejects ohmyzsh/plugins/lando/lando.plugin.zsh
 parser-gap zsh parser-rejects ohmyzsh/plugins/zsh-syntax-highlighting/highlighters/main/main-highlighter.zsh
@@ -147,7 +146,6 @@ parser-gap zsh shell-rejects oils/spec/divergence.test.sh#2
 other-dialect zsh parser-rejects oils/spec/dparen.test.sh#10
 other-dialect zsh parser-rejects oils/spec/dparen.test.sh#7
 other-dialect zsh parser-rejects oils/spec/dparen.test.sh#8
-parser-gap mksh shell-rejects oils/spec/empty-bodies.test.sh#3
 posix-extension dash shell-rejects oils/spec/errexit-osh.test.sh#30
 parser-gap mksh shell-rejects oils/spec/errexit-osh.test.sh#30
 posix-extension busybox shell-rejects oils/spec/errexit-osh.test.sh#30
@@ -246,7 +244,6 @@ parser-gap zsh parser-rejects systemd/shell-completion/zsh/_loginctl
 parser-gap zsh parser-rejects systemd/shell-completion/zsh/_systemctl.in
 parser-gap zsh parser-rejects zimfw/zimfw.zsh
 parser-gap zsh parser-rejects zinit/zi-browse-symbol
-parser-gap zsh parser-rejects zinit/zinit-autoload.zsh
 parser-gap zsh parser-rejects zinit/zinit-install.zsh
 parser-gap zsh parser-rejects zplug/autoload/commands/__list__
 parser-gap zsh parser-rejects zplug/base/core/arguments.zsh
@@ -278,7 +275,6 @@ parser-gap zsh parser-rejects zsh-completions/src/_nftables
 parser-gap zsh parser-rejects zsh-syntax-highlighting/highlighters/main/main-highlighter.zsh
 parser-gap zsh parser-rejects zsh-syntax-highlighting/tests/tap-colorizer.zsh
 parser-gap zsh parser-rejects zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-parser-gap zsh parser-rejects zsh/Completion/BSD/Command/_jail
 parser-gap zsh parser-rejects zsh/Completion/BSD/Type/_bsd_disks
 parser-gap zsh parser-rejects zsh/Completion/Base/Completer/_expand
 parser-gap zsh parser-rejects zsh/Completion/Base/Utility/_shadow
@@ -286,13 +282,9 @@ parser-gap zsh parser-rejects zsh/Completion/Darwin/Command/_fink
 parser-gap zsh parser-rejects zsh/Completion/Darwin/Command/_hdiutil
 parser-gap zsh parser-rejects zsh/Completion/Linux/Command/_lsusb
 other-dialect zsh parser-rejects zsh/Completion/Linux/Command/_lvm2
-parser-gap zsh parser-rejects zsh/Completion/Linux/Type/_fuse_values
 parser-gap zsh parser-rejects zsh/Completion/Redhat/Command/_yum
-parser-gap zsh parser-rejects zsh/Completion/Solaris/Command/_dladm
-parser-gap zsh parser-rejects zsh/Completion/Unix/Command/_configure
 parser-gap zsh parser-rejects zsh/Completion/Unix/Command/_git
 parser-gap zsh parser-rejects zsh/Completion/Unix/Command/_make
-parser-gap zsh parser-rejects zsh/Completion/Unix/Command/_openstack
 parser-gap zsh parser-rejects zsh/Completion/Unix/Command/_perl
 parser-gap zsh parser-rejects zsh/Completion/Unix/Command/_texinfo
 parser-gap zsh parser-rejects zsh/Completion/Unix/Command/_todo.sh

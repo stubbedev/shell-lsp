@@ -1540,6 +1540,9 @@ func (p *Printer) closingComments(coms []Comment) {
 
 func (p *Printer) stmt(s *Stmt) {
 	p.wroteSemi = false
+	for range 2 * s.CancelledBangs {
+		p.spacedString(TextBang, s.Pos())
+	}
 	if s.Negated {
 		p.spacedString(TextBang, s.Pos())
 	}
@@ -2249,7 +2252,7 @@ func (e *extraIndenter) Write(b []byte) (int, error) {
 func startsWithWord(s *Stmt) bool {
 	switch s.Cmd.(type) {
 	case *Block, *Subshell, *ArithmCmd:
-		return s.Negated
+		return s.Negated || s.CancelledBangs > 0
 	}
 	return true
 }

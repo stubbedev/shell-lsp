@@ -429,13 +429,9 @@ the finding in the case's script. The differences of the command line are in
 
 - shellcheck aborts at a comment between pipeline stages, but the script is valid and does grep ps output. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [directive at the start of a continued pipeline stage](../internal/shell/lint/testdata/fixtures/directives/misplaced.fixture#L177) (2:1)
 
-## SC2010
-
-- mvdan.cc/sh rejects a doubled !, so there is no tree to inspect. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [leading bangs negate the whole pipeline](../internal/shell/lint/testdata/fixtures/portability/sc2326.fixture#L12) (2:5)
-
 ## SC2012
 
-- mvdan.cc/sh rejects ! after a pipe, so there is no tree to inspect. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [negated grep after a pipe](../internal/shell/lint/testdata/fixtures/portability/sc2326.fixture#L1) (2:1)
+- a syntax error; reported as one. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [negated grep after a pipe](../internal/shell/lint/testdata/fixtures/portability/sc2326.fixture#L1) (2:1)
 
 ## SC2016
 
@@ -488,7 +484,7 @@ the finding in the case's script. The differences of the command line are in
 - the nameref r refers to v, so shell-lsp counts it as v's reader. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [a nameref defaulted to itself](../internal/shell/lint/testdata/fixtures/analytics3/sc2034.fixture#L648) (1:1)
 - the old value becomes part of the new one, so it is read; ShellCheck master (koalaman/shellcheck#3615) drops every defaulting read inside an assignment to the same name. Reported by ShellCheck master, not by shell-lsp or the pinned ShellCheck: [appending to a default of itself reads the old value](../internal/shell/lint/testdata/fixtures/analytics3/sc2034.fixture#L655) (2:1), [a default of itself after other text reads the old value](../internal/shell/lint/testdata/fixtures/analytics3/sc2034.fixture#L660) (2:1)
 - ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable, whatever its subscript; 0.12.0 still counts the test. Reported by shell-lsp and ShellCheck master, not by the pinned ShellCheck: [zsh subscript flag in an existence test of a bash script](../internal/shell/lint/testdata/fixtures/analytics3/sc2034.fixture#L689) (2:1)
-- mvdan rejects a subscripted command word as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [bracket range split by an expansion](../internal/shell/lint/testdata/fixtures/analytics4/sc2211.fixture#L14) (1:1)
+- a command word with a subscript assigns nothing. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [bracket range split by an expansion](../internal/shell/lint/testdata/fixtures/analytics4/sc2211.fixture#L14) (1:1)
 - shellcheck ignores an attached -vNAME; printf -vnow assigns now, which nothing reads. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [attached -v name with a lone time conversion](../internal/shell/lint/testdata/fixtures/commands/sc2183.fixture#L75) (1:8)
 - read 'arr\[val\]' assigns an element of arr, which is never read. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [quoted array index in read](../internal/shell/lint/testdata/fixtures/commands/sc2313.fixture#L6) (1:6)
 - bash parses banner===3 as an assignment of ==3, and banner is never read. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [three equals signs are decoration](../internal/shell/lint/testdata/fixtures/parser/sc1097.fixture#L11) (1:1)
@@ -535,7 +531,6 @@ the finding in the case's script. The differences of the command line are in
 
 ## SC2086
 
-- mvdan requires = after name\[...\] in command position; reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [bracket range split by an expansion](../internal/shell/lint/testdata/fixtures/analytics4/sc2211.fixture#L14) (1:5)
 - shellcheck abandons the script at its parse error; this linter parses it and keeps checking. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [word without an equals sign breaks the parse](../internal/shell/lint/testdata/fixtures/directives/directive-syntax.fixture#L89) (3:6), [keyword followed by more letters breaks the parse](../internal/shell/lint/testdata/fixtures/directives/directive-syntax.fixture#L97) (3:6), [SC prefix without digits is a syntax error](../internal/shell/lint/testdata/fixtures/directives/directive-syntax.fixture#L105) (3:6), [range missing its second code is a syntax error](../internal/shell/lint/testdata/fixtures/directives/directive-syntax.fixture#L114) (3:6), [directive before elif](../internal/shell/lint/testdata/fixtures/directives/misplaced.fixture#L1) (6:17), [plus inside a single bracket test](../internal/shell/lint/testdata/fixtures/parser/sc1076.fixture#L1) (1:6), [slash inside a test](../internal/shell/lint/testdata/fixtures/parser/sc1076.fixture#L16) (1:3), [percent inside a test](../internal/shell/lint/testdata/fixtures/parser/sc1076.fixture#L23) (1:3), [minus followed by a space inside a test](../internal/shell/lint/testdata/fixtures/parser/sc1076.fixture#L30) (1:3), [directive just before an elif branch](../internal/shell/lint/testdata/fixtures/parser/sc1123.fixture#L1) (5:8)
 - shellcheck abandons the script at its parse error; this linter keeps checking and a directive in front of a case pattern has no effect. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [directive placed as the first thing of a case branch](../internal/shell/lint/testdata/fixtures/directives/misplaced.fixture#L130) (5:19), [directive in front of a case branch](../internal/shell/lint/testdata/fixtures/parser/sc1124.fixture#L1) (4:14)
 - mvdan rejects a dollar-prefixed indexed array append; the line is reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [dollar on an indexed append of an array](../internal/shell/lint/testdata/fixtures/parser/sc1066.fixture#L9) (1:1)
@@ -594,7 +589,6 @@ the finding in the case's script. The differences of the command line are in
 - nameref ref=target assigns ref. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [ksh namerefs read their target, and ${!ref} only names it](../internal/shell/lint/testdata/fixtures/analytics3/sc2034.fixture#L512) (5:7)
 - test runs the same builtin as \[ without the closing bracket, so its -z, -n and bare operand checks mark the variable as tested just as \[ does. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [test builtin -z on a braced operand](../internal/shell/lint/testdata/fixtures/analytics3/sc2154.fixture#L245) (1:13), [test builtin -n on a plain operand](../internal/shell/lint/testdata/fixtures/analytics3/sc2154.fixture#L249) (1:13), [test builtin on a bare operand](../internal/shell/lint/testdata/fixtures/analytics3/sc2154.fixture#L253) (1:7), [test builtin by path with -z](../internal/shell/lint/testdata/fixtures/analytics3/sc2154.fixture#L257) (1:19)
 - test runs the same builtin as \[ without the closing bracket, so -v declares the name checked just as \[ -v does. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [test builtin -v on a name](../internal/shell/lint/testdata/fixtures/analytics3/sc2154.fixture#L265) (1:32)
-- mvdan rejects a subscripted command word as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [bracket range split by an expansion](../internal/shell/lint/testdata/fixtures/analytics4/sc2211.fixture#L14) (1:5)
 - mvdan rejects the spaced let expression as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [let with spaces around equals](../internal/shell/lint/testdata/fixtures/commands/sc2290.fixture#L15) (1:5)
 - a subscript which does not parse as arithmetic, like a b, can only be a string key, as bash would reject it as an index when the script runs, so it reads no variable; shellcheck reads the a of it as one. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [array element keys which are not arithmetic](../internal/shell/lint/testdata/fixtures/parser/acceptance.fixture#L1040) (2:11)
 - mvdan rejects the parameter list as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [parameter names inside the function parentheses](../internal/shell/lint/testdata/fixtures/parser/sc1065.fixture#L1) (2:12, 2:16)
@@ -646,18 +640,10 @@ the finding in the case's script. The differences of the command line are in
 
 - zsh rejects a bare element once the first one has a bracketed key. Reported by shell-lsp, not by the pinned ShellCheck or ShellCheck master: [zsh rejects a bare element after a bracketed key](../internal/shell/lint/testdata/fixtures/analytics3/sc2190.fixture#L47) (3:17, 3:24)
 
-## SC2191
-
-- mvdan rejects an expansion followed by = inside an array literal; reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [expansion followed by equals and value](../internal/shell/lint/testdata/fixtures/analytics3/sc2191.fixture#L12) (2:13), [arithmetic expansion followed by equals and value](../internal/shell/lint/testdata/fixtures/analytics3/sc2191.fixture#L19) (1:17)
-
 ## SC2205
 
 - bash expands x$foo to the name it builds before it evaluates the expression, so this is arithmetic, as bash runs it; ShellCheck reads a command substitution instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [name built at run time assigned in arithmetic](../internal/shell/lint/testdata/fixtures/parser/sc1102.fixture#L32) (2:8), [arithmetic command assigning a name built at run time](../internal/shell/lint/testdata/fixtures/parser/sc1105.fixture#L25) (2:2)
 - shell-lsp reads a function body written as (( )) as the arithmetic command bash runs, where ShellCheck reads it as two subshells. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [test operator in an arithmetic function body](../internal/shell/lint/testdata/fixtures/parser/sc1106.fixture#L93) (1:6)
-
-## SC2206
-
-- mvdan rejects an expansion followed by = inside an array literal; reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [expansion followed by equals and value](../internal/shell/lint/testdata/fixtures/analytics3/sc2191.fixture#L12) (2:8)
 
 ## SC2207
 
@@ -671,7 +657,6 @@ the finding in the case's script. The differences of the command line are in
 
 ## SC2211
 
-- mvdan requires = after name\[...\] in command position; reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [bracket range split by an expansion](../internal/shell/lint/testdata/fixtures/analytics4/sc2211.fixture#L14) (1:1)
 - mvdan rejects a dollar-prefixed indexed array append; the line is reported as a syntax error instead. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [dollar on an indexed append of an array](../internal/shell/lint/testdata/fixtures/parser/sc1066.fixture#L9) (1:1)
 
 ## SC2212

@@ -17,6 +17,10 @@ const (
 	ElementRedirect
 	ParenEndsHeredoc
 	EmptyList
+	EmptyBranch
+	EmptyCommand
+	RepeatedBang
+	StageBang
 	LazyParamExpansion
 	ElementReferences
 	RepeatedSubscripts
@@ -96,6 +100,10 @@ var constructs = [...]constructSpec{
 	ElementRedirect:          {languages: LangBashLike},
 	ParenEndsHeredoc:         {languages: LangKshLike},
 	EmptyList:                {languages: LangMirBSDKorn | LangZsh},
+	EmptyBranch:              {languages: LangZsh},
+	EmptyCommand:             {languages: LangZsh | LangKsh93},
+	RepeatedBang:             {languages: LangBashLike | LangKshLike},
+	StageBang:                {languages: LangKshLike},
 	LazyParamExpansion:       {languages: LangBashLike | LangPOSIX | LangMirBSDKorn},
 	ElementReferences:        {languages: LangBashLike | LangKsh93},
 	RepeatedSubscripts:       {languages: LangBashLike | LangMirBSDKorn | LangKsh93},
