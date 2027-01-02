@@ -22,6 +22,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 type actionData struct {
@@ -376,7 +377,12 @@ func (s *Server) multiFileEdit(enc docstore.Encoding, files []fileEdits) (lsp.Wo
 
 func (s *Server) toActionDiagnostics(snap *snapshot, diags []lsp.Diagnostic) []actions.Diagnostic {
 	findings, _ := s.findings(snap.File, snap.settings, snap.generation)
+	type place struct {
+		code finding.Code
+		span textspan.Span
+	}
 	out := make([]actions.Diagnostic, 0, len(diags))
+	unmatched := make(map[place][]int, len(diags))
 	for i, d := range diags {
 		code, err := finding.ParseCode(d.Code)
 		if err != nil {
@@ -386,11 +392,16 @@ func (s *Server) toActionDiagnostics(snap *snapshot, diags []lsp.Diagnostic) []a
 		if !inShell {
 			continue
 		}
-		ad := actions.Diagnostic{Index: i, Code: code, Message: d.Message, Span: span}
-		if j := slices.IndexFunc(findings, func(f finding.Finding) bool { return f.Code == code && f.Span == ad.Span }); j >= 0 {
-			ad.Fixes = findings[j].Fixes
+		at := place{code, span}
+		unmatched[at] = append(unmatched[at], len(out))
+		out = append(out, actions.Diagnostic{Index: i, Code: code, Message: d.Message, Span: span})
+	}
+	for _, f := range findings {
+		at := place{f.Code, f.Span}
+		for _, i := range unmatched[at] {
+			out[i].Fixes = f.Fixes
 		}
-		out = append(out, ad)
+		delete(unmatched, at)
 	}
 	return out
 }
