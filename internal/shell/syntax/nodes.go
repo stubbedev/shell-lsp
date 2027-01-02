@@ -233,7 +233,7 @@ type Stmt struct {
 
 	// CancelledBangs counts the pairs of `!` in front of the statement which
 	// undo each other, like the one in `! ! foo`.
-	CancelledBangs int
+	CancelledBangs uint32
 
 	Redirs []*Redirect // stmt >a <b
 }
