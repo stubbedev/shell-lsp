@@ -23,6 +23,7 @@ const (
 	RepeatedBang
 	StageBang
 	LazyParamExpansion
+	SlashStartsPattern
 	LiteralOperandQuotes
 	Namespaces
 	ElementReferences
@@ -126,6 +127,7 @@ var constructs = [...]constructSpec{
 	RepeatedBang:             {languages: LangBashLike | LangKshLike},
 	StageBang:                {languages: LangKshLike},
 	LazyParamExpansion:       {languages: LangBashLike | LangPOSIX | LangMirBSDKorn},
+	SlashStartsPattern:       {languages: LangBashLike},
 	LiteralOperandQuotes:     {languages: LangPOSIX | LangAsPOSIX | LangMirBSDKorn | LangZsh},
 	Namespaces:               {languages: LangKsh93 | LangZsh},
 	ElementReferences:        {languages: LangBashLike | LangKsh93},

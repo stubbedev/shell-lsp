@@ -347,7 +347,7 @@ func (p *Parser) nextKeepSpaces() {
 			p.advanceLitModifier(r)
 		}
 	case paramExpRepl:
-		if r == char.Slash && !p.inGroup() {
+		if r == char.Slash && !p.operand.slashText && !p.inGroup() {
 			p.rune()
 			p.tok = slash
 			break
@@ -1344,6 +1344,10 @@ loop:
 				rbraceEnd, rbrace = len(p.litBs), p.nextPos()
 			}
 		case char.Slash:
+			if p.operand.slashText {
+				p.operand.slashText = false
+				continue
+			}
 			if p.quote != paramExpExp && p.quote != paramExpKey && (p.quote != paramExpRepl || !p.inGroup()) {
 				break loop
 			}

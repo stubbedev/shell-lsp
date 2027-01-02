@@ -254,6 +254,9 @@ type Printer struct {
 	firstLine bool
 	// line is the current line number
 	line uint
+	// breaks counts the line breaks written. Unlike line, it leaves out
+	// those of the source which were joined, like an escaped newline in a word.
+	breaks uint
 
 	// lastLevel is the last level of indentation that was used.
 	lastLevel uint
@@ -294,7 +297,7 @@ func (p *Printer) reset() {
 
 	// minification uses its own newline logic
 	p.firstLine = !p.minify
-	p.line = 0
+	p.line, p.breaks = 0, 0
 
 	p.lastLevel, p.level = 0, 0
 	p.levelIncs = p.levelIncs[:0]
@@ -317,6 +320,12 @@ func (p *Printer) space() {
 }
 
 func (p *Printer) spacePad(pos Pos) {
+	if p.minify {
+		if p.wantSpace == spaceRequired {
+			p.space()
+		}
+		return
+	}
 	if p.cols.lineStart && p.indentSpaces == 0 {
 		// Never add padding at the start of a line unless we are indenting
 		// with spaces, since this may result in mixing of spaces and tabs.
@@ -347,12 +356,17 @@ func (p *Printer) wantsNewline(pos Pos, escapingNewline bool) bool {
 	return p.wantNewline || pos.Line() > p.line
 }
 
+func (p *Printer) escapedNewline() {
+	p.w.WriteString(TextEscapedNewline)
+	p.line++
+	p.breaks++
+}
+
 func (p *Printer) bslashNewl() {
 	if p.wantSpace == spaceRequired {
 		p.space()
 	}
-	p.w.WriteString(TextEscapedNewline)
-	p.line++
+	p.escapedNewline()
 	p.indent()
 }
 
@@ -419,6 +433,15 @@ func (p *Printer) writeLit(s string) {
 	} else {
 		litEscaper.WriteString(p.w, s)
 	}
+}
+
+// writeText writes the text of a word part from start to end,
+// which may span multiple lines.
+func (p *Printer) writeText(text string, start, end Pos) {
+	if end.Line() > start.Line() {
+		p.breaks += uint(strings.Count(text, TextNewline))
+	}
+	p.writeLit(text)
 }
 
 type levelInc struct {
@@ -503,6 +526,7 @@ func (p *Printer) newline(pos Pos) {
 // directly. Minified output has no comments to align, and does not track
 // the indentation level.
 func (p *Printer) lineBreak() {
+	p.breaks++
 	if !p.minify && p.level != p.lastLevel {
 		p.w.WriteByte(char.FormFeed)
 	} else {
@@ -732,6 +756,7 @@ func (p *Printer) rightParen(pos Pos) {
 		p.dedentUnused()
 		p.newlines(pos)
 	}
+	p.wantNewline = false
 	p.w.WriteByte(char.RightParen)
 	p.wantSpace = spaceRequired
 	p.wroteSemi = false
@@ -844,8 +869,7 @@ func (p *Printer) wordParts(wps []WordPart, quoted bool) {
 		// Can't use p.wantsNewline here, since this is only about
 		// escaped newlines.
 		for quoted && wp.Pos().Line() > p.line {
-			p.w.WriteString(TextEscapedNewline)
-			p.line++
+			p.escapedNewline()
 		}
 		if !quoted {
 			p.advanceLine(wp.Pos().Line())
@@ -858,7 +882,7 @@ func (p *Printer) wordParts(wps []WordPart, quoted bool) {
 func (p *Printer) wordPart(wp, next WordPart) {
 	switch wp := wp.(type) {
 	case *Lit:
-		p.writeLit(wp.Value)
+		p.writeText(wp.Value, wp.Pos(), wp.End())
 		// An odd number of trailing backslashes would escape whatever
 		// follows, such as the newline ending a file; escape the last
 		// backslash to keep the literal value intact. Parsed source can
@@ -871,7 +895,7 @@ func (p *Printer) wordPart(wp, next WordPart) {
 			p.w.WriteByte(char.Dollar)
 		}
 		p.w.WriteByte(char.SingleQuote)
-		p.writeLit(wp.Value)
+		p.writeText(wp.Value, wp.Pos(), wp.End())
 		p.w.WriteByte(char.SingleQuote)
 		p.advanceLine(wp.End().Line())
 	case *DblQuoted:
@@ -880,15 +904,18 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		p.advanceLine(wp.Pos().Line())
 		p.holdHeredocs(func() { p.cmdSubst(wp) })
 	case *ParamExp:
-		litCont := TextSemicolon
+		after, litCont := "", TextSemicolon
 		if nextLit, ok := next.(*Lit); ok && nextLit.Value != textNone {
-			litCont = nextLit.Value[:1]
+			after, litCont = nextLit.Value, nextLit.Value[:1]
 		}
 		if p.minify && !p.keepParamBraces && !wp.Short && wp.simple() {
 			name := wp.Param.Value
 			switch {
 			case len(name) > 1 && !ValidName(name): // ${10}
 			case ValidName(name + litCont): // ${var}cont
+			case litCont[0] == char.LeftBracket: // zsh would read $var[cont] as a subscript
+			case startsLikeModifier(after): // $var:h as its directory
+			case name == TextHash && next != nil: // and $#cont as the length of $cont
 			default:
 				x2 := *wp
 				x2.Short = true
@@ -928,6 +955,12 @@ func (p *Printer) wordPart(wp, next WordPart) {
 	}
 }
 
+// startsLikeModifier reports whether zsh would read text right after a parameter
+// as one of its modifiers, like the `:h` of `$file:h`.
+func startsLikeModifier(text string) bool {
+	return len(text) > 1 && text[0] == char.Colon && (char.Letter(text[1]) || text[1] == char.Ampersand)
+}
+
 func (p *Printer) dblQuoted(dq *DblQuoted) {
 	if dq.Dollar {
 		p.w.WriteByte(char.Dollar)
@@ -938,8 +971,7 @@ func (p *Printer) dblQuoted(dq *DblQuoted) {
 	}
 	// Add any trailing escaped newlines.
 	for p.line < dq.Right.Line() {
-		p.w.WriteString(TextEscapedNewline)
-		p.line++
+		p.escapedNewline()
 	}
 	p.w.WriteByte(char.DoubleQuote)
 }
@@ -1081,7 +1113,10 @@ func (p *Printer) paramExp(pe *ParamExp) {
 		if pe.Repl.Orig != nil {
 			p.nestedWord(pe.Repl.Orig)
 		}
-		p.w.WriteByte(char.Slash)
+		if pe.Repl.Orig != nil || pe.Repl.With != nil {
+			// Bash would read a slash after `${v//` as the pattern.
+			p.w.WriteByte(char.Slash)
+		}
 		if pe.Repl.With != nil {
 			p.nestedWord(pe.Repl.With)
 		}
@@ -1211,6 +1246,7 @@ func (p *Printer) arithmNewl() {
 		p.bslashNewl()
 	} else {
 		p.w.WriteByte(char.Newline)
+		p.breaks++
 		p.indent()
 		p.wantSpace = spaceWritten
 	}
@@ -1228,6 +1264,26 @@ func (p *Printer) arithmSpace(x ArithmExpr) {
 func (w *Word) startsLikeOperator() bool {
 	lit, ok := w.Parts[0].(*Lit)
 	return ok && (strings.HasPrefix(lit.Value, TextHash) || lit.Value == quest.String())
+}
+
+// startsLikeParam reports whether zsh would read `$#` right before the operator
+// as the length of a parameter, like `$*` in `$#*2`.
+func (o BinAritOperator) startsLikeParam() bool {
+	return o == Mul || o == Pow || o == Neq
+}
+
+// endsInArgCount reports whether expr ends in the parameter `$#`.
+func endsInArgCount(expr ArithmExpr) bool {
+	switch expr := expr.(type) {
+	case *BinaryArithm:
+		return endsInArgCount(expr.Y)
+	case *UnaryArithm:
+		return !expr.Post && endsInArgCount(expr.X)
+	case *Word:
+		pe, ok := expr.Parts[len(expr.Parts)-1].(*ParamExp)
+		return ok && pe.Param != nil && pe.Param.Value == TextHash && pe.simple()
+	}
+	return false
 }
 
 func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus bool) {
@@ -1249,6 +1305,9 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 	case *BinaryArithm:
 		if compact {
 			p.arithmExprRecurse(expr.X, compact, spacePlusMinus)
+			if p.minify && !p.letArithm && expr.Op.startsLikeParam() && endsInArgCount(expr.X) {
+				p.space()
+			}
 			p.w.WriteString(expr.Op.String())
 			p.arithmExprRecurse(expr.Y, compact, false)
 		} else {
@@ -1726,6 +1785,11 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		// Forbid "foo()\n{ bar; }"
 		p.wantNewline = p.wantNewline || p.funcNextLine
 		p.nestedStmts(cmd.Stmts, cmd.Last, cmd.Rbrace)
+		if p.minify && len(cmd.Stmts) == 0 && !p.wantsNewline(cmd.Rbrace, false) {
+			// `{}` is a word in mksh, and with zsh's `function f {}`
+			// one more function name, whose body is the next command.
+			p.space()
+		}
 		p.semiRsrv(TextRightBrace, cmd.Rbrace)
 	case *TryClause:
 		p.command(cmd.Try, nil)
@@ -1756,7 +1820,11 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			p.wantSpace = spaceNotRequired
 		}
 
-		p.spacePad(stmtsPos(cmd.Stmts, cmd.Last))
+		if p.minify {
+			// Otherwise the first statement may start a new line,
+			// and brings its own space if it does not.
+			p.spacePad(stmtsPos(cmd.Stmts, cmd.Last))
+		}
 		p.nestedStmts(cmd.Stmts, cmd.Last, cmd.Rparen)
 		if len(stmts) == 0 && !p.rightParenNewline(cmd.Rparen) {
 			// Zsh allows empty subshells, but prevent `()`
@@ -1770,23 +1838,23 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		} else {
 			p.spacedString(TextWhile, cmd.Pos())
 		}
-		condLine := p.line
+		condStart := p.progress()
 		p.nestedStmts(cmd.Cond, cmd.CondLast, Pos{})
-		p.doBlock(condLine, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
+		p.doBlock(condStart, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
 	case *ForClause:
 		if cmd.Select {
 			p.w.WriteString(TextSelect + textSpace)
 		} else {
 			p.w.WriteString(TextFor + textSpace)
 		}
-		loopLine := p.line
+		loopStart := p.progress()
 		p.loop(cmd.Loop)
-		p.doBlock(loopLine, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
+		p.doBlock(loopStart, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
 	case *RepeatClause:
 		p.w.WriteString(TextRepeat + textSpace)
-		countLine := p.line
+		countStart := p.progress()
 		p.word(cmd.Count)
-		p.doBlock(countLine, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
+		p.doBlock(countStart, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
 	case *BinaryCmd:
 		// Only binary operands continue a chain which is already indented,
 		// so that chains within other operands such as blocks are indented.
@@ -2024,14 +2092,14 @@ func (p *Printer) ifClause(ic *IfClause, elif bool) {
 	if !elif {
 		p.spacedString(TextIf, ic.Pos())
 	}
-	condLine := p.line
+	condStart := p.progress()
 	p.nestedStmts(ic.Cond, ic.CondLast, Pos{})
 	thenEnd := ic.FiPos
 	el := ic.Else
 	if el != nil {
 		thenEnd = el.Position
 	}
-	if p.keepBlockNewline(condLine, ic.ThenPos) {
+	if p.keepBlockNewline(condStart, ic.ThenPos) {
 		p.wantNewline = true
 	}
 	p.semiOrNewl(TextThen, ic.ThenPos)
@@ -2089,6 +2157,10 @@ func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
 		}
 		if p.mustNewline || !p.minify || p.wantSpace == spaceRequired {
 			p.newlines(pos)
+		} else {
+			// The statement directly follows an opening token,
+			// so the newline must not go to a token within it.
+			p.wantNewline = false
 		}
 		p.advanceLine(pos.Line())
 		p.comments(midComs...)
@@ -2162,22 +2234,27 @@ func (p *Printer) stmtsForceNewline(stmts []*Stmt, last []Comment, closing Pos) 
 	return false
 }
 
+// progress is how far a [Printer] got in its source and its output.
+type progress struct{ line, breaks uint }
+
+func (p *Printer) progress() progress { return progress{line: p.line, breaks: p.breaks} }
+
 // keepBlockNewline reports whether a "then" or "do" token on its own line
-// should stay there, which we allow when the condition or loop before it
-// spans multiple lines, having started at startLine.
-func (p *Printer) keepBlockNewline(startLine uint, pos Pos) bool {
+// should stay there, which we allow when the condition or loop before it,
+// printed from start on, spans multiple lines in both the source and the output.
+func (p *Printer) keepBlockNewline(start progress, pos Pos) bool {
 	if p.minify {
 		return false
 	}
-	return p.line > startLine && pos.Line() > p.line
+	return p.line > start.line && p.breaks > start.breaks && pos.Line() > p.line
 }
 
-// doBlock prints the body of a loop whose header started at startLine,
+// doBlock prints the body of a loop whose header was printed from start on,
 // as `do` and `done` with the statements nested between them.
-func (p *Printer) doBlock(startLine uint, short bool, doPos Pos, do []*Stmt, last []Comment, donePos Pos) {
+func (p *Printer) doBlock(start progress, short bool, doPos Pos, do []*Stmt, last []Comment, donePos Pos) {
 	// Zsh's forms without `do` must not keep it on its own line,
 	// so that they all print alike after a multi-line header.
-	if p.keepBlockNewline(startLine, doPos) {
+	if p.keepBlockNewline(start, doPos) {
 		p.wantNewline = true
 	}
 	if short && len(do) > 0 {

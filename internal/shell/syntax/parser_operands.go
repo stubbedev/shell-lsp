@@ -15,6 +15,8 @@ type operandState struct {
 	// double quotes, a here-document or arithmetic.
 	quoted  bool
 	nesting operandNesting
+	// slashText is set when the operand's first byte is a slash which is text.
+	slashText bool
 	// openers is the length of [Parser.openers] before the operand.
 	openers int32
 

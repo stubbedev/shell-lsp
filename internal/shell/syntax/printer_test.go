@@ -89,6 +89,8 @@ func TestPrintZsh(t *testing.T) {
 	for _, tc := range []printCase{
 		{"if a & then; elif b & then; else; fi", "if a&then;elif b&then;else;fi"},
 		{"while a & do; done", "while a&do;done"},
+		{"function f {  ; }\na", "function f { }\na"},
+		{"f() {}\na", "f(){ }\na"},
 		{"echo ${${x:-$((a +\nb))}}", "echo ${${x:-$((a+b))}}"},
 	} {
 		t.Run("", func(t *testing.T) {
@@ -1219,6 +1221,10 @@ var printTests = []printCase{
 	samePrint("array[dash - string]=123"),
 	samePrint("${arr[0,1]}"),
 	samePrint("arr[0,1]=x"),
+	samePrint("${v/} ${v//} ${v////} ${v////x}"),
+	{"${v///} ${v///a} ${v//a}", "${v////} ${v///a/} ${v//a/}"},
+	{"if [[ a -le \\\n\tb ]]\nthen\n\tc\nfi", "if [[ a -le b ]]; then\n\tc\nfi"},
+	samePrint("if [[ a -le b &&\n\tc ]]\nthen\n\td\nfi"),
 }
 
 func TestPrintTable(t *testing.T) {
@@ -1556,6 +1562,7 @@ func TestPrintSpaceRedirects(t *testing.T) {
 func TestPrintKeepPadding(t *testing.T) {
 	t.Parallel()
 	tests := [...]printCase{
+		{"( a |\n\tb\n)", "(\n\ta |\n\t\tb\n)"},
 		samePrint("echo foo bar"),
 		samePrint("echo  foo   bar"),
 		samePrint("a=b  c=d   bar"),
@@ -1766,6 +1773,34 @@ func TestPrintMinify(t *testing.T) {
 			"foo <<EOF \\\n\t# comment\nbody\nEOF",
 			"foo <<EOF\nbody\nEOF",
 		},
+		{
+			"echo ${a}:h \"${a}:t\" ${a}: ${a}:1 ${a}:${b}",
+			"echo ${a}:h \"${a}:t\" $a: $a:1 $a:$b",
+		},
+		{
+			"echo ${a}[1] ${#}a",
+			"echo ${a}[1] ${#}a",
+		},
+		{
+			"(($# * 2 - $# + 1))",
+			"(($# *2-$#+1))",
+		},
+		{
+			"(\n\tfor i in a; do\n\t\tb\n\tdone\n)",
+			"(for i in a;do\nb\ndone)",
+		},
+		{
+			"$(\n\twhile a; do b; done\n)",
+			"$(while a;do b;done)",
+		},
+		{
+			"case a in\nb)\n\tif ((c)); then d; fi\n\t;;\nesac",
+			"case a in\nb)if ((c));then d;fi\nesac",
+		},
+		{
+			"if (\n\ta\n); then b; fi",
+			"if (a);then b;fi",
+		},
 	}
 	parser := NewParser(KeepComments)
 	printer := NewPrinter(Minify(true))
@@ -1954,4 +1989,176 @@ func TestKeepPaddingRepeated(t *testing.T) {
 	// Disable the option, and ensure it's disabled.
 	KeepPadding(false)(printer)
 	printTest(t, parser, printer, "foo  bar", "foo bar")
+}
+
+// printerModes leaves out keeping the padding of pretty-printed code,
+// as columns which move with the indentation may need a second run to settle.
+var printerModes = map[string][]PrinterOption{
+	"plain":               nil,
+	"indent":              {Indent(2)},
+	"binary-next-line":    {BinaryNextLine(true)},
+	"case-indent":         {SwitchCaseIndent(true)},
+	"space-redirects":     {SpaceRedirects(true)},
+	"func-next-line":      {FunctionNextLine(true)},
+	"minify":              {Minify(true)},
+	"minify-func":         {Minify(true), FunctionNextLine(true)},
+	"minify-case-indent":  {Minify(true), SwitchCaseIndent(true)},
+	"minify-keep-padding": {Minify(true), KeepPadding(true)},
+}
+
+// nodeShape lists the nodes of a program and their literals, without positions.
+func nodeShape(file *File) string {
+	var b strings.Builder
+	Walk(file, func(node Node) bool {
+		switch node := node.(type) {
+		case nil:
+			b.WriteByte(')')
+		case *Comment:
+			return false
+		case *Lit:
+			fmt.Fprintf(&b, "(%q", node.Value)
+		case *SglQuoted:
+			fmt.Fprintf(&b, "('%q", node.Value)
+		default:
+			fmt.Fprintf(&b, "(%T", node)
+		}
+		return true
+	})
+	return b.String()
+}
+
+// TestPrintStable prints each command within each context, and checks that
+// the result is the same program and prints the same again.
+func TestPrintStable(t *testing.T) {
+	t.Parallel()
+	commands := []string{
+		"a",
+		"a\n\tb",
+		"a &",
+		"a # c",
+		"! a",
+		"a &&\n\tb",
+		"a |\n\tb",
+		"a <<E\nbody\nE",
+		"for i in a; do\n\tb\ndone",
+		"for i in a\ndo b; done",
+		"for i in a \\\n\tb; do c; done",
+		"for i; do b; done",
+		"for ((i = 0; i < 1; i++)); do\n\tb\ndone",
+		"for i (a b) c",
+		"select i in a; do\n\tb\ndone",
+		"repeat 3; do\n\tb\ndone",
+		"while a; do\n\tb\ndone",
+		"while\n\ta\ndo\n\tb\ndone",
+		"until a\ndo b; done",
+		"while (\n\ta\n); do b; done",
+		"if a; then\n\tb\nfi",
+		"if\n\ta\nthen b; elif\n\tc\nthen d; else\n\te\nfi",
+		"if (\n\ta\n); then b; fi",
+		"if ((a)); then\n\tb\nelif ((c)); then d; else e; fi",
+		"if [[ a &&\n\tb ]]; then c; fi",
+		"if [[ a -le \\\n\tb ]]\nthen\n\tc\nfi",
+		"case a in\nb) c ;;\nd) e ;;\nesac",
+		"case a in b)\n\tc\nesac",
+		"case a in (b)\n\tc\nesac",
+		"case a in (b | c)\n\t# d\n\te\nesac",
+		"case a in\nb)\n\t(\n\t\tc\n\t)\n\t;;\nesac",
+		"case a in\nb) ;;\nesac",
+		"{\n\ta\n}",
+		"{ a; }",
+		"(\n\ta\n)",
+		"(\n\t(\n\t\ta\n\t)\n)",
+		"((a + b))",
+		"[[ a ]]",
+		"f() {\n\ta\n}",
+		"f() (\n\ta\n)",
+		"f()\n{ a; }",
+		"function f {\n\ta\n}",
+		"function f { }",
+		"function f {}",
+		"f() {}",
+		"() {\n\ta\n} b",
+		"{ a; } always {\n\tb\n}",
+		"coproc {\n\ta\n}",
+		"coproc a",
+		"time (\n\ta\n)",
+		"a=(\n\tb\n)",
+		"a=$(\n\tb\n)",
+		"a <(\n\tb\n)",
+		"a=${ b;}",
+		"declare a=(\n\tb\n)",
+		"echo \"a\nb\"",
+		"echo \"$(\n\ta\n)\"",
+		"${v/} ${v//} ${v///} ${v////} ${v///x} ${v////x}",
+		"${v/#} ${v/%} ${v/#/} ${v/#/x} ${v/#//x} ${v/a} ${v//a}",
+		"${v:/} ${v:/a} ${v://x}",
+		"\"${v}[1]\" ${v}[1] ${1}[1] ${?}[1]",
+		"\"${v}:h\" ${v}:h ${1}:h",
+		"(($# * $# - $# + 1))",
+		"((${#} * ${#} - 1))",
+		"(($# != 1 ? $# - 1 : $# ** 2))",
+		"(($# ? 1 : $# / 2))",
+		"(($# == 1 || $# > 1 && $# < 1 | $# & 1 ^ $# % 2))",
+		"echo \"${#}-\" ${#}* \"${#}a\" \"${#}{a}\" ${#}@ ${#}# $(($# - 1))",
+	}
+	contexts := []string{
+		"%s",
+		"%s\nz",
+		"%s; z",
+		"(\n%s\n)",
+		"( %s\n)",
+		"(%s\nz)",
+		"{\n%s\n}",
+		"{ %s\n}",
+		"$(\n%s\n)",
+		"\"$(\n%s\n)\"",
+		"`\n%s\n`",
+		"z <(\n%s\n)",
+		"case z in\ny)\n%s\n;;\nx) w ;;\nesac",
+		"case z in\ny) %s\n;;\nesac",
+		"case z in (y)\n%s\nesac",
+		"if\n%s\nthen\n%s\nelse\n%s\nfi",
+		"while\n%s\ndo\n%s\ndone",
+		"for z in y; do\n%s\ndone",
+		"f() {\n%s\n}",
+		"function f {\n%s\n}\nz",
+		"z &&\n%s",
+		"z | %s",
+		"coproc %s",
+	}
+	langs := dialect.LangBash | dialect.LangMirBSDKorn | dialect.LangKsh93 | dialect.LangZsh
+	for name, opts := range printerModes {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			printer := NewPrinter(opts...)
+			for lang := range langs.Members() {
+				parser := NewParser(Variant(lang), KeepComments)
+				for _, context := range contexts {
+					for _, command := range commands {
+						in := strings.ReplaceAll(context, "%s", command)
+						prog, err := parser.Parse(strings.NewReader(in), "")
+						if err != nil {
+							continue
+						}
+						want := nodeShape(prog)
+						once, err := strPrint(printer, prog)
+						qt.Assert(t, qt.IsNil(err))
+						again, err := parser.Parse(strings.NewReader(once), "")
+						if err != nil {
+							t.Errorf("%s: %q prints as %q: %v", lang, in, once, err)
+							continue
+						}
+						if got := nodeShape(again); got != want {
+							t.Errorf("%s: %q prints as %q, with the nodes\n%s\ninstead of\n%s", lang, in, once, got, want)
+						}
+						twice, err := strPrint(printer, again)
+						qt.Assert(t, qt.IsNil(err))
+						if twice != once {
+							t.Errorf("%s: %q prints as %q, then %q", lang, in, once, twice)
+						}
+					}
+				}
+			}
+		})
+	}
 }

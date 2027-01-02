@@ -534,6 +534,7 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 // replace expansion, with [Parser.r] at the rune after the operator op.
 func (p *Parser) paramExpReplace(repl *Replace, op token) {
 	p.startOperand(op)
+	p.operand.slashText = op == dblSlash && p.r == char.Slash && p.has(dialect.SlashStartsPattern)
 	p.quote = paramExpRepl
 	p.next()
 	repl.Orig = p.getWord()

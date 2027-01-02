@@ -5293,11 +5293,36 @@ var fileTests = []fileTestCase{
 		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
-		[]string{`${foo///}`, `${foo//}`},
+		[]string{`${foo//}`, `${foo///}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Repl:  &Replace{All: true},
-		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		}, dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`${foo//}`},
+		langFile(&ParamExp{
+			Param: lit("foo"),
+			Repl:  &Replace{All: true},
+		}, dialect.LangBash),
+	),
+	fileTest(
+		[]string{`${foo////}`, `${foo///}`},
+		langFile(&ParamExp{
+			Param: lit("foo"),
+			Repl:  &Replace{All: true, Orig: litWord("/")},
+		}, dialect.LangBash),
+	),
+	fileTest(
+		[]string{`${foo///b1/b2}`},
+		langFile(&ParamExp{
+			Param: lit("foo"),
+			Repl:  &Replace{All: true, Orig: litWord("/b1"), With: litWord("b2")},
+		}, dialect.LangBash),
+		langFile(&ParamExp{
+			Param: lit("foo"),
+			Repl:  &Replace{All: true, With: litWord("b1/b2")},
+		}, dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo/-//}`},
