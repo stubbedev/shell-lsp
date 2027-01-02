@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
-	"github.com/stubbedev/shell-lsp/internal/text/char"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
@@ -24,14 +23,24 @@ type flagArguments struct {
 	arithmetic bool
 }
 
-var (
-	parameterFlagArgs = map[byte]flagArguments{
-		'I': {most: 1, arithmetic: true}, 'l': {most: 3, arithmetic: true}, 'r': {most: 3, arithmetic: true},
-		'Z': {most: 1}, char.Underscore: {most: 1}, 'g': {most: 1}, 'j': {most: 1}, 's': {most: 1},
-	}
-	subscriptFlagArgs = map[byte]flagArguments{'b': {most: 1, arithmetic: true}, 'n': {most: 1, arithmetic: true}, 's': {most: 1}}
-	patternSubscripts = "rRiIkK"
+const (
+	arithmeticParameterFlags = "Ilr"
+	patternSubscripts        = "rRiIkK"
 )
+
+func parameterFlagArgs(flag byte) flagArguments {
+	return flagArguments{most: syntax.ParamFlagArguments(flag), arithmetic: strings.IndexByte(arithmeticParameterFlags, flag) >= 0}
+}
+
+func subscriptFlagArgs(flag byte) flagArguments {
+	switch flag {
+	case 'b', 'n':
+		return flagArguments{most: 1, arithmetic: true}
+	case 's':
+		return flagArguments{most: 1}
+	}
+	return flagArguments{}
+}
 
 const flagParameterArguments = 'p'
 
@@ -51,11 +60,11 @@ func SubscriptPattern(n *syntax.FlagsArithm) bool {
 	return false
 }
 
-func zshFlags(flags *syntax.Lit, arguments map[byte]flagArguments) []ZshFlag {
+func zshFlags(flags *syntax.Lit, arguments func(byte) flagArguments) []ZshFlag {
 	text, base := flags.Value, offset(flags.Pos())
 	var out []ZshFlag
 	for i := 0; i < len(text); i++ {
-		spec := arguments[text[i]]
+		spec := arguments(text[i])
 		flag := ZshFlag{Name: text[i], Arithmetic: spec.arithmetic}
 		var open byte
 		for len(flag.Args) < spec.most && i+1 < len(text) {
@@ -63,7 +72,7 @@ func zshFlags(flags *syntax.Lit, arguments map[byte]flagArguments) []ZshFlag {
 				break
 			}
 			open = text[i+1]
-			end := strings.IndexByte(text[i+2:], closingDelimiter(open))
+			end := strings.IndexByte(text[i+2:], syntax.ClosingDelimiter(open))
 			if end < 0 {
 				break
 			}
@@ -73,20 +82,6 @@ func zshFlags(flags *syntax.Lit, arguments map[byte]flagArguments) []ZshFlag {
 		out = append(out, flag)
 	}
 	return out
-}
-
-func closingDelimiter(open byte) byte {
-	switch open {
-	case char.LeftParen:
-		return char.RightParen
-	case char.LeftBracket:
-		return char.RightBracket
-	case char.LeftBrace:
-		return char.RightBrace
-	case char.LessThan:
-		return char.GreaterThan
-	}
-	return open
 }
 
 func ZshReads(node syntax.Node) []NameRead {

@@ -161,7 +161,7 @@ func expansionPattern(n *syntax.ParamExp) (*syntax.Word, Role, bool) {
 var operatorRoles = map[syntax.ParExpOperator]Role{
 	syntax.RemSmallPrefix: RoleRemoveShortestPrefix, syntax.RemLargePrefix: RoleRemoveLongestPrefix,
 	syntax.RemSmallSuffix: RoleRemoveShortestSuffix, syntax.RemLargeSuffix: RoleRemoveLongestSuffix,
-	syntax.MatchEmpty: RoleFilter,
+	syntax.MatchEmpty: RoleFilter, syntax.MatchEmptyPercent: RoleFilter,
 	syntax.UpperFirst: RoleCaseConversion, syntax.UpperAll: RoleCaseConversion,
 	syntax.LowerFirst: RoleCaseConversion, syntax.LowerAll: RoleCaseConversion,
 }

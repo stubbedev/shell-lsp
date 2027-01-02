@@ -17,17 +17,8 @@ func markLit(t *testing.T, root syntax.Node) *syntax.Lit {
 
 	var found *syntax.Lit
 	Walk(root, func(n syntax.Node) bool {
-		lits := []*syntax.Lit{}
-		switch n := n.(type) {
-		case *syntax.Lit:
-			lits = append(lits, n)
-		case *syntax.ParamExp:
-			lits = append(lits, n.Modifiers()...)
-		}
-		for _, lit := range lits {
-			if strings.Contains(lit.Value, fragmentMark) {
-				found = lit
-			}
+		if lit, ok := n.(*syntax.Lit); ok && strings.Contains(lit.Value, fragmentMark) {
+			found = lit
 		}
 		return found == nil
 	})

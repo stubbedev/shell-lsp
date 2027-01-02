@@ -122,6 +122,7 @@ const (
 	hash        // #
 	dblHash     // ##
 	colHash     // :#
+	colPerc     // :%
 	colPipe     // :|
 	colStar     // :*
 	colColAssgn // ::=
@@ -282,6 +283,7 @@ const (
 	RemSmallPrefix                                     // #
 	RemLargePrefix                                     // ##
 	MatchEmpty                                         // :# with [dialect.LangZsh]
+	MatchEmptyPercent                                  // :% with [dialect.LangZsh], the same as :#
 	ArrayExclude                                       // :| with [dialect.LangZsh]
 	ArrayIntersect                                     // :* with [dialect.LangZsh]
 	AssignAlways                                       // ::= with [dialect.LangZsh]

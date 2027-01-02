@@ -164,6 +164,23 @@ const (
 )
 
 const (
+	zshFlagPadLeft    = 'l'
+	zshFlagPadRight   = 'r'
+	zshFlagMatch      = 'I'
+	zshFlagSplitWords = 'Z'
+	zshFlagExtra      = '_'
+	zshFlagEscapes    = 'g'
+	zshFlagJoin       = 'j'
+	zshFlagSplit      = 's'
+)
+
+const (
+	zshModSubstitute = 's'
+	zshModRepeat     = 'F'
+	zshModWords      = 'W'
+)
+
+const (
 	flagAssocArray    = 'A'
 	flagType          = 'T'
 	quotedVerb        = 'q'

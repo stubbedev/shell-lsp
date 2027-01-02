@@ -44,7 +44,7 @@ func (p *Parser) kshNamePrefix(pe *ParamExp, val string) bool {
 // [dialect.LangZsh], it may be a name in a namespace, like .space.name.
 func (p *Parser) validVarName(val string) bool {
 	rest, dotted := strings.CutPrefix(val, TextDot)
-	namespaced := dotted && p.lang.In(dialect.LangZsh) && strings.Count(rest, TextDot) == 1
+	namespaced := dotted && p.has(dialect.Namespaces) && strings.Count(rest, TextDot) == 1
 	if !namespaced && !p.lang.In(dialect.LangKsh93) {
 		return ValidName(val)
 	}

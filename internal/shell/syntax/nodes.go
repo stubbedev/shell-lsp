@@ -821,6 +821,10 @@ type ParamExp struct {
 	GlobSubst OptState // ${~a} / ${~~a} treat value as a glob pattern with [dialect.LangZsh]
 	RcExpand  OptState // ${^a} / ${^^a} RC_EXPAND_PARAM-style array expansion with [dialect.LangZsh]
 
+	// EscapedOp is set when a backslash precedes the operator, as in
+	// ${a\:#b}, which the grammar of [dialect.LangZsh] accepts.
+	EscapedOp bool
+
 	Names ParNamesOperator // ${!prefix*} or ${!prefix@}
 
 	// Only one of Param and [ParamExtras.NestedParam] is set at a time,
@@ -829,7 +833,8 @@ type ParamExp struct {
 
 	Index ArithmExpr // ${a[i]}, ${a["k"]}; see [Assign.Index] for [dialect.LangZsh]
 
-	// Only one of these, Names and [ParamExtras.Modifiers] is set at a time.
+	// Only one of these, Names and [ParamExtras.Modifiers] is set at a time,
+	// but for a Slice followed by modifiers.
 	Slice *Slice     // ${a:x:y}
 	Repl  *Replace   // ${a/x/y}
 	Exp   *Expansion // ${a:-b}, ${a#b}, etc
@@ -857,7 +862,7 @@ type ParamExtras struct {
 	// them only when running.
 	Elems []RefElem
 
-	Modifiers []*Lit // ${a:h2} with [dialect.LangZsh]
+	Modifiers []*Word // ${a:h2} with [dialect.LangZsh]
 }
 
 func (p *ParamExp) extras() *ParamExtras {
@@ -884,7 +889,7 @@ func (p *ParamExp) Subscripts() []ArithmExpr { return p.readExtras().Subscripts 
 
 func (p *ParamExp) Elems() []RefElem { return p.readExtras().Elems }
 
-func (p *ParamExp) Modifiers() []*Lit { return p.readExtras().Modifiers }
+func (p *ParamExp) Modifiers() []*Word { return p.readExtras().Modifiers }
 
 // simple returns true if the parameter expansion is of the form $name or ${name},
 // only expanding a name without any further logic.

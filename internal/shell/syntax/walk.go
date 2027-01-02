@@ -112,7 +112,6 @@ func Walk(node Node, f func(Node) bool) {
 		walkNilable(node.Index, f)
 		walkList(node.Subscripts(), f)
 		walkRefElems(node.Elems(), f)
-		walkList(node.Modifiers(), f)
 		if node.Slice != nil {
 			walkNilable(node.Slice.Offset, f)
 			walkNilable(node.Slice.Length, f)
@@ -124,6 +123,7 @@ func Walk(node Node, f func(Node) bool) {
 		if node.Exp != nil {
 			walkNilable(node.Exp.Word, f)
 		}
+		walkList(node.Modifiers(), f)
 	case *ArithmExp:
 		Walk(node.X, f)
 	case *ArithmCmd:

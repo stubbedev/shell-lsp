@@ -803,11 +803,11 @@ func zshFlagDocs(flags *syntax.Lit) string {
 	return "zsh expansion flags:\n" + strings.Join(lines, "\n")
 }
 
-func zshModifierDocs(modifiers []*syntax.Lit) string {
+func zshModifierDocs(modifiers []*syntax.Word) string {
 	lines := make([]string, 0, len(modifiers))
 	for _, m := range modifiers {
-		if e, ok := shelldocs.ZshModifier(m.Value); ok {
-			lines = append(lines, fmt.Sprintf("- `:%s`: %s", m.Value, e.Doc))
+		if e, ok := shelldocs.ZshModifier(m.Lit()); ok {
+			lines = append(lines, fmt.Sprintf("- `:%s`: %s", m.Lit(), e.Doc))
 		}
 	}
 	return "zsh modifiers:\n" + strings.Join(lines, "\n")

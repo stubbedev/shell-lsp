@@ -225,6 +225,17 @@ type Parser struct {
 	// probing is set on [Parser.probe], so that its own lexing of "((" does
 	// not probe further, which would take time exponential in the nesting.
 	probing bool
+
+	// operand is how the text of the innermost expansion is read.
+	operand operandState
+	// openers holds the brackets left open in the operands being read,
+	// innermost last; see [Parser.operandBracket].
+	openers []opener
+	// closedTo is the offset up to which every quoted zsh subscript closes, and
+	// unclosedTo the end of the last string found to hold one which does not;
+	// see [Parser.quotedSubscriptCloses].
+	closedTo, unclosedTo int64
+
 	// probe is the parser [Parser.dblParenArithm] tries the text after a
 	// "((" with, created when first needed.
 	probe *Parser
@@ -395,6 +406,8 @@ func (p *Parser) reset() {
 	clear(p.openStmts[:cap(p.openStmts)])
 	p.openStmts = p.openStmts[:0]
 	p.litBs = nil
+	p.operand, p.openers = operandState{}, p.openers[:0]
+	p.closedTo, p.unclosedTo = 0, 0
 	clear(p.kshTypes)
 	clear(p.assocArrays)
 }
@@ -510,16 +523,28 @@ const (
 	// in ${tree[e/]}, which is a string key ending at a ']' outside of any
 	// brackets within it.
 	paramExpKey
+	// paramExpModifier is a zsh modifier like the gs/a/b/ in ${a:gs/a/b/},
+	// which ends at a ':' outside of its arguments.
+	paramExpModifier
 	arrayElems
 
 	allKeepSpaces = runeByRune | paramExpRepl | dblQuotes | hdocBody |
 		hdocBodyTabs | hdocBodyBlanks | paramExpExp | zshSubscript |
-		extGlobPattern | globGroup | paramExpKey
+		extGlobPattern | globGroup | paramExpKey | paramExpModifier
 	allRegTokens = noState | subCmd | subCmdBckquo | subCmdBraces |
 		hdocWord | switchCase | arrayElems | testExpr
 	allArithmExpr = arithmExpr | arithmExprLet | arithmExprCmd |
 		paramExpArithm | paramExpSlice
-	allParamExp = paramExpArithm | paramExpSlice | paramExpRepl | paramExpExp
+	allParamExp = paramExpArithm | paramExpSlice | paramExpRepl | paramExpExp |
+		paramExpModifier
+	// quotedText are the states which read text like that in double quotes.
+	quotedText = dblQuotes | hdocText | arithmExpr | arithmExprCmd
+	hdocText   = hdocBody | hdocBodyTabs | hdocBodyBlanks
+	// operandText are the states which [Parser.operand] tells the end of.
+	operandText = paramExpRepl | paramExpExp | paramExpModifier
+	// expansionText are the states within an expansion, whose text is quoted
+	// if the expansion is.
+	expansionText = runeByRune | allParamExp | paramExpKey | zshSubscript
 )
 
 // openGroup is a group lexed with [globGroup].

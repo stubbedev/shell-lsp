@@ -254,6 +254,7 @@ var expansionOperators = []Entry{
 	{Name: "@u", shells: bashOnly, Synopsis: "${name@u}", Doc: "Uppercases the first character of the value."},
 	{Name: "@L", shells: bashOnly, Synopsis: "${name@L}", Doc: "Lowercases the whole value."},
 	{Name: ":#", shells: zshOnly, Synopsis: "${name:#pattern}", Doc: "Removes the array elements matching `pattern`; for a scalar, the whole value if it matches."},
+	{Name: ":%", shells: zshOnly, Synopsis: "${name:%pattern}", Doc: "The same as `:#`: removes the array elements matching `pattern`; for a scalar, the whole value if it matches."},
 	{Name: ":|", shells: zshOnly, Synopsis: "${name:|array}", Doc: "Removes the elements that also appear in `array` (set difference)."},
 	{Name: ":*", shells: zshOnly, Synopsis: "${name:*array}", Doc: "Keeps only the elements that also appear in `array` (set intersection)."},
 	{Name: ":^", shells: zshOnly, Synopsis: "${name:^array}", Doc: "Zips the two arrays, alternating their elements and stopping at the end of the shorter one."},

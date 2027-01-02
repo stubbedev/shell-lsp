@@ -1590,6 +1590,29 @@ var errorCases = []errorCase{
 		langErr("1:6: `${%foo}` is a mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
+		"echo ${foo#(a}",
+		langErr("1:12: reached EOF without matching `(` with `)`", dialect.LangMirBSDKorn),
+		langErr("1:12: `(` cannot start the pattern of a parameter expansion; it must be quoted or escaped", dialect.LangKsh93),
+	),
+	errCase(
+		"echo \"${foo##*([}\"",
+		langErr("1:15: reached EOF without matching `(` with `)`", dialect.LangMirBSDKorn),
+		langErr("1:15: reached `}` without matching `(` with `)`", dialect.LangKsh93),
+	),
+	errCase(
+		"echo ${foo//a)/}",
+		langErr("1:14: reached EOF without matching `)` with `(`", dialect.LangMirBSDKorn),
+		langErr("1:14: `)` closes nothing in the pattern of a parameter expansion; it must be quoted or escaped", dialect.LangKsh93),
+	),
+	errCase(
+		"echo ${foo/a/{b}",
+		langErr("1:6: reached EOF without matching `${` with `}`", dialect.LangZsh|dialect.LangKsh93),
+	),
+	errCase(
+		"echo ${(j:,)foo}",
+		langErr("1:10: the argument of this parameter expansion flag is missing its closing `:`", dialect.LangZsh),
+	),
+	errCase(
 		"echo ${#foo%x}",
 		langErr("1:12: cannot combine multiple parameter expansion operators", dialect.LangMirBSDKorn),
 	),

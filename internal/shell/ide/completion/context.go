@@ -350,7 +350,7 @@ func (p probe) expansion(pe *syntax.ParamExp, child syntax.Node) site {
 		}
 	case isModifier(pe, child):
 		// A further expansion operator, like the :# in ${list:#pat}, which
-		// the syntax tree keeps as a modifier lit.
+		// the syntax tree keeps as a modifier word.
 		return p.operator(name, ":")
 	case child == pe.Param:
 		start := parser.Offset(pe.Param.Pos())
@@ -377,8 +377,8 @@ func (p probe) expansion(pe *syntax.ParamExp, child syntax.Node) site {
 }
 
 func isModifier(pe *syntax.ParamExp, child syntax.Node) bool {
-	lit, ok := child.(*syntax.Lit)
-	return ok && slices.Contains(pe.Modifiers(), lit)
+	word, ok := child.(*syntax.Word)
+	return ok && slices.Contains(pe.Modifiers(), word)
 }
 
 func (p probe) startsAtCursor(n syntax.Node) bool {

@@ -112,6 +112,10 @@ func (p *Parser) stmtEnd(n Node, start, end string) Pos {
 }
 
 func (p *Parser) quoteErr(lpos Pos, quote token) {
+	if group := p.unclosedGroup(); group != nil {
+		p.closerErr(group.pos, quote.String(), msgUnmatched, p.tok, group.tok, group.closer())
+		return
+	}
 	p.closerErr(lpos, quote.String(), msgUnclosedQuote, p.tok, quote)
 }
 
@@ -304,9 +308,10 @@ func (p *Parser) closerErr(pos Pos, closer string, format string, args ...any) {
 // recoverCloser is like [Parser.recoverError], for a missing closer, given
 // as the text which would close the construct. When the input has ended,
 // the text is noted too, so that an error about a construct around this
-// one can tell what would close both; see [ParseError.Closer].
+// one can tell what would close both; see [ParseError.Closer]. It refuses an
+// unclosed group in a pattern, as no node holds the position of its closer.
 func (p *Parser) recoverCloser(closer string) bool {
-	if !p.recoverError() {
+	if p.unclosedGroup() != nil || !p.recoverError() {
 		return false
 	}
 	if p.tok == _EOF {

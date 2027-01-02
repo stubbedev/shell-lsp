@@ -1056,12 +1056,10 @@ func (p *Printer) paramExp(pe *ParamExp) {
 		p.wroteIndex(sub)
 	}
 	p.refElems(pe.Elems())
+	if pe.EscapedOp {
+		p.w.WriteByte(char.Backslash)
+	}
 	switch {
-	case len(pe.Modifiers()) > 0:
-		for _, lit := range pe.Modifiers() {
-			p.w.WriteByte(char.Colon)
-			p.writeLit(lit.Value)
-		}
 	case pe.Slice != nil:
 		saved := p.escapeArithmNewlines
 		p.escapeArithmNewlines = true
@@ -1094,6 +1092,10 @@ func (p *Printer) paramExp(pe *ParamExp) {
 		if pe.Exp.Word != nil {
 			p.nestedWord(pe.Exp.Word)
 		}
+	}
+	for _, modifier := range pe.Modifiers() {
+		p.w.WriteByte(char.Colon)
+		p.nestedWord(modifier)
 	}
 	if !pe.Short {
 		p.w.WriteByte(char.RightBrace)

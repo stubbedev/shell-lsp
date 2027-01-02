@@ -10,7 +10,7 @@ import (
 
 func (e *Evaluator) modifiers(pe *syntax.ParamExp, s *state) error {
 	for _, m := range pe.Modifiers() {
-		f, err := modifier(m.Value)
+		f, err := modifier(m.Lit())
 		if err != nil {
 			return err
 		}
@@ -118,22 +118,37 @@ func extension(p string) string {
 	return ""
 }
 
+// cutArgument cuts text at the first delim which is not escaped.
+func cutArgument(text string, delim byte) (argument, rest string, found bool) {
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case char.Backslash:
+			i++
+		case delim:
+			return text[:i], text[i+1:], true
+		}
+	}
+	return text, "", false
+}
+
 func substitution(spec string, all bool) (func(string) string, error) {
 	if spec == "" {
 		return nil, unsupported("a substitution without a delimiter")
 	}
-	delim := spec[:1]
-	fields := strings.SplitN(spec[1:], delim, 3)
-	if len(fields) < 2 || fields[0] == "" {
+	from, rest, found := cutArgument(spec[1:], spec[0])
+	if !found || from == "" {
 		return nil, unsupported("a substitution that reuses the previous one")
 	}
-	from := fields[0]
+	if strings.IndexByte(from, char.Backslash) >= 0 {
+		return nil, unsupported("a substitution with an escaped character")
+	}
+	replacement, _, _ := cutArgument(rest, spec[0])
 	var to strings.Builder
-	for i := 0; i < len(fields[1]); i++ {
-		switch c := fields[1][i]; {
-		case c == char.Backslash && i+1 < len(fields[1]):
+	for i := 0; i < len(replacement); i++ {
+		switch c := replacement[i]; {
+		case c == char.Backslash && i+1 < len(replacement):
 			i++
-			to.WriteByte(fields[1][i])
+			to.WriteByte(replacement[i])
 		case c == char.Ampersand:
 			to.WriteString(from)
 		default:

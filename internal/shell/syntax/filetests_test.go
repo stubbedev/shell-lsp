@@ -4627,7 +4627,7 @@ var fileTests = []fileTestCase{
 			Index: litWord("1"),
 			Extras: &ParamExtras{
 				Subscripts: []ArithmExpr{litWord("2")},
-				Modifiers:  []*Lit{lit("u")},
+				Modifiers:  litWords("u"),
 			},
 		}, dialect.LangZsh),
 	),
@@ -8672,7 +8672,7 @@ var fileTests = []fileTestCase{
 		[]string{"${foo:u}"},
 		langFile(&ParamExp{
 			Param:  lit("foo"),
-			Extras: &ParamExtras{Modifiers: lits("u")},
+			Extras: &ParamExtras{Modifiers: litWords("u")},
 		}, dialect.LangZsh),
 		langFile(&ParamExp{
 			Param: lit("foo"),
@@ -8683,8 +8683,191 @@ var fileTests = []fileTestCase{
 		[]string{"${foo:t5:h2:l}"},
 		langFile(&ParamExp{
 			Param:  lit("foo"),
-			Extras: &ParamExtras{Modifiers: lits("t5", "h2", "l")},
+			Extras: &ParamExtras{Modifiers: litWords("t5", "h2", "l")},
 		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"${foo:gs:a:b::u}"},
+		langFile(&ParamExp{
+			Param:  lit("foo"),
+			Extras: &ParamExtras{Modifiers: litWords("gs:a:b:", "u")},
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`"${foo:gs:@::}"`},
+		langFile(dblQuoted(&ParamExp{
+			Param:  lit("foo"),
+			Extras: &ParamExtras{Modifiers: litWords("gs:@::")},
+		}), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"${foo:F(3)s/a/b:c/:W:,:s,a,b}"},
+		langFile(&ParamExp{
+			Param:  lit("foo"),
+			Extras: &ParamExtras{Modifiers: litWords("F(3)s/a/b:c/", "W:,:s,a,b")},
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`${t:gs/\\{/\{/:gs/\\}/\}/}`},
+		langFile(&ParamExp{
+			Param:  lit("t"),
+			Extras: &ParamExtras{Modifiers: litWords(`gs/\\{/\{/`, `gs/\\}/\}/`)},
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`${foo:s/a/${b}'}'/}`},
+		langFile(&ParamExp{
+			Param: lit("foo"),
+			Extras: &ParamExtras{Modifiers: []*Word{
+				word(lit("s/a/"), &ParamExp{Param: lit("b")}, sglQuoted("}"), lit("/")),
+			}},
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"${foo:1:2:u}"},
+		langFile(&ParamExp{
+			Param:  lit("foo"),
+			Slice:  &Slice{Offset: litWord("1"), Length: litWord("2")},
+			Extras: &ParamExtras{Modifiers: litWords("u")},
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"${foo:%a*}"},
+		langErr2("1:6: ${name:%arg} is a zsh feature; tried parsing as LANG"),
+		langFile(&ParamExp{
+			Param: lit("foo"),
+			Exp:   &Expansion{Op: MatchEmptyPercent, Word: litWord("a*")},
+		}, dialect.LangZsh),
+		flipConfirm2(dialect.LangBash|dialect.LangPOSIX|dialect.LangMirBSDKorn|dialect.LangKsh93), // rejected when it runs
+	),
+	fileTest(
+		[]string{`${foo\:#a}`},
+		langFile(&ParamExp{
+			Param:     lit("foo"),
+			EscapedOp: true,
+			Exp:       &Expansion{Op: MatchEmpty, Word: litWord("a")},
+		}, dialect.LangZsh),
+		flipConfirm2(dialect.LangZsh), // a bad substitution when it runs
+	),
+	fileTest(
+		[]string{"${.ns.foo} ${#.ns.foo[1]}"},
+		langFile(call(
+			word(&ParamExp{Param: lit(".ns.foo")}),
+			word(&ParamExp{Length: true, Param: lit(".ns.foo"), Index: litWord("1")}),
+		), dialect.LangZsh|dialect.LangKsh93),
+		flipConfirm2(dialect.LangZsh), // a bad substitution without the zsh/ksh93 module
+	),
+	fileTest(
+		[]string{"${(l.((3-${#X}-5))..-.)}"},
+		langFile(&ParamExp{
+			Extras: &ParamExtras{Flags: lit("l.((3-${#X}-5))..-.")},
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`"${(j(|)s:):)x}"`},
+		langFile(dblQuoted(&ParamExp{
+			Extras: &ParamExtras{Flags: lit("j(|)s:):")},
+			Param:  lit("x"),
+		}), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"${x/{f g}/{h}}"},
+		langFile(&ParamExp{
+			Param: lit("x"),
+			Repl:  &Replace{Orig: litWord("{f g}"), With: litWord("{h}")},
+		}, dialect.LangZsh|dialect.LangKsh93),
+	),
+	fileTest(
+		[]string{"${x:-{$y}}"},
+		langFile(word(
+			&ParamExp{
+				Param: lit("x"),
+				Exp: &Expansion{
+					Op:   DefaultUnsetOrNull,
+					Word: word(lit("{"), litParamExp("y")),
+				},
+			},
+			lit("}"),
+		), dialect.LangBash|dialect.LangPOSIX|dialect.LangMirBSDKorn|dialect.LangKsh93),
+		langFile(&ParamExp{
+			Param: lit("x"),
+			Exp: &Expansion{
+				Op:   DefaultUnsetOrNull,
+				Word: word(lit("{"), litParamExp("y"), lit("}")),
+			},
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`"${x#{a}}"`},
+		langFile(dblQuoted(
+			&ParamExp{
+				Param: lit("x"),
+				Exp:   &Expansion{Op: RemSmallPrefix, Word: litWord("{a")},
+			},
+			lit("}"),
+		)),
+		langFile(dblQuoted(&ParamExp{
+			Param: lit("x"),
+			Exp:   &Expansion{Op: RemSmallPrefix, Word: litWord("{a}")},
+		}), dialect.LangKsh93),
+	),
+	fileTest(
+		[]string{`echo "${x#@(a})}"`},
+		langFile(call(litWord("echo"), word(dblQuoted(
+			&ParamExp{
+				Param: lit("x"),
+				Exp:   &Expansion{Op: RemSmallPrefix, Word: litWord("@(a")},
+			},
+			lit(")}"),
+		)))),
+		langFile(call(litWord("echo"), word(dblQuoted(&ParamExp{
+			Param: lit("x"),
+			Exp:   &Expansion{Op: RemSmallPrefix, Word: litWord("@(a})")},
+		}))), dialect.LangMirBSDKorn),
+		langErr2("1:12: reached `}` without matching `(` with `)`", dialect.LangKsh93),
+		flipConfirm2(dialect.LangZsh), // a bad pattern when it runs
+	),
+	fileTest(
+		[]string{"${x/@(a/b)/c}"},
+		langFile(&ParamExp{
+			Param: lit("x"),
+			Repl:  &Replace{Orig: litWord("@(a/b)"), With: litWord("c")},
+		}, dialect.LangMirBSDKorn|dialect.LangKsh93),
+	),
+	fileTest(
+		[]string{`"${x:-it's}"`},
+		langFile(dblQuoted(&ParamExp{
+			Param: lit("x"),
+			Exp:   &Expansion{Op: DefaultUnsetOrNull, Word: litWord("it's")},
+		}), dialect.LangPOSIX|dialect.LangMirBSDKorn|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`"${x#'a'}"`},
+		langFile(dblQuoted(&ParamExp{
+			Param: lit("x"),
+			Exp:   &Expansion{Op: RemSmallPrefix, Word: word(sglQuoted("a"))},
+		})),
+		langFile(dblQuoted(&ParamExp{
+			Param: lit("x"),
+			Exp:   &Expansion{Op: RemSmallPrefix, Word: litWord("'a'")},
+		}), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`"$a[b$c[1]"`},
+		langFile(dblQuoted(
+			litParamExp("a"),
+			lit("[b"),
+			&ParamExp{Short: true, Param: lit("c"), Index: litWord("1")},
+		), dialect.LangZsh),
+		flipConfirm2(dialect.LangZsh), // an invalid subscript when it runs
+	),
+	fileTest(
+		[]string{"echo {1..$#d[@]}"},
+		langFile(call(litWord("echo"), word(
+			lit("{1.."),
+			&ParamExp{Short: true, Length: true, Param: lit("d"), Index: litWord("@")},
+			lit("}"),
+		)), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$${foo}"},

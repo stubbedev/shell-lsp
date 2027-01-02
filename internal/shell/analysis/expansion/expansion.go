@@ -752,7 +752,7 @@ func (e *Evaluator) patternOp(pe *syntax.ParamExp, s *state) error {
 			return unsupported("case conversion outside bash")
 		}
 		return e.caseOp(pe, s)
-	case syntax.MatchEmpty:
+	case syntax.MatchEmpty, syntax.MatchEmptyPercent:
 		return e.filter(pe, s)
 	}
 	role, ok := glob.OperatorRole(pe.Exp.Op)

@@ -143,8 +143,7 @@ func (p *Parser) unexpandableParamExp() *Lit {
 // does not form a valid parameter expansion, in which case it should be parsed
 // as a literal.
 func (p *Parser) paramExp() *ParamExp {
-	old := p.quote
-	p.quote = runeByRune
+	outer := p.enterExpansion()
 	// [ParamExp.Short] means we are parsing $exp rather than ${exp}.
 	pe := &ParamExp{
 		Dollar: p.pos,
@@ -152,7 +151,7 @@ func (p *Parser) paramExp() *ParamExp {
 	}
 	if !pe.Short && p.r == char.LeftParen {
 		p.require(pe.Pos(), dialect.ParamFlags)
-		pe.extras().Flags = p.zshFlags()
+		pe.extras().Flags = p.paramFlags()
 	}
 	// Zsh-only prefixes that change how the parameter is expanded.
 	// They may appear in any combination, like ${=^name}.
@@ -223,18 +222,20 @@ zshPrefixLoop:
 		}
 	}
 	if pe = p.paramExpParameter(pe); pe == nil {
-		p.quote = old
+		p.leaveExpansion(outer)
 		return nil // just "$"
 	}
 	// In short mode, any indexing or suffixes is not allowed, and we don't require '}'.
 	// Zsh is an exception: $foo[1] and $foo[1,3] are valid. Note that $1[x] does not qualify.
 	if pe.Short {
-		if p.lang.In(dialect.LangZsh) && p.r == char.LeftBracket && (len(p.val) != 1 || !char.Digit(p.val[0])) {
+		if p.lang.In(dialect.LangZsh) && p.r == char.LeftBracket && (len(p.val) != 1 || !char.Digit(p.val[0])) &&
+			p.quotedSubscriptCloses(outer) {
 			p.pos = p.nextPos()
 			p.rune()
 			pe.Index = p.subscript(pe.Param)
+			p.tok = rightBrack // tells next that the word goes on
 		}
-		p.quote = old
+		p.leaveExpansion(outer)
 		p.next()
 		return pe
 	}
@@ -264,12 +265,16 @@ zshPrefixLoop:
 			pe.extras().Elems = elems
 		}
 	}
+	if p.r == char.Backslash && p.lang.In(dialect.LangZsh) && escapableParamOp(p.peek()) {
+		p.rune()
+		pe.EscapedOp = true
+	}
 	tokRune := p.r
 	p.pos = p.nextPos()
 	p.tok = p.paramToken(p.r)
 	if p.tok == rightBrace {
 		pe.Rbrace = p.pos
-		p.quote = old
+		p.leaveExpansion(outer)
 		p.next()
 		return pe
 	}
@@ -283,38 +288,17 @@ zshPrefixLoop:
 	case slash, dblSlash: // pattern search and replace
 		p.require(p.pos, dialect.SearchReplace)
 		pe.Repl = &Replace{All: p.tok == dblSlash}
-		p.paramExpReplace(pe.Repl)
+		p.paramExpReplace(pe.Repl, p.tok)
 	case colon: // slicing
 		if p.lang.In(dialect.LangZsh) && p.r == char.Slash {
 			p.rune()
 			pe.Repl = &Replace{Whole: true}
-			p.paramExpReplace(pe.Repl)
+			p.paramExpReplace(pe.Repl, slash)
 			break
 		}
-		if p.lang.In(dialect.LangZsh) && (p.r == char.Ampersand || char.Letter(p.r)) {
-			pos := p.nextPos()
-		loop:
-			for p.newLit(p.r); ; p.rune() {
-				switch p.r {
-				case runeEOF:
-					p.tok = _EOF
-					p.matchingErr(pe.Dollar, dollBrace, rightBrace)
-					break loop
-				case char.RightBrace:
-					pe.extras().Modifiers = append(pe.Modifiers(), p.lit(pos, p.endLit()))
-					pe.Rbrace = p.nextPos()
-					p.rune()
-					break loop
-				case char.Colon:
-					pe.extras().Modifiers = append(pe.Modifiers(), p.lit(pos, p.endLit()))
-					p.rune()
-					pos = p.nextPos()
-					p.newLit(p.r)
-				}
-			}
-			p.quote = old
-			p.next()
-			return pe
+		if p.zshModifiersAhead() {
+			p.zshModifiers(pe)
+			break
 		}
 		p.require(p.pos, dialect.Slicing)
 		pe.Slice = &Slice{}
@@ -324,12 +308,16 @@ zshPrefixLoop:
 			pe.Slice.Offset = p.sliceArithm(colonPos)
 		}
 		colonPos = p.pos
-		if p.got(colon) {
+		if !p.zshModifiersAhead() && p.got(colon) {
 			pe.Slice.Length = p.sliceArithm(colonPos)
+		}
+		if p.zshModifiersAhead() {
+			p.zshModifiers(pe)
+			break
 		}
 		// Need to use a different matched style so arithm errors
 		// get reported correctly
-		p.quote = old
+		p.leaveExpansion(outer)
 		pe.Rbrace = p.pos
 		p.matchedArithm(pe.Dollar, dollBrace, rightBrace)
 		return pe
@@ -354,7 +342,7 @@ zshPrefixLoop:
 			pe.Exp = p.paramExpExp()
 		}
 	case plus, colPlus, minus, colMinus, quest, colQuest, assgn, colAssgn,
-		perc, dblPerc, hash, dblHash, colHash, colPipe, colStar,
+		perc, dblPerc, hash, dblHash, colHash, colPerc, colPipe, colStar,
 		colColAssgn, colCaret, colDblCaret:
 		pe.Exp = p.paramExpExp()
 	case _EOF:
@@ -372,9 +360,44 @@ zshPrefixLoop:
 	if p.tok != _EOF && p.tok != rightBrace {
 		p.tok = p.paramToken(p.r)
 	}
-	p.quote = old
+	p.leaveExpansion(outer)
 	pe.Rbrace = p.matched(pe.Dollar, dollBrace, rightBrace)
 	return pe
+}
+
+// zshModifiersAhead reports whether the current token is the colon before a
+// zsh modifier like :h or :s/a/b/, rather than one before the offset or the
+// length of a slice, which zsh tells apart by the rune after the colon.
+func (p *Parser) zshModifiersAhead() bool {
+	return p.tok == colon && p.lang.In(dialect.LangZsh) && (p.r == char.Ampersand || char.Letter(p.r))
+}
+
+// zshModifiers parses zsh modifiers like the :h2 and :gs/a/b/ of
+// ${name:h2:gs/a/b/}, with the colon before the first one as the current token.
+func (p *Parser) zshModifiers(pe *ParamExp) {
+	p.startOperand(colon)
+	p.quote = paramExpModifier
+	extras := pe.extras()
+	for p.tok == colon {
+		p.operand.delims = 0
+		p.next()
+		w := p.getWord()
+		if w == nil {
+			w = p.wordOne(&Lit{ValuePos: p.pos, ValueEnd: p.pos})
+		}
+		extras.Modifiers = append(extras.Modifiers, w)
+	}
+	p.endOperand()
+}
+
+// escapableParamOp reports whether r starts an operator which zsh's grammar
+// lets a backslash precede, like in ${name\:#pattern}.
+func escapableParamOp(r byte) bool {
+	switch r {
+	case char.Colon, char.Hash, char.Percent, char.Slash, char.Minus, char.Plus, char.Equals, char.Question:
+		return true
+	}
+	return false
 }
 
 // kshCountNames reports whether the current token is the "@" or "*" of
@@ -390,7 +413,7 @@ func (p *Parser) kshCountNames(pe *ParamExp) bool {
 // in the short form the prefix rune is the parameter itself, as in "$#" or $#"$foo".
 func (p *Parser) paramNameStart(pe *ParamExp) bool {
 	r := p.peek()
-	if paramNameStartRune(r) || (r == char.Dot && !pe.Short && p.lang.In(dialect.LangKsh93)) || (!pe.Short && (r == char.DoubleQuote || r == utf8.RuneSelf)) {
+	if paramNameStartRune(r) || (r == char.Dot && !pe.Short && p.has(dialect.Namespaces)) || (!pe.Short && (r == char.DoubleQuote || r == utf8.RuneSelf)) {
 		p.rune()
 		return true
 	}
@@ -433,6 +456,8 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 	// Check for Zsh nested parameter expressions like ${(f)"$(foo)"}.
 	if left, quotePos := p.nestedParameterStart(pe); left != illegalTok {
 		var wp WordPart
+		quoted := p.operand.quoted
+		p.operand.quoted = quoted || quotePos.IsValid()
 		switch p.tok = left; p.tok {
 		case dollBrace: // ${#${nested parameter}}
 			p.enterNode()
@@ -445,6 +470,7 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 		default: // dollar
 			p.paramTextErr(pe.Pos(), msgNestedParam)
 		}
+		p.operand.quoted = quoted
 		if quotePos.IsValid() {
 			if p.r != char.DoubleQuote {
 				p.tok = p.paramToken(p.r)
@@ -496,8 +522,9 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 			p.val = string(p.r)
 			p.rune()
 		} else {
-			// With ksh93, ${a.b} and ${.sh.version} name variables too.
-			dots := !pe.Short && p.lang.In(dialect.LangKsh93)
+			// With ksh93, ${a.b} and ${.sh.version} name variables too,
+			// and with zsh those in a namespace, like ${.a.b}.
+			dots := !pe.Short && (p.lang.In(dialect.LangKsh93) || p.r == char.Dot && p.has(dialect.Namespaces))
 			for p.newLit(p.r); p.r != runeEOF; p.rune() {
 				if !paramNameRune(p.r) && p.r != escNewl && (!dots || p.r != char.Dot) {
 					break
@@ -521,23 +548,30 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 }
 
 // paramExpReplace parses the pattern and the replacement of a search and
-// replace expansion, with [Parser.r] at the rune after the first slash.
-func (p *Parser) paramExpReplace(repl *Replace) {
+// replace expansion, with [Parser.r] at the rune after the operator op.
+func (p *Parser) paramExpReplace(repl *Replace, op token) {
+	p.startOperand(op)
 	p.quote = paramExpRepl
 	p.next()
 	repl.Orig = p.getWord()
 	p.quote = paramExpExp
-	if p.got(slash) {
+	if p.tok == slash {
+		if p.operand.nesting == nestParenPairs {
+			p.operand.nesting = nestNothing
+		}
+		p.next()
 		repl.With = p.getWord()
 	}
+	p.endOperand()
 }
 
 func (p *Parser) paramExpExp() *Expansion {
 	op := ParExpOperator(p.tok)
 	switch op {
-	case MatchEmpty, ArrayExclude, ArrayIntersect, AssignAlways, ArrayZip, ArrayZipLongest:
+	case MatchEmpty, MatchEmptyPercent, ArrayExclude, ArrayIntersect, AssignAlways, ArrayZip, ArrayZipLongest:
 		p.require(p.pos, dialect.ParamArgument, op)
 	}
+	p.startOperand(p.tok)
 	p.quote = paramExpExp
 	p.next()
 	if op == OtherParamOps {
@@ -552,20 +586,91 @@ func (p *Parser) paramExpExp() *Expansion {
 		case paramOpQuote:
 		}
 	}
-	return &Expansion{Op: op, Word: p.getWord()}
+	exp := &Expansion{Op: op, Word: p.getWord()}
+	p.endOperand()
+	return exp
 }
 
-// zshFlags lexes parenthesized zsh flags like ${(flags)name} or ${a[(flags)b]},
-// with [Parser.r] at the opening paren, leaving the rune after ')' as next.
+// subscriptFlags lexes the parenthesized flags of a zsh subscript like
+// ${a[(flags)b]}, with [Parser.r] at the opening paren, leaving the rune after
+// ')' as next.
+func (p *Parser) subscriptFlags() *Lit {
+	lparen := p.startFlags()
+	for p.r != runeEOF && p.r != char.RightParen {
+		p.rune()
+	}
+	return p.endFlags(lparen)
+}
+
+// paramFlags lexes the flags of a zsh expansion like ${(flags)name}, as
+// [Parser.subscriptFlags] does. The arguments of a flag may hold a ')', like
+// in ${(j:):)name}.
 //
 // For now, for simplicity, we parse flags as just a literal.
 // In the future, parsing as a word is better for cases like `${(ps.$sep.)val}`.
-func (p *Parser) zshFlags() *Lit {
-	lparen := p.nextPos()
+func (p *Parser) paramFlags() *Lit {
+	lparen := p.startFlags()
+	for p.r != runeEOF && p.r != char.RightParen {
+		flag := p.r
+		p.rune()
+		if ParamFlagArguments(flag) > 0 {
+			p.flagArguments()
+		}
+	}
+	return p.endFlags(lparen)
+}
+
+// flagArguments lexes the arguments of a zsh flag, each between delimiters
+// like the two in (l:5::-:), with [Parser.r] at the first delimiter.
+func (p *Parser) flagArguments() {
+	open := p.r
+	if open == char.RightParen || open == runeEOF {
+		return
+	}
+	closer := ClosingDelimiter(open)
+	for p.r == open {
+		pos := p.nextPos()
+		depth := 0
+		for p.rune(); p.r != closer || depth > 0 && closer == char.RightBrace; p.rune() {
+			switch p.r {
+			case runeEOF:
+				p.tok = _EOF
+				p.closerErr(pos, string(closer), msgFlagArgument, string(closer))
+				return
+			case char.Backslash:
+				if next := p.peek(); next == char.LeftBrace || next == char.RightBrace {
+					p.rune()
+				}
+			case char.Dollar:
+				if p.operand.quoted && p.peek() == char.LeftBrace {
+					p.rune()
+					depth++
+				}
+			case char.LeftBrace:
+				if !p.operand.quoted {
+					depth++
+				}
+			case char.RightBrace:
+				if depth == 0 {
+					p.posErr(pos, msgFlagArgument, string(closer))
+					return
+				}
+				depth--
+			}
+		}
+		p.rune()
+	}
+}
+
+func (p *Parser) startFlags() (lparen Pos) {
+	lparen = p.nextPos()
 	p.rune()
 	p.pos = p.nextPos()
-	for p.newLit(p.r); p.r != runeEOF && p.r != char.RightParen; p.rune() {
-	}
+	p.newLit(p.r)
+	return lparen
+}
+
+func (p *Parser) endFlags(lparen Pos) *Lit {
 	p.val = p.endLit()
 	if p.r != char.RightParen {
 		p.tok = _EOF // we can only get here due to EOF

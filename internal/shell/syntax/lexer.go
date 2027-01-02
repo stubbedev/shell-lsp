@@ -333,20 +333,32 @@ func (p *Parser) nextKeepSpaces() {
 		default:
 			p.advanceLitOther(r)
 		}
+	case paramExpModifier:
+		if r == char.Colon && p.operand.delims == 0 {
+			p.rune()
+			p.tok = colon
+			break
+		}
+		if quote := p.operandQuote(r); quote != illegalTok {
+			p.tok = quote
+		} else if r == char.RightBrace && p.endsOperand() {
+			p.tok = p.paramToken(r)
+		} else {
+			p.advanceLitModifier(r)
+		}
 	case paramExpRepl:
-		if r == char.Slash {
+		if r == char.Slash && !p.inGroup() {
 			p.rune()
 			p.tok = slash
 			break
 		}
 		fallthrough
 	case paramExpExp:
-		switch r {
-		case char.RightBrace:
+		if quote := p.operandQuote(r); quote != illegalTok {
+			p.tok = quote
+		} else if r == char.RightBrace && p.endsOperand() {
 			p.tok = p.paramToken(r)
-		case char.Backtick, char.DoubleQuote, char.Dollar, char.SingleQuote:
-			p.tok = p.regToken(r)
-		default:
+		} else {
 			p.advanceLitOther(r)
 		}
 	}
@@ -656,7 +668,14 @@ func (p *Parser) textAhead(closer byte) ([]byte, bool) {
 // input. It also reports whether a blank stands in between which nothing
 // quotes or nests.
 func closingAhead(closer byte, byteAt func(int) int) (n int, blank, closed bool) {
-	closers := append(make([]byte, 0, 8), closer)
+	return closeAhead(append(make([]byte, 0, 8), closer), byteAt)
+}
+
+// closeAhead is [closingAhead] for closers, the last of which is the closer to
+// find. The one before it, if any, ends the string which the text is in, whose
+// quotes are text, and false is returned if it comes first.
+func closeAhead(closers []byte, byteAt func(int) int) (n int, blank, closed bool) {
+	outer := len(closers) - 1
 	for i := 0; ; i++ {
 		b := byteAt(i)
 		if b < 0 {
@@ -664,7 +683,7 @@ func closingAhead(closer byte, byteAt func(int) int) (n int, blank, closed bool)
 		}
 		top := closers[len(closers)-1]
 		if b == int(top) {
-			if closers = closers[:len(closers)-1]; len(closers) == 0 {
+			if closers = closers[:len(closers)-1]; len(closers) == outer {
 				return i, blank, true
 			}
 			continue
@@ -678,9 +697,17 @@ func closingAhead(closer byte, byteAt func(int) int) (n int, blank, closed bool)
 			}
 			continue
 		}
+		if outer > 0 && top == closers[outer] {
+			switch b {
+			case int(closers[outer-1]):
+				return 0, blank, false
+			case char.SingleQuote, char.DoubleQuote:
+				continue
+			}
+		}
 		switch b {
 		case char.Space, char.Tab:
-			blank = blank || len(closers) == 1
+			blank = blank || len(closers) == outer+1
 		case char.Backslash:
 			i++
 		case char.Backtick, char.DoubleQuote:
@@ -1038,6 +1065,9 @@ func (p *Parser) paramToken(r rune) token {
 		case char.Hash:
 			p.rune()
 			return colHash
+		case char.Percent:
+			p.rune()
+			return colPerc
 		case char.VerticalBar:
 			p.rune()
 			return colPipe
@@ -1394,9 +1424,20 @@ loop:
 		case char.Backslash: // escaped byte follows
 			p.rune()
 		case char.SingleQuote, char.DoubleQuote, char.Backtick, char.Dollar:
+			if r == char.SingleQuote && p.operand.quoted && p.quote&operandText != 0 {
+				continue
+			}
 			tok = _Lit
 			break loop
+		case char.LeftBrace:
+			if p.quote&operandText != 0 {
+				p.operandBracket(r)
+			}
 		case char.RightBrace:
+			if p.quote&operandText != 0 && !p.endsOperand() {
+				p.operandBracket(r)
+				continue
+			}
 			if p.quote&allParamExp != 0 {
 				break loop
 			}
@@ -1404,7 +1445,7 @@ loop:
 				rbraceEnd, rbrace = len(p.litBs), p.nextPos()
 			}
 		case char.Slash:
-			if p.quote != paramExpExp && p.quote != paramExpKey {
+			if p.quote != paramExpExp && p.quote != paramExpKey && (p.quote != paramExpRepl || !p.inGroup()) {
 				break loop
 			}
 		case char.Colon, char.Equals, char.Percent, char.Caret, char.Comma, char.Question, char.Bang, char.Tilde, char.Asterisk:
@@ -1429,6 +1470,9 @@ loop:
 		case char.Plus, char.Minus, char.Space, char.Tab, char.Semicolon, char.Ampersand, char.GreaterThan, char.LessThan, char.VerticalBar, char.LeftParen, char.RightParen, char.Newline, char.CarriageReturn:
 			if p.quote&allKeepSpaces == 0 {
 				break loop
+			}
+			if p.quote&operandText != 0 {
+				p.operandBracket(r)
 			}
 		}
 	}

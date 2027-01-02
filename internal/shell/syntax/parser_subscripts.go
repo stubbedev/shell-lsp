@@ -168,7 +168,7 @@ func (p *Parser) zshSubscript(lpos Pos) ArithmExpr {
 	var flags *FlagsArithm
 	var paren *Lit // leading parentheses which are not flags, kept as text
 	if p.r == char.LeftParen {
-		l := p.zshFlags()
+		l := p.subscriptFlags()
 		if zshSubFlagsValid(l.Value) {
 			flags = &FlagsArithm{Flags: l}
 		} else {
@@ -179,11 +179,14 @@ func (p *Parser) zshSubscript(lpos Pos) ArithmExpr {
 			paren = l
 		}
 	}
-	old, oldDepth := p.quote, p.zshSubDepth
+	old, oldDepth, oldOperand := p.quote, p.zshSubDepth, p.operand
+	if old != runeByRune { // not the subscript of an expansion
+		p.operand.quoted = old&quotedText != 0
+	}
 	p.quote, p.zshSubDepth = zshSubscript, 0
 	p.next()
 	w := p.getWord()
-	p.quote, p.zshSubDepth = old, oldDepth
+	p.quote, p.zshSubDepth, p.operand = old, oldDepth, oldOperand
 	p.matchedArithm(lpos, leftBrack, rightBrack)
 	if paren != nil {
 		if w == nil {
