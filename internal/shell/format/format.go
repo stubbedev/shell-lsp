@@ -28,16 +28,16 @@ type settings[B, U any] struct {
 	Minify           B
 }
 
-func zip[B1, U1, B2, U2 any](a, b settings[B1, U1], flag func(B1, B1) B2, size func(U1, U1) U2) settings[B2, U2] {
+func (s settings[B, U]) zip[B2, U2 any](other settings[B, U], flag func(B, B) B2, size func(U, U) U2) settings[B2, U2] {
 	return settings[B2, U2]{
-		Indent:           size(a.Indent, b.Indent),
-		BinaryNextLine:   flag(a.BinaryNextLine, b.BinaryNextLine),
-		SwitchCaseIndent: flag(a.SwitchCaseIndent, b.SwitchCaseIndent),
-		SpaceRedirects:   flag(a.SpaceRedirects, b.SpaceRedirects),
-		KeepPadding:      flag(a.KeepPadding, b.KeepPadding),
-		FunctionNextLine: flag(a.FunctionNextLine, b.FunctionNextLine),
-		Simplify:         flag(a.Simplify, b.Simplify),
-		Minify:           flag(a.Minify, b.Minify),
+		Indent:           size(s.Indent, other.Indent),
+		BinaryNextLine:   flag(s.BinaryNextLine, other.BinaryNextLine),
+		SwitchCaseIndent: flag(s.SwitchCaseIndent, other.SwitchCaseIndent),
+		SpaceRedirects:   flag(s.SpaceRedirects, other.SpaceRedirects),
+		KeepPadding:      flag(s.KeepPadding, other.KeepPadding),
+		FunctionNextLine: flag(s.FunctionNextLine, other.FunctionNextLine),
+		Simplify:         flag(s.Simplify, other.Simplify),
+		Minify:           flag(s.Minify, other.Minify),
 	}
 }
 
@@ -46,11 +46,11 @@ type Options settings[bool, uint]
 type Style settings[*bool, *uint]
 
 func (s Style) Over(base Style) Style {
-	return Style(zip(settings[*bool, *uint](s), settings[*bool, *uint](base), firstSet[bool], firstSet[uint]))
+	return Style(settings[*bool, *uint](s).zip(settings[*bool, *uint](base), firstSet[bool], firstSet[uint]))
 }
 
 func (s Style) Options() Options {
-	return Options(zip(settings[*bool, *uint](s), settings[*bool, *uint]{}, orZero[bool], orZero[uint]))
+	return Options(settings[*bool, *uint](s).zip(settings[*bool, *uint]{}, orZero[bool], orZero[uint]))
 }
 
 func firstSet[T any](preferred, fallback *T) *T {

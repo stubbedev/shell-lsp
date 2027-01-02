@@ -111,10 +111,10 @@ func TestPmapFullHashCollisions(t *testing.T) {
 	const h, depth = 0x5eed, trieMaxDepth - 1
 	var n *pnode[int]
 	for i, key := range []string{"a", "b", "c"} {
-		n = insert(n, pentry[int]{key: key, value: i}, h, depth)
+		n = n.insert(pentry[int]{key: key, value: i}, h, depth)
 	}
 	before := n
-	n = insert(n, pentry[int]{key: "b", value: 9}, h, depth)
+	n = n.insert(pentry[int]{key: "b", value: 9}, h, depth)
 	got := map[string]int{}
 	n.each(func(key string, value int) { got[key] = value })
 	if want := map[string]int{"a": 0, "b": 9, "c": 2}; !maps.Equal(got, want) {
@@ -125,16 +125,16 @@ func TestPmapFullHashCollisions(t *testing.T) {
 	if !slices.Equal(changed, []string{"b"}) {
 		t.Errorf("diff across colliding keys = %v, want [b]", changed)
 	}
-	if same := insert(n, pentry[int]{key: "a", value: 0}, h, depth); same != n {
+	if same := n.insert(pentry[int]{key: "a", value: 0}, h, depth); same != n {
 		t.Error("rewriting an identical colliding value copied the trie")
 	}
 	for _, key := range []string{"a", "c"} {
-		n = erase(n, h, key, depth)
+		n = n.erase(h, key, depth)
 	}
 	if n == nil || len(n.children) != 0 || len(n.entries) != 1 || n.entries[0] != (pentry[int]{key: "b", value: 9}) {
 		t.Fatalf("after erasing all but one colliding key the root = %+v, want the survivor inlined", n)
 	}
-	if n = erase(n, h, "b", depth); n != nil {
+	if n = n.erase(h, "b", depth); n != nil {
 		t.Errorf("erasing the last key left %+v", n)
 	}
 }

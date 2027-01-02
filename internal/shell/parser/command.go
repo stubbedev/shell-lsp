@@ -73,7 +73,7 @@ func (w Wrappers) Unwrap(name string, args []string) (Wrap, bool) {
 	if !ok {
 		return Wrap{}, false
 	}
-	return skip(spec, args, verbatim), true
+	return spec.skip(args, verbatim), true
 }
 
 func verbatim(word string) (string, bool) { return word, true }
@@ -126,14 +126,14 @@ func (w Wrappers) step(args []*syntax.Word, i int) (wrapper, int, bool) {
 	if !ok {
 		return wrapper{}, i, false
 	}
-	wrap := skip(spec, args[i+1:], Literal)
+	wrap := spec.skip(args[i+1:], Literal)
 	if wrap.Query {
 		return wrapper{}, i, false
 	}
 	return spec, i + 1 + wrap.Command, true
 }
 
-func skip[W any](s wrapper, words []W, literal func(W) (string, bool)) Wrap {
+func (s wrapper) skip[W any](words []W, literal func(W) (string, bool)) Wrap {
 	parsed := getopt.Parse(s.grammar, words, literal)
 	query := parsed.Has(s.queries...)
 	if parsed.Missing {

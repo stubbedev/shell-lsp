@@ -78,10 +78,10 @@ func collisionGet[V comparable](entries []pentry[V], key string) (V, bool) {
 }
 
 func (m pmap[V]) set(key string, value V) pmap[V] {
-	return pmap[V]{root: insert(m.root, pentry[V]{key: key, value: value}, hashKey(key), 0)}
+	return pmap[V]{root: m.root.insert(pentry[V]{key: key, value: value}, hashKey(key), 0)}
 }
 
-func insert[V comparable](n *pnode[V], e pentry[V], h uint64, depth int) *pnode[V] {
+func (n *pnode[V]) insert(e pentry[V], h uint64, depth int) *pnode[V] {
 	if n == nil {
 		if depth == trieMaxDepth {
 			return &pnode[V]{entries: []pentry[V]{e}}
@@ -89,7 +89,7 @@ func insert[V comparable](n *pnode[V], e pentry[V], h uint64, depth int) *pnode[
 		return &pnode[V]{entryMap: slotBit(h, depth), entries: []pentry[V]{e}}
 	}
 	if depth == trieMaxDepth {
-		return collisionInsert(n, e)
+		return n.collisionInsert(e)
 	}
 	bit := slotBit(h, depth)
 	switch {
@@ -104,7 +104,8 @@ func insert[V comparable](n *pnode[V], e pentry[V], h uint64, depth int) *pnode[
 			entries[i] = e
 			return &pnode[V]{entryMap: n.entryMap, childMap: n.childMap, entries: entries, children: n.children}
 		}
-		child := insert(insert(nil, old, hashKey(old.key), depth+1), e, h, depth+1)
+		var empty *pnode[V]
+		child := empty.insert(old, hashKey(old.key), depth+1).insert(e, h, depth+1)
 		return &pnode[V]{
 			entryMap: n.entryMap &^ bit,
 			childMap: n.childMap | bit,
@@ -113,7 +114,7 @@ func insert[V comparable](n *pnode[V], e pentry[V], h uint64, depth int) *pnode[
 		}
 	case n.childMap&bit != 0:
 		i := index(n.childMap, bit)
-		child := insert(n.children[i], e, h, depth+1)
+		child := n.children[i].insert(e, h, depth+1)
 		if child == n.children[i] {
 			return n
 		}
@@ -127,7 +128,7 @@ func insert[V comparable](n *pnode[V], e pentry[V], h uint64, depth int) *pnode[
 	}
 }
 
-func collisionInsert[V comparable](n *pnode[V], e pentry[V]) *pnode[V] {
+func (n *pnode[V]) collisionInsert(e pentry[V]) *pnode[V] {
 	for i, old := range n.entries {
 		if old.key != e.key {
 			continue
@@ -141,10 +142,10 @@ func collisionInsert[V comparable](n *pnode[V], e pentry[V]) *pnode[V] {
 }
 
 func (m pmap[V]) remove(key string) pmap[V] {
-	return pmap[V]{root: erase(m.root, hashKey(key), key, 0)}
+	return pmap[V]{root: m.root.erase(hashKey(key), key, 0)}
 }
 
-func erase[V comparable](n *pnode[V], h uint64, key string, depth int) *pnode[V] {
+func (n *pnode[V]) erase(h uint64, key string, depth int) *pnode[V] {
 	if n == nil {
 		return nil
 	}
@@ -166,7 +167,7 @@ func erase[V comparable](n *pnode[V], h uint64, key string, depth int) *pnode[V]
 		return nonEmpty(&pnode[V]{entryMap: n.entryMap &^ bit, childMap: n.childMap, entries: without(n.entries, i), children: n.children})
 	case n.childMap&bit != 0:
 		i := index(n.childMap, bit)
-		child := erase(n.children[i], h, key, depth+1)
+		child := n.children[i].erase(h, key, depth+1)
 		switch {
 		case child == n.children[i]:
 			return n

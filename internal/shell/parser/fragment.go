@@ -14,20 +14,20 @@ import (
 const maxClosers = 32
 
 func (t *Tree) ParseFragment(span textspan.Span, suffix string) (*syntax.File, error) {
-	return parseClosed(t, span, suffix, func(p *syntax.Parser, src []byte) (*syntax.File, error) {
+	return t.parseClosed(span, suffix, func(p *syntax.Parser, src []byte) (*syntax.File, error) {
 		return p.Parse(bytes.NewReader(src), "")
 	})
 }
 
 func (t *Tree) ParseHeredocFragment(span textspan.Span, suffix string) (*syntax.Word, error) {
-	return parseClosed(t, span, suffix, func(p *syntax.Parser, src []byte) (*syntax.Word, error) {
+	return t.parseClosed(span, suffix, func(p *syntax.Parser, src []byte) (*syntax.Word, error) {
 		return p.Document(bytes.NewReader(src))
 	})
 }
 
 var fragmentParsers = sync.Pool{New: func() any { return newSyntaxParser(dialect.LangBash) }}
 
-func parseClosed[T any](t *Tree, span textspan.Span, suffix string, parse func(*syntax.Parser, []byte) (T, error)) (T, error) {
+func (t *Tree) parseClosed[T any](span textspan.Span, suffix string, parse func(*syntax.Parser, []byte) (T, error)) (T, error) {
 	line := sort.SearchInts(t.lineStarts, span.Start+1)
 	p, ok := fragmentParsers.Get().(*syntax.Parser)
 	if !ok {
