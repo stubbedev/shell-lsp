@@ -19,7 +19,7 @@
 
         # Real shells for the conformance tests, FuzzQuote and
         # `just corpus-shells`, which check that the parser accepts and
-        # rejects what each shell does. The forked parser's TestParseConfirm
+        # rejects what each shell does. The parser's TestParseConfirm
         # wants ksh93u+m, which nixpkgs lacks: its ksh is the abandoned
         # ksh2020.
         pkgs.bash
