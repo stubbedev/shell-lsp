@@ -186,6 +186,60 @@ func TestParseTimeGrowsLinearlyWithUnclosedBrackets(t *testing.T) {
 	}
 }
 
+func TestParseTimeGrowsLinearlyWithUnclosedGroups(t *testing.T) {
+	for _, tt := range []struct {
+		dialect dialect.Dialect
+		opening string
+	}{
+		{dialect.Bash, "@("},
+		{dialect.Bash, "@(a|!("},
+		{dialect.Ksh, "+-("},
+		{dialect.Ksh, "{1}("},
+		{dialect.Ksh, "{1"},
+		{dialect.Ksh, "~(i)@("},
+		{dialect.Ksh, "~(i:"},
+		{dialect.Zsh, "("},
+		{dialect.Zsh, "(#"},
+		{dialect.Zsh, "a(#c"},
+	} {
+		t.Run(tt.dialect.String()+" "+tt.opening, func(t *testing.T) {
+			scalingtest.Linear(t, "parsing unclosed "+tt.opening, 200, func(n int) func() {
+				text := strings.Repeat(tt.opening, n)
+				return func() { pattern(t, tt.dialect, text) }
+			})
+		})
+	}
+}
+
+func TestUnclosedGroupIsText(t *testing.T) {
+	for _, tt := range []struct {
+		pattern string
+		want    string
+		needs   int
+	}{
+		{"@(", "@(", 0},
+		{"@(@(@(", "@(@(@(", 0},
+		{"@(a|!(b", "@(a|!(b", 0},
+		{"a@(@(b)", "a@(b", 1},
+	} {
+		p := pattern(t, dialect.Bash, tt.pattern)
+		m, err := p.Matcher()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, got, err := m.Whole(tt.want); err != nil || !got || len(p.Needs) != tt.needs {
+			t.Errorf("%q matches %q: %v, %v, needs %v, want %d", tt.pattern, tt.want, got, err, p.Needs, tt.needs)
+		}
+	}
+}
+
+func TestScopedOptionsClosedOnlyInsideABracketExpression(t *testing.T) {
+	const text = "~(i:[)]"
+	if at := pattern(t, dialect.Ksh, text).Root.Span(); at.End != len(text) {
+		t.Errorf("%s ends at %d, want %d", text, at.End, len(text))
+	}
+}
+
 func TestNeeds(t *testing.T) {
 	tests := []struct {
 		dialect dialect.Dialect

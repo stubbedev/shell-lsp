@@ -87,7 +87,7 @@ func (p *parse) kshOptions(depth int) (Node, bool) {
 			return &KshOptions{At: p.span(start), Flags: flags}, true
 		}
 		x := p.inGroup(depth)
-		if closed {
+		if closed && p.activeAt(0, char.RightParen) {
 			p.pos++
 		}
 		return &KshOptions{At: p.span(start), Flags: flags, X: x}, true
@@ -101,23 +101,34 @@ func (p *parse) kshOptions(depth int) (Node, bool) {
 }
 
 func (p *parse) scopeEnd(scoped bool, depth int) (int, bool) {
-	level := 0
-	for i := p.pos; i < len(p.items); i++ {
-		it := p.items[i]
-		if !it.active || it.unknown != nil {
+	if !scoped && depth == 0 {
+		return len(p.items), false
+	}
+	if p.scopeEnds == nil {
+		p.scopeEnds = scopeEnds(p.items)
+	}
+	to := p.scopeEnds[p.pos]
+	return to, to < len(p.items)
+}
+
+// scopeEnds returns, for each index into items and the one after them, where
+// the `)` of the group around that index is, or len(items) without one.
+func scopeEnds(items []item) []int {
+	ends := make([]int, len(items)+1)
+	ends[len(items)] = len(items)
+	for i := len(items) - 1; i >= 0; i-- {
+		ends[i] = ends[i+1]
+		if it := items[i]; !it.active || it.unknown != nil {
 			continue
 		}
-		switch it.c {
+		switch items[i].c {
 		case char.LeftParen:
-			level++
+			ends[i] = ends[min(ends[i+1]+1, len(items))]
 		case char.RightParen:
-			if level == 0 && (scoped || depth > 0) {
-				return i, true
-			}
-			level--
+			ends[i] = i
 		}
 	}
-	return len(p.items), false
+	return ends
 }
 
 func (p *parse) kshForeign(set kshOptionSet, from, to int) Node {

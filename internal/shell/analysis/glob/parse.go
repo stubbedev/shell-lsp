@@ -45,8 +45,11 @@ type item struct {
 	// unclosed marks a member of a bracket expression which no `]` closes, so
 	// that a later `[` before the same text does not look for its end again.
 	unclosed bool
-	unknown  *Segment
-	quals    *Segment
+	// ungrouped marks the start of a ksh group which no `)` closes, and which
+	// is therefore text.
+	ungrouped bool
+	unknown   *Segment
+	quals     *Segment
 }
 
 func (it item) opaque() bool { return it.unknown != nil || it.quals != nil }
@@ -59,7 +62,11 @@ type parse struct {
 	cs      Case
 	capture bool
 
-	classEnds [len(classMarks)]classEnd
+	classEnds [len(classMarks)]scanEnd
+	parenEnd  scanEnd
+	scopeEnds []int
+	// kshDepth counts the ksh groups around the current item.
+	kshDepth int
 }
 
 func Parse(segments []Segment, syn Syntax) Pattern {
@@ -403,6 +410,9 @@ func (p *parse) kshGroup(depth int) (Node, bool) {
 		return nil, false
 	}
 	it := p.items[p.pos]
+	if it.ungrouped {
+		return nil, false
+	}
 	op, ok := kshGroupOps[it.c]
 	open := 1
 	lo, hi := 0, 0
@@ -424,8 +434,14 @@ func (p *parse) kshGroup(depth int) (Node, bool) {
 	start := p.pos
 	saved := p.save()
 	p.pos += open + 1
+	p.kshDepth++
 	x := p.inGroup(depth)
+	p.kshDepth--
 	if !p.activeAt(0, char.RightParen) {
+		p.items[start].ungrouped = true
+		if p.kshDepth > 0 {
+			return x, true // the groups around it run to the end as well, and the outermost one starts over
+		}
 		p.restore(saved)
 		return nil, false
 	}
@@ -451,6 +467,9 @@ func (p *parse) kshCount() (lo, hi, width int, ok bool) {
 		if it.c == char.RightBrace {
 			width = i + 1
 			break
+		}
+		if !countByte(it.c) {
+			return 0, 0, 0, false
 		}
 		text.WriteByte(it.c)
 	}
@@ -493,17 +512,30 @@ func (p *parse) zshGroup(depth int) Node {
 	return &Group{At: p.span(start), Op: GroupPlain, X: x, Capture: capture}
 }
 
-func (p *parse) closingParen(from int) (int, bool) {
-	for i := from; i < len(p.items)-p.pos; i++ {
-		it := p.items[p.pos+i]
-		if it.unknown != nil || it.quals != nil {
-			return 0, false
+// countByte reports whether c may be part of a count or a range of counts.
+func countByte(c byte) bool {
+	return char.Digit(c) || c == char.Comma || c == char.Plus || c == char.Minus
+}
+
+func (p *parse) closingParen(offset int) (int, bool) {
+	from := p.pos + offset
+	if !p.parenEnd.covers(from) {
+		p.parenEnd = p.findParenEnd(from)
+	}
+	return p.parenEnd.to - p.pos, p.parenEnd.closed
+}
+
+func (p *parse) findParenEnd(from int) scanEnd {
+	for i := from; i < len(p.items); i++ {
+		it := p.items[i]
+		if it.opaque() {
+			return scanEnd{from: from, to: i}
 		}
 		if it.active && it.c == char.RightParen {
-			return i, true
+			return scanEnd{from: from, to: i, closed: true}
 		}
 	}
-	return 0, false
+	return scanEnd{from: from, to: len(p.items)}
 }
 
 func (p *parse) flagText(end int) string {
@@ -519,6 +551,9 @@ func (p *parse) globFlags() (Node, bool) {
 	if !ok {
 		return nil, false
 	}
+	if end > 2 && p.items[p.pos+2].c == 'c' {
+		return nil, false
+	}
 	text := p.flagText(end)
 	start := p.pos
 	if strings.HasPrefix(text, "q") {
@@ -531,9 +566,6 @@ func (p *parse) globFlags() (Node, bool) {
 		q := parseQualifiers("(#"+text+")", offsets, true)
 		p.need(q.At, ExtendedGlob)
 		return q, true
-	}
-	if strings.HasPrefix(text, "c") {
-		return nil, false
 	}
 	flags, err := parseFlags(text)
 	p.pos += end + 1
@@ -627,7 +659,7 @@ func (p *parse) postfix(unit Node) Node {
 		if !ok {
 			return unit
 		}
-		lo, hi, ok := repeatCount(p.flagText(end)[1:])
+		lo, hi, ok := p.countUntil(end)
 		if !ok {
 			p.fail(p.items[p.pos].at, "(#c) needs a count or a range, as in (#c2) or (#c1,3)")
 			return unit
@@ -639,6 +671,18 @@ func (p *parse) postfix(unit Node) Node {
 		return r
 	}
 	return unit
+}
+
+func (p *parse) countUntil(end int) (int, int, bool) {
+	var text strings.Builder
+	for i := len("(#c"); i < end; i++ {
+		c := p.items[p.pos+i].c
+		if !countByte(c) {
+			return 0, 0, false
+		}
+		text.WriteByte(c)
+	}
+	return repeatCount(text.String())
 }
 
 func repeatCount(text string) (int, int, bool) {
@@ -831,12 +875,15 @@ const classMarks = ":=."
 
 const classMarkWidth = len("[:")
 
-// classEnd is where the first end of a class from one index on is, be it the
-// end of a class with one mark or what no class can hold.
-type classEnd struct {
+// scanEnd is where a search from one index on ended, be it at what closes a
+// class or a group, or at what neither can hold.
+type scanEnd struct {
 	from, to int
 	closed   bool
 }
+
+// covers reports whether a search from the index from on ends there too.
+func (e scanEnd) covers(from int) bool { return from >= e.from && from <= e.to }
 
 func (p *parse) classWidth(at int) (int, bool) {
 	if !p.activeAt(at, char.LeftBracket) {
@@ -852,21 +899,21 @@ func (p *parse) classWidth(at int) (int, bool) {
 	}
 	from := p.pos + at + classMarkWidth
 	end := &p.classEnds[mark]
-	if from < end.from || from > end.to {
+	if !end.covers(from) {
 		*end = p.findClassEnd(from, open.c)
 	}
 	return end.to + classMarkWidth - p.pos - at, end.closed
 }
 
-func (p *parse) findClassEnd(from int, mark byte) classEnd {
+func (p *parse) findClassEnd(from int, mark byte) scanEnd {
 	for i := from; ; i++ {
 		offset := i - p.pos
 		it, ok := p.peek(offset)
 		if !ok || it.opaque() {
-			return classEnd{from: from, to: i}
+			return scanEnd{from: from, to: i}
 		}
 		if it.c == mark && p.activeAt(offset+1, char.RightBracket) {
-			return classEnd{from: from, to: i, closed: true}
+			return scanEnd{from: from, to: i, closed: true}
 		}
 	}
 }
