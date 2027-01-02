@@ -28,6 +28,8 @@ func NewResolver(read filecache.ReadFile, now func() time.Time, recheck time.Dur
 	return &Resolver{files: filecache.New(read, parse, now, recheck), bake: bake.NewResolver(read, os.ReadDir, now, recheck, git), fallback: fallback}
 }
 
+func (r *Resolver) StopAfter(directories int) { r.bake.StopAfter(directories) }
+
 func (r *Resolver) Watch(disk *diskwatch.Watcher) {
 	r.files.Watch(disk)
 	r.bake.Watch(disk)

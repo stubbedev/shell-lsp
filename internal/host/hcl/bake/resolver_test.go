@@ -160,13 +160,13 @@ func TestResolverReportsWhereTheRepositoryWalkStops(t *testing.T) {
 		"b/docker-bake.hcl":       "target \"b\" {\n  context = \"../a\"\n  contexts = { base = \"x\" }\n}\n",
 	})
 	complete := newTestResolver()
-	complete.limit = 3
+	complete.StopAfter(3)
 	if got := dockerfilesOf(t, complete, filepath.Join(dir, "a")); len(got) != 1 {
 		t.Errorf("dockerfiles with a limit of every directory = %v, want the context from b", got)
 	}
 
 	cut := newTestResolver()
-	cut.limit = 2
+	cut.StopAfter(2)
 	got, err := cut.Dockerfiles(filepath.Join(dir, "a"))
 	if err != nil {
 		t.Fatal(err)

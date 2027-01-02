@@ -140,6 +140,7 @@ func TestDockerfileHonoursContextsOfASiblingBakeFile(t *testing.T) {
 func TestDockerfileWarnsOnceWhereTheBakeFileSearchStopped(t *testing.T) {
 	t.Parallel()
 
+	const limit = 4
 	root := t.TempDir()
 	files := map[string]string{
 		".git/HEAD":               "ref: refs/heads/main\n",
@@ -157,12 +158,12 @@ func TestDockerfileWarnsOnceWhereTheBakeFileSearchStopped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for i := range 20000 {
+	for i := range limit {
 		if err := os.MkdirAll(filepath.Join(root, "many", strconv.Itoa(i)), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(root)+`", `+nativeCapabilities+`}`, func(*Server) {})
+	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(root)+`", `+nativeCapabilities+`}`, func(s *Server) { s.hadolint.StopAfter(limit) })
 	p := &nativeProject{t: t, root: root, files: files, c: c}
 	for _, name := range []string{"Dockerfile", "sub/Dockerfile"} {
 		c.notify("textDocument/didOpen", openLanguageParams(p.uri(name), "", files[name]))
@@ -171,7 +172,7 @@ func TestDockerfileWarnsOnceWhereTheBakeFileSearchStopped(t *testing.T) {
 		}
 	}
 	cut := func(m *jsonrpc.Message) bool {
-		return m.IsNotification() && m.Method == logMessageMethod && strings.Contains(string(m.Params), "stopped after 20000 directories")
+		return m.IsNotification() && m.Method == logMessageMethod && strings.Contains(string(m.Params), fmt.Sprintf("stopped after %d directories", limit))
 	}
 	c.await("the bake search cut", cut)
 	c.mu.Lock()

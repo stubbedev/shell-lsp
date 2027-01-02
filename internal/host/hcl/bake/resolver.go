@@ -84,6 +84,8 @@ func NewResolver(read filecache.ReadFile, readDir ReadDir, now func() time.Time,
 	}
 }
 
+func (r *Resolver) StopAfter(directories int) { r.limit = directories }
+
 func (r *Resolver) Watch(disk *diskwatch.Watcher) {
 	r.files.Watch(disk)
 	r.git.Watch(disk)
