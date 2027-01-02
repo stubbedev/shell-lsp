@@ -121,28 +121,24 @@ func (c *Client) Close() {
 }
 
 func (c *Client) Outputs(ctx context.Context, dir string) (Answer[[]Output], error) {
-	answer, err := serveFlake(ctx, c, dir, func(flake flakeState) (query[[]Output], error) {
-		return c.outputsQuery(flake), nil
-	})
+	answer, err := c.serveFlake(ctx, dir, c.outputsQuery)
 	if err != nil {
 		return Answer[[]Output]{}, fmt.Errorf("listing the outputs of flake %s: %w", dir, err)
 	}
-	return mapAnswer(answer, slices.Clone[[]Output]), nil
+	return answer.mapped(slices.Clone[[]Output]), nil
 }
 
 func (c *Client) OptionSources(ctx context.Context, dir string) (Answer[[]OptionSource], error) {
-	answer, err := serveFlake(ctx, c, dir, func(flake flakeState) (query[[]OptionSource], error) {
-		return c.sourcesQuery(flake), nil
-	})
+	answer, err := c.serveFlake(ctx, dir, c.sourcesQuery)
 	if err != nil {
 		return Answer[[]OptionSource]{}, fmt.Errorf("listing the option sources of flake %s: %w", dir, err)
 	}
-	return mapAnswer(answer, slices.Clone[[]OptionSource]), nil
+	return answer.mapped(slices.Clone[[]OptionSource]), nil
 }
 
 func (c *Client) Options(ctx context.Context, dir string, source OptionSource) (Answer[*OptionTree], error) {
-	answer, err := serveFlake(ctx, c, dir, func(flake flakeState) (query[*OptionTree], error) {
-		return c.optionsQuery(flake, source), nil
+	answer, err := c.serveFlake(ctx, dir, func(flake flakeState) query[*OptionTree] {
+		return c.optionsQuery(flake, source)
 	})
 	if err != nil {
 		return Answer[*OptionTree]{}, fmt.Errorf("listing the options of %s %q of flake %s: %w", source.Kind, source.Name, dir, err)
@@ -151,13 +147,7 @@ func (c *Client) Options(ctx context.Context, dir string, source OptionSource) (
 }
 
 func (c *Client) BaseOptions(ctx context.Context, dir string) (Answer[*OptionTree], error) {
-	answer, err := serveFlake(ctx, c, dir, func(flake flakeState) (query[*OptionTree], error) {
-		scope, err := c.inputScope(ctx, flake)
-		if err != nil {
-			return query[*OptionTree]{}, err
-		}
-		return c.baseQuery(flake, scope), nil
-	})
+	answer, err := c.serveNixpkgs(ctx, dir, c.baseQuery)
 	if err != nil {
 		return Answer[*OptionTree]{}, fmt.Errorf("listing the NixOS options of the nixpkgs of flake %s: %w", dir, err)
 	}
@@ -165,72 +155,60 @@ func (c *Client) BaseOptions(ctx context.Context, dir string) (Answer[*OptionTre
 }
 
 func (c *Client) NixpkgsAttrs(ctx context.Context, dir string, parent []string, prefix string) (Answer[[]string], error) {
-	answer, err := serveFlake(ctx, c, dir, func(flake flakeState) (query[[]string], error) {
-		scope, err := c.inputScope(ctx, flake)
-		if err != nil {
-			return query[[]string]{}, err
-		}
-		return c.attrsQuery(flake, scope, parent), nil
+	answer, err := c.serveNixpkgs(ctx, dir, func(flake flakeState, scope inputScope) query[[]string] {
+		return c.attrsQuery(flake, scope, parent)
 	})
 	if err != nil {
 		return Answer[[]string]{}, fmt.Errorf("listing nixpkgs attributes under %q of flake %s: %w", parent, dir, err)
 	}
-	return mapAnswer(answer, func(names []string) []string { return withPrefix(names, prefix) }), nil
+	return answer.mapped(func(names []string) []string { return withPrefix(names, prefix) }), nil
 }
 
 func (c *Client) NixpkgsPackage(ctx context.Context, dir string, path []string) (Answer[*Package], error) {
-	answer, err := serveFlake(ctx, c, dir, func(flake flakeState) (query[*Package], error) {
-		scope, err := c.inputScope(ctx, flake)
-		if err != nil {
-			return query[*Package]{}, err
-		}
-		return c.packageQuery(flake, scope, path), nil
+	answer, err := c.serveNixpkgs(ctx, dir, func(flake flakeState, scope inputScope) query[*Package] {
+		return c.packageQuery(flake, scope, path)
 	})
 	if err != nil {
 		return Answer[*Package]{}, fmt.Errorf("describing nixpkgs attribute %q of flake %s: %w", path, dir, err)
 	}
-	return mapAnswer(answer, copyPackage), nil
+	return answer.mapped(copied[Package]), nil
 }
 
 func (c *Client) NixpkgsDeclaration(ctx context.Context, dir string, path []string) (Answer[*Declaration], error) {
-	answer, err := serveFlake(ctx, c, dir, func(flake flakeState) (query[*Declaration], error) {
-		scope, err := c.inputScope(ctx, flake)
-		if err != nil {
-			return query[*Declaration]{}, err
-		}
-		return c.declarationQuery(flake, scope, path), nil
+	answer, err := c.serveNixpkgs(ctx, dir, func(flake flakeState, scope inputScope) query[*Declaration] {
+		return c.declarationQuery(flake, scope, path)
 	})
 	if err != nil {
 		return Answer[*Declaration]{}, fmt.Errorf("finding the declaration of nixpkgs attribute %q of flake %s: %w", path, dir, err)
 	}
-	return mapAnswer(answer, copyDeclaration), nil
+	return answer.mapped(copied[Declaration]), nil
 }
 
-func serveFlake[T any](ctx context.Context, c *Client, dir string, build func(flakeState) (query[T], error)) (Answer[T], error) {
+func (c *Client) serveFlake[T any](ctx context.Context, dir string, build func(flakeState) query[T]) (Answer[T], error) {
 	flake, err := c.inspect(ctx, dir)
 	if err != nil {
 		return Answer[T]{}, err
 	}
-	q, err := build(flake)
+	return c.serve(ctx, build(flake))
+}
+
+func (c *Client) serveNixpkgs[T any](ctx context.Context, dir string, build func(flakeState, inputScope) query[T]) (Answer[T], error) {
+	flake, err := c.inspect(ctx, dir)
 	if err != nil {
 		return Answer[T]{}, err
 	}
-	return serve(ctx, c, q)
+	scope, err := c.inputScope(ctx, flake)
+	if err != nil {
+		return Answer[T]{}, err
+	}
+	return c.serve(ctx, build(flake, scope))
 }
 
-func copyDeclaration(declaration *Declaration) *Declaration {
-	if declaration == nil {
+func copied[T any](value *T) *T {
+	if value == nil {
 		return nil
 	}
-	duplicate := *declaration
-	return &duplicate
-}
-
-func copyPackage(pkg *Package) *Package {
-	if pkg == nil {
-		return nil
-	}
-	duplicate := *pkg
+	duplicate := *value
 	return &duplicate
 }
 
@@ -254,15 +232,15 @@ func (c *Client) warm(ctx context.Context, dir string) error {
 		return fmt.Errorf("warming flake %s: %w", dir, err)
 	}
 	var problems []error
-	if _, err := settle(ctx, c, c.outputsQuery(flake)); err != nil {
+	if _, err := c.settle(ctx, c.outputsQuery(flake)); err != nil {
 		problems = append(problems, fmt.Errorf("warming the outputs of flake %s: %w", dir, err))
 	}
-	sources, err := settle(ctx, c, c.sourcesQuery(flake))
+	sources, err := c.settle(ctx, c.sourcesQuery(flake))
 	if err != nil {
 		problems = append(problems, fmt.Errorf("warming the option sources of flake %s: %w", dir, err))
 	}
 	for _, source := range sources {
-		if _, err := settle(ctx, c, c.optionsQuery(flake, source)); err != nil {
+		if _, err := c.settle(ctx, c.optionsQuery(flake, source)); err != nil {
 			problems = append(problems, fmt.Errorf("warming the options of %s %q of flake %s: %w", source.Kind, source.Name, dir, err))
 		}
 	}
@@ -273,11 +251,11 @@ func (c *Client) warm(ctx context.Context, dir string) error {
 	if err != nil {
 		return errors.Join(append(problems, fmt.Errorf("warming nixpkgs of flake %s: %w", dir, err))...)
 	}
-	if _, err := settle(ctx, c, c.attrsQuery(flake, scope, nil)); err != nil {
+	if _, err := c.settle(ctx, c.attrsQuery(flake, scope, nil)); err != nil {
 		problems = append(problems, fmt.Errorf("warming the nixpkgs attributes of flake %s: %w", dir, err))
 	}
 	if slices.ContainsFunc(sources, func(source OptionSource) bool { return source.Kind == SourceNixOS }) {
-		if _, err := settle(ctx, c, c.baseQuery(flake, scope)); err != nil {
+		if _, err := c.settle(ctx, c.baseQuery(flake, scope)); err != nil {
 			problems = append(problems, fmt.Errorf("warming the NixOS options of the nixpkgs of flake %s: %w", dir, err))
 		}
 	}
@@ -293,7 +271,7 @@ type query[T any] struct {
 	decode   func([]byte) (T, error)
 }
 
-func start[T any](c *Client, q query[T], level priority) *entry[T] {
+func (c *Client) start[T any](q query[T], level priority) *entry[T] {
 	return q.results.join(q.key, q.slot, level, func(ctx context.Context, work task) (computed[T], error) {
 		if payload, ok := c.disk.read(q.key); ok {
 			value, err := q.decode(payload)
@@ -318,11 +296,11 @@ func start[T any](c *Client, q query[T], level priority) *entry[T] {
 	})
 }
 
-func serve[T any](ctx context.Context, c *Client, q query[T]) (Answer[T], error) {
+func (c *Client) serve[T any](ctx context.Context, q query[T]) (Answer[T], error) {
 	if err := ctx.Err(); err != nil {
 		return Answer[T]{}, err
 	}
-	e := start(c, q, foreground)
+	e := c.start(q, foreground)
 	select {
 	case <-e.done:
 	case <-e.missed:
@@ -332,7 +310,7 @@ func serve[T any](ctx context.Context, c *Client, q query[T]) (Answer[T], error)
 	if e.succeeded() {
 		return Answer[T]{value: e.value}, nil
 	}
-	if value, basis, ok := fallback(c, q); ok {
+	if value, basis, ok := c.fallback(q); ok {
 		return Answer[T]{value: value, stale: &Stale{Basis: basis, Refresh: e.refresh()}}, nil
 	}
 	select {
@@ -346,9 +324,9 @@ func serve[T any](ctx context.Context, c *Client, q query[T]) (Answer[T], error)
 	return Answer[T]{value: e.value}, nil
 }
 
-func settle[T any](ctx context.Context, c *Client, q query[T]) (T, error) {
+func (c *Client) settle[T any](ctx context.Context, q query[T]) (T, error) {
 	var zero T
-	e := start(c, q, background)
+	e := c.start(q, background)
 	select {
 	case <-e.done:
 		return e.value, e.err
@@ -357,15 +335,15 @@ func settle[T any](ctx context.Context, c *Client, q query[T]) (T, error) {
 	}
 }
 
-func fallback[T any](c *Client, q query[T]) (T, Basis, bool) {
+func (c *Client) fallback[T any](q query[T]) (T, Basis, bool) {
 	if key, ok := c.disk.latest(q.slot); ok && key != q.key {
-		if value, ok := loadFinished(c, q, key); ok {
+		if value, ok := c.loadFinished(q, key); ok {
 			return value, BasisEarlierState, true
 		}
 	}
 	if q.base != nil {
 		if key, ok := q.base(); ok {
-			if value, ok := loadFinished(c, q, key); ok {
+			if value, ok := c.loadFinished(q, key); ok {
 				return value, BasisLockedNixpkgs, true
 			}
 		}
@@ -374,7 +352,7 @@ func fallback[T any](c *Client, q query[T]) (T, Basis, bool) {
 	return zero, BasisEarlierState, false
 }
 
-func loadFinished[T any](c *Client, q query[T], key contentKey) (T, bool) {
+func (c *Client) loadFinished[T any](q query[T], key contentKey) (T, bool) {
 	if value, ok := q.results.succeeded(key); ok {
 		return value, true
 	}

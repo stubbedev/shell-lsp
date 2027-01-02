@@ -53,8 +53,8 @@ func (a Answer[T]) Get() (T, *Stale) {
 	return a.value, a.stale
 }
 
-func mapAnswer[T, U any](a Answer[T], convert func(T) U) Answer[U] {
-	return Answer[U]{value: convert(a.value), stale: a.stale}
+func (a Answer[T]) mapped(convert func(T) T) Answer[T] {
+	return Answer[T]{value: convert(a.value), stale: a.stale}
 }
 
 type NotReadyError struct {

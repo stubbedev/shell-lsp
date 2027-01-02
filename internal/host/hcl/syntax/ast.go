@@ -50,25 +50,19 @@ func (*Attribute) item()            {}
 func (b *Block) ItemSpan() Span     { return b.Span }
 func (*Block) item()                {}
 
-func (b *Body) Attributes() []*Attribute {
-	var out []*Attribute
+func (b *Body) itemsOf[T Item]() []T {
+	var out []T
 	for _, it := range b.Items {
-		if a, ok := it.(*Attribute); ok {
-			out = append(out, a)
+		if item, ok := it.(T); ok {
+			out = append(out, item)
 		}
 	}
 	return out
 }
 
-func (b *Body) Blocks() []*Block {
-	var out []*Block
-	for _, it := range b.Items {
-		if bl, ok := it.(*Block); ok {
-			out = append(out, bl)
-		}
-	}
-	return out
-}
+func (b *Body) Attributes() []*Attribute { return b.itemsOf[*Attribute]() }
+
+func (b *Body) Blocks() []*Block { return b.itemsOf[*Block]() }
 
 func (b *Body) Attribute(name string) (*Attribute, bool) {
 	for _, a := range b.Attributes() {

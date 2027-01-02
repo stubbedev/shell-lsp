@@ -930,7 +930,7 @@ func TestWarmStaysOutOfTheWayAndARequestPromotesIt(t *testing.T) {
 		c.lowSlots <- struct{}{}
 		var wg sync.WaitGroup
 		wg.Go(func() {
-			if _, err := settle(t.Context(), c, c.sourcesQuery(flake)); err != nil {
+			if _, err := c.settle(t.Context(), c.sourcesQuery(flake)); err != nil {
 				t.Error(err)
 			}
 		})
