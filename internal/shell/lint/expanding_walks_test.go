@@ -52,7 +52,7 @@ func TestAnUnseenCommandInsideAZshOnlyExpansionSilencesUnusedVariables(t *testin
 
 	const script = "x=1\necho ${(f)\"$(__hole__)\"}\n"
 	shell := dialect.Shell{Dialect: dialect.Bash}
-	tree := parser.ParseScripts(nil, script, []textspan.Span{{Start: 0, End: len(script)}}, shell, standInAt(strings.Index(script, "__hole__")))
+	tree := parser.ParseScripts(script, []textspan.Span{{Start: 0, End: len(script)}}, shell, standInAt(strings.Index(script, "__hole__")))
 	for _, f := range Check(tree, nil, Options{}) {
 		if f.Code == 2034 {
 			t.Errorf("%q reports SC2034 at %s, want the stand-in command inside the zsh-only expansion to count as unseen", script, position(script, f.Span.Start))

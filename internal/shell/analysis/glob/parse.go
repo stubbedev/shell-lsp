@@ -226,7 +226,7 @@ func (p *parse) exclusion(depth int) Node {
 	start := p.pos
 	base := p.sequence(depth, false)
 	var excepts []Node
-	for p.zsh() && p.pos > 0 && p.activeAt(0, char.Tilde) && !p.stopsAfter(1, depth) {
+	for p.zsh() && p.pos > 0 && p.activeAt(0, char.Tilde) && !p.stopsAfterNext(depth) {
 		p.need(p.items[p.pos].at, ExtendedGlob)
 		p.pos++
 		excepts = append(excepts, p.sequence(depth, false))
@@ -237,8 +237,8 @@ func (p *parse) exclusion(depth int) Node {
 	return &Exclude{At: p.span(start), Base: base, Except: excepts}
 }
 
-func (p *parse) stopsAfter(offset, depth int) bool {
-	it, ok := p.peek(offset)
+func (p *parse) stopsAfterNext(depth int) bool {
+	it, ok := p.peek(1)
 	return !ok || it.active && (it.c == char.VerticalBar || it.c == char.RightParen) && depth > 0
 }
 
@@ -254,7 +254,7 @@ func (p *parse) stops(depth int, slash bool) bool {
 	case char.VerticalBar, char.RightParen:
 		return depth > 0
 	case char.Tilde:
-		return p.zsh() && p.pos > 0 && !p.stopsAfter(1, depth)
+		return p.zsh() && p.pos > 0 && !p.stopsAfterNext(depth)
 	case char.Slash:
 		return slash
 	}

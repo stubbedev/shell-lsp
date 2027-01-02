@@ -21,7 +21,7 @@ func TestScriptsParseIndependently(t *testing.T) {
 		{Start: len(first), End: len(first) + len(second)},
 		{Start: len(first) + len(second), End: len(text)},
 	}
-	tree := ParseScripts(nil, text, scripts, dialect.Shell{Dialect: dialect.Bash}, nil)
+	tree := ParseScripts(text, scripts, dialect.Shell{Dialect: dialect.Bash}, nil)
 	if tree.Synthetic(0) {
 		t.Error("a tree without an origin has synthetic text")
 	}
@@ -51,7 +51,7 @@ func TestScriptsReportTheirLinesInTheSource(t *testing.T) {
 	t.Parallel()
 
 	text := "(\necho a\n)\n"
-	tree := ParseScripts(nil, text, []textspan.Span{{Start: 0, End: len(text)}}, dialect.Shell{Dialect: dialect.Posix}, offsetOrigin{})
+	tree := ParseScripts(text, []textspan.Span{{Start: 0, End: len(text)}}, dialect.Shell{Dialect: dialect.Posix}, offsetOrigin{})
 	if got := tree.SourceLine(2); got != 42 {
 		t.Errorf("SourceLine(2) = %d, want what the source numbering says", got)
 	}

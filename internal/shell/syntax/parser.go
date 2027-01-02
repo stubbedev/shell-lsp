@@ -12,14 +12,12 @@ import (
 
 // ParserOption is a function which can be passed to NewParser
 // to alter its behavior. To apply option to existing Parser
-// call it directly, for example KeepComments(true)(parser).
+// call it directly, for example KeepComments(parser).
 type ParserOption func(*Parser)
 
 // KeepComments makes the parser parse comments and attach them to
 // nodes, as opposed to discarding them.
-func KeepComments(enabled bool) ParserOption {
-	return func(p *Parser) { p.keepComments = enabled }
-}
+func KeepComments(p *Parser) { p.keepComments = true }
 
 // Variant changes the shell language variant that the parser will
 // accept.

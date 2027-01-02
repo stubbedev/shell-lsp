@@ -339,17 +339,3 @@ func (p Pattern) Static() bool {
 	})
 	return static
 }
-
-func (p Pattern) Literal() (string, bool) {
-	if !p.Static() {
-		return "", false
-	}
-	var text []byte
-	Walk(p.Root, func(n Node) bool {
-		if lit, ok := n.(*Literal); ok {
-			text = append(text, lit.Text...)
-		}
-		return true
-	})
-	return string(text), true
-}

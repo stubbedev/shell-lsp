@@ -424,7 +424,7 @@ func TestAntiquotationsInAHereDocument(t *testing.T) {
 	t.Parallel()
 
 	const text = "awk -f - <<'EOF'\n{ print $$ }\nEOF\n"
-	tree := parser.ParseScripts(nil, text, []textspan.Span{{Start: 0, End: len(text)}}, dialect.Shell{Dialect: dialect.Bash}, everyDollarHole{})
+	tree := parser.ParseScripts(text, []textspan.Span{{Start: 0, End: len(text)}}, dialect.Shell{Dialect: dialect.Bash}, everyDollarHole{})
 	programs := Find(tree)
 	if len(programs) != 1 || programs[0].Text != "{ print __nix__ }\n" || len(programs[0].Result.Errors) != 0 {
 		t.Errorf("programs = %+v", programs)

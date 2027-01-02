@@ -55,7 +55,7 @@ func TestParseErr(t *testing.T) {
 	t.Parallel()
 	for lang := range dialect.LangAll.Members() {
 		t.Run(lang.String(), func(t *testing.T) {
-			p := NewParser(Variant(lang), KeepComments(true))
+			p := NewParser(Variant(lang), KeepComments)
 			for _, c := range errorCases {
 				want := c.byLangIndex[langIndex(lang)]
 				if want == "" {
@@ -150,7 +150,7 @@ func TestParseKeepComments(t *testing.T) {
 	t.Parallel()
 	for lang := range dialect.LangAll.Members() {
 		t.Run(lang.String(), func(t *testing.T) {
-			p := NewParser(Variant(lang), KeepComments(true))
+			p := NewParser(Variant(lang), KeepComments)
 			for i, c := range fileTestsKeepComments {
 				want, _ := c.byLangIndex[langIndex(lang)].(*File)
 				if want == nil {
@@ -3061,7 +3061,7 @@ func TestNodeEndPos(t *testing.T) {
 	qt.Check(t, qt.Equals(elem.End().Offset(), uint(22)))
 
 	// A trailing comment ends the file even when a leading comment exists.
-	p = NewParser(KeepComments(true))
+	p = NewParser(KeepComments)
 	f, err = p.Parse(strings.NewReader("# lead\nfoo # trail\n"), "")
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(f.End().Offset(), uint(18)))

@@ -26,7 +26,7 @@ func BenchmarkParse(b *testing.B) {
 		strings.Repeat("somewhat long heredoc line\n", 10) +
 		"EOF" +
 		""
-	p := NewParser(KeepComments(true))
+	p := NewParser(KeepComments)
 	in := strings.NewReader(src)
 	for b.Loop() {
 		if _, err := p.Parse(in, ""); err != nil {

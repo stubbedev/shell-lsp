@@ -22,7 +22,7 @@ func TestPrintFiles(t *testing.T) {
 	t.Parallel()
 	for lang := range dialect.LangAll.Members() {
 		t.Run(lang.String(), func(t *testing.T) {
-			parser := NewParser(Variant(lang), KeepComments(true))
+			parser := NewParser(Variant(lang), KeepComments)
 			printer := NewPrinter()
 			for _, c := range slices.Concat(fileTests, fileTestsKeepComments) {
 				want, _ := c.byLangIndex[langIndex(lang)].(*File)
@@ -48,7 +48,7 @@ func TestPrintFiles(t *testing.T) {
 // as [TestPrintFiles] only prints the canonical input of each case.
 func TestPrintZsh(t *testing.T) {
 	t.Parallel()
-	parser := NewParser(Variant(dialect.LangZsh), KeepComments(true))
+	parser := NewParser(Variant(dialect.LangZsh), KeepComments)
 	printer := NewPrinter()
 	for _, tc := range []printCase{
 		{"{ foo; } always\n{ bar; }", "{ foo; } always { bar; }"},
@@ -100,7 +100,7 @@ func TestPrintZsh(t *testing.T) {
 // TestPrintMksh covers formatting which only arises with mksh syntax.
 func TestPrintMksh(t *testing.T) {
 	t.Parallel()
-	parser := NewParser(Variant(dialect.LangMirBSDKorn), KeepComments(true))
+	parser := NewParser(Variant(dialect.LangMirBSDKorn), KeepComments)
 	printer := NewPrinter()
 	for _, tc := range []printCase{
 		samePrint("((# a)) && echo $((# b))"),
@@ -1223,7 +1223,7 @@ var printTests = []printCase{
 
 func TestPrintTable(t *testing.T) {
 	t.Parallel()
-	parser := NewParser(KeepComments(true))
+	parser := NewParser(KeepComments)
 	printer := NewPrinter()
 	for i, tc := range printTests {
 		t.Run(fmt.Sprintf("#%03d", i), func(t *testing.T) {
@@ -1244,7 +1244,7 @@ func parsePath(tb testing.TB, path string) *File {
 		tb.Fatal(err)
 	}
 	defer f.Close()
-	prog, err := NewParser(KeepComments(true)).Parse(f, "")
+	prog, err := NewParser(KeepComments).Parse(f, "")
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -1307,7 +1307,7 @@ func TestPrintSpaces(t *testing.T) {
 		},
 	}
 
-	parser := NewParser(KeepComments(true))
+	parser := NewParser(KeepComments)
 	for _, tc := range spaceFormats {
 		t.Run("", func(t *testing.T) {
 			printer := NewPrinter(Indent(tc.spaces))
@@ -1446,7 +1446,7 @@ func TestPrintBinaryNextLine(t *testing.T) {
 		samePrint("a \\\n\tb \\\n\tc \\\n\t# EOC"),
 		samePrint("a \\\n\t| b \\\n\t| c \\\n\t# EOC"),
 	}
-	parser := NewParser(KeepComments(true))
+	parser := NewParser(KeepComments)
 	printer := NewPrinter(BinaryNextLine(true))
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
@@ -1481,7 +1481,7 @@ func TestPrintSwitchCaseIndent(t *testing.T) {
 			"case a in\n\tb) foo ;; #c1\nesac #c2",
 		},
 	}
-	parser := NewParser(KeepComments(true))
+	parser := NewParser(KeepComments)
 	printer := NewPrinter(SwitchCaseIndent(true))
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
@@ -1522,7 +1522,7 @@ func TestPrintFunctionNextLine(t *testing.T) {
 			"a=$(foo()\n{\n\tbar\n})",
 		},
 	}
-	parser := NewParser(KeepComments(true))
+	parser := NewParser(KeepComments)
 	printer := NewPrinter(FunctionNextLine(true))
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
@@ -1544,7 +1544,7 @@ func TestPrintSpaceRedirects(t *testing.T) {
 		samePrint("echo foo bar >&1"),
 		samePrint("echo 2<&1 foo bar"),
 	}
-	parser := NewParser(KeepComments(true))
+	parser := NewParser(KeepComments)
 	printer := NewPrinter(SpaceRedirects(true))
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
@@ -1587,7 +1587,7 @@ func TestPrintKeepPadding(t *testing.T) {
 			"array=('one'\n\t# 'two'\n\t'three')",
 		},
 	}
-	parser := NewParser(KeepComments(true))
+	parser := NewParser(KeepComments)
 	printer := NewPrinter(KeepPadding(true))
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
@@ -1608,7 +1608,7 @@ func TestPrintKeepPaddingSpaces(t *testing.T) {
 		samePrint("{\n  foo\n    bar\n}"),
 		samePrint("# foo\n  # bar"),
 	}
-	parser := NewParser(KeepComments(true))
+	parser := NewParser(KeepComments)
 	printer := NewPrinter(KeepPadding(true), Indent(2))
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
@@ -1767,7 +1767,7 @@ func TestPrintMinify(t *testing.T) {
 			"foo <<EOF\nbody\nEOF",
 		},
 	}
-	parser := NewParser(KeepComments(true))
+	parser := NewParser(KeepComments)
 	printer := NewPrinter(Minify(true))
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
@@ -1780,7 +1780,7 @@ func TestPrintMinifyNotBroken(t *testing.T) {
 	t.Parallel()
 	printer := NewPrinter(Minify(true))
 	for lang := range dialect.LangAll.Members() {
-		parser := NewParser(Variant(lang), KeepComments(true))
+		parser := NewParser(Variant(lang), KeepComments)
 		for _, tc := range slices.Concat(fileTests, fileTestsNoPrint) {
 			want, _ := tc.byLangIndex[langIndex(lang)].(*File)
 			if want == nil {
@@ -1800,7 +1800,7 @@ func TestPrintMinifyNotBroken(t *testing.T) {
 			})
 		}
 	}
-	parser := NewParser(KeepComments(true))
+	parser := NewParser(KeepComments)
 	for _, tc := range printTests {
 		t.Run("Print", func(t *testing.T) {
 			prog, err := parser.Parse(strings.NewReader(tc.in), "")
@@ -1922,7 +1922,7 @@ func TestPrintManyStmts(t *testing.T) {
 		{"foo\nbar # inline", "foo\nbar # inline\n"},
 		{"# comment before\nfoo bar", "# comment before\nfoo bar\n"},
 	}
-	parser := NewParser(KeepComments(true))
+	parser := NewParser(KeepComments)
 	printer := NewPrinter()
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {

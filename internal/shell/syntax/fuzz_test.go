@@ -125,7 +125,10 @@ func FuzzParsePrint(f *testing.F) {
 		if indent > 16 {
 			t.Skip() // more indentation won't really be interesting
 		}
-		parser := NewParser(Variant(lang), KeepComments(keepComments))
+		parser := NewParser(Variant(lang))
+		if keepComments {
+			KeepComments(parser)
+		}
 		t.Logf("input: %q", src)
 		t.Logf("LangVariant: %s", lang)
 		t.Logf("KeepComments: %t", keepComments)

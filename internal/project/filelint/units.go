@@ -159,7 +159,7 @@ func (c *unitCheck) report(u scriptUnit, key unitKey, neighbours func() []parser
 		return u.placed(remembered)
 	}
 	origin := &unitOrigin{doc: c.file.Doc, unit: u}
-	tree := parser.ParseScripts(nil, u.text(c.file.Doc.Text()), u.localSpans(), c.file.Tree.Shell, origin)
+	tree := parser.ParseScripts(u.text(c.file.Doc.Text()), u.localSpans(), c.file.Tree.Shell, origin)
 	tree.Errors = u.localErrors(c.file.Tree.Errors)
 	own := &workspace.File{Path: c.file.Path, URI: c.file.URI, Doc: c.file.Doc, Tree: tree, Detection: c.file.Detection, Native: c.file.Native}
 	imports := navigation.Imports(own, c.env)
@@ -189,7 +189,7 @@ func (c *unitCheck) sharedTree() *parser.Tree {
 	if tree, held := c.memory.sharedTree(c.sharedKey); held {
 		return tree
 	}
-	tree := parser.ParseScripts(nil, c.shared.text(c.file.Doc.Text()), c.shared.localSpans(), c.file.Tree.Shell, nil)
+	tree := parser.ParseScripts(c.shared.text(c.file.Doc.Text()), c.shared.localSpans(), c.file.Tree.Shell, nil)
 	c.memory.keepSharedTree(c.sharedKey, tree)
 	return tree
 }

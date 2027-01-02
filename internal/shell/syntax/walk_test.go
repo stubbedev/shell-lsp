@@ -131,7 +131,7 @@ func TestWalkFileTests(t *testing.T) {
 		}
 	}
 	for lang := range dialect.LangAll.Members() {
-		p := NewParser(Variant(lang), KeepComments(true))
+		p := NewParser(Variant(lang), KeepComments)
 		for _, c := range slices.Concat(fileTests, fileTestsNoPrint, fileTestsKeepComments) {
 			if _, ok := c.byLangIndex[langIndex(lang)].(*File); !ok {
 				continue
@@ -141,7 +141,7 @@ func TestWalkFileTests(t *testing.T) {
 			}
 		}
 	}
-	p := NewParser(KeepComments(true))
+	p := NewParser(KeepComments)
 	for _, c := range printTests {
 		walkTest(p, dialect.LangBash, c.in)
 	}
@@ -205,7 +205,7 @@ func TestWalkComments(t *testing.T) {
 		},
 	}
 	for _, test := range tests {
-		prog, err := NewParser(KeepComments(true)).Parse(strings.NewReader(test.in), "")
+		prog, err := NewParser(KeepComments).Parse(strings.NewReader(test.in), "")
 		qt.Assert(t, qt.IsNil(err))
 		var comments []string
 		for node := range Preorder(prog) {
@@ -220,7 +220,7 @@ func TestWalkComments(t *testing.T) {
 func TestPreorder(t *testing.T) {
 	t.Parallel()
 	in := "echo ${foo:-bar}; { baz >f; } # comment"
-	prog, err := NewParser(KeepComments(true)).Parse(strings.NewReader(in), "")
+	prog, err := NewParser(KeepComments).Parse(strings.NewReader(in), "")
 	qt.Assert(t, qt.IsNil(err))
 	describe := func(node Node) string {
 		return fmt.Sprintf("%T@%d", node, node.Pos().Offset())

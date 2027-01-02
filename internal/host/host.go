@@ -503,5 +503,5 @@ func (s Script) ownErrors(script textspan.Span, shell dialect.Shell) []parser.Er
 			text[i] = char.Space
 		}
 	}
-	return parser.ParseScripts(nil, string(text), []textspan.Span{script}, shell, s.Doc).Errors
+	return parser.ParseScripts(string(text), []textspan.Span{script}, shell, s.Doc).Errors
 }

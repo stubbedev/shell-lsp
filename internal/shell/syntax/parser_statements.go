@@ -10,8 +10,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
-// stmts reports false if yield stopped it.
-func (p *Parser) stmts(yield func(*Stmt, error) bool, stops ...string) bool {
+func (p *Parser) stmts(yield func(*Stmt, error) bool, stops ...string) {
 	defer func(old [3]string) { p.stops = old }(p.stops)
 	p.stops = [3]string{}
 	copy(p.stops[:], stops)
@@ -65,10 +64,9 @@ loop:
 		}
 		gotEnd = s.Semicolon.IsValid()
 		if !yield(s, p.err) {
-			return false
+			return
 		}
 	}
-	return true
 }
 
 func (p *Parser) stmtList(stops ...string) ([]*Stmt, []Comment) {

@@ -71,15 +71,6 @@ func (e *Evaluator) Expansion(pe *syntax.ParamExp, quoted bool) (Result, error) 
 	return Result{Value: v, Assumptions: e.assumptions}, nil
 }
 
-func (e *Evaluator) Word(w *syntax.Word) (Result, error) {
-	e.assumptions = nil
-	s, err := e.word(w)
-	if err != nil {
-		return Result{}, err
-	}
-	return Result{Value: scalar(s), Assumptions: e.assumptions}, nil
-}
-
 type Outcome struct {
 	Holds           bool
 	Subject         string

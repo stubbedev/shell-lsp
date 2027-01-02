@@ -73,7 +73,7 @@ func (t *Tree) Bats() bool { return t.Shell.Bats() || len(t.Tests) > 0 }
 func (t *Tree) Runners() Wrappers { return Wrappers{Bats: t.Bats(), Programs: true} }
 
 func newSyntaxParser(lang dialect.Language, more ...syntax.ParserOption) *syntax.Parser {
-	return syntax.NewParser(append([]syntax.ParserOption{syntax.Variant(lang), syntax.KeepComments(true), syntax.RecoverErrors(maxRecoveredTokens)}, more...)...)
+	return syntax.NewParser(append([]syntax.ParserOption{syntax.Variant(lang), syntax.KeepComments, syntax.RecoverErrors(maxRecoveredTokens)}, more...)...)
 }
 
 func ParseSnippet(text string, lang dialect.Language) (*syntax.File, error) {
@@ -159,8 +159,8 @@ func (noParses) Recall(ParseKey) (*syntax.File, bool) { return nil, false }
 
 func (noParses) Keep(ParseKey, *syntax.File) {}
 
-func ParseScripts(previous *Tree, text string, scripts []textspan.Span, shell dialect.Shell, origin Origin) *Tree {
-	return ParseKept(previous, text, scripts, shell, origin, noParses{})
+func ParseScripts(text string, scripts []textspan.Span, shell dialect.Shell, origin Origin) *Tree {
+	return ParseKept(nil, text, scripts, shell, origin, noParses{})
 }
 
 func ParseKept(previous *Tree, text string, scripts []textspan.Span, shell dialect.Shell, origin Origin, parses Parses) *Tree {
