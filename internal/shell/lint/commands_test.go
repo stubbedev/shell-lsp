@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
@@ -77,30 +78,30 @@ func TestIsGlob(t *testing.T) {
 	}
 }
 
-func TestEnclosingPipeline(t *testing.T) {
+func TestPrecedingStage(t *testing.T) {
 	t.Parallel()
 
-	tree := parser.Parse("cat log | grep err | wc -l\necho alone\n", dialect.Bash)
+	tree := parser.Parse("cat log | grep err | wc -l\necho alone\n{ sort | uniq; } | head\n", dialect.Bash)
 	p := newPass(tree, nil, Options{})
-	got := map[string][2]int{}
+	got := map[string]string{}
 	parser.Walk(tree.File, func(n syntax.Node) bool {
 		if n == nil {
-			p.stack = p.stack[:len(p.stack)-1]
+			p.leave()
 			return true
 		}
 		if call, ok := n.(*syntax.CallExpr); ok {
-			stages, index := p.enclosingPipeline()
 			name, _ := parser.Literal(call.Args[0])
-			got[name] = [2]int{len(stages), index}
+			got[name] = ""
+			if stage := p.precedingStage(); stage != nil {
+				got[name] = p.nodeText(stage)
+			}
 		}
-		p.stack = append(p.stack, n)
+		p.enter(n, nodeKindOf(n))
 		return true
 	})
-	want := map[string][2]int{"cat": {3, 0}, "grep": {3, 1}, "wc": {3, 2}, "echo": {1, 0}}
-	for name, w := range want {
-		if got[name] != w {
-			t.Errorf("%s: (stages, index) = %v, want %v", name, got[name], w)
-		}
+	want := map[string]string{"cat": "", "grep": "cat log", "wc": "grep err", "echo": "", "sort": "", "uniq": "sort", "head": "{ sort | uniq; }"}
+	if !maps.Equal(got, want) {
+		t.Errorf("preceding stages %q, want %q", got, want)
 	}
 }
 

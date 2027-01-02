@@ -137,11 +137,11 @@ func (g Grammar) Parse[W any](words []W, literal func(W) (string, bool)) Parsed[
 		lit, ok := literal(words[i])
 		switch {
 		case ok && lit == EndOfOptions:
-			out.Operands = append(out.Operands, words[i+1:]...)
+			out.rest(words[i+1:])
 			return out
 		case !ok || !g.isOption(lit):
 			if g.StopAtOperand {
-				out.Operands = append(out.Operands, words[i:]...)
+				out.rest(words[i:])
 				return out
 			}
 			out.Operands = append(out.Operands, words[i])
@@ -152,6 +152,16 @@ func (g Grammar) Parse[W any](words []W, literal func(W) (string, bool)) Parsed[
 		}
 	}
 	return out
+}
+
+// rest takes words as the last operands. It copies them only if there are
+// others, as each of many nested commands has those after it as its operands.
+func (p *Parsed[W]) rest(words []W) {
+	if len(p.Operands) == 0 {
+		p.Operands = slices.Clip(words)
+		return
+	}
+	p.Operands = append(p.Operands, words...)
 }
 
 func (p *Parsed[W]) long(g Grammar, words []W, i int, lit string) int {

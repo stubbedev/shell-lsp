@@ -79,19 +79,21 @@ func checkInteractiveSu(p *pass, c command) {
 	if len(c.args) > 1 {
 		return
 	}
-	for _, n := range p.stack {
-		switch n := n.(type) {
-		case *syntax.BinaryCmd:
-			if pipes(n.Op) {
-				return
-			}
-		case *syntax.Stmt:
-			if len(n.Redirs) > 0 {
-				return
-			}
-		}
+	if p.redirected.along(p.stack, redirects) {
+		return
 	}
 	p.reportNode(2117, c.call, "su starts an interactive shell and the rest of the script continues only after it exits; use su -c or sudo to run commands as another user.")
+}
+
+// redirects tells whether a node is part of a pipeline or below a redirection.
+func redirects(outer bool, path []syntax.Node) bool {
+	switch n := above(path, 0).(type) {
+	case *syntax.BinaryCmd:
+		return outer || pipes(n.Op)
+	case *syntax.Stmt:
+		return outer || len(n.Redirs) > 0
+	}
+	return outer
 }
 
 func (sc *script) localToSourcedFunction(part syntax.WordPart) bool {
@@ -104,9 +106,24 @@ func (sc *script) localToSourcedFunction(part syntax.WordPart) bool {
 		return false
 	}
 	body, spanned := sc.span(decl)
-	return spanned && slices.ContainsFunc(sc.tree.Definitions, func(d parser.Definition) bool {
-		return d.Local && d.Name == pe.Param.Value && body.Start <= d.NameSpan.Start && d.NameSpan.End <= body.End
-	})
+	return spanned && sc.declaresLocal(body, pe.Param.Value)
+}
+
+func (sc *script) declaresLocal(body textspan.Span, name string) bool {
+	if sc.localsAt == nil {
+		sc.localsAt = map[string][]int{}
+		for i := range sc.tree.Definitions {
+			if def := &sc.tree.Definitions[i]; def.Local {
+				sc.localsAt[def.Name] = append(sc.localsAt[def.Name], def.NameSpan.Start)
+			}
+		}
+		for _, starts := range sc.localsAt {
+			slices.Sort(starts)
+		}
+	}
+	starts := sc.localsAt[name]
+	i, _ := slices.BinarySearch(starts, body.Start)
+	return i < len(starts) && starts[i]+len(name) <= body.End
 }
 
 func checkSSHExpansion(p *pass, c command) {

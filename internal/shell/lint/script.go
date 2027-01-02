@@ -1,7 +1,6 @@
 package lint
 
 import (
-	"slices"
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/analysis/glob"
@@ -34,8 +33,12 @@ type script struct {
 	environment         []string
 	sourcedOptions      map[textspan.Span]shelloptions.Effect
 
-	stack []syntax.Node
+	openNodes
 	stmts []textspan.Span
+
+	pathFacts
+	subtreeFacts
+	treeFacts
 
 	untrustedValues     *untrustedValues
 	nameReads           *nameReads
@@ -62,21 +65,7 @@ const maxExcerpt = 120
 func (sc *script) parent() syntax.Node { return sc.ancestor(0) }
 
 func (sc *script) ancestor(depth int) syntax.Node {
-	i := len(sc.stack) - 1 - depth
-	if i < 0 {
-		return nil
-	}
-	return sc.stack[i]
-}
-
-func (sc *script) enclosing[T syntax.Node]() T {
-	for _, n := range slices.Backward(sc.stack) {
-		if found, ok := n.(T); ok {
-			return found
-		}
-	}
-	var none T
-	return none
+	return above(sc.stack, depth)
 }
 
 func (sc *script) span(n syntax.Node) (textspan.Span, bool) { return sc.tree.NodeSpan(n) }

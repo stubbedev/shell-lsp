@@ -134,12 +134,13 @@ func (sc *script) alias(name string) (aliasDefinition, bool) {
 }
 
 func (sc *script) hasCommand(name string) bool {
-	for _, c := range sc.tree.Commands {
-		if c.Name == name {
-			return true
+	if sc.commandNames == nil {
+		sc.commandNames = map[string]bool{}
+		for _, c := range sc.tree.Commands {
+			sc.commandNames[c.Name] = true
 		}
 	}
-	return false
+	return sc.commandNames[name]
 }
 
 func (sc *script) sameLine(a, b syntax.Pos) bool {

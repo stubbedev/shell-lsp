@@ -33,13 +33,13 @@ type parser struct {
 
 func Parse(src string) lang.Result {
 	res := lang.NewResult(src)
-	p := &parser{lex: lexer{src: src, prev: tNewline, res: &res}}
+	p := &parser{lex: lexer{Lexer: lang.Lexer[kind]{Src: src, Res: &res}, prev: tNewline}}
 	p.Cursor = lang.NewCursor(src, &res, tEOF, brackets, p.next)
 	lang.Run(func() {
 		p.Advance()
 		p.program()
 	})
-	p.lex.quiet = true
+	p.lex.Quiet = true
 	p.Drain()
 	return res
 }
@@ -53,8 +53,8 @@ func (p *parser) attempt(base int, parse func()) bool {
 }
 
 func (p *parser) resync(base int) {
-	p.lex.quiet = true
-	defer func() { p.lex.quiet = false }()
+	p.lex.Quiet = true
+	defer func() { p.lex.Quiet = false }()
 	for {
 		k := p.Tok.Kind
 		switch {
@@ -114,7 +114,7 @@ func (p *parser) items() {
 }
 
 func (p *parser) is(word string) bool {
-	return (p.Tok.Kind == tName || p.Tok.Kind == tFuncName) && p.lex.src[p.Tok.Start:p.Tok.End] == word
+	return (p.Tok.Kind == tName || p.Tok.Kind == tFuncName) && p.lex.Src[p.Tok.Start:p.Tok.End] == word
 }
 
 func (p *parser) contextual() {
@@ -138,7 +138,7 @@ func (p *parser) item() {
 		special := p.Tok
 		p.contextual()
 		if p.Tok.Kind != tLBrace {
-			p.FailAt(special, lang.Quote(p.lex.src, special.Start, special.End)+" needs an action in braces on the same line")
+			p.FailAt(special, lang.Quote(p.lex.Src, special.Start, special.End)+" needs an action in braces on the same line")
 		}
 		p.block()
 		return
@@ -168,7 +168,7 @@ func (p *parser) directive() bool {
 	if name.Kind != tName {
 		return false
 	}
-	switch p.lex.src[name.Start:name.End] {
+	switch p.lex.Src[name.Start:name.End] {
 	case "include", "load", "namespace":
 	default:
 		return false
@@ -189,7 +189,7 @@ func (p *parser) function() {
 	case tName, tFuncName:
 		p.Reclassify(name, lang.Function, lang.Declaration)
 	case tBuiltinFunc:
-		p.FailAt(name, lang.Quote(p.lex.src, name.Start, name.End)+" is a built-in function and cannot be redefined")
+		p.FailAt(name, lang.Quote(p.lex.Src, name.Start, name.End)+" is a built-in function and cannot be redefined")
 	default:
 		p.Unexpected()
 	}
@@ -201,7 +201,7 @@ func (p *parser) function() {
 		if p.params == nil {
 			p.params = map[string]bool{}
 		}
-		p.params[p.lex.src[p.Tok.Start:p.Tok.End]] = true
+		p.params[p.lex.Src[p.Tok.Start:p.Tok.End]] = true
 		p.Advance()
 		if p.Tok.Kind != tComma {
 			break
@@ -233,7 +233,7 @@ func (p *parser) blockBody(open token, parse func()) {
 			p.Advance()
 			return
 		case tEOF:
-			p.FailAt(open, lang.Unclosed(p.lex.src, open.Start, open.End))
+			p.FailAt(open, lang.Unclosed(p.lex.Src, open.Start, open.End))
 		default:
 		}
 		parse()
@@ -454,7 +454,7 @@ func (p *parser) expr(ctx context) value {
 		return left
 	}
 	if left != assignable {
-		p.FailAt(p.Tok, "the left side of "+lang.Quote(p.lex.src, p.Tok.Start, p.Tok.End)+" is not a variable, field or array element")
+		p.FailAt(p.Tok, "the left side of "+lang.Quote(p.lex.Src, p.Tok.Start, p.Tok.End)+" is not a variable, field or array element")
 	}
 	p.Advance()
 	p.newlines()
@@ -531,9 +531,9 @@ var stringEscapes = map[byte]string{
 }
 
 func (p *parser) dynamicRegex(t token) {
-	src, start, end := p.lex.src, t.Start+1, t.End-1
+	src, start, end := p.lex.Src, t.Start+1, t.End-1
 	if !strings.Contains(src[start:end], `\`) {
-		p.lex.res.CheckRegex(lang.Verbatim(src, start, end), regex.Awk)
+		p.lex.Res.CheckRegex(lang.Verbatim(src, start, end), regex.Awk)
 		return
 	}
 	b := lang.NewExcerptBuilder(end - start)
@@ -549,7 +549,7 @@ func (p *parser) dynamicRegex(t token) {
 		b.Add(decoded, i, i+2)
 		i++
 	}
-	p.lex.res.CheckRegex(b.Excerpt(), regex.Awk)
+	p.lex.Res.CheckRegex(b.Excerpt(), regex.Awk)
 }
 
 func (p *parser) comparison(ctx context) value {
@@ -575,7 +575,7 @@ func (p *parser) piped(ctx context) value {
 	for ctx&inPrint == 0 && (p.Tok.Kind == tPipe || p.Tok.Kind == tPipeBoth) {
 		p.Advance()
 		if p.Tok.Kind != tGetline {
-			p.FailAt(p.Tok, "expected `getline` after `|`, found "+lang.Quote(p.lex.src, p.Tok.Start, p.Tok.End))
+			p.FailAt(p.Tok, "expected `getline` after `|`, found "+lang.Quote(p.lex.Src, p.Tok.Start, p.Tok.End))
 		}
 		p.Advance()
 		p.getlineTarget()
@@ -639,7 +639,7 @@ func (p *parser) postfix(ctx context) value {
 		op := p.Tok
 		p.Advance()
 		if p.postfix(ctx) != assignable {
-			p.FailAt(op, lang.Quote(p.lex.src, op.Start, op.End)+" needs a variable, field or array element")
+			p.FailAt(op, lang.Quote(p.lex.Src, op.Start, op.End)+" needs a variable, field or array element")
 		}
 		return plain
 	}
@@ -722,7 +722,7 @@ func (p *parser) getlineTarget() {
 }
 
 func (p *parser) name() {
-	if p.params[p.lex.src[p.Tok.Start:p.Tok.End]] {
+	if p.params[p.lex.Src[p.Tok.Start:p.Tok.End]] {
 		p.Reclassify(p.Tok, lang.Parameter, 0)
 	}
 	p.Advance()

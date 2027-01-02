@@ -103,15 +103,15 @@ func Check(pattern string, flavor Flavor) (Pattern, *Error) {
 	}
 	if s.depth > 0 {
 		at, width := s.opened[0], s.groupWidth()
-		return Pattern{}, s.error(at, at+width, "`"+s.src[at:at+width]+"` is never closed in the regular expression")
+		return Pattern{}, newError(at, at+width, "`"+s.src[at:at+width]+"` is never closed in the regular expression")
 	}
 	if s.reference > s.groups {
 		at := s.referredAt
-		return Pattern{}, s.error(at, at+2, "`"+s.src[at:at+2]+"` refers to group "+strconv.Itoa(s.reference)+", but the regular expression has "+GroupCount(s.groups))
+		return Pattern{}, newError(at, at+2, "`"+s.src[at:at+2]+"` refers to group "+strconv.Itoa(s.reference)+", but the regular expression has "+GroupCount(s.groups))
 	}
 	if s.early > 0 {
 		at := s.earlyAt
-		return Pattern{}, s.error(at, at+2, s.earlyReference())
+		return Pattern{}, newError(at, at+2, s.earlyReference())
 	}
 	return Pattern{groups: s.groups, known: true}, nil
 }
@@ -134,12 +134,12 @@ func GroupCount(n int) string {
 	return "only " + strconv.Itoa(n) + " groups"
 }
 
-func (s *scanner) error(start, end int, message string) *Error {
+func newError(start, end int, message string) *Error {
 	return &Error{Start: start, End: end, Message: message}
 }
 
 func (s *scanner) fail(start, end int, message string) outcome {
-	s.err = s.error(start, end, message)
+	s.err = newError(start, end, message)
 	return invalid
 }
 

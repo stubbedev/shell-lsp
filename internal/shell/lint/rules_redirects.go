@@ -144,7 +144,7 @@ func checkPipedRedirections(p *pass, bin *syntax.BinaryCmd) {
 		return
 	}
 	receiver := leftmost(bin.Y)
-	consumer := containsConsumer(receiver)
+	consumer := p.consumers.any(receiver, isConsumer)
 	if targets, ok := determinableRedirects(receiver); ok && !consumer {
 		if r, found := lastTargeting(targets, 0); found {
 			p.report(2259, p.inputOverrideSpan(r), "This input redirection replaces the piped input, so the output of the previous command is discarded.")
@@ -154,7 +154,7 @@ func checkPipedRedirections(p *pass, bin *syntax.BinaryCmd) {
 		p.checkPipedIntoNonReader(call)
 	}
 	sender := rightmost(bin.X)
-	if bin.Op != syntax.Pipe || hasProcSubst(sender, syntax.CmdOut) {
+	if bin.Op != syntax.Pipe || p.outputSubstitutions.any(sender, isOutputSubstitution) {
 		return
 	}
 	if targets, ok := determinableRedirects(sender); ok {
@@ -190,25 +190,37 @@ func checkCompetingRedirections(p *pass, stmt *syntax.Stmt) {
 	if !ok {
 		return
 	}
+	users := map[int][]int{}
 	for i, t := range targets {
-		if fd, clash := sharedDescriptor(t, targets, i); clash {
+		for _, fd := range t.fds {
+			users[fd] = append(users[fd], i)
+		}
+	}
+	for i, t := range targets {
+		if fd, clash := sharedDescriptor(t, i, users); clash {
 			p.report(2261, operatorSpan(t.redirect), "Several redirections compete for "+descriptorName(fd)+"; only the last one takes effect.")
 		}
 	}
 }
 
-func sharedDescriptor(t redirectTarget, all []redirectTarget, self int) (int, bool) {
-	for j, other := range all {
-		if j == self {
-			continue
-		}
-		for _, fd := range t.fds {
-			if slices.Contains(other.fds, fd) {
-				return fd, true
+// sharedDescriptor gives the descriptor which t shares with the earliest other
+// redirection that has one in common with it. users lists the redirections of
+// each descriptor in order.
+func sharedDescriptor(t redirectTarget, self int, users map[int][]int) (int, bool) {
+	earliest, shared := noWrite, 0
+	for _, fd := range t.fds {
+		other := users[fd][0]
+		if other == self {
+			if len(users[fd]) == 1 {
+				continue
 			}
+			other = users[fd][1]
+		}
+		if other < earliest {
+			earliest, shared = other, fd
 		}
 	}
-	return 0, false
+	return shared, earliest != noWrite
 }
 
 func descriptorName(fd int) string {
@@ -223,23 +235,19 @@ func descriptorName(fd int) string {
 	return "FD " + strconv.Itoa(fd)
 }
 
-func containsConsumer(root syntax.Node) bool {
-	return parser.Any(root, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.CmdSubst:
-			return !n.TempFile && !n.ReplyVar
-		case *syntax.ProcSubst:
-			return n.Op == syntax.CmdIn
-		}
-		return false
-	})
+func isConsumer(n syntax.Node) bool {
+	switch n := n.(type) {
+	case *syntax.CmdSubst:
+		return !n.TempFile && !n.ReplyVar
+	case *syntax.ProcSubst:
+		return n.Op == syntax.CmdIn
+	}
+	return false
 }
 
-func hasProcSubst(root syntax.Node, op syntax.ProcOperator) bool {
-	return parser.Any(root, func(n syntax.Node) bool {
-		ps, ok := n.(*syntax.ProcSubst)
-		return ok && ps.Op == op
-	})
+func isOutputSubstitution(n syntax.Node) bool {
+	ps, ok := n.(*syntax.ProcSubst)
+	return ok && ps.Op == syntax.CmdOut
 }
 
 type nonReader struct {
@@ -290,7 +298,7 @@ func checkRedirectedInput(p *pass, stmt *syntax.Stmt) {
 		return
 	}
 	call, ok := stmt.Cmd.(*syntax.CallExpr)
-	if !ok || containsConsumer(call) {
+	if !ok || p.consumers.any(call, isConsumer) {
 		return
 	}
 	c, ok := p.nonReaderOf(call)

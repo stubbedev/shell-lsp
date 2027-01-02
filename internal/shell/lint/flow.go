@@ -198,9 +198,12 @@ type state struct {
 	live     bool
 	symbolic bool
 	vars     namemap.Map[value]
+	// readonly holds the variables which are readonly; what vars holds for them
+	// does not say so.
+	readonly namemap.Map[bool]
 	funcs    namemap.Map[funcRef]
 	status   statusSet
-	pending  namemap.Map[*callList]
+	pending  namemap.Map[callSet]
 	lost     namemap.Map[lostWrite]
 }
 
@@ -228,7 +231,7 @@ func (s *state) clone() *state {
 }
 
 func (s *state) get(name string) value {
-	if v, ok := s.vars.Get(name); ok {
+	if v, ok := s.lookup(name); ok {
 		return v
 	}
 	if s.symbolic {
@@ -237,7 +240,31 @@ func (s *state) get(name string) value {
 	return environment(name)
 }
 
-func (s *state) set(name string, v value) { s.vars = s.vars.Set(name, v) }
+func (s *state) lookup(name string) (value, bool) {
+	v, ok := s.vars.Get(name)
+	if ok && !s.readonly.Empty() {
+		_, v.readonly = s.readonly.Get(name)
+	}
+	return v, ok
+}
+
+func (s *state) set(name string, v value) {
+	switch {
+	case v.readonly:
+		s.readonly = s.readonly.Set(name, true)
+	case !s.readonly.Empty():
+		s.readonly = s.readonly.Remove(name)
+	}
+	v.readonly = false
+	s.vars = s.vars.Set(name, v)
+}
+
+func (s *state) remove(name string) {
+	s.vars = s.vars.Remove(name)
+	if !s.readonly.Empty() {
+		s.readonly = s.readonly.Remove(name)
+	}
+}
 
 func (s *state) lose(name string, w lostWrite) {
 	if prev, ok := s.lost.Get(name); ok {
@@ -248,7 +275,14 @@ func (s *state) lose(name string, w lostWrite) {
 
 func (s *state) forget(name string) { s.lost = s.lost.Remove(name) }
 
-func join(a, b *state) *state {
+// join gives what holds after either of two states. Where most of what differs
+// comes from a, as after a branch which may be left out, its result shares more
+// with a, and the other way round for [joinLater].
+func join(a, b *state) *state { return joinOnto(a, b, a) }
+
+func joinLater(a, b *state) *state { return joinOnto(a, b, b) }
+
+func joinOnto(a, b, shared *state) *state {
 	switch {
 	case !a.live:
 		return b.clone()
@@ -258,9 +292,11 @@ func join(a, b *state) *state {
 	out := a.clone()
 	out.status = a.status.union(b.status)
 	out.pending = unionPending(a.pending, b.pending)
+	out.vars, out.readonly = shared.vars, shared.readonly
 	a.vars.Diff(b.vars, func(name string) {
 		out.set(name, a.get(name).join(b.get(name)))
 	})
+	a.readonly.Diff(b.readonly, func(name string) { out.readonly = out.readonly.Remove(name) })
 	a.lost.Diff(b.lost, func(name string) {
 		if w, ok := b.lost.Get(name); ok {
 			out.lose(name, w)
@@ -295,12 +331,8 @@ func (s *state) equal(o *state) bool {
 	if s.live != o.live || !slices.Equal(s.status, o.status) {
 		return false
 	}
-	same := true
-	s.pending.Diff(o.pending, func(string) { same = false })
-	s.vars.Diff(o.vars, func(string) { same = false })
-	s.funcs.Diff(o.funcs, func(string) { same = false })
-	s.lost.Diff(o.lost, func(string) { same = false })
-	return same
+	return samePending(s.pending, o.pending) && s.vars.Equal(o.vars) && s.readonly.Equal(o.readonly) &&
+		s.funcs.Equal(o.funcs) && s.lost.Equal(o.lost)
 }
 
 func environment(name string) value {
@@ -378,36 +410,43 @@ type summary struct {
 }
 
 type interpreter struct {
-	tree       *parser.Tree
-	dialect    dialect.Dialect
-	writes     nodeWrites
-	imported   map[string]value
-	result     *flowResult
-	record     bool
-	loops      []*loopFrame
-	frames     []*funcFrame
-	summaries  map[*syntax.FuncDecl]*summary
-	computing  map[*syntax.FuncDecl]bool
-	globals    namemap.Map[value]
-	staticFunc map[string]*syntax.FuncDecl
-	final      *state
-	bats       bool
-	walk       []syntax.Node
-	deferred   []syntax.Node
-	eval       evaluation
-	visitor    func(syntax.Node) bool
-	options    shelloptions.PerShell
-	subshells  [][]subshellWrite
+	tree     *parser.Tree
+	dialect  dialect.Dialect
+	writes   nodeWrites
+	imported map[string]value
+	result   *flowResult
+	record   bool
+	loops    []*loopFrame
+	// loopNesting counts the loops around the walk, those outside of a subshell
+	// too, unlike loops.
+	loopNesting int
+	loopReads   *loopReads
+	loopRuns    map[syntax.Node]loopRun
+	frames      []*funcFrame
+	summaries   map[*syntax.FuncDecl]*summary
+	computing   map[*syntax.FuncDecl]bool
+	globals     namemap.Map[value]
+	staticFunc  map[string]*syntax.FuncDecl
+	final       *state
+	bats        bool
+	walk        []syntax.Node
+	deferred    []syntax.Node
+	eval        evaluation
+	visitor     func(syntax.Node) bool
+	options     shelloptions.PerShell
+	subshells   [][]subshellWrite
 
 	trackStatus   bool
 	trackCalls    bool
 	trackReadonly bool
-	readonlyEntry map[*syntax.FuncDecl]readonlyNames
+	readonlyEntry map[*syntax.FuncDecl]*readonlyEntry
 	unreachable   bool
 	definitions   map[*syntax.FuncDecl]bool
-	subshellExits []namemap.Map[*callList]
+	subshellExits []namemap.Map[callSet]
 	subshellDepth int
 	sourceReturns *state
+	// functionsExit says that a call was seen to a function which never returns.
+	functionsExit bool
 }
 
 func analyzeFlow(tree *parser.Tree, imports []parser.Import, bats bool, sourced map[textspan.Span]shelloptions.Effect) *flowResult {
@@ -423,7 +462,7 @@ func analyzeFlow(tree *parser.Tree, imports []parser.Import, bats bool, sourced 
 		staticFunc: map[string]*syntax.FuncDecl{},
 		options:    shelloptions.Scan(tree, sourced),
 
-		readonlyEntry: map[*syntax.FuncDecl]readonlyNames{},
+		readonlyEntry: map[*syntax.FuncDecl]*readonlyEntry{},
 	}
 	in.visitor = in.visit
 	for _, fn := range tree.Functions {
@@ -538,22 +577,11 @@ func literalSpace(s string) space {
 	return spaceClean
 }
 
-func (in *interpreter) entry() *state {
-	return &state{live: true, vars: in.globals, funcs: in.final.funcs}
-}
-
 func (in *interpreter) entryOf(decl *syntax.FuncDecl) *state {
-	s := in.entry()
-	if !in.trackReadonly {
-		return s
+	s := &state{live: true, vars: in.globals, funcs: in.final.funcs}
+	if entry, seen := in.readonlyEntry[decl]; seen {
+		s.readonly = entry.names()
 	}
-	known := in.readonlyEntry[decl].names
-	s.vars.Each(func(name string, v value) {
-		if v.readonly != known[name] {
-			v.readonly = known[name]
-			s.set(name, v)
-		}
-	})
 	return s
 }
 
@@ -570,6 +598,7 @@ func (in *interpreter) assign(s *state, name string, v value) {
 	if s.symbolic {
 		return
 	}
+	v.readonly = false
 	if prev, ok := in.globals.Get(name); ok {
 		v = prev.join(v)
 	}
@@ -602,15 +631,19 @@ func (in *interpreter) stmt(stmt *syntax.Stmt, s *state) *state {
 	return in.command(stmt, s)
 }
 
+// subshell runs a part of the script whose variables do not come back. It starts
+// with no pending calls, as those before it stay pending whatever it does.
 func (in *interpreter) subshell(kind subshellKind, run func(*state) *state, s *state) *state {
 	saved := in.loops
 	in.loops = nil
 	in.subshellDepth++
 	if in.trackCalls {
-		in.subshellExits = append(in.subshellExits, namemap.Map[*callList]{})
+		in.subshellExits = append(in.subshellExits, namemap.Map[callSet]{})
 	}
 	in.subshells = append(in.subshells, nil)
-	end := run(s.clone())
+	inner := s.clone()
+	inner.pending = namemap.Map[callSet]{}
+	end := run(inner)
 	in.loseWrites(kind, s)
 	in.subshellDepth--
 	in.loops = saved
@@ -976,7 +1009,7 @@ func (in *interpreter) declareLocal(name string, s *state) {
 	if _, seen := frame.locals[name]; seen {
 		return
 	}
-	if prev, ok := s.vars.Get(name); ok {
+	if prev, ok := s.lookup(name); ok {
 		frame.locals[name] = &prev
 		return
 	}
@@ -1214,7 +1247,10 @@ func (in *interpreter) apply(sum *summary, s *state) *state {
 		return deadState(s.symbolic)
 	}
 	out := s.clone()
-	sum.exit.vars.Each(func(name string, v value) { in.assign(out, name, v.substitute(s.get(name))) })
+	sum.exit.vars.Each(func(name string, v value) {
+		_, v.readonly = sum.exit.readonly.Get(name)
+		in.assign(out, name, v.substitute(s.get(name)))
+	})
 	sum.exit.funcs.Each(func(name string, ref funcRef) { out.funcs = out.funcs.Set(name, ref) })
 	sum.exit.lost.Each(func(name string, w lostWrite) { out.lost = out.lost.Set(name, w) })
 	return out
@@ -1233,6 +1269,7 @@ func (in *interpreter) summary(decl *syntax.FuncDecl) *summary {
 	exit := in.runBody(decl, newState(true))
 	in.record = saved
 	delete(in.computing, decl)
+	in.functionsExit = in.functionsExit || !exit.live
 	sum := &summary{exit: exit}
 	in.summaries[decl] = sum
 	return sum
@@ -1253,7 +1290,7 @@ func (in *interpreter) runBody(decl *syntax.FuncDecl, entry *state) *state {
 	for name, prev := range frame.locals {
 		exit.forget(name)
 		if prev == nil {
-			exit.vars = exit.vars.Remove(name)
+			exit.remove(name)
 			continue
 		}
 		exit.set(name, *prev)
@@ -1290,7 +1327,7 @@ func (in *interpreter) binary(cmd *syntax.BinaryCmd, s *state) *state {
 		in.markConditional(cmd.X, cmd.Y.Pos(), cmd.Y.End())
 		left := in.stmt(cmd.X, s)
 		right := in.stmt(cmd.Y, left.clone())
-		return join(left, right)
+		return joinLater(left, right)
 	}
 	in.subshell(subshellPipeline, func(sub *state) *state { return in.stmt(cmd.X, sub) }, s)
 	if runsLastPipeInShell(in.tree.Shell, in.options.At(parser.Offset(cmd.Pos()))) {
@@ -1318,27 +1355,70 @@ func (in *interpreter) ifClause(cmd *syntax.IfClause, s *state) *state {
 	}
 }
 
-func (in *interpreter) loop(s *state, round func(head *state) *state, exitFrom func(head *state) *state) *state {
+// loopSteps are the parts of a loop: test, if what it does counts, runs before
+// each round and last, and body after a test which holds.
+type loopSteps struct {
+	test func(head *state) *state
+	body func(head *state) *state
+}
+
+// maxReworkedNesting is how deep loops nest before it pays to ask whether another
+// round may bring out anything new, rather than to work it out.
+const maxReworkedNesting = 2
+
+func (in *interpreter) loop(node syntax.Node, s *state, steps loopSteps) *state {
+	in.loopNesting++
+	defer func() { in.loopNesting-- }()
+	if in.loopNesting <= maxReworkedNesting {
+		return in.loopRounds(s, steps, func(_, _ *state) bool { return false })
+	}
+	if exit, known := in.recall(node, s); known {
+		return exit
+	}
+	before := in.subshellWrites()
+	exit := in.loopRounds(s.clone(), steps, func(head, next *state) bool { return in.settles(node, head, next) })
+	in.remember(node, s, exit, before)
+	return exit
+}
+
+func (in *interpreter) loopRounds(s *state, steps loopSteps, settles func(head, next *state) bool) *state {
 	frame := &loopFrame{breaks: deadState(s.symbolic), continues: deadState(s.symbolic)}
 	in.loops = append(in.loops, frame)
 	head := s
+	var exit *state
 	for range maxLoopRounds {
-		next := join(head, join(round(head.clone()), frame.continues))
+		tested := head
+		if steps.test != nil {
+			tested = steps.test(head.clone())
+		}
+		next := joinLater(head, join(steps.body(tested.clone()), frame.continues))
 		if next.equal(head) {
+			exit = tested
 			break
 		}
+		settled := settles(head, next)
 		head = next
+		if settled {
+			break
+		}
 	}
-	exit := join(exitFrom(head.clone()), frame.breaks)
+	switch {
+	case exit != nil:
+	case steps.test == nil:
+		exit = head
+	default:
+		exit = steps.test(head.clone())
+	}
 	in.loops = in.loops[:len(in.loops)-1]
-	return exit
+	return join(exit, frame.breaks)
 }
 
 func (in *interpreter) whileClause(cmd *syntax.WhileClause, s *state) *state {
 	in.markConditionList(cmd.Cond, cmd.End())
-	return in.loop(s,
-		func(head *state) *state { return in.stmts(cmd.Do, in.stmts(cmd.Cond, head)) },
-		func(head *state) *state { return in.stmts(cmd.Cond, head) })
+	return in.loop(cmd, s, loopSteps{
+		test: func(head *state) *state { return in.stmts(cmd.Cond, head) },
+		body: func(head *state) *state { return in.stmts(cmd.Do, head) },
+	})
 }
 
 func (in *interpreter) forClause(cmd *syntax.ForClause, s *state) *state {
@@ -1351,7 +1431,7 @@ func (in *interpreter) forClause(cmd *syntax.ForClause, s *state) *state {
 			for _, w := range loop.Items {
 				s = in.evaluate(w, s)
 				items |= literalWordSpace(w)
-				if in.numericWord(w, s) {
+				if holdsNumber(w, s) {
 					holdsInteger = integerYes
 				}
 			}
@@ -1372,41 +1452,35 @@ func (in *interpreter) forClause(cmd *syntax.ForClause, s *state) *state {
 			}
 			return head
 		}
-		return in.loop(s,
-			func(head *state) *state { return in.stmts(cmd.Do, assign(head)) },
-			func(head *state) *state { return head })
+		return in.loop(cmd, s, loopSteps{
+			body: func(head *state) *state { return in.stmts(cmd.Do, assign(head)) },
+		})
 	case *syntax.CStyleLoop:
 		for _, expr := range []syntax.ArithmExpr{loop.Init} {
 			if expr != nil {
 				s = in.evaluate(expr, s)
 			}
 		}
-		return in.loop(s,
-			func(head *state) *state {
-				if loop.Cond != nil {
-					head = in.evaluate(loop.Cond, head)
-				}
-				head = in.stmts(cmd.Do, head)
-				if loop.Post != nil && head.live {
-					head = in.evaluate(loop.Post, head)
-				}
-				return head
-			},
-			func(head *state) *state {
-				if loop.Cond != nil {
-					head = in.evaluate(loop.Cond, head)
-				}
-				return head
-			})
+		steps := loopSteps{body: func(head *state) *state {
+			head = in.stmts(cmd.Do, head)
+			if loop.Post != nil && head.live {
+				head = in.evaluate(loop.Post, head)
+			}
+			return head
+		}}
+		if loop.Cond != nil {
+			steps.test = func(head *state) *state { return in.evaluate(loop.Cond, head) }
+		}
+		return in.loop(cmd, s, steps)
 	}
 	return s
 }
 
 func (in *interpreter) repeatClause(cmd *syntax.RepeatClause, s *state) *state {
 	s = in.evaluate(cmd.Count, s)
-	return in.loop(s,
-		func(head *state) *state { return in.stmts(cmd.Do, head) },
-		func(head *state) *state { return head })
+	return in.loop(cmd, s, loopSteps{
+		body: func(head *state) *state { return in.stmts(cmd.Do, head) },
+	})
 }
 
 func (in *interpreter) tryClause(cmd *syntax.TryClause, s *state) *state {

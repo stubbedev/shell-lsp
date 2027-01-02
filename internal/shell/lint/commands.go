@@ -272,25 +272,59 @@ func pipelineStages(stmt *syntax.Stmt, into []*syntax.Stmt) []*syntax.Stmt {
 
 func pipes(op syntax.BinCmdOperator) bool { return op == syntax.Pipe || op == syntax.PipeAll }
 
-func (sc *script) enclosingPipeline() ([]*syntax.Stmt, int) {
+// precedingStage gives the stage which feeds the innermost open statement, or
+// nil if that starts a pipeline or is in none.
+func (sc *script) precedingStage() *syntax.Stmt {
 	stmt, ok := sc.parent().(*syntax.Stmt)
-	if !ok {
-		return nil, -1
+	for depth := 1; ok; depth += 2 {
+		bin, joined := sc.ancestor(depth).(*syntax.BinaryCmd)
+		if !joined || !pipes(bin.Op) {
+			return nil
+		}
+		if bin.Y == stmt {
+			return lastStage(bin.X)
+		}
+		stmt, ok = sc.ancestor(depth + 1).(*syntax.Stmt)
 	}
-	stages := pipelineStages(sc.outermostJoined(stmt, pipes), nil)
-	return stages, slices.Index(stages, stmt)
+	return nil
 }
 
-func (sc *script) outermostJoined(stmt *syntax.Stmt, joins func(syntax.BinCmdOperator) bool) *syntax.Stmt {
-	for depth := 1; ; depth += 2 {
-		bin, ok := sc.ancestor(depth).(*syntax.BinaryCmd)
-		if !ok || !joins(bin.Op) {
+func lastStage(stmt *syntax.Stmt) *syntax.Stmt {
+	for {
+		bin, ok := stmt.Cmd.(*syntax.BinaryCmd)
+		if !ok || !pipes(bin.Op) {
 			return stmt
 		}
-		next, ok := sc.ancestor(depth + 1).(*syntax.Stmt)
-		if !ok {
-			return stmt
-		}
-		stmt = next
+		stmt = bin.Y
 	}
+}
+
+// joinedList is a list of commands joined by operators: the statement at its
+// top and the node which holds that.
+type joinedList struct {
+	top   *syntax.Stmt
+	owner syntax.Node
+}
+
+func outermostList(outer joinedList, path []syntax.Node) joinedList {
+	return outermostJoined(outer, path, func(syntax.BinCmdOperator) bool { return true })
+}
+
+func outermostPipeline(outer joinedList, path []syntax.Node) joinedList {
+	return outermostJoined(outer, path, pipes)
+}
+
+func outermostJoined(outer joinedList, path []syntax.Node, joins func(syntax.BinCmdOperator) bool) joinedList {
+	switch n := above(path, 0).(type) {
+	case *syntax.BinaryCmd:
+		if joins(n.Op) {
+			return outer
+		}
+	case *syntax.Stmt:
+		if outer.top != nil {
+			return outer
+		}
+		return joinedList{top: n, owner: above(path, 1)}
+	}
+	return joinedList{}
 }

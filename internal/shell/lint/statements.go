@@ -1,8 +1,6 @@
 package lint
 
 import (
-	"slices"
-
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 )
 
@@ -62,7 +60,7 @@ func (sc *script) previousStatement() (*syntax.Stmt, bool) {
 		return rightmost(bin.X), bin.Y == stmt
 	}
 	for _, list := range stmtLists(owner) {
-		if i := slices.Index(list, stmt); i > 0 {
+		if i := stmtIndex(list, stmt); i > 0 {
 			return rightmost(list[i-1]), true
 		}
 	}

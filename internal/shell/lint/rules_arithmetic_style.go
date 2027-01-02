@@ -30,7 +30,7 @@ func checkArithmeticDollar(p *pass, pe *syntax.ParamExp) {
 		return
 	}
 	word, ok := p.parent().(*syntax.Word)
-	if !ok || len(word.Parts) != 1 || readsCharCode(p.ancestor(1)) || !isArithmeticOperandOf(p.ancestor(1), word) || !p.inArithmeticContext(1) {
+	if !ok || len(word.Parts) != 1 || readsCharCode(p.ancestor(1)) || !isArithmeticOperandOf(p.ancestor(1), word) || !p.inArithmetic(p.stack[:len(p.stack)-1]) {
 		return
 	}
 	span, ok := p.span(pe)
@@ -56,21 +56,24 @@ func readsCharCode(n syntax.Node) bool {
 	return ok && (unary.Op == syntax.CharCode || unary.Op == syntax.LitCharCode)
 }
 
-func (sc *script) inArithmeticContext(depth int) bool {
-	for ; ; depth++ {
-		switch n := sc.ancestor(depth).(type) {
-		case nil, *syntax.LetClause, *syntax.CallExpr:
+func (sc *script) inArithmetic(path []syntax.Node) bool {
+	return sc.arithmetic.along(path, sc.opensArithmetic)
+}
+
+func (sc *script) opensArithmetic(outer bool, path []syntax.Node) bool {
+	switch n := above(path, 0).(type) {
+	case *syntax.LetClause, *syntax.CallExpr:
+		return false
+	case *syntax.ParamExp:
+		if n.Dollar.IsValid() || n.Param != nil && n.Index != nil && sc.associativeArray(n.Param.Value) {
 			return false
-		case *syntax.ParamExp:
-			if n.Dollar.IsValid() || n.Param != nil && n.Index != nil && sc.associativeArray(n.Param.Value) {
-				return false
-			}
-		case *syntax.Assign:
-			return n.Name == nil || !sc.associativeArray(n.Name.Value)
-		case *syntax.ArithmCmd, *syntax.ArithmExp, *syntax.CStyleLoop:
-			return true
 		}
+	case *syntax.Assign:
+		return n.Name == nil || !sc.associativeArray(n.Name.Value)
+	case *syntax.ArithmCmd, *syntax.ArithmExp, *syntax.CStyleLoop:
+		return true
 	}
+	return outer
 }
 
 func checkBracketArithmetic(p *pass, exp *syntax.ArithmExp) {

@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"container/heap"
 	"path"
 	"slices"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/check/rule"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/namemap"
 )
 
 const (
@@ -60,10 +62,83 @@ type scopedName struct {
 }
 
 type untrustedValues struct {
-	tree      *parser.Tree
-	vars      map[scopedName]untrustedSource
-	params    map[string]map[int]untrustedSource
-	validated map[scopedName][]int
+	tree   *parser.Tree
+	vars   map[scopedName]untrustedSource
+	params map[string]*untrustedArguments
+	// validated holds where each variable is first checked.
+	validated map[scopedName]int
+
+	flows   []untrustedFlow
+	waiting map[untrustedInput][]int
+	asking  int
+	due     flowRounds
+}
+
+// untrustedArguments holds what the calls of a function pass at each position.
+type untrustedArguments struct {
+	sources map[int]untrustedSource
+	lowest  int
+}
+
+// untrustedFlow is a place which hands a value on: a definition, or an argument
+// in the call of a function.
+type untrustedFlow struct {
+	def      *parser.Definition
+	call     *parser.Command
+	argument int
+}
+
+// untrustedInput is something a flow may take its value from: a variable, or the
+// argument of a function at a position.
+type untrustedInput struct {
+	variable scopedName
+	function string
+	position int
+}
+
+const anyPosition = -1
+
+// flowRounds holds the flows to judge in this pass over the file and in the
+// next one.
+type flowRounds struct {
+	now, next flowQueue
+	current   int
+}
+
+type flowQueue []int
+
+func (q flowQueue) Len() int           { return len(q) }
+func (q flowQueue) Less(i, j int) bool { return q[i] < q[j] }
+func (q flowQueue) Swap(i, j int)      { q[i], q[j] = q[j], q[i] }
+func (q *flowQueue) Push(flow any) {
+	added, _ := flow.(int)
+	*q = append(*q, added)
+}
+
+func (q *flowQueue) Pop() any {
+	last := len(*q) - 1
+	flow := (*q)[last]
+	*q = (*q)[:last]
+	return flow
+}
+
+func (r *flowRounds) add(flow int) {
+	if flow > r.current {
+		heap.Push(&r.now, flow)
+		return
+	}
+	heap.Push(&r.next, flow)
+}
+
+func (r *flowRounds) take() (int, bool) {
+	if len(r.now) == 0 {
+		r.now, r.next = r.next, r.now
+	}
+	if len(r.now) == 0 {
+		return 0, false
+	}
+	r.current, _ = heap.Pop(&r.now).(int)
+	return r.current, true
 }
 
 func (sc *script) untrusted() *untrustedValues {
@@ -73,24 +148,63 @@ func (sc *script) untrusted() *untrustedValues {
 	return sc.untrustedValues
 }
 
+// analyzeUntrusted judges the definitions and calls in the order of the file, and
+// again those which depend on what it has found out since, as if it passed over
+// the file until nothing changes.
 func analyzeUntrusted(tree *parser.Tree) *untrustedValues {
-	t := &untrustedValues{tree: tree, vars: map[scopedName]untrustedSource{}, params: map[string]map[int]untrustedSource{}, validated: map[scopedName][]int{}}
+	t := &untrustedValues{
+		tree: tree, vars: map[scopedName]untrustedSource{}, params: map[string]*untrustedArguments{}, validated: map[scopedName]int{},
+		waiting: map[untrustedInput][]int{},
+	}
 	t.collectValidations()
-	for changed := true; changed; {
-		changed = false
-		for i := range tree.Definitions {
-			def := &tree.Definitions[i]
-			if src, ok := t.definitionSource(def); ok {
-				changed = t.markVar(t.key(def.Name, def.Within), src) || changed
-			}
-		}
-		for _, cmd := range tree.Commands {
-			if _, isFunction := tree.FunctionNamed(cmd.Name); isFunction {
-				changed = t.markArguments(cmd) || changed
+	for i := range tree.Definitions {
+		t.flows = append(t.flows, untrustedFlow{def: &tree.Definitions[i]})
+	}
+	for i := range tree.Commands {
+		cmd := &tree.Commands[i]
+		if _, isFunction := tree.FunctionNamed(cmd.Name); isFunction {
+			for argument := range cmd.Args {
+				t.flows = append(t.flows, untrustedFlow{call: cmd, argument: argument})
 			}
 		}
 	}
+	for i := range t.flows {
+		t.due.now = append(t.due.now, i)
+	}
+	for flow, ok := t.due.take(); ok; flow, ok = t.due.take() {
+		t.asking = flow
+		t.judge(t.flows[flow])
+	}
+	t.asking = settled
 	return t
+}
+
+const settled = -1
+
+func (t *untrustedValues) judge(flow untrustedFlow) {
+	if flow.def == nil {
+		t.markArgument(*flow.call, flow.argument)
+		return
+	}
+	if src, ok := t.definitionSource(flow.def); ok {
+		t.markVar(t.key(flow.def.Name, flow.def.Within), src)
+	}
+}
+
+// await has the flow which is being judged judged again once input is untrusted.
+func (t *untrustedValues) await(input untrustedInput) {
+	if t.asking != settled {
+		t.waiting[input] = append(t.waiting[input], t.asking)
+	}
+}
+
+func (t *untrustedValues) wake(inputs ...untrustedInput) {
+	for _, input := range inputs {
+		for _, flow := range t.waiting[input] {
+			t.due.add(flow)
+		}
+		delete(t.waiting, input)
+	}
 }
 
 func (t *untrustedValues) collectValidations() {
@@ -114,7 +228,9 @@ func (t *untrustedValues) collectValidations() {
 		if pe, ok := parser.SolePart(subject).(*syntax.ParamExp); ok && pe.Param != nil {
 			offset := parser.Offset(n.Pos())
 			key := t.key(pe.Param.Value, t.tree.ScopeAt(offset))
-			t.validated[key] = append(t.validated[key], offset)
+			if first, known := t.validated[key]; !known || offset < first {
+				t.validated[key] = offset
+			}
 		}
 		return true
 	})
@@ -130,7 +246,8 @@ var validatingTestOperators = map[syntax.BinTestOperator]bool{
 }
 
 func (t *untrustedValues) validatedBefore(name string, at int, scope parser.ScopeID) bool {
-	return slices.ContainsFunc(t.validated[t.key(name, scope)], func(offset int) bool { return offset < at })
+	first, validated := t.validated[t.key(name, scope)]
+	return validated && first < at
 }
 
 func (t *untrustedValues) key(name string, scope parser.ScopeID) scopedName {
@@ -148,34 +265,35 @@ func bindingKey(tree *parser.Tree, name string, scope parser.ScopeID) scopedName
 	return scopedName{scope: bound, name: name}
 }
 
-func (t *untrustedValues) markVar(key scopedName, src untrustedSource) bool {
+func (t *untrustedValues) markVar(key scopedName, src untrustedSource) {
 	if _, known := t.vars[key]; known {
-		return false
+		return
 	}
 	t.vars[key] = src
-	return true
+	t.wake(untrustedInput{variable: key})
 }
 
-func (t *untrustedValues) markArguments(cmd parser.Command) bool {
-	changed := false
-	for i, arg := range cmd.Args {
-		_, src, tainted := t.expansion(arg, cmd.Within)
-		if !tainted {
-			continue
-		}
-		position := i + 1
-		if expandsAllPositionals(arg) {
-			position = everyPosition
-		}
-		if t.params[cmd.Name] == nil {
-			t.params[cmd.Name] = map[int]untrustedSource{}
-		}
-		if _, known := t.params[cmd.Name][position]; !known {
-			t.params[cmd.Name][position] = src
-			changed = true
-		}
+func (t *untrustedValues) markArgument(cmd parser.Command, argument int) {
+	arg := cmd.Args[argument]
+	_, src, tainted := t.expansion(arg, cmd.Within)
+	if !tainted {
+		return
 	}
-	return changed
+	position := argument + 1
+	if expandsAllPositionals(arg) {
+		position = everyPosition
+	}
+	params := t.params[cmd.Name]
+	if params == nil {
+		params = &untrustedArguments{sources: map[int]untrustedSource{}, lowest: position}
+		t.params[cmd.Name] = params
+	}
+	if _, known := params.sources[position]; known {
+		return
+	}
+	params.sources[position] = src
+	params.lowest = min(params.lowest, position)
+	t.wake(untrustedInput{function: cmd.Name, position: position}, untrustedInput{function: cmd.Name, position: anyPosition})
 }
 
 func expandsAllPositionals(w *syntax.Word) bool {
@@ -287,7 +405,11 @@ func (t *untrustedValues) param(name string, scope parser.ScopeID) (untrustedSou
 		}
 		return t.positional(n, scope)
 	case parser.IsName(name):
-		src, tainted := t.vars[t.key(name, scope)]
+		key := t.key(name, scope)
+		src, tainted := t.vars[key]
+		if !tainted {
+			t.await(untrustedInput{variable: key})
+		}
 		return src, tainted
 	}
 	return 0, false
@@ -299,21 +421,25 @@ func (t *untrustedValues) positional(n int, scope parser.ScopeID) (untrustedSour
 		return fromArguments, true
 	}
 	params := t.params[fn.Name]
-	if src, ok := params[everyPosition]; ok {
+	if params == nil {
+		params = &untrustedArguments{}
+	}
+	if src, ok := params.sources[everyPosition]; ok {
 		return src, true
 	}
-	if n != everyPosition {
-		src, ok := params[n]
+	if n == everyPosition {
+		src, ok := params.sources[params.lowest]
+		if !ok {
+			t.await(untrustedInput{function: fn.Name, position: anyPosition})
+		}
 		return src, ok
 	}
-	positions := make([]int, 0, len(params))
-	for position := range params {
-		positions = append(positions, position)
+	src, ok := params.sources[n]
+	if !ok {
+		t.await(untrustedInput{function: fn.Name, position: n})
+		t.await(untrustedInput{function: fn.Name, position: everyPosition})
 	}
-	if len(positions) == 0 {
-		return 0, false
-	}
-	return params[slices.Min(positions)], true
+	return src, ok
 }
 
 func checkInjectedCommand(p *pass, call *syntax.CallExpr) {
@@ -366,7 +492,7 @@ func shellScript(name string, args []*syntax.Word) (string, *syntax.Word, bool) 
 func (p *pass) reportInjection(code finding.Code, w *syntax.Word, scope parser.ScopeID, sink string) {
 	t := p.untrusted()
 	pe, src, tainted := t.expansion(w, scope)
-	if !tainted || t.validatedBefore(pe.Param.Value, parser.Offset(pe.Pos()), scope) || p.restrictedByCase(pe) {
+	if !tainted || t.validatedBefore(pe.Param.Value, parser.Offset(pe.Pos()), scope) || p.restrictedByCase(pe.Param.Value) {
 		return
 	}
 	span, ok := p.span(pe)
@@ -377,28 +503,30 @@ func (p *pass) reportInjection(code finding.Code, w *syntax.Word, scope parser.S
 	p.report(code, span, text+" comes from "+src.String()+" and "+sink+"; whoever controls it can run arbitrary commands. Check it against a fixed set of values first, or pass it as an argument instead of building code from it.")
 }
 
-func (sc *script) restrictedByCase(pe *syntax.ParamExp) bool {
-	for depth := 0; sc.ancestor(depth) != nil; depth++ {
-		item, ok := sc.ancestor(depth).(*syntax.CaseItem)
-		if !ok {
-			continue
-		}
-		clause, ok := sc.ancestor(depth + 1).(*syntax.CaseClause)
-		if !ok {
-			continue
-		}
-		subject, ok := parser.SolePart(clause.Word).(*syntax.ParamExp)
-		if !ok || subject.Param == nil || subject.Param.Value != pe.Param.Value {
-			continue
-		}
-		if !slices.ContainsFunc(item.Patterns, func(w *syntax.Word) bool {
-			lit, ok := parser.Literal(w)
-			return !ok || strings.ContainsAny(lit, "*?[")
-		}) {
-			return true
-		}
+// withRestricted adds the variable which a case compares to the names whose
+// value is known in one of its branches, if that branch has no wildcard.
+func withRestricted(outer namemap.Map[bool], path []syntax.Node) namemap.Map[bool] {
+	item, ok := above(path, 0).(*syntax.CaseItem)
+	if !ok {
+		return outer
 	}
-	return false
+	clause, ok := above(path, 1).(*syntax.CaseClause)
+	if !ok {
+		return outer
+	}
+	subject, ok := parser.SolePart(clause.Word).(*syntax.ParamExp)
+	if !ok || subject.Param == nil || slices.ContainsFunc(item.Patterns, func(w *syntax.Word) bool {
+		lit, ok := parser.Literal(w)
+		return !ok || strings.ContainsAny(lit, "*?[")
+	}) {
+		return outer
+	}
+	return outer.Set(subject.Param.Value, true)
+}
+
+func (sc *script) restrictedByCase(name string) bool {
+	restricted, _ := sc.restricted.along(sc.stack, withRestricted).Get(name)
+	return restricted
 }
 
 func checkInjectedArithmetic(p *pass, n syntax.Node) {

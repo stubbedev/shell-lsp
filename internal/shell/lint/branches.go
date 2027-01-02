@@ -18,8 +18,9 @@ type branch struct {
 	depth int
 }
 
-func enterBranch(outer *branch, owner, n syntax.Node) *branch {
-	switch owner := owner.(type) {
+func enterBranch(outer *branch, path []syntax.Node) *branch {
+	n := above(path, 0)
+	switch owner := above(path, 1).(type) {
 	case *syntax.IfClause:
 		return newBranch(outer, owner, ifArm(owner, n))
 	case *syntax.CaseClause:

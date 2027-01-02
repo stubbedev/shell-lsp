@@ -36,7 +36,7 @@ var arithmeticComparisons = map[string]string{
 
 func checkAmbiguousSubshell(p *pass, sub *syntax.Subshell) {
 	start := parser.Offset(sub.Lparen)
-	if !startsWithParenthesizedAt(sub.Stmts, start+len("(")) || p.isFunctionBody(0) {
+	if !startsWithParenthesizedAt(sub.Stmts, start+len("(")) || isFunctionBody(p.stack) {
 		return
 	}
 	p.report(1105, textspan.Span{Start: start, End: start + len("((")}, "Shells disagree on whether (( opens arithmetic or a subshell in a subshell; for subshells write ( ( with a space, for arithmetic fix the expression so it parses.")
@@ -73,31 +73,28 @@ func startsWithParenthesizedAt(stmts []*syntax.Stmt, offset int) bool {
 	return false
 }
 
-func (sc *script) isFunctionBody(depth int) bool {
-	stmt, ok := sc.ancestor(depth).(*syntax.Stmt)
-	if !ok {
-		return false
-	}
-	fn, ok := sc.ancestor(depth + 1).(*syntax.FuncDecl)
-	return ok && fn.Body == stmt
-}
-
 func checkTestOperatorInArithmetic(p *pass, bin *syntax.BinaryArithm) {
-	if bin.Op != syntax.Sub || !p.inArithmeticContext(0) || p.inFunctionBodyArithmetic() {
+	if bin.Op != syntax.Sub || !p.inArithmetic(p.stack) || p.functionBodies.along(p.stack, isFunctionBodyArithmetic) {
 		return
 	}
 	p.reportTestOperator(parser.Offset(bin.OpPos))
 }
 
-func (sc *script) inFunctionBodyArithmetic() bool {
-	for depth := 0; ; depth++ {
-		switch sc.ancestor(depth).(type) {
-		case *syntax.ArithmCmd:
-			return sc.isFunctionBody(depth + 1)
-		case nil, *syntax.ArithmExp, *syntax.CStyleLoop, *syntax.Assign:
-			return false
-		}
+func isFunctionBody(path []syntax.Node) bool {
+	fn, ok := above(path, 1).(*syntax.FuncDecl)
+	return ok && above(path, 0) == syntax.Node(fn.Body)
+}
+
+// isFunctionBodyArithmetic tells whether the innermost arithmetic around a node
+// is a command (( )) which is the whole body of a function.
+func isFunctionBodyArithmetic(outer bool, path []syntax.Node) bool {
+	switch above(path, 0).(type) {
+	case *syntax.ArithmCmd:
+		return isFunctionBody(path[:len(path)-1])
+	case *syntax.ArithmExp, *syntax.CStyleLoop, *syntax.Assign:
+		return false
 	}
+	return outer
 }
 
 func checkTestOperatorInLet(p *pass, let *syntax.LetClause) {

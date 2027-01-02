@@ -363,7 +363,18 @@ func (sc *script) soleArithmetic() (bool, bool) {
 
 func (sc *script) firstInFunction(cmd syntax.Command) bool {
 	fn := sc.enclosing[*syntax.FuncDecl]()
-	return fn != nil && fn.Body != nil && firstCommand(fn.Body) == cmd
+	if fn == nil || fn.Body == nil {
+		return false
+	}
+	first, known := sc.firstCommands[fn]
+	if !known {
+		first = firstCommand(fn.Body)
+		if sc.firstCommands == nil {
+			sc.firstCommands = map[*syntax.FuncDecl]syntax.Command{}
+		}
+		sc.firstCommands[fn] = first
+	}
+	return first == cmd
 }
 
 func firstCommand(s *syntax.Stmt) syntax.Command {

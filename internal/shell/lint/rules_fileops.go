@@ -101,25 +101,23 @@ func checkRemovedPath(p *pass, arg *syntax.Word, recursive bool) {
 		case literal:
 			p.reportNode(2114, arg, "This removes "+path+"; make sure that is intended, or guard the path.")
 			return
-		case !guardsEmpty(alternative):
+		case !p.emptyGuards.any(alternative, guardsEmpty):
 			p.reportNode(2115, arg, "If the expansions here are empty, this removes "+path+"; use ${var:?} so an empty variable aborts instead.", p.emptyGuardFix(arg)...)
 			return
 		}
 	}
 }
 
-func guardsEmpty(w *syntax.Word) bool {
-	return parser.Any(w, func(n syntax.Node) bool {
-		pe, ok := n.(*syntax.ParamExp)
-		if !ok || pe.Exp == nil {
-			return false
-		}
-		switch pe.Exp.Op {
-		case syntax.ErrorUnsetOrNull, syntax.DefaultUnsetOrNull, syntax.AssignUnsetOrNull:
-			return true
-		}
+func guardsEmpty(n syntax.Node) bool {
+	pe, ok := n.(*syntax.ParamExp)
+	if !ok || pe.Exp == nil {
 		return false
-	})
+	}
+	switch pe.Exp.Op {
+	case syntax.ErrorUnsetOrNull, syntax.DefaultUnsetOrNull, syntax.AssignUnsetOrNull:
+		return true
+	}
+	return false
 }
 
 func normalizePath(path string) string {

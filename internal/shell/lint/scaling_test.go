@@ -69,6 +69,14 @@ func numbered(n int, line func(i string) string) string {
 	return sb.String()
 }
 
+func reversed(n int, line func(i int) string) string {
+	var sb strings.Builder
+	for i := n; i > 0; i-- {
+		sb.WriteString(line(i))
+	}
+	return sb.String()
+}
+
 func TestCheckTimeGrowsLinearlyWithInputSize(t *testing.T) {
 	maskedReturns := []string{rule.OptionalMaskedReturns.String()}
 	globalReassignment := []string{rule.OptionalGlobalReassignment.String()}
@@ -175,6 +183,50 @@ func TestCheckTimeGrowsLinearlyWithInputSize(t *testing.T) {
 		{"single quotes in a glob qualifier", dialect.Zsh, 200, nil, func(n int) string { return "foo *(e:" + strings.Repeat("'$x'$y", n) + ":)\n" }},
 		{"redirections to and from one file", dialect.Bash, 600, nil, func(n int) string { return "foo" + strings.Repeat(" <a >a", n) + "\n" }},
 		{"a chain of commands", dialect.Bash, 500, nil, func(n int) string { return strings.Repeat("true && ", n) + "true\n" }},
+		{"nested substitutions assigned to one name", dialect.Bash, 50, globalReassignment, func(n int) string { return nested("x=$(", "echo $x", ")", n) + "\n" }},
+		{"nested unquoted substitutions", dialect.Bash, 50, nil, func(n int) string { return nested("echo $(", "x", ")", n) + "\n" }},
+		{"nested functions which are not called", dialect.Bash, 50, nil, func(n int) string { return nested("f() {\n", "g\n", "}\n", n) }},
+		{"nested groups which read one file", dialect.Bash, 50, nil, func(n int) string { return nested("{\n", "cat f\n", "} <f\n", n) }},
+		{"nested groups which write one file", dialect.Bash, 50, nil, func(n int) string { return nested("(\ncat f\n", "x\n", ") >f\n", n) }},
+		{"nested cases on one variable", dialect.Bash, 50, nil, func(n int) string {
+			return nested("case $x in\na) eval \"$x\"\n", ":\n", ";;\nesac\n", n)
+		}},
+		{"nested groups of tests", dialect.Bash, 50, nil, func(n int) string { return nested("( [ a = b ] && ", "[ c ]", " )", n) + "\n" }},
+		{"nested loops over the output of commands", dialect.Bash, 20, nil, func(n int) string {
+			return nested("for i in 1 2; do\nls | while read -r e; do echo \"$e\"; done\n", "", "done\n", n)
+		}},
+		{"nested loops which set a variable each", dialect.Bash, 20, nil, func(n int) string {
+			return numbered(n, func(i string) string { return "for i" + i + " in 1 2; do\n" }) + numbered(n, func(i string) string { return "x" + i + "=1\ndone\n" })
+		}},
+		{"loops nested in their conditions", dialect.Bash, 2, nil, func(n int) string { return nested("while ", "true", "; x=1; do y=$x; done", n) + "\n" }},
+		{"a chain of commands with a directive each", dialect.Bash, 200, nil, func(n int) string {
+			return "a &&\n" + strings.Repeat("# shellcheck disable=SC2086\necho $x &&\n", n) + "b\n"
+		}},
+		{"words between strings in one word", dialect.Bash, 1_000, nil, func(n int) string { return "echo " + strings.Repeat(`"a"$b"c"`, n) + "\n" }},
+		{"commands which run others", dialect.Bash, 250, nil, func(n int) string { return strings.Repeat("exec ", n) + "ls\n" }},
+		{"redirections of many descriptors", dialect.Bash, 300, nil, func(n int) string {
+			return "foo" + numbered(n, func(i string) string { return " " + i + ">f" + i }) + "\n"
+		}},
+		{"functions which pass a name on, last first", dialect.Bash, 60, nil, func(n int) string {
+			return reversed(n, func(i int) string {
+				return "f" + strconv.Itoa(i) + "() { f" + strconv.Itoa(i-1) + " \"$1\"; }\n"
+			}) + "f0() { echo \"${!1}\"; }\nv=1\n" + "f" + strconv.Itoa(n) + " v\n"
+		}},
+		{"untrusted values passed on, last first", dialect.Bash, 60, nil, func(n int) string {
+			return reversed(n, func(i int) string { return "x" + strconv.Itoa(i) + "=$x" + strconv.Itoa(i-1) + "\n" }) + "x0=$1\neval \"$x" + strconv.Itoa(n) + "\"\n"
+		}},
+		{"functions whose names many prefixes may start", dialect.Bash, 100, nil, func(n int) string {
+			return numbered(n, func(i string) string { return "a" + i + "() { :; }\n" }) + numbered(n, func(i string) string { return "\"b" + i + "_$x\"\n" })
+		}},
+		{"nested pipelines which call a function before it is defined", dialect.Bash, 50, nil, func(n int) string {
+			return nested("{\ng\n", "g() { :; }\n", "} | cat\n", n) + "g\n"
+		}},
+		{"nested loops which call a function before it is defined", dialect.Bash, 20, nil, func(n int) string {
+			return nested("for i in 1 2; do\ng\ntrue && g() { :; }\n", ":\n", "done\n", n)
+		}},
+		{"functions which declare a readonly variable each", dialect.Bash, 50, nil, func(n int) string {
+			return numbered(n, func(i string) string { return "f" + i + "() {\nreadonly v" + i + "=1\n}\nf" + i + "\n" })
+		}},
 		{"narrow tabs between the arguments of echo", dialect.Bash, 1_000, nil, func(n int) string { return "echo" + strings.Repeat("\tseven77", n) + "\n" }},
 		{"redirections between the arguments of echo", dialect.Bash, 2_000, nil, func(n int) string { return "echo" + strings.Repeat(" a     >b    ", n) + "\n" }},
 	}

@@ -99,49 +99,40 @@ var operators = lang.NewOperators(map[string]kind{
 type token = lang.Lexeme[kind]
 
 type lexer struct {
-	src    string
-	pos    int
-	res    *lang.Result
+	lang.Lexer[kind]
 	nested []int
-	quiet  bool
-}
-
-func (l *lexer) fail(start, end int, message string) {
-	if !l.quiet {
-		l.res.Fail(start, end, message)
-	}
 }
 
 func (l *lexer) next() token {
-	for l.pos < len(l.src) {
-		switch c := l.src[l.pos]; c {
+	for l.Pos < len(l.Src) {
+		switch c := l.Src[l.Pos]; c {
 		case char.Space, char.Tab, char.Newline, char.CarriageReturn:
-			l.pos++
+			l.Pos++
 		case char.Hash:
-			start := l.pos
-			l.pos = textline.End(l.src, l.pos)
-			l.res.Emit(start, l.pos, lang.Comment, 0)
+			start := l.Pos
+			l.Pos = textline.End(l.Src, l.Pos)
+			l.Res.Emit(start, l.Pos, lang.Comment, 0)
 		default:
 			return l.token(c)
 		}
 	}
-	return token{Kind: tEOF, Start: len(l.src), End: len(l.src)}
+	return token{Kind: tEOF, Start: len(l.Src), End: len(l.Src)}
 }
 
 func (l *lexer) token(c byte) token {
-	start := l.pos
+	start := l.Pos
 	switch {
 	case c == char.DoubleQuote:
-		l.pos++
+		l.Pos++
 		return l.stringPart(start, tString, tStringHead)
 	case c == char.RightParen && len(l.nested) > 0 && l.nested[len(l.nested)-1] == 0:
 		l.nested = l.nested[:len(l.nested)-1]
-		l.pos++
-		l.res.Emit(start, l.pos, lang.Operator, 0)
-		return l.stringPart(l.pos, tStringTail, tStringMiddle)
-	case lang.StartsNumber(l.src, start):
-		l.pos = lang.ScanNumber(l.src, start)
-		return l.emit(tNumber, start, lang.Number, 0)
+		l.Pos++
+		l.Res.Emit(start, l.Pos, lang.Operator, 0)
+		return l.stringPart(l.Pos, tStringTail, tStringMiddle)
+	case lang.StartsNumber(l.Src, start):
+		l.Pos = lang.ScanNumber(l.Src, start)
+		return l.Emit(tNumber, start, lang.Number, 0)
 	case c == char.Dot:
 		return l.dot()
 	case c == char.Dollar || c == char.At:
@@ -149,18 +140,12 @@ func (l *lexer) token(c byte) token {
 	case char.NameStart(c):
 		return l.ident()
 	}
-	if t, ok := operators.Scan(l.res, l.src, start); ok {
-		l.pos = t.End
+	if t, ok := operators.Scan(l.Res, l.Src, start); ok {
+		l.Pos = t.End
 		l.balance(t.Kind)
 		return t
 	}
-	l.pos = lang.RuneEnd(l.src, start)
-	l.fail(start, l.pos, lang.Illegal(l.src, start, l.pos))
-	return token{Kind: tIllegal, Start: start, End: l.pos}
-}
-
-func (l *lexer) emit(k kind, start int, sem lang.Kind, mods lang.Modifier) token {
-	return token{Kind: k, Start: start, End: l.pos, Sem: l.res.Emit(start, l.pos, sem, mods)}
+	return l.Illegal(tIllegal, start)
 }
 
 func (l *lexer) balance(k kind) {
@@ -177,29 +162,29 @@ func (l *lexer) balance(k kind) {
 }
 
 func (l *lexer) stringPart(start int, closed, interpolated kind) token {
-	textStart := l.pos
-	for l.pos < len(l.src) {
-		switch l.src[l.pos] {
+	textStart := l.Pos
+	for l.Pos < len(l.Src) {
+		switch l.Src[l.Pos] {
 		case char.DoubleQuote:
-			l.pos++
-			l.res.Emit(textStart-boolInt(closed == tString), l.pos, lang.String, 0)
-			return token{Kind: closed, Start: start, End: l.pos}
+			l.Pos++
+			l.Res.Emit(textStart-boolInt(closed == tString), l.Pos, lang.String, 0)
+			return token{Kind: closed, Start: start, End: l.Pos}
 		case char.Backslash:
-			if l.pos+1 < len(l.src) && l.src[l.pos+1] == char.LeftParen {
-				l.res.Emit(textStart-boolInt(closed == tString), l.pos, lang.String, 0)
-				l.pos += 2
-				l.res.Emit(l.pos-2, l.pos, lang.Operator, 0)
+			if l.Pos+1 < len(l.Src) && l.Src[l.Pos+1] == char.LeftParen {
+				l.Res.Emit(textStart-boolInt(closed == tString), l.Pos, lang.String, 0)
+				l.Pos += 2
+				l.Res.Emit(l.Pos-2, l.Pos, lang.Operator, 0)
 				l.nested = append(l.nested, 0)
-				return token{Kind: interpolated, Start: start, End: l.pos}
+				return token{Kind: interpolated, Start: start, End: l.Pos}
 			}
 			l.escape()
 			continue
 		}
-		l.pos++
+		l.Pos++
 	}
-	l.res.Emit(textStart-boolInt(closed == tString), l.pos, lang.String, 0)
-	l.fail(start, l.pos, "unterminated string")
-	return token{Kind: tUnterminated, Start: start, End: l.pos}
+	l.Res.Emit(textStart-boolInt(closed == tString), l.Pos, lang.String, 0)
+	l.Fail(start, l.Pos, "unterminated string")
+	return token{Kind: tUnterminated, Start: start, End: l.Pos}
 }
 
 func boolInt(b bool) int {
@@ -210,59 +195,59 @@ func boolInt(b bool) int {
 }
 
 func (l *lexer) escape() {
-	at := l.pos
-	l.pos++
-	if l.pos >= len(l.src) {
+	at := l.Pos
+	l.Pos++
+	if l.Pos >= len(l.Src) {
 		return
 	}
-	switch l.src[l.pos] {
+	switch l.Src[l.Pos] {
 	case char.DoubleQuote, char.Backslash, char.Slash, 'b', 'f', 'n', 'r', 't':
-		l.pos++
+		l.Pos++
 	case 'u':
-		l.pos++
+		l.Pos++
 		for range 4 {
-			if l.pos >= len(l.src) || !char.HexDigit(l.src[l.pos]) {
-				l.fail(at, l.pos, "invalid escape "+lang.Quote(l.src, at, l.pos)+" needs four hexadecimal digits")
+			if l.Pos >= len(l.Src) || !char.HexDigit(l.Src[l.Pos]) {
+				l.Fail(at, l.Pos, "invalid escape "+lang.Quote(l.Src, at, l.Pos)+" needs four hexadecimal digits")
 				return
 			}
-			l.pos++
+			l.Pos++
 		}
 	default:
-		end := lang.RuneEnd(l.src, l.pos)
-		l.fail(at, end, "invalid escape "+lang.Quote(l.src, at, end))
-		l.pos = end
+		end := lang.RuneEnd(l.Src, l.Pos)
+		l.Fail(at, end, "invalid escape "+lang.Quote(l.Src, at, end))
+		l.Pos = end
 	}
 }
 
 func (l *lexer) dot() token {
-	start := l.pos
-	l.pos++
-	if l.pos < len(l.src) && l.src[l.pos] == char.Dot {
-		l.pos++
-		return l.emit(tDotDot, start, lang.Operator, 0)
+	start := l.Pos
+	l.Pos++
+	if l.Pos < len(l.Src) && l.Src[l.Pos] == char.Dot {
+		l.Pos++
+		return l.Emit(tDotDot, start, lang.Operator, 0)
 	}
-	if l.pos < len(l.src) && char.NameStart(l.src[l.pos]) {
-		l.pos = lang.ScanName(l.src, l.pos)
-		return l.emit(tField, start, lang.Property, 0)
+	if l.Pos < len(l.Src) && char.NameStart(l.Src[l.Pos]) {
+		l.Pos = lang.ScanName(l.Src, l.Pos)
+		return l.Emit(tField, start, lang.Property, 0)
 	}
-	return l.emit(tDot, start, lang.Operator, 0)
+	return l.Emit(tDot, start, lang.Operator, 0)
 }
 
 func (l *lexer) sigil(c byte) token {
-	start := l.pos
-	l.pos++
-	if l.pos >= len(l.src) || !char.NameStart(l.src[l.pos]) {
-		l.fail(start, l.pos, lang.Quote(l.src, start, l.pos)+" needs a name")
-		return token{Kind: tIllegal, Start: start, End: l.pos}
+	start := l.Pos
+	l.Pos++
+	if l.Pos >= len(l.Src) || !char.NameStart(l.Src[l.Pos]) {
+		l.Fail(start, l.Pos, lang.Quote(l.Src, start, l.Pos)+" needs a name")
+		return token{Kind: tIllegal, Start: start, End: l.Pos}
 	}
-	l.pos = lang.ScanQualifiedName(l.src, l.pos)
-	name := l.src[start:l.pos]
+	l.Pos = lang.ScanQualifiedName(l.Src, l.Pos)
+	name := l.Src[start:l.Pos]
 	if c == char.At {
 		_, known := formats[name]
-		return l.emit(tFormat, start, lang.Function, builtinIf(known))
+		return l.Emit(tFormat, start, lang.Function, builtinIf(known))
 	}
 	_, known := variables[name]
-	return l.emit(tVar, start, lang.Variable, builtinIf(known))
+	return l.Emit(tVar, start, lang.Variable, builtinIf(known))
 }
 
 func builtinIf(known bool) lang.Modifier {
@@ -273,15 +258,15 @@ func builtinIf(known bool) lang.Modifier {
 }
 
 func (l *lexer) ident() token {
-	start := l.pos
-	l.pos = lang.ScanQualifiedName(l.src, start)
-	name := l.src[start:l.pos]
+	start := l.Pos
+	l.Pos = lang.ScanQualifiedName(l.Src, start)
+	name := l.Src[start:l.Pos]
 	if k, ok := keywords[name]; ok {
-		return l.emit(k, start, lang.Keyword, 0)
+		return l.Emit(k, start, lang.Keyword, 0)
 	}
 	if literals[name] {
-		return l.emit(tIdent, start, lang.Keyword, 0)
+		return l.Emit(tIdent, start, lang.Keyword, 0)
 	}
 	_, known := functions[name]
-	return l.emit(tIdent, start, lang.Function, builtinIf(known))
+	return l.Emit(tIdent, start, lang.Function, builtinIf(known))
 }

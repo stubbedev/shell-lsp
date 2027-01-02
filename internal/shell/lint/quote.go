@@ -49,8 +49,6 @@ func (sc *script) contextOf(part syntax.WordPart) expansionContext {
 		return contextArrayElement
 	case *syntax.WordIter:
 		return contextLoopItems
-	case *syntax.BraceExp:
-		return sc.braceContext()
 	}
 	return contextQuoted
 }
@@ -74,18 +72,6 @@ func (sc *script) enclosingShellWord() (*syntax.Word, bool) {
 		return word, owner.Word == word && !parser.IsHeredoc(owner.Op)
 	}
 	return nil, false
-}
-
-func (sc *script) braceContext() expansionContext {
-	for depth := 2; ; depth++ {
-		switch sc.ancestor(depth).(type) {
-		case *syntax.BraceExp, *syntax.Word:
-			continue
-		case *syntax.CallExpr, *syntax.Redirect:
-			return contextSplit
-		}
-		return contextQuoted
-	}
 }
 
 type expansionKind uint8

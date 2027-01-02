@@ -139,7 +139,7 @@ func (b *builder) appendRendered(text string) {
 	case noHeading:
 	}
 	if b.tagLines > 0 {
-		b.appendWords(&b.tagText, text)
+		appendWords(&b.tagText, text)
 		b.tagLines--
 		if b.tagLines == 0 {
 			b.kind, b.tag = taggedBlock, strings.TrimSpace(withoutMarkers(b.tagText.String()))
@@ -152,10 +152,10 @@ func (b *builder) appendRendered(text string) {
 		b.text.WriteByte(char.Newline)
 		return
 	}
-	b.appendWords(&b.text, text)
+	appendWords(&b.text, text)
 }
 
-func (b *builder) appendWords(sb *strings.Builder, text string) {
+func appendWords(sb *strings.Builder, text string) {
 	text = strings.Join(strings.Fields(text), " ")
 	if text == "" {
 		return
@@ -201,7 +201,7 @@ func (b *builder) startSubsection(name string) {
 	b.flush()
 	b.headingDue, b.indent = noHeading, 0
 	b.kind = headingBlock
-	b.appendWords(&b.text, withoutMarkers(name))
+	appendWords(&b.text, withoutMarkers(name))
 	b.flush()
 }
 

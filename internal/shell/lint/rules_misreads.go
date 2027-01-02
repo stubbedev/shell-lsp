@@ -34,25 +34,15 @@ var misreadsFamily = family{
 
 type closingKeyword struct {
 	role  string
-	opens func(syntax.Node) bool
+	opens []nodeKind
 }
 
 var closingKeywords = map[string]closingKeyword{
-	"do":   {role: "the start of a loop body", opens: isLoop},
-	"done": {role: "the end of a loop", opens: isLoop},
-	"then": {role: "the start of an if branch", opens: isIf},
-	"fi":   {role: "the end of an if", opens: isIf},
-	"esac": {role: "the end of a case", opens: isCase},
-}
-
-func isIf(n syntax.Node) bool {
-	_, ok := n.(*syntax.IfClause)
-	return ok
-}
-
-func isCase(n syntax.Node) bool {
-	_, ok := n.(*syntax.CaseClause)
-	return ok
+	"do":   {role: "the start of a loop body", opens: loopKinds},
+	"done": {role: "the end of a loop", opens: loopKinds},
+	"then": {role: "the start of an if branch", opens: []nodeKind{kindIfClause}},
+	"fi":   {role: "the end of an if", opens: []nodeKind{kindIfClause}},
+	"esac": {role: "the end of a case", opens: []nodeKind{kindCaseClause}},
 }
 
 func checkSpaceAfterEquals(p *pass, as *syntax.Assign) {
@@ -149,7 +139,7 @@ func checkKeywordAfterTest(p *pass, tc *syntax.TestClause) {
 }
 
 func (p *pass) reportKeywordAsWord(span textspan.Span, word string, keyword closingKeyword) {
-	if !slices.ContainsFunc(p.stack, keyword.opens) {
+	if !slices.ContainsFunc(keyword.opens, p.inside) {
 		return
 	}
 	p.report(1010, span, "Here "+word+" is read as a plain word, not as "+keyword.role+"; put a ; or line break before it, or quote it if it is meant literally.")

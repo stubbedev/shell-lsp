@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -355,13 +356,17 @@ func reachableFunctions(functions []parser.Function, usage functionUsage) (map[*
 	pending := []*usageRegion{usage.top}
 	use := func(name string) {
 		for _, decl := range byName[name] {
-			if !used[decl] {
-				used[decl] = true
-				pending = append(pending, usage.bodies[decl])
+			if used[decl] {
+				continue
+			}
+			used[decl] = true
+			if body, walked := usage.bodies[decl]; walked {
+				pending = append(pending, body)
 			}
 		}
 		delete(byName, name)
 	}
+	var names unusedNames
 	for len(pending) > 0 {
 		region := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
@@ -374,13 +379,29 @@ func reachableFunctions(functions []parser.Function, usage functionUsage) (map[*
 		if len(region.prefixes) == 0 {
 			continue
 		}
-		for name := range byName {
-			if hasAnyPrefix(name, region.prefixes) {
-				use(name)
-			}
+		if names == nil {
+			names = slices.Sorted(maps.Keys(byName))
+		}
+		for _, prefix := range region.prefixes {
+			names.take(prefix, use)
 		}
 	}
 	return used, true
+}
+
+// unusedNames holds in order the names which no prefix has matched yet.
+type unusedNames []string
+
+func (n *unusedNames) take(prefix string, use func(name string)) {
+	from, _ := slices.BinarySearch(*n, prefix)
+	to := from
+	for to < len(*n) && strings.HasPrefix((*n)[to], prefix) {
+		use((*n)[to])
+		to++
+	}
+	if to > from {
+		*n = slices.Delete(*n, from, to)
+	}
 }
 
 func hasAnyPrefix(name string, prefixes []string) bool {

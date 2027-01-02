@@ -28,3 +28,16 @@ func TestConventionallySourcedFunctionsAreCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestFunctionsInZshExpansionsAreChecked(t *testing.T) {
+	t.Parallel()
+
+	script := "#!/bin/bash\necho ${x:-${(f)\"$(used() { date; }; unused() { date; }; used)\"}}\nused\nexit\n"
+	var got []string
+	for _, f := range Check(parser.Parse(script, dialect.Bash), nil, Options{DialectSource: DialectDetected}) {
+		got = append(got, f.Code.String()+" "+position(script, f.Span.Start))
+	}
+	if want := []string{"SC2086 2:6", "SC2296 2:13", "SC2329 2:37"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

@@ -19,3 +19,7 @@ func (s Span) HasByteBefore(offset int) bool {
 func (s Span) Covers(offset int) bool {
 	return s.HasByteAt(offset) || s.Start == s.End && offset == s.Start
 }
+
+func (s Span) Encloses(o Span) bool {
+	return s.Start <= o.Start && o.End <= s.End
+}

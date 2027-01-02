@@ -1,12 +1,15 @@
 package lint
 
 import (
+	"slices"
+
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/check/rule"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/namemap"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
@@ -106,18 +109,9 @@ func checkTranslatedString(p *pass, dq *syntax.DblQuoted) {
 	switch {
 	case lit.Value[0] == char.LeftParen || lit.Value[0] == char.LeftBrace:
 		p.report(2247, span, `$" starts a translated string; to quote a substitution, write "$`+lit.Value[:1]+` instead.`, swap)
-	case len(dq.Parts) == 1 && parser.IsName(lit.Value) && p.assigned(lit.Value):
+	case len(dq.Parts) == 1 && parser.IsName(lit.Value) && p.tree.Defines(lit.Value):
 		p.report(2256, span, `$"`+lit.Value+`" is a translated string, not the variable `+lit.Value+`; write "$`+lit.Value+`" to expand it.`, swap)
 	}
-}
-
-func (sc *script) assigned(name string) bool {
-	for _, def := range sc.tree.Definitions {
-		if def.Name == name {
-			return true
-		}
-	}
-	return false
 }
 
 func checkRemovalPattern(p *pass, pe *syntax.ParamExp) {
@@ -149,23 +143,37 @@ func (p *pass) reportLiteralPattern(part syntax.WordPart) {
 	}
 }
 
-func (sc *script) enclosingValueLoop(name, array string, read int) (*syntax.Word, bool) {
-	for depth := 0; ; depth++ {
-		switch n := sc.ancestor(depth).(type) {
-		case nil:
-			return nil, false
-		case *syntax.ForClause:
-			iter, ok := n.Loop.(*syntax.WordIter)
-			if !ok || iter.Name == nil || iter.Name.Value != name {
-				continue
-			}
-			for _, w := range iter.Items {
-				if iterated, ok := allValuesOf(w); ok && iterated == array {
-					return w, !sc.reassignedIn(n, name, read)
-				}
-			}
-		}
+// valueLoop is a loop over the values of an array.
+type valueLoop struct {
+	values *syntax.Word
+	// reassigned is where the body of the loop first sets its variable again.
+	reassigned int
+}
+
+func valueLoopKey(variable, array string) string { return variable + "[" + array }
+
+func (sc *script) withValueLoop(outer namemap.Map[valueLoop], path []syntax.Node) namemap.Map[valueLoop] {
+	loop, ok := above(path, 0).(*syntax.ForClause)
+	if !ok {
+		return outer
 	}
+	iter, ok := loop.Loop.(*syntax.WordIter)
+	if !ok || iter.Name == nil {
+		return outer
+	}
+	found := valueLoop{reassigned: noWrite}
+	for _, w := range slices.Backward(iter.Items) {
+		array, ok := allValuesOf(w)
+		if !ok {
+			continue
+		}
+		if found.values == nil {
+			found.reassigned = sc.firstReassignment(loop, iter.Name.Value)
+		}
+		found.values = w
+		outer = outer.Set(valueLoopKey(iter.Name.Value, array), found)
+	}
+	return outer
 }
 
 func allValuesOf(w *syntax.Word) (string, bool) {
@@ -179,15 +187,15 @@ func allValuesOf(w *syntax.Word) (string, bool) {
 	return pe.Param.Value, true
 }
 
-func (sc *script) reassignedIn(loop *syntax.ForClause, name string, read int) bool {
+func (sc *script) firstReassignment(loop *syntax.ForClause, name string) int {
 	body := parser.Offset(loop.Loop.End())
-	scope := sc.tree.ScopeAt(body)
-	for def := range sc.tree.Visible(name, scope).All() {
-		if def.Kind != parser.DefLoop && def.NameSpan.Start > body && def.NameSpan.Start < read {
-			return true
+	first := noWrite
+	for def := range sc.tree.Visible(name, sc.tree.ScopeAt(body)).All() {
+		if def.Kind != parser.DefLoop && def.NameSpan.Start > body {
+			first = min(first, def.NameSpan.Start)
 		}
 	}
-	return false
+	return first
 }
 
 func checkValueAsKey(p *pass, pe *syntax.ParamExp) {
@@ -214,11 +222,14 @@ func checkValueAsKey(p *pass, pe *syntax.ParamExp) {
 	default:
 		return
 	}
-	list, ok := p.enclosingValueLoop(key, pe.Param.Value, parser.Offset(pe.Pos()))
-	if !ok {
+	if !p.inside(kindForClause) {
 		return
 	}
-	p.reportNode(2302, list, "This loop iterates over the values of "+pe.Param.Value+", but the loop variable is used as a key below; iterate over \"${!"+pe.Param.Value+"[@]}\" to get the keys.")
+	loop, ok := p.valueLoops.along(p.stack, p.withValueLoop).Get(valueLoopKey(key, pe.Param.Value))
+	if !ok || loop.reassigned < parser.Offset(pe.Pos()) {
+		return
+	}
+	p.reportNode(2302, loop.values, "This loop iterates over the values of "+pe.Param.Value+", but the loop variable is used as a key below; iterate over \"${!"+pe.Param.Value+"[@]}\" to get the keys.")
 	p.reportNode(2303, at, key+" holds a value of "+pe.Param.Value+", not a key; loop over \"${!"+pe.Param.Value+"[@]}\" if you need the keys.")
 }
 
@@ -245,7 +256,7 @@ func checkArithmeticIndex(p *pass, a *syntax.Assign) {
 func checkRedundantParentheses(p *pass, n syntax.Node) {
 	switch n := n.(type) {
 	case *syntax.ParenArithm:
-		if inner, ok := n.X.(*syntax.ParenArithm); ok && !p.inExpansionIndex() {
+		if inner, ok := n.X.(*syntax.ParenArithm); ok && !p.expansionIndexes.along(p.stack, isExpansionIndex) {
 			p.reportParentheses(2322, inner, "These doubled parentheses are redundant; one pair is enough.")
 		}
 	case *syntax.ArithmExp:
@@ -261,16 +272,16 @@ func checkRedundantParentheses(p *pass, n syntax.Node) {
 	}
 }
 
-func (sc *script) inExpansionIndex() bool {
-	for depth := 0; ; depth++ {
-		switch sc.ancestor(depth).(type) {
-		case *syntax.ParenArithm, *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.CallArithm, *syntax.Word:
-			continue
-		case *syntax.ParamExp:
-			return true
-		}
-		return false
+// isExpansionIndex tells whether only arithmetic is between a node and the
+// expansion around it.
+func isExpansionIndex(outer bool, path []syntax.Node) bool {
+	switch above(path, 0).(type) {
+	case *syntax.ParenArithm, *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.CallArithm, *syntax.Word:
+		return outer
+	case *syntax.ParamExp:
+		return true
 	}
+	return false
 }
 
 func (p *pass) wholeParentheses(expr syntax.ArithmExpr, context string) {

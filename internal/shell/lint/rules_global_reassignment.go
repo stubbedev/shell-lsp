@@ -1,12 +1,14 @@
 package lint
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/check/rule"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 const codeReassignedGlobal = finding.NativeBase + 2015
@@ -53,32 +55,86 @@ func overwritesGlobal(def *parser.Definition) bool {
 	return false
 }
 
-func updatesItself(def *parser.Definition) bool {
+func (sc *script) updatesItself(def *parser.Definition) bool {
 	if def.AssignsElement() {
 		return true
 	}
 	switch n := def.Node.(type) {
 	case *syntax.Assign:
-		return n.Append || n.Value != nil && readsVariable(n.Value, def.Name) || n.Array != nil && readsVariable(n.Array, def.Name)
+		return n.Append || n.Value != nil && sc.readsVariable(n.Value, def.Name) || n.Array != nil && sc.readsVariable(n.Array, def.Name)
 	case *syntax.UnaryArithm:
 		return true
 	case *syntax.BinaryArithm:
-		return n.Op != syntax.Assgn || readsVariable(n.Y, def.Name)
+		return n.Op != syntax.Assgn || sc.readsVariable(n.Y, def.Name)
 	}
 	return false
 }
 
-func readsVariable(root syntax.Node, name string) bool {
-	return parser.Any(root, func(n syntax.Node) bool {
+// readsVariable tells whether name is read in root, which must hold the text of
+// all nodes below it, as a value does.
+// readsVariable tells whether name is read in value, which an assignment sets a
+// variable to.
+func (sc *script) readsVariable(value syntax.Node, name string) bool {
+	if sc.valueReads == nil {
+		sc.valueReads = indexValueReads(sc.tree)
+	}
+	extent := sc.valueReads.extents[value]
+	reads := sc.valueReads.byName[name]
+	i, _ := slices.BinarySearch(reads, extent.Start)
+	return i < len(reads) && reads[i] < extent.End
+}
+
+// valueReads numbers the places which read a variable in the order of the walk,
+// and holds the numbers in each value that is assigned.
+type valueReads struct {
+	byName  map[string][]int
+	extents map[syntax.Node]textspan.Span
+}
+
+func indexValueReads(tree *parser.Tree) *valueReads {
+	index := &valueReads{byName: map[string][]int{}, extents: map[syntax.Node]textspan.Span{}}
+	count := 0
+	read := func(name string) {
+		index.byName[name] = append(index.byName[name], count)
+		count++
+	}
+	var path []syntax.Node
+	tree.WalkExpanding(tree.File, func(n syntax.Node) bool {
+		if n == nil {
+			left := path[len(path)-1]
+			path = path[:len(path)-1]
+			if extent, value := index.extents[left]; value {
+				index.extents[left] = textspan.Span{Start: extent.Start, End: count}
+			}
+			return true
+		}
+		if isAssignedValue(above(path, 0), n) {
+			index.extents[n] = textspan.Span{Start: count}
+		}
+		path = append(path, n)
 		switch n := n.(type) {
 		case *syntax.ParamExp:
-			return n.Param != nil && n.Param.Value == name
+			if n.Param != nil {
+				read(n.Param.Value)
+			}
 		case *syntax.Word:
-			found, ok := parser.ArithmeticName(n)
-			return ok && found == name
+			if name, ok := parser.ArithmeticName(n); ok {
+				read(name)
+			}
 		}
-		return false
+		return true
 	})
+	return index
+}
+
+func isAssignedValue(owner, n syntax.Node) bool {
+	switch owner := owner.(type) {
+	case *syntax.Assign:
+		return n == syntax.Node(owner.Value) || n == syntax.Node(owner.Array)
+	case *syntax.BinaryArithm:
+		return n == syntax.Node(owner.Y)
+	}
+	return false
 }
 
 type topLevelWrites struct {
@@ -137,7 +193,7 @@ func (p *pass) checkTopLevelReassignment(write int, writes *topLevelWrites) {
 		return
 	}
 	earlier := writes.overwrites.add(write, p.branchOf(def))
-	if earlier == noWrite || writes.frozen != nil && writes.frozen.Span.Start > def.Span.Start || updatesItself(def) {
+	if earlier == noWrite || writes.frozen != nil && writes.frozen.Span.Start > def.Span.Start || p.updatesItself(def) {
 		return
 	}
 	p.report(codeReassignedGlobal, def.NameSpan, def.Name+" is set again after line "+strconv.Itoa(p.tree.SourceLine(p.tree.Definitions[earlier].Span.Start))+"; a global that keeps one value can be made readonly, so give the new value its own name.")

@@ -36,6 +36,32 @@ type Lexeme[K ~uint8] struct {
 	Sem        Emitted
 }
 
+// Lexer is the state shared by the lexers of the languages. A quiet one reports
+// no errors, for the text after the first of them.
+type Lexer[K ~uint8] struct {
+	Src   string
+	Pos   int
+	Res   *Result
+	Quiet bool
+}
+
+func (l *Lexer[K]) Fail(start, end int, message string) {
+	if !l.Quiet {
+		l.Res.Fail(start, end, message)
+	}
+}
+
+func (l *Lexer[K]) Emit(kind K, start int, sem Kind, mods Modifier) Lexeme[K] {
+	return Lexeme[K]{Kind: kind, Start: start, End: l.Pos, Sem: l.Res.Emit(start, l.Pos, sem, mods)}
+}
+
+// Illegal reports the character at start, which begins no token, and passes it.
+func (l *Lexer[K]) Illegal(kind K, start int) Lexeme[K] {
+	l.Pos = RuneEnd(l.Src, start)
+	l.Fail(start, l.Pos, Illegal(l.Src, start, l.Pos))
+	return Lexeme[K]{Kind: kind, Start: start, End: l.Pos}
+}
+
 type operator[K ~uint8] struct {
 	text        string
 	kind        K

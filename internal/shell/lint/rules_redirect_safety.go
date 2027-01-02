@@ -10,6 +10,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 var redirectSafetyFamily = family{
@@ -45,88 +46,78 @@ func checkRedirectOrder(p *pass, stmt *syntax.Stmt) {
 			textedit.Edit{Start: target.Start, End: target.End, NewText: p.spanText(span)}))
 }
 
-func (sc *script) outputCaptured(stmt *syntax.Stmt) bool {
-	var child syntax.Node = stmt
-	for depth := 0; ; depth++ {
-		switch a := sc.ancestor(depth).(type) {
-		case nil:
-			return false
-		case *syntax.CmdSubst, *syntax.ProcSubst:
-			return true
-		case *syntax.BinaryCmd:
-			if pipes(a.Op) && a.X == child {
-				return true
-			}
-		}
-		child = sc.ancestor(depth)
+func isCaptured(outer bool, path []syntax.Node) bool {
+	n := above(path, 0)
+	switch n.(type) {
+	case *syntax.CmdSubst, *syntax.ProcSubst:
+		return true
 	}
+	pipe, ok := above(path, 1).(*syntax.BinaryCmd)
+	return outer || ok && pipes(pipe.Op) && pipe.X == n
 }
 
-type fileReference struct {
-	word     *syntax.Word
-	text     string
-	redirect *syntax.Redirect
-	command  syntax.Node
-	ofStage  bool
-	target   bool
+// outputCaptured tells whether the output of a statement right below the
+// innermost open node goes to a pipe or a substitution.
+func (sc *script) outputCaptured(stmt *syntax.Stmt) bool {
+	pipe, ok := sc.parent().(*syntax.BinaryCmd)
+	return ok && pipes(pipe.Op) && pipe.X == stmt || sc.captures.along(sc.stack, isCaptured)
 }
 
 func readsOrWritesFile(r *syntax.Redirect) bool {
 	return r.Op == syntax.RdrIn || r.Op == syntax.RdrOut || r.Op == syntax.AppOut
 }
 
+func redirectsFile(stmt *syntax.Stmt) bool {
+	return slices.ContainsFunc(stmt.Redirs, readsOrWritesFile)
+}
+
 func checkSameFileInPipeline(p *pass, top *syntax.Stmt) {
-	if !p.topsPipeline() || (!isPipe(top) && !slices.ContainsFunc(top.Redirs, readsOrWritesFile)) {
+	if !p.topsPipeline() || (!isPipe(top) && !redirectsFile(top)) {
 		return
 	}
 	stages := pipelineStages(top, nil)
-	hasTarget := false
-	for _, s := range stages {
-		for _, r := range s.Redirs {
-			hasTarget = hasTarget || readsOrWritesFile(r)
-		}
-	}
-	if !hasTarget {
+	if !slices.ContainsFunc(stages, redirectsFile) {
 		return
 	}
-	var refs []fileReference
-	for _, s := range stages {
-		refs = p.collectFileReferences(s, refs)
-	}
-	files := map[string]sharedFile{}
-	for i := range refs {
-		ref := &refs[i]
-		ref.target = ref.ofStage && !strings.HasPrefix(roughText(ref.word), "/dev/") && !isHarmlessCommand(ref.command)
-		if ref.target {
-			file := files[ref.text]
-			file.redirected |= ref.use()
-			files[ref.text] = file
-		}
-	}
-	if len(files) == 0 {
-		return
-	}
-	for _, ref := range refs {
-		file, redirected := files[ref.text]
-		if !redirected || isHarmlessCommand(ref.command) || isAssignmentOnly(ref.command) {
+	var targets []redirectedFile
+	redirected := map[string]fileUses{}
+	for _, stage := range stages {
+		if isHarmlessCommand(stage.Cmd) {
 			continue
 		}
-		file.used |= ref.use()
-		files[ref.text] = file
-		if ref.use().conflicts(file.redirected) {
-			p.reportSameFile(ref.word)
+		for _, r := range stage.Redirs {
+			span, ok := p.span(r.Word)
+			if !ok || !readsOrWritesFile(r) || strings.HasPrefix(roughText(r.Word), "/dev/") {
+				continue
+			}
+			target := redirectedFile{word: r.Word, name: p.spanText(span), use: redirectUse(r)}
+			targets = append(targets, target)
+			redirected[target.name] |= target.use
 		}
 	}
-	for _, ref := range refs {
-		if ref.target && ref.use().conflicts(files[ref.text].used) {
-			p.reportSameFile(ref.word)
+	if len(targets) == 0 {
+		return
+	}
+	words := p.fileWordsIn(top)
+	used := make(map[string]fileUses, len(redirected))
+	for _, target := range targets {
+		if _, known := used[target.name]; !known {
+			used[target.name] = words.uses(target.name)
+			words.eachConflicting(target.name, redirected[target.name], p.reportSameFile)
+		}
+	}
+	for _, target := range targets {
+		if target.use.conflicts(used[target.name]) {
+			p.reportSameFile(target.word)
 		}
 	}
 }
 
-// sharedFile collects the uses of a file by the redirections of the stages of a
-// pipeline, and by any word in it.
-type sharedFile struct{ redirected, used fileUses }
+type redirectedFile struct {
+	word *syntax.Word
+	name string
+	use  fileUses
+}
 
 func (p *pass) reportSameFile(w *syntax.Word) {
 	p.reportNode(2094, w, "This pipeline reads and writes the same file; the output redirection truncates it before it is read. Write to a temporary file and move it into place.")
@@ -142,52 +133,145 @@ const (
 	fileNamed
 )
 
+var eachFileUse = [...]fileUses{fileRead, fileWritten, fileNamed}
+
 // conflicts reports whether one of others is another use than these.
 func (u fileUses) conflicts(others fileUses) bool { return others&^u != 0 }
 
-func (ref fileReference) use() fileUses {
+func redirectUse(r *syntax.Redirect) fileUses {
 	switch {
-	case ref.redirect == nil || !readsOrWritesFile(ref.redirect):
+	case !readsOrWritesFile(r):
 		return fileNamed
-	case ref.redirect.Op == syntax.RdrIn:
+	case r.Op == syntax.RdrIn:
 		return fileRead
 	}
 	return fileWritten
 }
 
-func (sc *script) collectFileReferences(stage *syntax.Stmt, refs []fileReference) []fileReference {
-	var stack []syntax.Node
-	parser.Walk(stage, func(n syntax.Node) bool {
-		if n == nil {
-			stack = stack[:len(stack)-1]
-			return true
-		}
-		if w, ok := n.(*syntax.Word); ok {
-			if span, ok := sc.span(w); ok {
-				ref := fileReference{word: w, text: sc.spanText(span), command: nearestCommand(stack)}
-				if r, ok := stack[len(stack)-1].(*syntax.Redirect); ok && r.Word == w {
-					ref.redirect = r
-					ref.ofStage = len(stack) == 2 && readsOrWritesFile(r)
-				}
-				refs = append(refs, ref)
-			}
-		}
-		stack = append(stack, n)
-		return true
-	})
-	return refs
+// fileWords lists the words of a pipeline and of those nested in it which may
+// name a file that one of them redirects, in the order of the text.
+type fileWords struct {
+	words   []fileWord
+	byUse   map[fileUse][]int
+	visited map[fileUse]int
+	extents map[*syntax.Stmt]textspan.Span
 }
 
-func nearestCommand(stack []syntax.Node) syntax.Node {
-	for _, n := range slices.Backward(stack) {
-		switch n := n.(type) {
-		case *syntax.CallExpr, *syntax.DeclClause:
-			return n
-		case *syntax.Stmt:
-			return n.Cmd
+type fileWord struct {
+	word *syntax.Word
+	fileUse
+}
+
+type fileUse struct {
+	name string
+	use  fileUses
+}
+
+// pipelineWords is the part of fileWords which belongs to one pipeline.
+type pipelineWords struct {
+	*fileWords
+	extent textspan.Span
+}
+
+func (p *pass) fileWordsIn(top *syntax.Stmt) pipelineWords {
+	words, known := p.fileWords[top]
+	if !known {
+		words = p.collectFileWords(top)
+		if p.fileWords == nil {
+			p.fileWords = map[*syntax.Stmt]*fileWords{}
+		}
+		for nested := range words.extents {
+			p.fileWords[nested] = words
 		}
 	}
-	return nil
+	return pipelineWords{fileWords: words, extent: words.extents[top]}
+}
+
+func (w *fileWords) within(key fileUse, extent textspan.Span) []int {
+	all := w.byUse[key]
+	from, _ := slices.BinarySearch(all, extent.Start)
+	to, _ := slices.BinarySearch(all, extent.End)
+	return all[from:max(from, to)]
+}
+
+func (w pipelineWords) uses(name string) fileUses {
+	var uses fileUses
+	for _, use := range eachFileUse {
+		if len(w.within(fileUse{name: name, use: use}, w.extent)) > 0 {
+			uses |= use
+		}
+	}
+	return uses
+}
+
+// eachConflicting visits the words which use a file in another way than the
+// redirections of the pipeline do. A word which was visited for a pipeline
+// around this one is left out.
+func (w pipelineWords) eachConflicting(name string, redirected fileUses, visit func(*syntax.Word)) {
+	for _, use := range eachFileUse {
+		if !use.conflicts(redirected) {
+			continue
+		}
+		key := fileUse{name: name, use: use}
+		unvisited := textspan.Span{Start: max(w.extent.Start, w.visited[key]), End: w.extent.End}
+		for _, i := range w.within(key, unvisited) {
+			visit(w.words[i].word)
+		}
+		w.visited[key] = max(w.visited[key], w.extent.End)
+	}
+}
+
+func (sc *script) collectFileWords(top *syntax.Stmt) *fileWords {
+	out := &fileWords{byUse: map[fileUse][]int{}, visited: map[fileUse]int{}, extents: map[*syntax.Stmt]textspan.Span{}}
+	type openNode struct{ node, command syntax.Node }
+	var path []openNode
+	redirected := map[string]bool{}
+	parser.Walk(top, func(n syntax.Node) bool {
+		if n == nil {
+			left := path[len(path)-1].node
+			path = path[:len(path)-1]
+			if stmt, ok := left.(*syntax.Stmt); ok {
+				if extent, pipeline := out.extents[stmt]; pipeline {
+					out.extents[stmt] = textspan.Span{Start: extent.Start, End: len(out.words)}
+				}
+			}
+			return true
+		}
+		open := openNode{node: n}
+		if len(path) > 0 {
+			open.command = path[len(path)-1].command
+		}
+		switch n := n.(type) {
+		case *syntax.CallExpr, *syntax.DeclClause:
+			open.command = n
+		case *syntax.Stmt:
+			open.command = n.Cmd
+			if isPipe(n) || redirectsFile(n) {
+				out.extents[n] = textspan.Span{Start: len(out.words)}
+			}
+		case *syntax.Word:
+			span, ok := sc.span(n)
+			if !ok {
+				break
+			}
+			use := fileNamed
+			if r, ok := path[len(path)-1].node.(*syntax.Redirect); ok && r.Word == n {
+				use = redirectUse(r)
+				redirected[sc.spanText(span)] = redirected[sc.spanText(span)] || use != fileNamed
+			}
+			if !isHarmlessCommand(open.command) && !isAssignmentOnly(open.command) {
+				out.words = append(out.words, fileWord{word: n, name: sc.spanText(span), use: use})
+			}
+		}
+		path = append(path, open)
+		return true
+	})
+	for i, w := range out.words {
+		if redirected[w.name] {
+			out.byUse[w.fileUse] = append(out.byUse[w.fileUse], i)
+		}
+	}
+	return out
 }
 
 var harmlessReaders = setOf("echo", "mapfile", "printf", "sponge")

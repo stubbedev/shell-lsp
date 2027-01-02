@@ -30,6 +30,10 @@ type pass struct {
 	lastSplit          testSplit
 	disposals          *variableDisposals
 	localStarts        map[string]map[parser.ScopeID]int
+	stdinConsumers     map[*syntax.Stmt]string
+	coveredFunctions   map[*syntax.FuncDecl]bool
+	fileWords          map[*syntax.Stmt]*fileWords
+	setterReads        map[*syntax.Stmt][2]*syntax.ParamExp
 }
 
 func newPass(tree *parser.Tree, imports []parser.Import, opts Options) *pass {
@@ -37,6 +41,8 @@ func newPass(tree *parser.Tree, imports []parser.Import, opts Options) *pass {
 	firstCommand := firstCommandStart(tree)
 	settings := fileWideSettings(directives, firstCommand, opts)
 	return &pass{
+		openNodes: newOpenNodes(),
+
 		tree: tree, imports: imports, sources: opts.Sources, sourcedByConvention: opts.SourcedByConvention, text: tree.Text(), dialect: tree.Dialect, bats: tree.Bats(),
 		firstCommand: firstCommand, directives: directives,
 		shellChosen:    shellChosen(opts.DialectSource, settings.shell),
@@ -59,7 +65,7 @@ func (p *pass) run() {
 	flow := p.startFlow()
 	p.tree.WalkExpanding(p.tree.File, func(n syntax.Node) bool {
 		if n == nil {
-			p.stack = p.stack[:len(p.stack)-1]
+			p.leave()
 			return true
 		}
 		if stmt, ok := n.(*syntax.Stmt); ok {
@@ -67,11 +73,12 @@ func (p *pass) run() {
 				p.stmts = append(p.stmts, span)
 			}
 		}
-		for _, check := range nodeChecks[nodeKindOf(n)] {
+		kind := nodeKindOf(n)
+		for _, check := range nodeChecks[kind] {
 			check(p, n)
 		}
 		commandChecks.visit(p, n)
-		p.stack = append(p.stack, n)
+		p.enter(n, kind)
 		return true
 	})
 	result := flow()

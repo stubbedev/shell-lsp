@@ -55,6 +55,18 @@ func TestMapMatchesABuiltinMap(t *testing.T) {
 			if got := contents(snap.m); !maps.Equal(got, snap.model) {
 				t.Fatalf("seed %d: an older version changed after later writes", seed)
 			}
+			merged := maps.Clone(model)
+			maps.Copy(merged, snap.model)
+			union := snap.m.Union(m)
+			if got := contents(union); !maps.Equal(got, merged) {
+				t.Fatalf("seed %d: union = %v, want %v", seed, got, merged)
+			}
+			if union.Union(m) != union || m.Union(union).Equal(union) != maps.Equal(contents(m.Union(union)), merged) {
+				t.Fatalf("seed %d: a union with part of itself is another map", seed)
+			}
+			if snap.m.Equal(m) != maps.Equal(snap.model, model) {
+				t.Fatalf("seed %d: equal = %t", seed, snap.m.Equal(m))
+			}
 			var differing []string
 			snap.m.Diff(m, func(key string) { differing = append(differing, key) })
 			var want []string

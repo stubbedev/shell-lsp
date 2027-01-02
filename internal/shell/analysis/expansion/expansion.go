@@ -327,7 +327,7 @@ func (e *Evaluator) paramExp(pe *syntax.ParamExp, quoted bool) (Value, error) {
 		s.v = scalar(s.v.joined(" "))
 	}
 	if pe.Length {
-		e.length(&s)
+		length(&s)
 	}
 	if err := e.zshFlags(pe, &s); err != nil {
 		return Value{}, err
@@ -389,7 +389,7 @@ func (e *Evaluator) subscript(pe *syntax.ParamExp, s *state) error {
 		return nil
 	}
 	if e.zsh() {
-		return e.zshSubscript(pe.Index, s)
+		return zshSubscript(pe.Index, s)
 	}
 	n, ok := parser.ArithmeticConstant(pe.Index)
 	if !ok {
@@ -408,7 +408,7 @@ func (e *Evaluator) subscript(pe *syntax.ParamExp, s *state) error {
 	return nil
 }
 
-func (e *Evaluator) zshSubscript(index syntax.ArithmExpr, s *state) error {
+func zshSubscript(index syntax.ArithmExpr, s *state) error {
 	lo, hi, ok := zshRange(index)
 	if !ok {
 		return unknown("subscript")
@@ -520,7 +520,7 @@ func (e *Evaluator) indirect(pe *syntax.ParamExp, s *state, at int) error {
 	return nil
 }
 
-func (e *Evaluator) eachWord(s *state, f func(string) (string, error)) error {
+func eachWord(s *state, f func(string) (string, error)) error {
 	words := make([]string, len(s.v.Words))
 	for i, w := range s.v.Words {
 		out, err := f(w)
@@ -536,7 +536,7 @@ func (e *Evaluator) eachWord(s *state, f func(string) (string, error)) error {
 func (e *Evaluator) operator(pe *syntax.ParamExp, s *state) error {
 	switch {
 	case pe.Slice != nil:
-		return e.slice(pe.Slice, s)
+		return slice(pe.Slice, s)
 	case pe.Repl != nil:
 		return e.replace(pe, s)
 	case pe.Exp != nil:
@@ -545,7 +545,7 @@ func (e *Evaluator) operator(pe *syntax.ParamExp, s *state) error {
 	return nil
 }
 
-func (e *Evaluator) slice(sl *syntax.Slice, s *state) error {
+func slice(sl *syntax.Slice, s *state) error {
 	offset, ok := parser.ArithmeticConstant(sl.Offset)
 	if !ok {
 		return unknown("slice offset")
@@ -655,7 +655,7 @@ func (e *Evaluator) transform(w *syntax.Word, s *state) error {
 	default:
 		return unsupported("${...@%s}", op)
 	}
-	return e.eachWord(s, func(w string) (string, error) { return f(w), nil })
+	return eachWord(s, func(w string) (string, error) { return f(w), nil })
 }
 
 func upperFirst(s string) string {
@@ -754,7 +754,7 @@ func (e *Evaluator) patternOp(pe *syntax.ParamExp, s *state) error {
 	if err != nil {
 		return err
 	}
-	return e.eachWord(s, func(w string) (string, error) {
+	return eachWord(s, func(w string) (string, error) {
 		switch role {
 		case glob.RoleRemoveShortestPrefix, glob.RoleRemoveLongestPrefix:
 			return m.RemovePrefix(w, role == glob.RoleRemoveLongestPrefix)
@@ -802,7 +802,7 @@ func (e *Evaluator) caseOp(pe *syntax.ParamExp, s *state) error {
 		conv = unicode.ToLower
 	}
 	all := pe.Exp.Op == syntax.UpperAll || pe.Exp.Op == syntax.LowerAll
-	return e.eachWord(s, func(w string) (string, error) {
+	return eachWord(s, func(w string) (string, error) {
 		runes := []rune(w)
 		for i, r := range runes {
 			if i > 0 && !all {
@@ -840,7 +840,7 @@ func (e *Evaluator) replace(pe *syntax.ParamExp, s *state) error {
 		glob.RoleReplaceFirst: glob.Anywhere, glob.RoleReplaceAll: glob.Anywhere,
 		glob.RoleReplacePrefix: glob.AtStart, glob.RoleReplaceSuffix: glob.AtEnd, glob.RoleReplaceWhole: glob.WholeValue,
 	}[role]
-	return e.eachWord(s, func(w string) (string, error) {
+	return eachWord(s, func(w string) (string, error) {
 		var replErr error
 		out, err := m.Replace(w, anchoring, role == glob.RoleReplaceAll, func(text string, found glob.Match) string {
 			r, err := e.replacement(pe.Repl.With, text, found)
@@ -930,7 +930,7 @@ func zshMatchVariables(text string, found glob.Match) map[string]Value {
 	}
 }
 
-func (e *Evaluator) length(s *state) {
+func length(s *state) {
 	if s.v.Array && !s.has('c') {
 		s.v = scalar(strconv.Itoa(len(s.v.Words)))
 		return

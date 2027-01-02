@@ -47,10 +47,10 @@ func index(bitmap, bit uint32) int {
 
 func (m Map[V]) Empty() bool { return m.root == nil }
 
-func (m Map[V]) Get(key string) (V, bool) {
-	h := hashKey(key)
-	n := m.root
-	for depth := 0; n != nil; depth++ {
+func (m Map[V]) Get(key string) (V, bool) { return m.root.get(key, hashKey(key), 0) }
+
+func (n *node[V]) get(key string, h uint64, depth int) (V, bool) {
+	for ; n != nil; depth++ {
 		if depth == trieMaxDepth {
 			return collisionGet(n.entries, key)
 		}
@@ -238,6 +238,100 @@ func (n *node[V]) each(f func(key string, value V)) {
 
 func (n *node[V]) eachKey(f func(key string)) {
 	n.each(func(key string, _ V) { f(key) })
+}
+
+// Union gives a map which holds the names of both, and the value in m of those
+// in both. It shares the parts which only one of them has, and is the one which
+// holds all of the other if there is such a one.
+func (m Map[V]) Union(o Map[V]) Map[V] {
+	return Map[V]{root: m.root.union(o.root, 0)}
+}
+
+func (n *node[V]) union(o *node[V], depth int) *node[V] {
+	switch {
+	case n == o || o == nil:
+		return n
+	case n == nil:
+		return o
+	case depth == trieMaxDepth:
+		out := n
+		for _, e := range o.entries {
+			if _, known := collisionGet(n.entries, e.key); !known {
+				out = out.collisionInsert(e)
+			}
+		}
+		return out
+	}
+	out := &node[V]{}
+	isN, isO := true, true
+	for union := n.entryMap | n.childMap | o.entryMap | o.childMap; union != 0; union &= union - 1 {
+		bit := union & -union
+		mine, theirs := n.slot(bit), o.slot(bit)
+		both := mine.union(theirs, depth+1)
+		isN, isO = isN && both == mine, isO && both == theirs
+		if both.child != nil {
+			out.childMap |= bit
+			out.children = append(out.children, both.child)
+			continue
+		}
+		out.entryMap |= bit
+		out.entries = append(out.entries, both.entry)
+	}
+	switch {
+	case isN:
+		return n
+	case isO:
+		return o
+	}
+	return out
+}
+
+// slot is what a node holds for one digit of the hash: a child, an entry, or
+// nothing.
+type slot[V comparable] struct {
+	child  *node[V]
+	entry  entry[V]
+	filled bool
+}
+
+func (n *node[V]) slot(bit uint32) slot[V] {
+	switch {
+	case n.childMap&bit != 0:
+		return slot[V]{child: n.children[index(n.childMap, bit)], filled: true}
+	case n.entryMap&bit != 0:
+		return slot[V]{entry: n.entries[index(n.entryMap, bit)], filled: true}
+	}
+	return slot[V]{}
+}
+
+func (s slot[V]) union(o slot[V], depth int) slot[V] {
+	switch {
+	case !o.filled || s == o:
+		return s
+	case !s.filled:
+		return o
+	case s.child == nil && o.child == nil && s.entry.key == o.entry.key:
+		return s
+	case s.child != nil && o.child != nil:
+		return slot[V]{child: s.child.union(o.child, depth), filled: true}
+	case s.child != nil:
+		if _, known := s.child.get(o.entry.key, hashKey(o.entry.key), depth); known {
+			return s
+		}
+		return slot[V]{child: s.child.insert(o.entry, hashKey(o.entry.key), depth), filled: true}
+	case o.child != nil:
+		return slot[V]{child: o.child.insert(s.entry, hashKey(s.entry.key), depth), filled: true}
+	}
+	var empty *node[V]
+	child := empty.insert(s.entry, hashKey(s.entry.key), depth).insert(o.entry, hashKey(o.entry.key), depth)
+	return slot[V]{child: child, filled: true}
+}
+
+// Equal tells whether both maps hold the same names and values.
+func (m Map[V]) Equal(o Map[V]) bool {
+	same := true
+	m.Diff(o, func(string) { same = false })
+	return same
 }
 
 func (m Map[V]) Diff(o Map[V], f func(key string)) {

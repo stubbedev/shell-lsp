@@ -3,6 +3,7 @@ package lint
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
@@ -49,41 +50,30 @@ func (s statusSet) union(o statusSet) statusSet {
 	return out
 }
 
-type callList struct {
-	call *syntax.CallExpr
-	next *callList
-}
+// callSet holds calls by where they start.
+type callSet = namemap.Map[*syntax.CallExpr]
 
-func (l *callList) contains(call *syntax.CallExpr) bool {
-	for ; l != nil; l = l.next {
-		if l.call == call {
-			return true
-		}
-	}
-	return false
-}
+func callKey(call *syntax.CallExpr) string { return strconv.Itoa(parser.Offset(call.Pos())) }
 
-func (l *callList) union(o *callList) *callList {
-	out := l
-	for ; o != nil; o = o.next {
-		if !out.contains(o.call) {
-			out = &callList{call: o.call, next: out}
-		}
-	}
-	return out
-}
-
-func unionPending(a, b namemap.Map[*callList]) namemap.Map[*callList] {
+func unionPending(a, b namemap.Map[callSet]) namemap.Map[callSet] {
 	out := a
 	a.Diff(b, func(name string) {
-		theirs, ok := b.Get(name)
-		if !ok {
-			return
+		if theirs, ok := b.Get(name); ok {
+			mine, _ := a.Get(name)
+			out = out.Set(name, mine.Union(theirs))
 		}
-		mine, _ := a.Get(name)
-		out = out.Set(name, mine.union(theirs))
 	})
 	return out
+}
+
+func samePending(a, b namemap.Map[callSet]) bool {
+	same := true
+	a.Diff(b, func(name string) {
+		mine, _ := a.Get(name)
+		theirs, _ := b.Get(name)
+		same = same && mine.Equal(theirs)
+	})
+	return same
 }
 
 type appendFact struct {
@@ -164,9 +154,7 @@ func (in *interpreter) callBeforeDefinition(call *syntax.CallExpr, name string, 
 	}
 	in.result.forwardCalls[call] = true
 	pending, _ := s.pending.Get(name)
-	if !pending.contains(call) {
-		s.pending = s.pending.Set(name, &callList{call: call, next: pending})
-	}
+	s.pending = s.pending.Set(name, pending.Set(callKey(call), call))
 }
 
 func (in *interpreter) escape(s *state) {
@@ -177,14 +165,12 @@ func (in *interpreter) escape(s *state) {
 		in.subshellExits[n-1] = unionPending(in.subshellExits[n-1], s.pending)
 		return
 	}
-	s.pending.Each(func(_ string, calls *callList) {
-		for ; calls != nil; calls = calls.next {
-			in.result.escaped[calls.call] = true
-		}
+	s.pending.Each(func(_ string, calls callSet) {
+		calls.Each(func(_ string, call *syntax.CallExpr) { in.result.escaped[call] = true })
 	})
 }
 
-func (in *interpreter) numericWord(w *syntax.Word, s *state) bool {
+func holdsNumber(w *syntax.Word, s *state) bool {
 	switch part := parser.SolePart(w).(type) {
 	case *syntax.Lit:
 		return parser.IsDigits(part.Value)
@@ -206,11 +192,11 @@ func (in *interpreter) assignedInteger(a *syntax.Assign, prev value, s *state) i
 	case a.Array != nil || a.Index != nil:
 		return 0
 	case a.Append:
-		if prev.holdsInteger&integerYes != 0 && in.numericWord(a.Value, s) {
+		if prev.holdsInteger&integerYes != 0 && holdsNumber(a.Value, s) {
 			return integerYes
 		}
 		return 0
-	case in.numericWord(a.Value, s):
+	case holdsNumber(a.Value, s):
 		return integerYes
 	}
 	return 0
@@ -260,25 +246,37 @@ func (r *flowResult) mustBeReadonly(pe *syntax.ParamExp) bool {
 	return r != nil && r.readonlyReads[pe]
 }
 
-type readonlyNames struct {
-	names    map[string]bool
+// readonlyEntry says which variables are readonly whenever a function is
+// entered: those which are in the latest state it was seen in, apart from those
+// which were not in an earlier one.
+type readonlyEntry struct {
+	latest   namemap.Map[bool]
+	excluded map[string]bool
 	fromCall bool
+}
+
+func (e *readonlyEntry) names() namemap.Map[bool] {
+	names := e.latest
+	for name := range e.excluded {
+		names = names.Remove(name)
+	}
+	return names
 }
 
 func (in *interpreter) noteReadonlyEntry(decl *syntax.FuncDecl, s *state, fromCall bool) {
 	if !in.trackReadonly || !in.record || s.symbolic {
 		return
 	}
-	prev, seen := in.readonlyEntry[decl]
-	if seen && prev.fromCall && !fromCall {
-		return
+	entry, seen := in.readonlyEntry[decl]
+	switch {
+	case !seen || fromCall && !entry.fromCall:
+		in.readonlyEntry[decl] = &readonlyEntry{latest: s.readonly, excluded: map[string]bool{}, fromCall: fromCall}
+	case fromCall == entry.fromCall:
+		entry.latest.Diff(s.readonly, func(name string) {
+			if _, now := s.readonly.Get(name); now {
+				entry.excluded[name] = true
+			}
+		})
+		entry.latest = s.readonly
 	}
-	intersect := seen && prev.fromCall == fromCall
-	names := map[string]bool{}
-	s.vars.Each(func(name string, v value) {
-		if v.readonly && (!intersect || prev.names[name]) {
-			names[name] = true
-		}
-	})
-	in.readonlyEntry[decl] = readonlyNames{names: names, fromCall: fromCall}
 }

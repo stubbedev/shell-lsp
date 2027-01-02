@@ -345,7 +345,7 @@ func checkPipedTest(p *pass, bin *syntax.BinaryCmd) {
 }
 
 func checkSubshellTest(p *pass, sub *syntax.Subshell) {
-	if !onlyTests(sub.Stmts) || hasSideEffects(sub) {
+	if !p.onlyTests(sub) || p.sideEffects.any(sub, hasSideEffect) {
 		return
 	}
 	stmt, _ := p.parent().(*syntax.Stmt)
@@ -372,41 +372,50 @@ func isFunction(n syntax.Node) bool {
 	return ok
 }
 
-func onlyTests(stmts []*syntax.Stmt) bool {
-	return len(stmts) > 0 && !slices.ContainsFunc(stmts, func(s *syntax.Stmt) bool { return !isTestStructure(s) })
+// onlyTests tells whether all commands in a group are tests.
+func (sc *script) onlyTests(group *syntax.Subshell) bool {
+	only, known := sc.testGroups[group]
+	if !known {
+		only = sc.allTests(group.Stmts)
+		if sc.testGroups == nil {
+			sc.testGroups = map[*syntax.Subshell]bool{}
+		}
+		sc.testGroups[group] = only
+	}
+	return only
 }
 
-func isTestStructure(stmt *syntax.Stmt) bool {
+func (sc *script) allTests(stmts []*syntax.Stmt) bool {
+	return len(stmts) > 0 && !slices.ContainsFunc(stmts, func(s *syntax.Stmt) bool { return !sc.isTestStructure(s) })
+}
+
+func (sc *script) isTestStructure(stmt *syntax.Stmt) bool {
 	if stmt.Background || stmt.Coprocess {
 		return false
 	}
 	switch cmd := stmt.Cmd.(type) {
 	case *syntax.BinaryCmd:
-		return (cmd.Op == syntax.AndStmt || cmd.Op == syntax.OrStmt) && isTestStructure(cmd.X) && isTestStructure(cmd.Y)
+		return (cmd.Op == syntax.AndStmt || cmd.Op == syntax.OrStmt) && sc.isTestStructure(cmd.X) && sc.isTestStructure(cmd.Y)
 	case *syntax.Block:
-		return onlyTests(cmd.Stmts)
+		return sc.allTests(cmd.Stmts)
 	case *syntax.Subshell:
-		return onlyTests(cmd.Stmts)
+		return sc.onlyTests(cmd)
 	}
 	return isTestCommand(stmt)
 }
 
-func hasSideEffects(root syntax.Node) bool {
-	found := false
-	parser.Walk(root, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.ParamExp:
-			found = found || assignsParameter(n)
-		case *syntax.UnaryArithm:
-			found = found || n.Op == syntax.Inc || n.Op == syntax.Dec
-		case *syntax.BinaryArithm:
-			found = found || parser.IsArithmeticAssignment(n.Op)
-		case *syntax.CmdSubst:
-			found = found || n.TempFile || n.ReplyVar
-		}
-		return !found
-	})
-	return found
+func hasSideEffect(n syntax.Node) bool {
+	switch n := n.(type) {
+	case *syntax.ParamExp:
+		return assignsParameter(n)
+	case *syntax.UnaryArithm:
+		return n.Op == syntax.Inc || n.Op == syntax.Dec
+	case *syntax.BinaryArithm:
+		return parser.IsArithmeticAssignment(n.Op)
+	case *syntax.CmdSubst:
+		return n.TempFile || n.ReplyVar
+	}
+	return false
 }
 
 func checkBatsNegation(p *pass, decl *syntax.TestDecl) {

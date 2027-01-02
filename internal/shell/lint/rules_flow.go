@@ -62,17 +62,18 @@ func checkUninvokedFunction(p *pass, decl *syntax.FuncDecl) {
 	if !p.settings.extended {
 		return
 	}
-	var outers []*syntax.FuncDecl
-	for depth := 0; p.ancestor(depth) != nil; depth++ {
-		if outer, ok := p.ancestor(depth).(*syntax.FuncDecl); ok {
-			outers = append(outers, outer)
-		}
-	}
+	outer := p.enclosing[*syntax.FuncDecl]()
 	p.withFlow(func(flow *flowResult) {
-		if !flow.deadFunctions[decl] || slices.ContainsFunc(outers, func(outer *syntax.FuncDecl) bool { return flow.deadFunctions[outer] || parser.ComputedName(outer) }) {
+		if outer != nil && (p.coveredFunctions[outer] || flow.deadFunctions[outer] || parser.ComputedName(outer)) {
+			if p.coveredFunctions == nil {
+				p.coveredFunctions = map[*syntax.FuncDecl]bool{}
+			}
+			p.coveredFunctions[decl] = true
 			return
 		}
-		p.reportNode(2329, decl, "This function is never invoked, and the script cannot be sourced to call it later because it always exits first.")
+		if flow.deadFunctions[decl] {
+			p.reportNode(2329, decl, "This function is never invoked, and the script cannot be sourced to call it later because it always exits first.")
+		}
 	})
 }
 
@@ -98,12 +99,12 @@ func checkStatusSource(p *pass, pe *syntax.ParamExp) {
 	if !isStatusParam(pe) || !p.settings.extended {
 		return
 	}
-	saved := p.inAssignment()
+	saved := p.assignments.along(p.stack, p.inAssignment)
 	p.withFlow(func(flow *flowResult) {
 		setters := flow.statusReads[pe]
 		switch {
 		case len(setters) == 0:
-		case saved && !slices.ContainsFunc(setters, func(s *syntax.Stmt) bool { return readsOtherStatus(s, pe) }):
+		case saved && !slices.ContainsFunc(setters, func(s *syntax.Stmt) bool { return p.readsOtherStatus(s, pe) }):
 		case !slices.ContainsFunc(setters, func(s *syntax.Stmt) bool { return !isUnredirectedPrint(s) }):
 			p.reportNode(2320, pe, "This $? is the status of echo or printf, not of the command before it; save $? in a variable first.")
 		case !slices.ContainsFunc(setters, func(s *syntax.Stmt) bool { return !isTestCommand(s) }) &&
@@ -120,18 +121,16 @@ func (r *flowResult) controls(setter *syntax.Stmt, pe *syntax.ParamExp) bool {
 
 func isStatusParam(pe *syntax.ParamExp) bool { return pe.Param != nil && pe.Param.Value == "?" }
 
-func (sc *script) inAssignment() bool {
-	for depth := 0; sc.ancestor(depth) != nil; depth++ {
-		switch n := sc.ancestor(depth).(type) {
-		case *syntax.Assign:
+func (sc *script) inAssignment(outer bool, path []syntax.Node) bool {
+	switch n := above(path, 0).(type) {
+	case *syntax.Assign:
+		return true
+	case *syntax.Word:
+		if _, isCall := above(path, 1).(*syntax.CallExpr); isCall && sc.declarationWord(n) {
 			return true
-		case *syntax.Word:
-			if _, isCall := sc.ancestor(depth + 1).(*syntax.CallExpr); isCall && sc.declarationWord(n) {
-				return true
-			}
 		}
 	}
-	return false
+	return outer
 }
 
 func (sc *script) declarationWord(w *syntax.Word) bool {
@@ -139,16 +138,44 @@ func (sc *script) declarationWord(w *syntax.Word) bool {
 	if !ok || !strings.Contains(lead.Value, "=") {
 		return false
 	}
-	return slices.ContainsFunc(sc.tree.Definitions, func(def parser.Definition) bool {
-		return def.Kind == parser.DefDeclare && def.Node == w
-	})
+	if sc.declarationWords == nil {
+		sc.declarationWords = map[*syntax.Word]bool{}
+		for i := range sc.tree.Definitions {
+			if def := &sc.tree.Definitions[i]; def.Kind == parser.DefDeclare {
+				if word, ok := def.Node.(*syntax.Word); ok {
+					sc.declarationWords[word] = true
+				}
+			}
+		}
+	}
+	return sc.declarationWords[w]
 }
 
-func readsOtherStatus(setter *syntax.Stmt, pe *syntax.ParamExp) bool {
-	return parser.Any(setter, func(n syntax.Node) bool {
-		other, ok := n.(*syntax.ParamExp)
-		return ok && other != pe && isStatusParam(other)
+func (p *pass) readsOtherStatus(setter *syntax.Stmt, pe *syntax.ParamExp) bool {
+	reads, known := p.setterReads[setter]
+	if !known {
+		reads = firstStatusReads(setter)
+		if p.setterReads == nil {
+			p.setterReads = map[*syntax.Stmt][2]*syntax.ParamExp{}
+		}
+		p.setterReads[setter] = reads
+	}
+	return slices.ContainsFunc(reads[:], func(read *syntax.ParamExp) bool { return read != nil && read != pe })
+}
+
+func firstStatusReads(stmt *syntax.Stmt) [2]*syntax.ParamExp {
+	var reads [2]*syntax.ParamExp
+	parser.Walk(stmt, func(n syntax.Node) bool {
+		if pe, ok := n.(*syntax.ParamExp); ok && isStatusParam(pe) {
+			if reads[0] == nil {
+				reads[0] = pe
+			} else {
+				reads[1] = pe
+			}
+		}
+		return reads[1] == nil
 	})
+	return reads
 }
 
 func isUnredirectedPrint(stmt *syntax.Stmt) bool {

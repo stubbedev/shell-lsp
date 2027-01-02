@@ -45,7 +45,7 @@ func checkGetoptsCase(p *pass, c command) {
 	if !ok || !named {
 		return
 	}
-	loop := p.enclosingWhile()
+	loop := p.whiles.along(p.stack, innermostWhile)
 	if loop == nil {
 		return
 	}
@@ -80,20 +80,23 @@ func checkGetoptsCase(p *pass, c command) {
 }
 
 func reportUnhandledOptions(p *pass, cc *syntax.CaseClause, letters string, patterns []casePattern) {
+	handled := make(map[string]bool, len(patterns))
+	for _, pat := range patterns {
+		handled[pat.value] = true
+	}
 	for _, letter := range letters {
-		if !slices.ContainsFunc(patterns, func(pat casePattern) bool { return pat.value == string(letter) }) {
+		if !handled[string(letter)] {
 			p.reportNode(2213, cc, "getopts accepts -"+string(letter)+", but this case has no branch for it.")
+			return
 		}
 	}
 }
 
-func (sc *script) enclosingWhile() *syntax.WhileClause {
-	for _, n := range slices.Backward(sc.stack) {
-		if loop, ok := n.(*syntax.WhileClause); ok && !loop.Until {
-			return loop
-		}
+func innermostWhile(outer *syntax.WhileClause, path []syntax.Node) *syntax.WhileClause {
+	if loop, ok := above(path, 0).(*syntax.WhileClause); ok && !loop.Until {
+		return loop
 	}
-	return nil
+	return outer
 }
 
 func firstCase(body []*syntax.Stmt) *syntax.CaseClause {
@@ -115,9 +118,9 @@ func (sc *script) assignsWithin(variable string, body []*syntax.Stmt) bool {
 		return false
 	}
 	start, end := parser.Offset(body[0].Pos()), parser.Offset(body[len(body)-1].End())
-	return slices.ContainsFunc(sc.tree.Definitions, func(d parser.Definition) bool {
-		return d.Name == variable && d.Span.Start >= start && d.Span.Start < end
-	})
+	starts := sc.definitionStarts(variable)
+	i, _ := slices.BinarySearch(starts, start)
+	return i < len(starts) && starts[i] < end
 }
 
 func (sc *script) caseItemPatterns(cc *syntax.CaseClause) []casePattern {
@@ -147,4 +150,19 @@ func (sc *script) classifyPattern(w *syntax.Word) (patternKind, string) {
 		return patternLiteral, lit
 	}
 	return patternUnknown, ""
+}
+
+// definitionStarts gives where the definitions of a variable start, in order.
+func (sc *script) definitionStarts(name string) []int {
+	if sc.definedAt == nil {
+		sc.definedAt = map[string][]int{}
+		for i := range sc.tree.Definitions {
+			def := &sc.tree.Definitions[i]
+			sc.definedAt[def.Name] = append(sc.definedAt[def.Name], def.Span.Start)
+		}
+		for _, starts := range sc.definedAt {
+			slices.Sort(starts)
+		}
+	}
+	return sc.definedAt[name]
 }

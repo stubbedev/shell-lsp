@@ -248,34 +248,56 @@ func (p *pass) record(r variableRead) {
 	p.variables.reads = append(p.variables.reads, r)
 }
 
-func (sc *script) insideUnparsedExpansion() bool {
-	return sc.enclosing[*syntax.Lit]() != nil
-}
+func (sc *script) insideUnparsedExpansion() bool { return sc.inside(kindLit) }
 
 func (sc *script) hoistedRedirect() (int, bool) {
-	for i := 0; i+1 < len(sc.stack); i++ {
-		stmt, ok := sc.stack[i].(*syntax.Stmt)
-		if !ok {
-			continue
-		}
-		if _, ok := sc.stack[i+1].(*syntax.Redirect); ok {
-			return parser.Offset(stmt.Pos()), true
-		}
+	if !sc.inside(kindRedirect) {
+		return 0, false
 	}
-	return 0, false
+	stmt := sc.redirecting.along(sc.stack, outermostRedirecting)
+	if stmt == nil {
+		return 0, false
+	}
+	return parser.Offset(stmt.Pos()), true
+}
+
+// outermostRedirecting gives the outermost statement with a redirection which a
+// node is part of.
+func outermostRedirecting(outer *syntax.Stmt, path []syntax.Node) *syntax.Stmt {
+	if outer != nil {
+		return outer
+	}
+	if _, ok := above(path, 0).(*syntax.Redirect); !ok {
+		return nil
+	}
+	stmt, _ := above(path, 1).(*syntax.Stmt)
+	return stmt
 }
 
 func (sc *script) shielded(name string) bool {
-	for _, n := range slices.Backward(sc.stack) {
-		pe, ok := n.(*syntax.ParamExp)
-		if !ok || pe.Short || pe.Param == nil {
-			continue
-		}
-		if pe.Param.Value != name || alternativeOnName(pe) {
-			return true
-		}
+	if !sc.inside(kindParamExp) {
+		return false
 	}
-	return false
+	around := sc.shields.along(sc.stack, shieldedNames)
+	return around.all || around.except != "" && around.except != name
+}
+
+// shield says which names an expansion inside others may read unset: none but
+// the one they are all about.
+type shield struct {
+	except string
+	all    bool
+}
+
+func shieldedNames(outer shield, path []syntax.Node) shield {
+	pe, ok := above(path, 0).(*syntax.ParamExp)
+	if !ok || pe.Short || pe.Param == nil {
+		return outer
+	}
+	if alternativeOnName(pe) || outer.except != "" && outer.except != pe.Param.Value {
+		return shield{all: true}
+	}
+	return shield{except: pe.Param.Value, all: outer.all}
 }
 
 func alternativeOnName(pe *syntax.ParamExp) bool {

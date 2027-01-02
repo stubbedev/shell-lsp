@@ -123,7 +123,7 @@ func checkArithmeticOperand(p *pass, w *syntax.Word) {
 		return
 	}
 	if len(w.Parts) == 1 && parser.IsName(lit.Value) {
-		if span, ok := p.span(lit); ok && !p.inBracedExpansion() {
+		if span, ok := p.span(lit); ok && !p.bracedOperands.along(p.stack, isBracedOperand) {
 			p.checkBashVariable(lit.Value, span)
 		}
 		return
@@ -134,16 +134,14 @@ func checkArithmeticOperand(p *pass, w *syntax.Word) {
 	}
 }
 
-func (sc *script) inBracedExpansion() bool {
-	for depth := 0; ; depth++ {
-		switch n := sc.ancestor(depth).(type) {
-		case *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.ParenArithm:
-		case *syntax.ParamExp:
-			return !n.Short
-		default:
-			return false
-		}
+func isBracedOperand(outer bool, path []syntax.Node) bool {
+	switch n := above(path, 0).(type) {
+	case *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.ParenArithm:
+		return outer
+	case *syntax.ParamExp:
+		return !n.Short
 	}
+	return false
 }
 
 func (p *pass) checkBashVariable(name string, span textspan.Span) {

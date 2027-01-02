@@ -3,7 +3,6 @@ package lint
 import (
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/check/rule"
@@ -15,13 +14,17 @@ import (
 
 const snippetLimit = 40
 
+// snippet gives the start of the first line of text. It reads no further, since
+// every finding of a nest of expansions asks for one of all that is in it.
 func snippet(text string) string {
-	line, _, multiline := strings.Cut(text, "\n")
-	if !multiline && utf8.RuneCountInString(line) <= snippetLimit {
-		return line
+	runes := 0
+	for end, r := range text {
+		if r == '\n' || runes == snippetLimit {
+			return string([]rune(text[:end])) + "…"
+		}
+		runes++
 	}
-	runes := []rune(line)
-	return string(runes[:min(len(runes), snippetLimit)]) + "…"
+	return text
 }
 
 type Source struct {

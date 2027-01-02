@@ -14,7 +14,7 @@ func (e *Evaluator) modifiers(pe *syntax.ParamExp, s *state) error {
 		if err != nil {
 			return err
 		}
-		if err := e.eachWord(s, func(w string) (string, error) { return f(w), nil }); err != nil {
+		if err := eachWord(s, func(w string) (string, error) { return f(w), nil }); err != nil {
 			return err
 		}
 	}

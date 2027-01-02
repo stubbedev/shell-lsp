@@ -69,11 +69,11 @@ func (p *pass) checkScriptOperand(at, operand *syntax.Word, runner string) {
 }
 
 func (p *pass) checkPipedScript(at *syntax.Word, runner string) {
-	stages, index := p.enclosingPipeline()
-	if index < 1 {
+	source := p.precedingStage()
+	if source == nil {
 		return
 	}
-	if downloader, ok := p.downloadingStmt(stages[index-1]); ok {
+	if downloader, ok := p.downloadingStmt(source); ok {
 		p.reportDownloaded(at, downloader, runner)
 	}
 }

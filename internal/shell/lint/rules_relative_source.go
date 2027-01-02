@@ -41,7 +41,7 @@ func checkRelativeSources(p *pass) {
 			continue
 		}
 		target, ok := p.tree.PathValue(word, cmd.Span.Start, scriptPathEnv)
-		if !ok || !relativePath(target) || hasBuildPlaceholder(target) || hasDefault(word) {
+		if !ok || !relativePath(target) || hasBuildPlaceholder(target) || p.defaults.any(word, isDefaulting) {
 			continue
 		}
 		span, ok := p.span(word)
@@ -57,11 +57,9 @@ func checkRelativeSources(p *pass) {
 	}
 }
 
-func hasDefault(w *syntax.Word) bool {
-	return parser.Any(w, func(n syntax.Node) bool {
-		pe, ok := n.(*syntax.ParamExp)
-		return ok && pe.Exp != nil && slices.Contains(defaultingOperators, pe.Exp.Op)
-	})
+func isDefaulting(n syntax.Node) bool {
+	pe, ok := n.(*syntax.ParamExp)
+	return ok && pe.Exp != nil && slices.Contains(defaultingOperators, pe.Exp.Op)
 }
 
 func hasBuildPlaceholder(path string) bool {

@@ -129,11 +129,11 @@ func (p *parse) regexQuantifiers(atom Node) Node {
 			return atom
 		}
 		p.pos += width
-		atom = &Repeat{At: p.joined(atom.Span(), p.items[p.pos-1].at), X: atom, Min: lo, Max: hi}
+		atom = &Repeat{At: joined(atom.Span(), p.items[p.pos-1].at), X: atom, Min: lo, Max: hi}
 	}
 }
 
-func (p *parse) joined(a, b textspan.Span) textspan.Span {
+func joined(a, b textspan.Span) textspan.Span {
 	return textspan.Span{Start: min(a.Start, b.Start), End: max(a.End, b.End)}
 }
 

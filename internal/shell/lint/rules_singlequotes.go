@@ -85,7 +85,7 @@ type qualifiedWord struct {
 }
 
 func (sc *script) shellScriptArgument() bool {
-	call, ok := nearestCommand(sc.stack).(*syntax.CallExpr)
+	call, ok := sc.nearestCommand().(*syntax.CallExpr)
 	word, isWord := sc.parent().(*syntax.Word)
 	if !ok || !isWord {
 		return false
@@ -222,12 +222,12 @@ func namesParameterDirectly(pe *syntax.ParamExp) bool {
 }
 
 func (sc *script) evaluatedByExpansion() bool {
-	for _, n := range sc.stack {
-		if pe, ok := n.(*syntax.ParamExp); ok && hasParameterFlag(pe, evaluatingFlag) {
-			return true
-		}
-	}
-	return false
+	return sc.inside(kindParamExp) && sc.evaluators.along(sc.stack, evaluates)
+}
+
+func evaluates(outer bool, path []syntax.Node) bool {
+	pe, ok := above(path, 0).(*syntax.ParamExp)
+	return outer || ok && hasParameterFlag(pe, evaluatingFlag)
 }
 
 func (sc *script) quotesPromptOrVariableName() bool {
@@ -250,7 +250,7 @@ func (sc *script) quotesPromptOrVariableName() bool {
 }
 
 func (sc *script) quotingCommand() string {
-	call, ok := nearestCommand(sc.stack).(*syntax.CallExpr)
+	call, ok := sc.nearestCommand().(*syntax.CallExpr)
 	if !ok {
 		return ""
 	}

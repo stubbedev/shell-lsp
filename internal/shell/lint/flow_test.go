@@ -25,6 +25,10 @@ func lostReads(t *testing.T, src string, d dialect.Dialect) []string {
 	return out
 }
 
+func nestedLoops(body string) string {
+	return nested("for i in 1 2; do\n", body, "done\n", maxReworkedNesting+2)
+}
+
 func TestFlowTracksWritesLostInSubshells(t *testing.T) {
 	t.Parallel()
 
@@ -47,6 +51,10 @@ func TestFlowTracksWritesLostInSubshells(t *testing.T) {
 		{"function writes nothing in caller subshell", "f() { x=1; }\n( f )\necho \"$x\"\n", dialect.Bash, nil},
 		{"local stays local", "f() { local x; cmd | read -r x; }\nf\necho \"$x\"\n", dialect.Bash, nil},
 		{"declaration without value", "( export X )\necho \"$X\"\n", dialect.Bash, nil},
+		{"lost in the round before in nested loops", nestedLoops("echo \"$x\"\n( x=1 )\n"), dialect.Bash, []string{"$x"}},
+		{"lost in a nested subshell of nested loops", nestedLoops("echo \"$x\"\ndate | while read -r x; do :; done\n"), dialect.Bash, []string{"$x"}},
+		{"lost in loops in a subshell", "(\n" + nestedLoops("x=1\n") + ")\necho \"$x\"\n", dialect.Bash, []string{"$x"}},
+		{"set again in nested loops", nestedLoops("( x=1 )\nx=2\necho \"$x\"\n"), dialect.Bash, nil},
 		{"IFS ignored", "( IFS=: )\necho \"$IFS\"\n", dialect.Bash, nil},
 	}
 	for _, c := range cases {

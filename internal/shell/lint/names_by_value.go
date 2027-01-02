@@ -11,7 +11,7 @@ import (
 
 type nameReads struct {
 	names    map[string]bool
-	prefixes []string
+	prefixes map[string]bool
 	anyName  bool
 }
 
@@ -19,12 +19,12 @@ func (r *nameReads) reads(name string) bool {
 	if r.anyName || r.names[name] {
 		return true
 	}
-	for _, prefix := range r.prefixes {
-		if strings.HasPrefix(name, prefix) {
+	for end := range name {
+		if r.prefixes[name[:end]] {
 			return true
 		}
 	}
-	return false
+	return r.prefixes[name]
 }
 
 func (sc *script) namesReadByValue() *nameReads {
@@ -51,13 +51,28 @@ type nameFlow struct {
 	shifts    map[string]bool
 	printsAll map[string]bool
 	held      map[heldName]bool
-	changed   bool
+	calls     map[string][]heldCall
+	pending   []readArgument
 }
+
+type heldCall struct {
+	tree *parser.Tree
+	cmd  parser.Command
+}
+
+// readArgument is a position whose arguments a function reads the names of, or
+// wholeScope if it prints all variables of its caller.
+type readArgument struct {
+	function string
+	position int
+}
+
+const wholeScope = -1
 
 func analyzeNameReads(trees []*parser.Tree) *nameReads {
 	f := &nameFlow{
 		current:   trees[0],
-		reads:     nameReads{names: map[string]bool{}},
+		reads:     nameReads{names: map[string]bool{}, prefixes: map[string]bool{}},
 		params:    map[string]map[int]bool{},
 		shifts:    map[string]bool{},
 		printsAll: map[string]bool{},
@@ -66,13 +81,36 @@ func analyzeNameReads(trees []*parser.Tree) *nameReads {
 	for _, tree := range trees {
 		f.seed(tree)
 	}
-	for f.changed = true; f.changed; {
-		f.changed = false
-		for _, tree := range trees {
-			f.calls(tree)
+	for len(f.pending) > 0 {
+		read := f.pending[len(f.pending)-1]
+		f.pending = f.pending[:len(f.pending)-1]
+		for _, call := range f.callsOf(trees, read.function) {
+			f.call(call, read.position)
 		}
 	}
 	return &f.reads
+}
+
+func (f *nameFlow) callsOf(trees []*parser.Tree, function string) []heldCall {
+	if f.calls == nil {
+		f.calls = map[string][]heldCall{}
+		for _, tree := range trees {
+			for _, cmd := range tree.Commands {
+				f.calls[cmd.Name] = append(f.calls[cmd.Name], heldCall{tree: tree, cmd: cmd})
+			}
+		}
+	}
+	return f.calls[function]
+}
+
+func (f *nameFlow) call(call heldCall, position int) {
+	if position == wholeScope {
+		f.printAll(call.tree, call.cmd.Within)
+		return
+	}
+	for _, arg := range f.arguments(call.cmd, position) {
+		f.need(call.tree, arg, call.cmd.Within)
+	}
 }
 
 func (f *nameFlow) seed(tree *parser.Tree) {
@@ -120,19 +158,6 @@ func (f *nameFlow) printed(tree *parser.Tree, d *syntax.DeclClause) {
 	}
 }
 
-func (f *nameFlow) calls(tree *parser.Tree) {
-	for _, cmd := range tree.Commands {
-		if f.printsAll[cmd.Name] {
-			f.printAll(tree, cmd.Within)
-		}
-		for position := range f.params[cmd.Name] {
-			for _, arg := range f.arguments(cmd, position) {
-				f.need(tree, arg, cmd.Within)
-			}
-		}
-	}
-}
-
 func (f *nameFlow) arguments(cmd parser.Command, position int) []*syntax.Word {
 	switch {
 	case position == everyPosition:
@@ -162,7 +187,7 @@ func (f *nameFlow) need(tree *parser.Tree, w *syntax.Word, scope parser.ScopeID)
 	case subscripted && parser.IsName(base):
 		f.reads.names[base] = true
 	case !subscripted && parser.IsName(prefix):
-		f.reads.prefixes = append(f.reads.prefixes, prefix)
+		f.reads.prefixes[prefix] = true
 	}
 }
 
@@ -171,7 +196,7 @@ func (f *nameFlow) paramValue(tree *parser.Tree, pe *syntax.ParamExp, scope pars
 		return
 	}
 	if pe.Excl && pe.Names != 0 && pe.Index == nil {
-		f.reads.prefixes = append(f.reads.prefixes, pe.Param.Value)
+		f.reads.prefixes[pe.Param.Value] = true
 		return
 	}
 	if plainOrElement(pe) {
@@ -209,7 +234,7 @@ func (f *nameFlow) positional(tree *parser.Tree, n int, scope parser.ScopeID) {
 	}
 	if !f.params[fn.Name][n] {
 		f.params[fn.Name][n] = true
-		f.changed = true
+		f.pending = append(f.pending, readArgument{function: fn.Name, position: n})
 	}
 }
 
@@ -218,7 +243,7 @@ func (f *nameFlow) printAll(tree *parser.Tree, scope parser.ScopeID) {
 	switch {
 	case ok && !f.printsAll[fn.Name]:
 		f.printsAll[fn.Name] = true
-		f.changed = true
+		f.pending = append(f.pending, readArgument{function: fn.Name, position: wholeScope})
 	case !ok && tree == f.current:
 		f.reads.anyName = true
 	}

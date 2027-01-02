@@ -300,7 +300,7 @@ func (r *run) match(n Node, i int, k func(int) bool) bool {
 		}
 		return false
 	case *Bracket:
-		return i < len(r.text) && r.bracket(n, r.text[i]) && k(i+1)
+		return i < len(r.text) && matchesBracket(n, r.text[i]) && k(i+1)
 	case *Alternatives:
 		for _, choice := range n.Choices {
 			if r.match(choice, i, k) {
@@ -519,7 +519,7 @@ func sameRune(pattern, text rune, cs Case) bool {
 	return false
 }
 
-func (r *run) bracket(n *Bracket, c rune) bool {
+func matchesBracket(n *Bracket, c rune) bool {
 	cs := n.Case
 	in := bracketHas(n.Items, c)
 	if !in && cs != CaseSensitive {

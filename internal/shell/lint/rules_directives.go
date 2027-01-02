@@ -49,9 +49,7 @@ func placeDirectivesInGaps(p *pass, n syntax.Node) {
 		}
 		p.placeBeforeCaseBranch(start, parser.Offset(n.Esac))
 	case *syntax.BinaryCmd:
-		if stmt, ok := p.parent().(*syntax.Stmt); ok {
-			p.placeInContinuation(stmt, parser.Offset(n.OpPos), parser.Offset(n.Y.Pos()))
-		}
+		p.placeInContinuation(parser.Offset(n.OpPos), parser.Offset(n.Y.Pos()))
 	}
 }
 
@@ -68,12 +66,16 @@ func (sc *script) placeBeforeCaseBranch(start, end int) {
 	}
 }
 
-func (sc *script) placeInContinuation(stmt *syntax.Stmt, start, end int) {
+func (sc *script) placeInContinuation(start, end int) {
 	gap := sc.directivesBetween(start, end)
 	if len(gap) == 0 {
 		return
 	}
-	list, ok := sc.span(sc.outermostJoined(stmt, anyOperator))
+	top := sc.lists.along(sc.stack, outermostList).top
+	if top == nil {
+		return
+	}
+	list, ok := sc.span(top)
 	if !ok {
 		return
 	}
@@ -83,8 +85,6 @@ func (sc *script) placeInContinuation(stmt *syntax.Stmt, start, end int) {
 		}
 	}
 }
-
-func anyOperator(syntax.BinCmdOperator) bool { return true }
 
 func checkDirectives(p *pass) {
 	for i, d := range p.directives {

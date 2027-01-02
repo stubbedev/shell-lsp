@@ -31,24 +31,23 @@ var wordsFamily = family{
 func checkWordQuoting(p *pass, word *syntax.Word) {
 	checkQuotedTilde(p, word)
 	parts := word.Parts
+	depth, counted := 0, 0
+	insideBraces := func(i int) bool {
+		for ; counted < i; counted++ {
+			if lit, ok := parts[counted].(*syntax.Lit); ok {
+				depth = braceDepth(depth, lit.Value, nil)
+			}
+		}
+		return depth > 0
+	}
 	for i, part := range parts {
 		if i > 0 {
 			checkUnquotedBetweenSingle(p, parts[i-1], part)
 		}
-		if i > 0 && i+1 < len(parts) && isDoubleQuoted(parts[i-1]) && isDoubleQuoted(parts[i+1]) && !insideBraceExpansion(parts[:i]) {
+		if i > 0 && i+1 < len(parts) && isDoubleQuoted(parts[i-1]) && isDoubleQuoted(parts[i+1]) && !insideBraces(i) {
 			checkUnquotedBetweenDouble(p, word, parts[i-1], part, parts[i+1])
 		}
 	}
-}
-
-func insideBraceExpansion(before []syntax.WordPart) bool {
-	depth := 0
-	for _, part := range before {
-		if lit, ok := part.(*syntax.Lit); ok {
-			depth = braceDepth(depth, lit.Value, nil)
-		}
-	}
-	return depth > 0
 }
 
 func isDoubleQuoted(part syntax.WordPart) bool {
@@ -116,14 +115,7 @@ func (sc *script) insideExpansionOrRegex(word *syntax.Word) bool {
 	if bin, ok := sc.parent().(*syntax.BinaryTest); ok && bin.Op == syntax.TsReMatch && bin.Y == word {
 		return true
 	}
-	for depth := 0; ; depth++ {
-		switch sc.ancestor(depth).(type) {
-		case nil, *syntax.Stmt:
-			return false
-		case *syntax.ParamExp:
-			return true
-		}
-	}
+	return sc.innermost[kindParamExp] > sc.innermost[kindStmt]
 }
 
 func checkQuotedTilde(p *pass, word *syntax.Word) {

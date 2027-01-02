@@ -11,6 +11,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 const (
@@ -139,22 +140,19 @@ func (p *pass) disposesOf(name string, creator *syntax.CallExpr) bool {
 	})
 }
 
+// assigning tells whether n is an assignment whose value holds the walk, with
+// no expansion between them that the parser read from literal text.
 func (sc *script) assigning(n syntax.Node) bool {
 	a, ok := n.(*syntax.Assign)
 	if !ok || a.Value == nil {
 		return false
 	}
-	var below syntax.Node
-	for _, above := range slices.Backward(sc.stack) {
-		if _, expanded := above.(*syntax.Lit); expanded {
-			return false
-		}
-		if above == n {
-			return below == a.Value
-		}
-		below = above
+	value := textspan.Span{Start: parser.Offset(a.Value.Pos()), End: parser.Offset(a.Value.End())}
+	if !value.HasByteAt(parser.Offset(sc.parent().Pos())) {
+		return false
 	}
-	return false
+	expanded := sc.enclosing[*syntax.Lit]()
+	return expanded == nil || !value.HasByteAt(parser.Offset(expanded.Pos()))
 }
 
 func (sc *script) findDisposals() *variableDisposals {

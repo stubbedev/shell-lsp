@@ -1,7 +1,6 @@
 package lint
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
@@ -38,8 +37,8 @@ func checkUnbalancedPush(p *pass, c command) {
 	if !ok || at.subshell != notSubshell {
 		return
 	}
-	fn, ok := p.ancestor(at.depth).(*syntax.FuncDecl)
-	if !ok || p.callsCommand(fn.Body, "popd") || p.popsElsewhere() {
+	fn, ok := at.node.(*syntax.FuncDecl)
+	if !ok || p.directories().pops[fn] || p.directories().popsElsewhere {
 		return
 	}
 	name := "This function"
@@ -66,31 +65,55 @@ func changesDirectory(args []*syntax.Word) bool {
 	return false
 }
 
-func (sc *script) popsElsewhere() bool {
-	pops := false
-	sc.tree.WalkExpanding(sc.tree.File, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.FuncDecl:
-			return !sc.callsCommand(n.Body, "pushd")
-		case *syntax.CallExpr:
-			if command, ok := sc.runs(n.Args); ok && command.name == "popd" {
-				pops = true
-			}
-		}
-		return !pops
-	})
-	return pops
+// directoryStack says which functions run pushd or popd, in their own body or
+// that of one they define, and whether popd runs outside of those which push.
+type directoryStack struct {
+	pops          map[*syntax.FuncDecl]bool
+	popsElsewhere bool
 }
 
-func (sc *script) callsCommand(root syntax.Node, name string) bool {
-	return sc.tree.AnyExpanding(root, func(n syntax.Node) bool {
-		call, ok := n.(*syntax.CallExpr)
-		if !ok {
-			return false
+type directoryCalls struct {
+	decl                     *syntax.FuncDecl
+	pushes, pops, popsSpared bool
+}
+
+func (sc *script) directories() *directoryStack {
+	if sc.directoryStack != nil {
+		return sc.directoryStack
+	}
+	sc.directoryStack = &directoryStack{pops: map[*syntax.FuncDecl]bool{}}
+	open := []directoryCalls{{}}
+	var path []syntax.Node
+	sc.tree.WalkExpanding(sc.tree.File, func(n syntax.Node) bool {
+		if n != nil {
+			path = append(path, n)
 		}
-		command, ok := sc.runs(call.Args)
-		return ok && command.name == name
+		inner := &open[len(open)-1]
+		switch n := n.(type) {
+		case nil:
+			left := path[len(path)-1]
+			path = path[:len(path)-1]
+			if left != syntax.Node(inner.decl) || inner.decl == nil {
+				break
+			}
+			sc.directoryStack.pops[inner.decl] = inner.pops
+			outer := &open[len(open)-2]
+			outer.pushes, outer.pops = outer.pushes || inner.pushes, outer.pops || inner.pops
+			outer.popsSpared = outer.popsSpared || inner.popsSpared && !inner.pushes
+			open = open[:len(open)-1]
+		case *syntax.FuncDecl:
+			open = append(open, directoryCalls{decl: n})
+		case *syntax.CallExpr:
+			if command, ok := sc.runs(n.Args); ok {
+				inner.pushes = inner.pushes || command.name == "pushd"
+				inner.pops = inner.pops || command.name == "popd"
+				inner.popsSpared = inner.popsSpared || command.name == "popd"
+			}
+		}
+		return true
 	})
+	sc.directoryStack.popsElsewhere = open[0].popsSpared
+	return sc.directoryStack
 }
 
 var (
@@ -139,11 +162,11 @@ func checkSubshellExit(p *pass, c command) {
 		return
 	}
 	var lost bool
-	switch n := p.ancestor(at.depth).(type) {
+	switch n := at.node.(type) {
 	case *syntax.CmdSubst:
-		lost = p.substitutionExitLost(at.depth)
+		lost = p.exitLosses.along(p.stack[:at.height-1], p.exitLoss).unassigned
 	case *syntax.Stmt:
-		lost = p.pipelineExitLost(n, at.depth)
+		lost = p.pipelineExitLost(n, at.height)
 	}
 	if lost {
 		kind := at.subshell.label()
@@ -151,97 +174,84 @@ func checkSubshellExit(p *pass, c command) {
 	}
 }
 
-func (sc *script) substitutionExitLost(depth int) bool {
-	assigned := false
-	for d := depth + 1; sc.ancestor(d) != nil; d++ {
-		switch n := sc.ancestor(d).(type) {
-		case *syntax.Word, *syntax.DblQuoted, *syntax.ParamExp:
-		case *syntax.Assign:
-			assigned = true
-		case *syntax.CallExpr:
-			if !assigned || len(n.Args) > 0 {
-				return true
-			}
-		case *syntax.Stmt:
-			return !sc.statusChecked(n, d)
-		default:
-			return true
-		}
+// exitLoss says whether the status a substitution right below a node ends with
+// is lost, depending on whether an assignment is between them.
+type exitLoss struct{ unassigned, assigned bool }
+
+func (sc *script) exitLoss(outer exitLoss, path []syntax.Node) exitLoss {
+	switch n := above(path, 0).(type) {
+	case *syntax.Word, *syntax.DblQuoted, *syntax.ParamExp:
+		return outer
+	case *syntax.Assign:
+		return exitLoss{unassigned: outer.assigned, assigned: outer.assigned}
+	case *syntax.CallExpr:
+		return exitLoss{unassigned: true, assigned: len(n.Args) > 0 || outer.assigned}
+	case *syntax.Stmt:
+		lost := !sc.statusChecked(n, above(path, 1))
+		return exitLoss{unassigned: lost, assigned: lost}
 	}
-	return true
+	return exitLoss{unassigned: true, assigned: true}
 }
 
-func (sc *script) pipelineExitLost(stage *syntax.Stmt, depth int) bool {
-	outer := depth
-	for {
-		bin, ok := sc.ancestor(outer + 1).(*syntax.BinaryCmd)
-		if !ok || !pipes(bin.Op) {
-			break
-		}
-		if _, ok := sc.ancestor(outer + 2).(*syntax.Stmt); !ok {
-			break
-		}
-		outer += 2
-	}
-	pipeline, ok := sc.ancestor(outer).(*syntax.Stmt)
-	if !ok {
-		return false
-	}
-	stages := pipelineStages(pipeline, nil)
-	if stages[len(stages)-1] != stage && !sc.optionsAt(pipeline).Pipefail {
+func (sc *script) pipelineExitLost(stage *syntax.Stmt, height int) bool {
+	pipeline := sc.pipelines.along(sc.stack[:height], outermostPipeline)
+	if lastStage(pipeline.top) != stage && !sc.optionsAt(pipeline.top).Pipefail {
 		return true
 	}
-	return !sc.statusChecked(pipeline, outer)
+	return !sc.statusChecked(pipeline.top, pipeline.owner)
 }
 
-func (sc *script) statusChecked(stmt *syntax.Stmt, depth int) bool {
+func (sc *script) statusChecked(stmt *syntax.Stmt, owner syntax.Node) bool {
 	if stmt.Negated || sc.optionsAt(stmt).Errexit {
 		return true
 	}
-	owner := sc.ancestor(depth + 1)
 	switch owner := owner.(type) {
 	case *syntax.BinaryCmd:
 		return true
 	case *syntax.IfClause:
-		if slices.Contains(owner.Cond, stmt) {
+		if stmtIndex(owner.Cond, stmt) >= 0 {
 			return true
 		}
 	case *syntax.WhileClause:
-		if slices.Contains(owner.Cond, stmt) {
+		if stmtIndex(owner.Cond, stmt) >= 0 {
 			return true
 		}
 	}
 	for _, list := range stmtLists(owner) {
-		i := slices.Index(list, stmt)
+		i := stmtIndex(list, stmt)
 		if i < 0 {
 			continue
 		}
-		return i == len(list)-1 || stmtReadsStatus(list[i+1])
+		return i == len(list)-1 || sc.statusReads.any(list[i+1], readsStatusParameter)
 	}
 	return true
 }
 
-func stmtReadsStatus(stmt *syntax.Stmt) bool {
-	return parser.Any(stmt, func(n syntax.Node) bool {
-		pe, ok := n.(*syntax.ParamExp)
-		return ok && pe.Param != nil && statusParameters[pe.Param.Value]
-	})
+func readsStatusParameter(n syntax.Node) bool {
+	pe, ok := n.(*syntax.ParamExp)
+	return ok && pe.Param != nil && statusParameters[pe.Param.Value]
 }
 
+// enclosure is the innermost function or subshell around the walk, and how many
+// open nodes there are up to it.
 type enclosure struct {
 	subshell subshellKind
-	depth    int
+	node     syntax.Node
+	height   int
 }
 
 func (sc *script) enclosure() (enclosure, bool) {
-	for depth := 0; sc.ancestor(depth) != nil; depth++ {
-		n := sc.ancestor(depth)
-		if _, function := n.(*syntax.FuncDecl); function {
-			return enclosure{subshell: notSubshell, depth: depth}, true
-		}
-		if kind := sc.subshellKind(n, depth); kind != notSubshell {
-			return enclosure{subshell: kind, depth: depth}, true
-		}
+	found := sc.enclosures.along(sc.stack, sc.encloses)
+	return found, found.node != nil
+}
+
+func (sc *script) encloses(outer enclosure, path []syntax.Node) enclosure {
+	n := above(path, 0)
+	if _, function := n.(*syntax.FuncDecl); function {
+		return enclosure{subshell: notSubshell, node: n, height: len(path)}
 	}
-	return enclosure{}, false
+	if kind := sc.subshellKind(path); kind != notSubshell {
+		return enclosure{subshell: kind, node: n, height: len(path)}
+	}
+	return outer
 }

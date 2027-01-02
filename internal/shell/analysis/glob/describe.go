@@ -51,7 +51,7 @@ func (d describer) quote(n Node) string {
 func (d describer) say(n Node) string {
 	switch n := n.(type) {
 	case *Literal:
-		return d.literal(n)
+		return describeLiteral(n)
 	case *AnyChar:
 		if d.syn.Filenames {
 			return "any one character except `/`"
@@ -93,9 +93,9 @@ func (d describer) say(n Node) string {
 		}
 		return "the end of the value"
 	case *Flags:
-		return d.flags(n)
+		return describeFlags(n)
 	case *Qualifiers:
-		return d.qualifiers(n)
+		return describeQualifiers(n)
 	case *Unknown:
 		if n.Glob && d.syn.Regex != NotRegex {
 			return "the value of " + prose.Code(n.Source) + ", used as part of the regular expression"
@@ -121,7 +121,7 @@ func (d describer) say(n Node) string {
 	panic(fmt.Sprintf("glob: cannot describe %T", n))
 }
 
-func (d describer) literal(n *Literal) string {
+func describeLiteral(n *Literal) string {
 	text := prose.Code(n.Text)
 	switch n.Case {
 	case CaseInsensitive:
@@ -301,7 +301,7 @@ func charName(r rune) string {
 	return prose.Code(string(r))
 }
 
-func (d describer) flags(n *Flags) string {
+func describeFlags(n *Flags) string {
 	docs := make([]string, 0, len(n.Flags))
 	for _, f := range n.Flags {
 		e, ok := shelldocs.Term(shelldocs.ZshGlobFlags, string(f.Name), dialect.Zsh.Shell())
@@ -318,7 +318,7 @@ var sortKeys = map[byte]string{
 	'c': "inode change time", 'd': "subdirectories first", 'N': "no sorting",
 }
 
-func (d describer) qualifiers(n *Qualifiers) string {
+func describeQualifiers(n *Qualifiers) string {
 	docs := make([]string, 0, len(n.List))
 	for _, q := range n.List {
 		docs = append(docs, prose.Code(q.Name+q.Arg)+": "+qualifierText(q))

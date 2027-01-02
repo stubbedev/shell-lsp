@@ -26,10 +26,10 @@ type parser struct {
 
 func Parse(src string) lang.Result {
 	res := lang.NewResult(src)
-	p := &parser{lex: lexer{src: src, res: &res}}
+	p := &parser{lex: lexer{Lexer: lang.Lexer[kind]{Src: src, Res: &res}}}
 	p.Cursor = lang.NewCursor(src, &res, tEOF, brackets, p.lex.next)
 	lang.Run(p.run)
-	p.lex.quiet = true
+	p.lex.Quiet = true
 	p.Drain()
 	return res
 }
@@ -47,8 +47,8 @@ func (p *parser) run() {
 }
 
 func (p *parser) resync() bool {
-	p.lex.quiet = true
-	defer func() { p.lex.quiet = false }()
+	p.lex.Quiet = true
+	defer func() { p.lex.Quiet = false }()
 	for {
 		k := p.Tok.Kind
 		top, _ := p.Open.Top()
@@ -384,7 +384,7 @@ func (p *parser) term() {
 		name := p.Tok
 		p.Advance()
 		if p.Tok.Kind == tLParen {
-			p.arguments(p.lex.src[name.Start:name.End])
+			p.arguments(p.lex.Src[name.Start:name.End])
 		}
 	case tReduce, tForeach:
 		p.fold()
@@ -438,11 +438,11 @@ func (p *parser) arguments(function string) {
 	if !isRegex || count < call.arguments || !literalPattern {
 		return
 	}
-	if count > call.flags && (!literalFlags || strings.Contains(p.lex.src[flags.Start:flags.End], "x")) {
+	if count > call.flags && (!literalFlags || strings.Contains(p.lex.Src[flags.Start:flags.End], "x")) {
 		return
 	}
-	if excerpt, ok := stringExcerpt(p.lex.src, pattern.Start+1, pattern.End-1); ok {
-		p.lex.res.CheckRegex(excerpt, regex.Oniguruma)
+	if excerpt, ok := stringExcerpt(p.lex.Src, pattern.Start+1, pattern.End-1); ok {
+		p.lex.Res.CheckRegex(excerpt, regex.Oniguruma)
 	}
 }
 

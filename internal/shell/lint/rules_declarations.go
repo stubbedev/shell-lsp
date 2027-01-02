@@ -77,15 +77,20 @@ var (
 )
 
 func (sc *script) inFunction() bool {
-	if sc.bats {
+	switch {
+	case sc.bats:
 		return true
+	case !sc.inside(kindFuncDecl):
+		return false
 	}
-	for _, n := range sc.stack {
-		if fn, ok := n.(*syntax.FuncDecl); ok && (fn.RsrvWord || sc.dialect != dialect.Ksh) {
-			return true
-		}
-	}
-	return false
+	return sc.dialect != dialect.Ksh || sc.scopingFunctions.along(sc.stack, opensScope)
+}
+
+// opensScope tells whether a node is in a function of ksh which has variables of
+// its own, as only the ones declared with the keyword do.
+func opensScope(outer bool, path []syntax.Node) bool {
+	fn, ok := above(path, 0).(*syntax.FuncDecl)
+	return outer || ok && fn.RsrvWord
 }
 
 func checkMaskedStatus(p *pass, c command) {
@@ -213,13 +218,12 @@ func checkReadInSameDeclaration(p *pass, c command) {
 	if c.decl == nil || !p.settings.extended || len(c.decl.Args) < 2 {
 		return
 	}
-	var assigned []*syntax.Assign
+	unread := map[string][]*syntax.Assign{}
 	read := func(name string) {
-		for _, earlier := range assigned {
-			if earlier.Name.Value == name {
-				p.reportNode(2318, earlier, name+" is assigned in this same "+c.name+" and read again later in it; the read does not see the new value. Use a separate "+c.name+".")
-			}
+		for _, earlier := range unread[name] {
+			p.reportNode(2318, earlier, name+" is assigned in this same "+c.name+" and read again later in it; the read does not see the new value. Use a separate "+c.name+".")
 		}
+		delete(unread, name)
 	}
 	for _, a := range c.decl.Args {
 		if a.Index != nil {
@@ -233,7 +237,7 @@ func checkReadInSameDeclaration(p *pass, c command) {
 			variableReads(a.Array, read)
 		}
 		if !a.Naked && a.Name != nil {
-			assigned = append(assigned, a)
+			unread[a.Name.Value] = append(unread[a.Name.Value], a)
 		}
 	}
 }

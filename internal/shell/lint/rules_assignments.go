@@ -43,36 +43,63 @@ func checkPrefixAssignmentUse(p *pass, pe *syntax.ParamExp) {
 	if pe.Param == nil || pe.Names != 0 {
 		return
 	}
-	span, ok := p.span(pe)
+	prefix, ok := p.prefixes.along(p.stack, p.prefixAssignments)[pe.Param.Value]
 	if !ok {
 		return
 	}
-	for _, a := range p.enclosingPrefixAssigns() {
-		if a.Name == nil || a.Name.Value != pe.Param.Value || a.Index != nil {
-			continue
-		}
-		assigned, ok := p.span(a)
-		if !ok || (assigned.Start <= span.Start && span.End <= assigned.End) {
-			continue
-		}
-		name := a.Name.Value
-		p.report(2097, assigned, "This "+name+"= only applies to the command's environment; the expansion of $"+name+" on the same line still sees the old value.")
-		p.report(2098, span, "This expansion runs before the prefix assignment of "+name+" takes effect, so it sees the old value; assign it on its own line first.")
+	span, ok := p.span(pe)
+	if !ok || len(prefix.spans) == 1 && prefix.spans[0].Encloses(span) {
+		return
 	}
+	name := pe.Param.Value
+	p.report(2098, span, "This expansion runs before the prefix assignment of "+name+" takes effect, so it sees the old value; assign it on its own line first.")
+	prefix.unreported = slices.DeleteFunc(prefix.unreported, func(assigned textspan.Span) bool {
+		if assigned.Encloses(span) {
+			return false
+		}
+		p.report(2097, assigned, "This "+name+"= only applies to the command's environment; the expansion of $"+name+" on the same line still sees the old value.")
+		return true
+	})
 }
 
-func (sc *script) enclosingPrefixAssigns() []*syntax.Assign {
-	for _, n := range slices.Backward(sc.stack) {
-		switch n := n.(type) {
-		case *syntax.CallExpr:
-			if len(n.Args) > 0 {
-				return n.Assigns
-			}
-		case *syntax.DeclClause:
-			return n.Assigns
+// prefixAssignment holds where the assignments before a command set one name,
+// and which of them no finding is about yet.
+type prefixAssignment struct {
+	spans      []textspan.Span
+	unreported []textspan.Span
+}
+
+func (sc *script) prefixAssignments(outer map[string]*prefixAssignment, path []syntax.Node) map[string]*prefixAssignment {
+	var assigns []*syntax.Assign
+	switch n := above(path, 0).(type) {
+	case *syntax.CallExpr:
+		if len(n.Args) == 0 {
+			return outer
 		}
+		assigns = n.Assigns
+	case *syntax.DeclClause:
+		assigns = n.Assigns
+	default:
+		return outer
 	}
-	return nil
+	if len(assigns) == 0 {
+		return nil
+	}
+	prefixes := make(map[string]*prefixAssignment, len(assigns))
+	for _, a := range assigns {
+		span, ok := sc.span(a)
+		if !ok || a.Name == nil || a.Index != nil {
+			continue
+		}
+		prefix := prefixes[a.Name.Value]
+		if prefix == nil {
+			prefix = &prefixAssignment{}
+			prefixes[a.Name.Value] = prefix
+		}
+		prefix.spans = append(prefix.spans, span)
+		prefix.unreported = append(prefix.unreported, span)
+	}
+	return prefixes
 }
 
 func checkSpecialAssignment(p *pass, a *syntax.Assign) {

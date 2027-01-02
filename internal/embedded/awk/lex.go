@@ -141,17 +141,8 @@ var words = func() map[string]word {
 type token = lang.Lexeme[kind]
 
 type lexer struct {
-	src   string
-	pos   int
-	prev  kind
-	res   *lang.Result
-	quiet bool
-}
-
-func (l *lexer) fail(start, end int, message string) {
-	if !l.quiet {
-		l.res.Fail(start, end, message)
-	}
+	lang.Lexer[kind]
+	prev kind
 }
 
 func (l *lexer) next() token {
@@ -161,30 +152,30 @@ func (l *lexer) next() token {
 }
 
 func (l *lexer) scan() token {
-	for l.pos < len(l.src) {
-		c := l.src[l.pos]
+	for l.Pos < len(l.Src) {
+		c := l.Src[l.Pos]
 		switch {
 		case c == char.Space || c == char.Tab || c == char.CarriageReturn || c == char.FormFeed || c == char.VerticalTab:
-			l.pos++
+			l.Pos++
 		case c == char.Backslash && l.continuation():
 		case c == char.Hash:
-			start := l.pos
-			l.pos = textline.End(l.src, l.pos)
-			l.res.Emit(start, l.pos, lang.Comment, 0)
+			start := l.Pos
+			l.Pos = textline.End(l.Src, l.Pos)
+			l.Res.Emit(start, l.Pos, lang.Comment, 0)
 		default:
 			return l.token(c)
 		}
 	}
-	return token{Kind: tEOF, Start: len(l.src), End: len(l.src)}
+	return token{Kind: tEOF, Start: len(l.Src), End: len(l.Src)}
 }
 
 func (l *lexer) continuation() bool {
-	rest := l.src[l.pos+1:]
+	rest := l.Src[l.Pos+1:]
 	switch {
 	case strings.HasPrefix(rest, "\n"):
-		l.pos += 2
+		l.Pos += 2
 	case strings.HasPrefix(rest, "\r\n"):
-		l.pos += 3
+		l.Pos += 3
 	default:
 		return false
 	}
@@ -192,32 +183,26 @@ func (l *lexer) continuation() bool {
 }
 
 func (l *lexer) token(c byte) token {
-	start := l.pos
+	start := l.Pos
 	switch {
 	case c == char.Newline:
-		l.pos++
-		return token{Kind: tNewline, Start: start, End: l.pos}
+		l.Pos++
+		return token{Kind: tNewline, Start: start, End: l.Pos}
 	case c == char.DoubleQuote:
 		return l.quoted(tString, lang.String, char.DoubleQuote, "unterminated string")
 	case c == char.Slash && l.regexpAllowed():
 		return l.quoted(tRegexp, lang.Regexp, char.Slash, "unterminated regular expression")
-	case lang.StartsNumber(l.src, start):
-		l.pos = scanNumber(l.src, start)
-		return l.emit(tNumber, start, lang.Number, 0)
+	case lang.StartsNumber(l.Src, start):
+		l.Pos = scanNumber(l.Src, start)
+		return l.Emit(tNumber, start, lang.Number, 0)
 	case char.NameStart(c):
 		return l.name()
 	}
-	if t, ok := operators.Scan(l.res, l.src, start); ok {
-		l.pos = t.End
+	if t, ok := operators.Scan(l.Res, l.Src, start); ok {
+		l.Pos = t.End
 		return t
 	}
-	l.pos = lang.RuneEnd(l.src, start)
-	l.fail(start, l.pos, lang.Illegal(l.src, start, l.pos))
-	return token{Kind: tIllegal, Start: start, End: l.pos}
-}
-
-func (l *lexer) emit(k kind, start int, sem lang.Kind, mods lang.Modifier) token {
-	return token{Kind: k, Start: start, End: l.pos, Sem: l.res.Emit(start, l.pos, sem, mods)}
+	return l.Illegal(tIllegal, start)
 }
 
 func (l *lexer) regexpAllowed() bool {
@@ -230,48 +215,48 @@ func (l *lexer) regexpAllowed() bool {
 }
 
 func (l *lexer) quoted(k kind, sem lang.Kind, closer byte, unterminated string) token {
-	start := l.pos
-	l.pos++
+	start := l.Pos
+	l.Pos++
 	inBracket := false
 	lineEnd := -1
 	var unclosed [len(regex.BracketElements)]bool
-	for l.pos < len(l.src) {
-		c := l.src[l.pos]
+	for l.Pos < len(l.Src) {
+		c := l.Src[l.Pos]
 		switch {
 		case c == char.Newline:
 			return l.unterminated(sem, start, unterminated)
 		case c == char.Backslash:
-			l.pos += 2
+			l.Pos += 2
 			continue
 		case closer == char.Slash && c == char.LeftBracket && !inBracket:
 			inBracket = true
-			l.pos = bracketBody(l.src, l.pos+1)
+			l.Pos = bracketBody(l.Src, l.Pos+1)
 			continue
-		case closer == char.Slash && c == char.LeftBracket && l.pos+1 < len(l.src):
-			if l.pos > lineEnd {
-				lineEnd, unclosed = textline.End(l.src, l.pos), [len(regex.BracketElements)]bool{}
+		case closer == char.Slash && c == char.LeftBracket && l.Pos+1 < len(l.Src):
+			if l.Pos > lineEnd {
+				lineEnd, unclosed = textline.End(l.Src, l.Pos), [len(regex.BracketElements)]bool{}
 			}
-			kind := strings.IndexByte(regex.BracketElements, l.src[l.pos+1])
+			kind := strings.IndexByte(regex.BracketElements, l.Src[l.Pos+1])
 			if kind < 0 || unclosed[kind] {
 				break
 			}
-			if end := strings.Index(l.src[l.pos+2:lineEnd], l.src[l.pos+1:l.pos+2]+"]"); end >= 0 {
-				l.pos += end + 4
+			if end := strings.Index(l.Src[l.Pos+2:lineEnd], l.Src[l.Pos+1:l.Pos+2]+"]"); end >= 0 {
+				l.Pos += end + 4
 				continue
 			}
 			unclosed[kind] = true
 		case closer == char.Slash && c == char.RightBracket:
 			inBracket = false
 		case c == closer && !inBracket:
-			l.pos++
-			if k == tRegexp && !l.quiet {
-				l.res.CheckRegex(lang.Verbatim(l.src, start+1, l.pos-1), regex.Awk)
+			l.Pos++
+			if k == tRegexp && !l.Quiet {
+				l.Res.CheckRegex(lang.Verbatim(l.Src, start+1, l.Pos-1), regex.Awk)
 			}
-			return l.emit(k, start, sem, 0)
+			return l.Emit(k, start, sem, 0)
 		}
-		l.pos++
+		l.Pos++
 	}
-	l.pos = len(l.src)
+	l.Pos = len(l.Src)
 	return l.unterminated(sem, start, unterminated)
 }
 
@@ -286,9 +271,9 @@ func bracketBody(src string, at int) int {
 }
 
 func (l *lexer) unterminated(sem lang.Kind, start int, message string) token {
-	l.pos = min(l.pos, len(l.src))
-	l.fail(start, l.pos, message)
-	return l.emit(tUnterminated, start, sem, 0)
+	l.Pos = min(l.Pos, len(l.Src))
+	l.Fail(start, l.Pos, message)
+	return l.Emit(tUnterminated, start, sem, 0)
 }
 
 func scanNumber(src string, at int) int {
@@ -303,24 +288,24 @@ func scanNumber(src string, at int) int {
 }
 
 func (l *lexer) name() token {
-	start := l.pos
-	l.pos = lang.ScanQualifiedName(l.src, start)
-	name := l.src[start:l.pos]
+	start := l.Pos
+	l.Pos = lang.ScanQualifiedName(l.Src, start)
+	name := l.Src[start:l.Pos]
 	w, known := words[name]
 	switch {
 	case known && w.class == keywordClass:
-		return l.emit(w.kind, start, lang.Keyword, 0)
+		return l.Emit(w.kind, start, lang.Keyword, 0)
 	case known && w.class == functionClass && (name == "length" || l.callFollows()):
-		return l.emit(tBuiltinFunc, start, lang.Function, lang.Builtin)
-	case l.pos < len(l.src) && l.src[l.pos] == char.LeftParen:
-		return l.emit(tFuncName, start, lang.Function, 0)
+		return l.Emit(tBuiltinFunc, start, lang.Function, lang.Builtin)
+	case l.Pos < len(l.Src) && l.Src[l.Pos] == char.LeftParen:
+		return l.Emit(tFuncName, start, lang.Function, 0)
 	case known && w.class == variableClass:
-		return l.emit(tName, start, lang.Variable, lang.Builtin)
+		return l.Emit(tName, start, lang.Variable, lang.Builtin)
 	}
-	return l.emit(tName, start, lang.Variable, 0)
+	return l.Emit(tName, start, lang.Variable, 0)
 }
 
 func (l *lexer) callFollows() bool {
-	rest := strings.TrimLeft(l.src[l.pos:], " \t")
+	rest := strings.TrimLeft(l.Src[l.Pos:], " \t")
 	return rest != "" && rest[0] == char.LeftParen
 }

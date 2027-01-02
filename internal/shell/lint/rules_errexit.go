@@ -70,29 +70,30 @@ func isLast(list []*syntax.Stmt, stmt *syntax.Stmt) bool {
 	return len(list) > 0 && list[len(list)-1] == stmt
 }
 
+// inCondition tells whether the status of stmt, which is the innermost open node
+// or right below it, is one that a command tests.
 func (sc *script) inCondition(stmt *syntax.Stmt) bool {
-	var child syntax.Node = stmt
-	for depth := 0; ; depth++ {
-		switch owner := sc.ancestor(depth).(type) {
-		case nil:
-			return false
-		case *syntax.BinaryCmd:
-			if (owner.Op == syntax.AndStmt || owner.Op == syntax.OrStmt) && owner.X == child {
-				return true
-			}
-		case *syntax.IfClause:
-			if isLastNode(owner.Cond, child) {
-				return true
-			}
-		case *syntax.WhileClause:
-			if isLastNode(owner.Cond, child) {
-				return true
-			}
-		case *syntax.TestDecl:
-			return true
-		}
-		child = sc.ancestor(depth)
+	return sc.conditions.along(sc.stack, testedStatus) || testsStatusOf(sc.parent(), stmt)
+}
+
+func testedStatus(outer bool, path []syntax.Node) bool {
+	n := above(path, 0)
+	if _, test := n.(*syntax.TestDecl); test {
+		return true
 	}
+	return outer || testsStatusOf(above(path, 1), n)
+}
+
+func testsStatusOf(owner, child syntax.Node) bool {
+	switch owner := owner.(type) {
+	case *syntax.BinaryCmd:
+		return (owner.Op == syntax.AndStmt || owner.Op == syntax.OrStmt) && owner.X == child
+	case *syntax.IfClause:
+		return isLastNode(owner.Cond, child)
+	case *syntax.WhileClause:
+		return isLastNode(owner.Cond, child)
+	}
+	return false
 }
 
 func isLastNode(list []*syntax.Stmt, n syntax.Node) bool {
@@ -102,7 +103,7 @@ func isLastNode(list []*syntax.Stmt, n syntax.Node) bool {
 
 func containsNode(list []*syntax.Stmt, n syntax.Node) bool {
 	stmt, ok := n.(*syntax.Stmt)
-	return ok && slices.Contains(list, stmt)
+	return ok && stmtIndex(list, stmt) >= 0
 }
 
 func checkSuppressedErrexit(p *pass, call *syntax.CallExpr) {
@@ -117,16 +118,34 @@ func checkSuppressedErrexit(p *pass, call *syntax.CallExpr) {
 	if _, defined := p.tree.FunctionNamed(lit.Value); !defined {
 		return
 	}
-	var child syntax.Node = call
-	for depth := 0; p.ancestor(depth) != nil; depth++ {
-		if context, ok := errexitSuppression(p.ancestor(depth), child); ok {
-			p.reportNode(2310, name, "set -e has no effect inside "+lit.Value+" because it is invoked as "+context+"; check its status explicitly if that matters.")
-		}
-		if cs, ok := p.ancestor(depth).(*syntax.CmdSubst); ok && p.losesErrexit(cs) {
-			p.reportNode(2311, name, "set -e has no effect inside "+lit.Value+" because command substitutions do not inherit it; "+p.errexitInheritance()+".")
-		}
-		child = p.ancestor(depth)
+	suppressed := p.errexitLosses.along(p.stack, p.errexitLoss)
+	if context, ok := errexitSuppression(p.parent(), call); ok {
+		suppressed.context = context
 	}
+	if suppressed.context != "" {
+		p.reportNode(2310, name, "set -e has no effect inside "+lit.Value+" because it is invoked as "+suppressed.context+"; check its status explicitly if that matters.")
+	}
+	if suppressed.substituted {
+		p.reportNode(2311, name, "set -e has no effect inside "+lit.Value+" because command substitutions do not inherit it; "+p.errexitInheritance()+".")
+	}
+}
+
+// errexitLoss says why set -e has no effect on a node: the innermost context
+// which tests its status, and whether it is in a command substitution which
+// clears the option.
+type errexitLoss struct {
+	context     string
+	substituted bool
+}
+
+func (sc *script) errexitLoss(outer errexitLoss, path []syntax.Node) errexitLoss {
+	if context, ok := errexitSuppression(above(path, 1), above(path, 0)); ok {
+		outer.context = context
+	}
+	if cs, ok := above(path, 0).(*syntax.CmdSubst); ok && !outer.substituted {
+		outer.substituted = sc.losesErrexit(cs)
+	}
+	return outer
 }
 
 func errexitSuppression(owner, child syntax.Node) (string, bool) {
@@ -163,7 +182,7 @@ func (sc *script) losesErrexit(cs *syntax.CmdSubst) bool {
 	if !sc.tree.Features().ClearsErrexitInSubstitutions || cs.TempFile || cs.ReplyVar || sc.optionsAt(cs).InheritErrexit {
 		return false
 	}
-	return !parser.Any(cs, func(n syntax.Node) bool {
+	return !sc.errexitSetters.any(cs, func(n syntax.Node) bool {
 		call, ok := n.(*syntax.CallExpr)
 		if !ok {
 			return false
@@ -183,7 +202,7 @@ func checkMaskedReturns(p *pass, n syntax.Node) {
 	if len(units) == 0 {
 		return
 	}
-	context := p.maskGuards.along(p.stack, func(outer maskGuard, _, n syntax.Node) maskGuard { return outer.within(n) }).within(n)
+	context := p.maskGuards.along(p.stack, func(outer maskGuard, path []syntax.Node) maskGuard { return outer.within(above(path, 0)) }).within(n)
 	for _, unit := range units {
 		p.reportMaskedIn(context, unit)
 	}
@@ -202,11 +221,11 @@ func (sc *script) maskedUnits(n syntax.Node) []syntax.Node {
 		}
 		return units
 	case *syntax.ArrayExpr:
-		return allButLastWithCommand(n.Elems, func(e *syntax.ArrayElem) syntax.Node { return e })
+		return sc.allButLastWithCommand(n.Elems, func(e *syntax.ArrayElem) syntax.Node { return e })
 	case *syntax.DblQuoted:
-		return allButLastWithCommand(n.Parts, func(part syntax.WordPart) syntax.Node { return part })
+		return sc.allButLastWithCommand(n.Parts, func(part syntax.WordPart) syntax.Node { return part })
 	case *syntax.Word:
-		return allButLastWithCommand(n.Parts, func(part syntax.WordPart) syntax.Node { return part })
+		return sc.allButLastWithCommand(n.Parts, func(part syntax.WordPart) syntax.Node { return part })
 	case *syntax.Redirect:
 		switch {
 		case n.Hdoc != nil:
@@ -216,10 +235,10 @@ func (sc *script) maskedUnits(n syntax.Node) []syntax.Node {
 		}
 	case *syntax.BinaryCmd:
 		if pipes(n.Op) && !sc.optionsAt(n).Pipefail && !sc.insidePipeline() {
-			return allButLastWithCommand(pipelineStages(&syntax.Stmt{Cmd: n}, nil), func(s *syntax.Stmt) syntax.Node { return s })
+			return sc.allButLastWithCommand(pipelineStages(&syntax.Stmt{Cmd: n}, nil), func(s *syntax.Stmt) syntax.Node { return s })
 		}
 	case *syntax.CallExpr:
-		return commandOperands(n)
+		return sc.commandOperands(n)
 	case *syntax.DeclClause:
 		units := make([]syntax.Node, 0, len(n.Args))
 		for _, a := range n.Args {
@@ -235,10 +254,10 @@ func (sc *script) insidePipeline() bool {
 	return ok && pipes(bin.Op)
 }
 
-func commandOperands(call *syntax.CallExpr) []syntax.Node {
+func (sc *script) commandOperands(call *syntax.CallExpr) []syntax.Node {
 	words := timelessWords(call)
 	if len(words) == 0 {
-		return allButLastWithCommand(call.Assigns, func(a *syntax.Assign) syntax.Node { return a })
+		return sc.allButLastWithCommand(call.Assigns, func(a *syntax.Assign) syntax.Node { return a })
 	}
 	units := make([]syntax.Node, 0, len(call.Assigns)+len(words)-1)
 	for _, a := range call.Assigns {
@@ -257,10 +276,10 @@ func timelessWords(call *syntax.CallExpr) []*syntax.Word {
 	return call.Args
 }
 
-func allButLastWithCommand[T any](items []T, node func(T) syntax.Node) []syntax.Node {
+func (sc *script) allButLastWithCommand[T any](items []T, node func(T) syntax.Node) []syntax.Node {
 	var out []syntax.Node
 	for _, item := range items {
-		if n := node(item); containsCommand(n) {
+		if n := node(item); sc.commandHolders.any(n, runsCommand) {
 			out = append(out, n)
 		}
 	}
@@ -270,16 +289,14 @@ func allButLastWithCommand[T any](items []T, node func(T) syntax.Node) []syntax.
 	return out[:len(out)-1]
 }
 
-func containsCommand(root syntax.Node) bool {
-	return parser.Any(root, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.CallExpr:
-			return len(n.Args) > 0
-		case *syntax.TestClause:
-			return true
-		}
-		return false
-	})
+func runsCommand(n syntax.Node) bool {
+	switch n := n.(type) {
+	case *syntax.CallExpr:
+		return len(n.Args) > 0
+	case *syntax.TestClause:
+		return true
+	}
+	return false
 }
 
 func (p *pass) reportMaskedIn(context maskGuard, unit syntax.Node) {
