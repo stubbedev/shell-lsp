@@ -541,7 +541,7 @@ func shellBugConfirm(langSet dialect.Language, reason string) func(*errorCase) {
 }
 
 // The real shells which allow unclosed heredocs.
-// Unlike upstream, the fork rejects them for every language, so that
+// The parser rejects them for every language, so that
 // shell-lsp can name the near miss; the body stays in Redirect.Hdoc.
 var flipConfirmUnclosedHeredoc = flipConfirm(dialect.LangBash | dialect.LangPOSIX | dialect.LangBats | dialect.LangZsh | dialect.LangKsh93)
 
@@ -2954,7 +2954,7 @@ func TestStmtEndHeredoc(t *testing.T) {
 	tests := []struct {
 		in      string
 		want    string // as printed by [Pos.String]
-		wantErr string // an unclosed here-document, which the fork reports
+		wantErr string // an unclosed here-document, which the parser reports
 	}{
 		{"cat <<EOF\nbody\nEOF\n", "3:4", ""},
 		{"cat <<EOF;\nbody\nEOF\n", "3:4", ""},

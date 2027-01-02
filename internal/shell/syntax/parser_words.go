@@ -187,8 +187,8 @@ func (p *Parser) wordPart() WordPart {
 			p.tok = _EOF
 			p.quoteErr(cs.Pos(), bckQuote)
 		}
-		// Unlike upstream, do not end the heredocs pending at the closing
-		// backquote here: the fork reads their bodies from within the
+		// Do not end the heredocs pending at the closing
+		// backquote here: their bodies are read from within the
 		// backquote, as other shells do.
 		p.postNested(old)
 		p.openBquotes--

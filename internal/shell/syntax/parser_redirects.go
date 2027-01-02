@@ -80,7 +80,7 @@ func (p *Parser) doHeredocs() {
 		if p.hdocStops[len(p.hdocStops)-1] == nil {
 			r.ClosePos = p.hdocClosePos
 		} else {
-			// Unlike upstream, report an unclosed heredoc for every
+			// Report an unclosed heredoc for every
 			// language, so that shell-lsp can name the near miss;
 			// the body stays in r.Hdoc.
 			stop, _ := unquotedWordBytes(r.Word)

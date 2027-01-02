@@ -2668,7 +2668,7 @@ var fileTests = []fileTestCase{
 			}},
 		}),
 	),
-	// The fork rejects heredocs ending at EOF or at a closing backquote for
+	// The parser rejects heredocs ending at EOF or at a closing backquote for
 	// every language, so that shell-lsp can name the near miss; the printer
 	// adds their missing closing lines.
 	fileTest(
@@ -6339,7 +6339,7 @@ var fileTests = []fileTestCase{
 		}, dialect.LangZsh),
 	),
 	fileTest(
-		// Unlike upstream, the fork reads `(a)` as a group in the first
+		// `(a)` reads as a group in the first
 		// pattern and `b` as the second one.
 		[]string{"case i in (a)|b) foo ;; esac"},
 		printsAs("case i in ((a) | b) foo ;; esac"),
