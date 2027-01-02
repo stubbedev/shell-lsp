@@ -181,7 +181,7 @@ func (s *Server) hostFixAllEdits(snap *snapshot, h hostnav.Host) ([]textedit.Edi
 	if !ok {
 		return nil, false
 	}
-	docker, _ := hostnav.HadolintOf(snap.File, s.hadolintConfig(snap.Path, snap.settings))
+	docker := s.hadolintOf(snap.File, snap.settings)
 	native := finding.FindingsSafeEdits(docker.Host(s.nativeFindings(h, snap.settings, docker)))
 	groups := [][]textedit.Edit{shell, native}
 	if findings, wrapped := s.nixProvenFindings(snap.File); wrapped != nil {

@@ -190,9 +190,9 @@ func (c *checker) color() bool {
 }
 
 type fileSettings struct {
-	lint     filelint.Settings
-	hadolint hadolint.Config
-	roots    []string
+	lint  filelint.Settings
+	dir   string
+	roots []string
 }
 
 func (c *checker) settings(dir string) (fileSettings, error) {
@@ -205,17 +205,7 @@ func (c *checker) settings(dir string) (fileSettings, error) {
 			warnUnknownOptional(c.env.Stderr, rc.Enabled, rc.Path)
 		}
 	}
-	docker, _, err := c.hadolint.Nearest(dir)
-	if err != nil {
-		return fileSettings{}, err
-	}
-	if cut := docker.Bake.Cut; cut != nil {
-		if _, warned := c.warned.LoadOrStore(bakeCutKey+cut.Root, true); !warned {
-			fmt.Fprintf(c.env.Stderr, "%s check: %s\n", programName, cut)
-		}
-	}
-	docker.Optional = slices.Concat(c.opts.enable, rc.Enabled)
-	s := fileSettings{hadolint: docker, lint: filelint.Settings{
+	s := fileSettings{dir: dir, lint: filelint.Settings{
 		RC:       rc,
 		Shell:    c.opts.shell,
 		Exclude:  c.opts.exclude,
@@ -234,6 +224,24 @@ func (c *checker) settings(dir string) (fileSettings, error) {
 	}
 	s.roots = append(s.roots, c.env.Dir)
 	return s, nil
+}
+
+func (c *checker) hadolintOf(file *workspace.File, s fileSettings) (hostnav.Hadolint, error) {
+	if !hostnav.MayHoldDockerfile(file) {
+		return hostnav.Hadolint{}, nil
+	}
+	cfg, _, err := c.hadolint.Nearest(s.dir)
+	if err != nil {
+		return hostnav.Hadolint{}, err
+	}
+	if cut := cfg.Bake.Cut; cut != nil {
+		if _, warned := c.warned.LoadOrStore(bakeCutKey+cut.Root, true); !warned {
+			fmt.Fprintf(c.env.Stderr, "%s check: %s\n", programName, cut)
+		}
+	}
+	cfg.Optional = slices.Concat(c.opts.enable, s.lint.RC.Enabled)
+	docker, _ := hostnav.HadolintOf(file, cfg)
+	return docker, nil
 }
 
 func (c *checker) resolve(path string, in dialect.Input) dialect.Detection {
@@ -388,7 +396,10 @@ func (c *checker) lint(t target) linted {
 		s.lint.Environment = g.Environment()
 	}
 	findings := sourceFindings(file.Doc, filelint.Check(file, env, s.lint).Findings)
-	docker, _ := hostnav.HadolintOf(file, s.hadolint)
+	docker, err := c.hadolintOf(file, s)
+	if err != nil {
+		return linted{config: err}
+	}
 	if isHost {
 		locked, err := hostnav.FlakeLockFindings(h, c.locks, s.lint)
 		if err != nil {

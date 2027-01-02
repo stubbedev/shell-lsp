@@ -113,6 +113,14 @@ func (s *Server) statixExcluded(path string) []finding.Code {
 	return codes
 }
 
+func (s *Server) hadolintOf(file *workspace.File, settings config.Settings) hostnav.Hadolint {
+	if !hostnav.MayHoldDockerfile(file) {
+		return hostnav.Hadolint{}
+	}
+	docker, _ := hostnav.HadolintOf(file, s.hadolintConfig(file.Path, settings))
+	return docker
+}
+
 func (s *Server) hadolintConfig(path string, settings config.Settings) hadolint.Config {
 	cfg, _, err := s.hadolint.Nearest(filepath.Dir(path))
 	if err != nil {
@@ -155,7 +163,7 @@ func (s *Server) report(file *workspace.File, settings config.Settings, generati
 	findings, stamp := s.findings(file, settings, generation)
 	tests := s.bats.of(file.URI)
 	codeDescriptions := s.clientCapabilities().TextDocument.PublishDiagnostics.CodeDescriptionSupport
-	docker, _ := hostnav.HadolintOf(file, s.hadolintConfig(file.Path, settings))
+	docker := s.hadolintOf(file, settings)
 	items := diagnostics.Lint(docker.Shell(findings), at, codeDescriptions)
 	items = append(items, diagnostics.Bats(tests.placedOn(file.Tree), at)...)
 	if h, ok := hostnav.Of(file); ok {

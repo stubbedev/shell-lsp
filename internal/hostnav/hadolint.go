@@ -19,8 +19,19 @@ type Hadolint struct {
 	embedded    []embeddedDockerfile
 }
 
-func HadolintOf(file *workspace.File, cfg hadolint.Config) (Hadolint, bool) {
+// MayHoldDockerfile reports whether HadolintOf can find a Dockerfile in the
+// file. Looking up the configuration it takes may walk the whole repository
+// for bake files, so callers ask this first.
+func MayHoldDockerfile(file *workspace.File) bool {
 	if file.Native == nil {
+		return false
+	}
+	_, ok := file.Native.Dockerfile()
+	return ok || file.Native.Language == host.Nix && file.Native.Hosts() > 0
+}
+
+func HadolintOf(file *workspace.File, cfg hadolint.Config) (Hadolint, bool) {
+	if !MayHoldDockerfile(file) {
 		return Hadolint{}, false
 	}
 	f, ok := file.Native.Dockerfile()
@@ -32,9 +43,6 @@ func HadolintOf(file *workspace.File, cfg hadolint.Config) (Hadolint, bool) {
 }
 
 func embeddedHadolint(file *workspace.File, cfg hadolint.Config) (Hadolint, bool) {
-	if file.Native.Language != host.Nix || file.Native.Hosts() == 0 {
-		return Hadolint{}, false
-	}
 	embedded := embeddedDockerfiles(file, cfg)
 	return Hadolint{file: file, embedded: embedded}, len(embedded) > 0
 }
