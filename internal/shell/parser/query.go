@@ -274,6 +274,8 @@ func (t *Tree) VisibleAt(name string, scope ScopeID, at int) Definitions {
 	return Definitions{all: defs.all, positions: kept}
 }
 
+func (t *Tree) HasStandIns() bool { return t.origin != nil }
+
 func (t *Tree) StandIn(offset int) bool {
 	return t.origin != nil && t.origin.StandIn(offset)
 }

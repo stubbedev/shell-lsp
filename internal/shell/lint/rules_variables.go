@@ -617,7 +617,7 @@ func reportVariables(p *pass) {
 }
 
 func (sc *script) runsUnseenCommand() bool {
-	return sc.tree.AnyExpanding(sc.tree.File, func(n syntax.Node) bool {
+	return sc.tree.HasStandIns() && sc.tree.AnyExpanding(sc.tree.File, func(n syntax.Node) bool {
 		call, ok := n.(*syntax.CallExpr)
 		return ok && len(call.Args) == 1 && parser.SolePart(call.Args[0]) != nil && sc.tree.StandIn(parser.Offset(call.Args[0].Pos()))
 	})
