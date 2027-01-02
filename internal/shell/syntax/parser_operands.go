@@ -73,6 +73,9 @@ func (p *Parser) enterExpansion() expansionState {
 	quoted := outer.operand.quoted
 	if outer.quote&expansionText == 0 {
 		quoted = outer.quote&quotedText != 0 && p.has(dialect.LiteralOperandQuotes)
+		if p.lang.In(dialect.LangMirBSDKorn) && outer.quote&allArithmExpr != 0 {
+			quoted = false // mksh wants the quote closed there
+		}
 	}
 	p.quote = runeByRune
 	p.operand = operandState{quoted: quoted, openers: int32(len(p.openers))}

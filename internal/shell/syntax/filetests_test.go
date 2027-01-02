@@ -8842,6 +8842,14 @@ var fileTests = []fileTestCase{
 		}), dialect.LangPOSIX|dialect.LangBashPOSIX|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
+		[]string{"$((${x:-it's}))"},
+		langErr2("1:11: reached EOF without closing quote `'`", dialect.LangBash|dialect.LangMirBSDKorn),
+		langFile(arithmExp(word(&ParamExp{
+			Param: lit("x"),
+			Exp:   &Expansion{Op: DefaultUnsetOrNull, Word: litWord("it's")},
+		})), dialect.LangPOSIX|dialect.LangBashPOSIX|dialect.LangZsh),
+	),
+	fileTest(
 		[]string{"f() a b"},
 		langFile(&FuncDecl{Parens: true, Name: lit("f"), Body: stmt(litCall("a", "b"))}, dialect.LangPOSIX|dialect.LangBashPOSIX),
 	),
