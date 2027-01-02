@@ -78,7 +78,7 @@ var funcNameRules = [...]struct {
 	languages dialect.Language
 	excluded  string
 }{
-	{dialect.LangMirBSDKorn, textPatternChars + "#= \t\n"},
+	{dialect.LangMirBSDKorn, textPatternChars + textMkshNameBreaks},
 	{dialect.LangKsh93, textPatternChars},
 }
 

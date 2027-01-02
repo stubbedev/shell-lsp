@@ -97,6 +97,7 @@ const (
 	textEmptyQuotes        = TextSingleQuote + TextSingleQuote
 	textMathPrefix         = ".sh.math."
 	textPatternChars       = "*?[]"
+	textMkshNameBreaks     = "#= \t\n" // what ends or cannot be in a name of an mksh function
 	textParamOperators     = ":-=?+#%/^,@"
 	textBraceSeparators    = TextComma + TextDot
 )
