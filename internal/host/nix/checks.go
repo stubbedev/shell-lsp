@@ -2,12 +2,12 @@ package nix
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/similar"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
@@ -41,6 +41,10 @@ type checker struct {
 	optional bool
 	tight    map[*syntax.Unary]bool
 	findings []finding.Finding
+
+	builtinWiths map[*syntax.With]bool
+	nearby       map[*scope.Scope]similar.Index
+	patterns     openPatterns
 }
 
 func check(tree *syntax.File, table *scope.Table, extra []finding.Finding) []finding.Finding {
@@ -53,7 +57,7 @@ func check(tree *syntax.File, table *scope.Table, extra []finding.Finding) []fin
 }
 
 func newChecker(tree *syntax.File, table *scope.Table, extra []finding.Finding, optional bool) *checker {
-	return &checker{tree: tree, table: table, parens: map[*syntax.Paren]parenRole{}, names: map[string]bool{}, outputs: flakeOutputs(tree.Root), flake: flakeShaped(tree.Root), optional: optional, findings: extra}
+	return &checker{tree: tree, table: table, parens: map[*syntax.Paren]parenRole{}, names: map[string]bool{}, outputs: flakeOutputs(tree.Root), flake: flakeShaped(tree.Root), optional: optional, findings: extra, builtinWiths: map[*syntax.With]bool{}}
 }
 
 func (c *checker) run() []finding.Finding {
@@ -358,12 +362,13 @@ func (c *checker) pattern(l *syntax.Lambda, p *syntax.PatternParam) {
 	if p.Ellipsis && (aliasAt < 0 || dead[aliasAt]) {
 		safety = finding.Safe
 	}
+	at := -1
 	for i, f := range p.Formals {
 		d, bound := c.table.Binder(f.Name)
 		if !bound || d.Binders[0] != syntax.Node(f.Name) {
 			continue
 		}
-		if at := slices.Index(defs, d); !dead[at] {
+		if at++; !dead[at] {
 			continue
 		}
 		var fixes []finding.Fix

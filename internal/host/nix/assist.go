@@ -1,6 +1,7 @@
 package nix
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -17,15 +18,7 @@ import (
 func (c *checker) undefinedFixes(u scope.Use) []finding.Fix {
 	var out []finding.Fix
 	span := u.Node.Span()
-	names := c.table.NamesAt(span.Start).Visible
-	candidates := func(yield func(string) bool) {
-		for _, name := range names {
-			if !yield(name.Name) {
-				return
-			}
-		}
-	}
-	if closest, found := similar.Closest(u.Name, candidates); found {
+	if closest, found := c.namesNear(span.Start).Closest(u.Name); found {
 		out = append(out, c.offer("Change to `"+closest+"`", finding.Review, textedit.Edit{Start: span.Start, End: span.End, NewText: closest})...)
 	}
 	if edit, found := c.addedFormal(u.Name, span.Start); found {
@@ -35,27 +28,76 @@ func (c *checker) undefinedFixes(u scope.Use) []finding.Fix {
 }
 
 func (c *checker) addedFormal(name string, at int) (textedit.Edit, bool) {
-	var pattern *syntax.PatternParam
-	visit := func(n syntax.Node) bool {
-		s := n.Span()
-		if at < s.Start || at >= s.End {
-			return false
+	if !c.patterns.read {
+		c.patterns = patternsOf(c.tree)
+	}
+	pattern, found := c.patterns.around(at)
+	if !found {
+		return textedit.Edit{}, false
+	}
+	return formalInsertion(c.tree.Text, pattern, name), true
+}
+
+func (c *checker) namesNear(offset int) similar.Index {
+	at := c.table.ScopeAt(offset)
+	if names, known := c.nearby[at]; known {
+		return names
+	}
+	names := similar.NewIndex(func(yield func(string) bool) {
+		for _, name := range c.table.NamesAt(offset).Visible {
+			if !yield(name.Name) {
+				return
+			}
 		}
+	})
+	if c.nearby == nil {
+		c.nearby = map[*scope.Scope]similar.Index{}
+	}
+	c.nearby[at] = names
+	return names
+}
+
+type patternBody struct {
+	pattern *syntax.PatternParam
+	span    syntax.Span
+}
+
+type openPatterns struct {
+	read  bool
+	ahead []patternBody
+	open  []patternBody
+}
+
+func patternsOf(tree *syntax.File) openPatterns {
+	out := openPatterns{read: true}
+	visit := func(n syntax.Node) bool {
 		if lambda, isLambda := n.(*syntax.Lambda); isLambda {
-			if p, patterned := lambda.Param.(*syntax.PatternParam); patterned && p.Closed && lambda.Body.Span().Start <= at {
-				pattern = p
+			if p, patterned := lambda.Param.(*syntax.PatternParam); patterned && p.Closed {
+				out.ahead = append(out.ahead, patternBody{pattern: p, span: syntax.Span{Start: lambda.Body.Span().Start, End: lambda.Span().End}})
 			}
 		}
 		return true
 	}
-	syntax.Inspect(c.tree.Root, visit)
-	for _, stray := range c.tree.Stray {
+	syntax.Inspect(tree.Root, visit)
+	for _, stray := range tree.Stray {
 		syntax.Inspect(stray, visit)
 	}
-	if pattern == nil {
-		return textedit.Edit{}, false
+	slices.SortStableFunc(out.ahead, func(a, b patternBody) int { return cmp.Compare(a.span.Start, b.span.Start) })
+	return out
+}
+
+// around is asked for offsets that never go back.
+func (o *openPatterns) around(at int) (*syntax.PatternParam, bool) {
+	for len(o.ahead) > 0 && o.ahead[0].span.Start <= at {
+		o.open, o.ahead = append(o.open, o.ahead[0]), o.ahead[1:]
 	}
-	return formalInsertion(c.tree.Text, pattern, name), true
+	for len(o.open) > 0 && o.open[len(o.open)-1].span.End <= at {
+		o.open = o.open[:len(o.open)-1]
+	}
+	if len(o.open) == 0 {
+		return nil, false
+	}
+	return o.open[len(o.open)-1].pattern, true
 }
 
 func formalInsertion(text string, pattern *syntax.PatternParam, name string) textedit.Edit {

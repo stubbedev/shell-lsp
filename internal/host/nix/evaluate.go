@@ -159,7 +159,7 @@ func (p *Project) evalRef(u *symbolTable, ref scope.Ref, name string) []flowValu
 }
 
 func (p *Project) throughWith(u *symbolTable, innermost *syntax.With, name string) []flowValue {
-	for _, with := range u.f.table.Withs(innermost) {
+	for with := range u.f.table.Withs(innermost) {
 		values := p.eval(u, with.Scope)
 		found, decided := []flowValue(nil), len(values) == 0
 		for _, v := range values {

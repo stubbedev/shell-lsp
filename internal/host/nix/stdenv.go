@@ -180,10 +180,18 @@ var spacelessBuilderVariables = map[string]bool{
 	"version":           true,
 }
 
-func declaredOutputs(set *syntax.AttrSet) []string {
+func (f *file) declaredOutputs(set *syntax.AttrSet) []string {
 	if set == nil {
 		return nil
 	}
+	s := f.envSet(set)
+	if !s.outputsRead {
+		s.outputsRead, s.outputs = true, outputsIn(set)
+	}
+	return s.outputs
+}
+
+func outputsIn(set *syntax.AttrSet) []string {
 	for _, b := range set.Bindings {
 		a, assigned := b.(*syntax.Assign)
 		if !assigned || len(a.Path) != 1 || lastIdent(a.Path) != "outputs" {

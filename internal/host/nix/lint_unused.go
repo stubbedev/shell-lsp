@@ -42,7 +42,7 @@ func deadAmong(defs []*scope.Def, body int, regions func() []ownedRegion) []bool
 	owned := regions()
 	slices.SortStableFunc(owned, func(a, b ownedRegion) int { return cmp.Compare(a.span.Start, b.span.Start) })
 	live := make([]bool, len(defs))
-	var edges [][2]int
+	reads := make([][]int, len(defs))
 	for i, d := range defs {
 		live[i] = d.Implicit
 		for _, u := range d.Uses() {
@@ -52,16 +52,23 @@ func deadAmong(defs []*scope.Def, body int, regions func() []ownedRegion) []bool
 				live[i] = true
 			}
 			for _, r := range owners {
-				edges = append(edges, [2]int{r.owner, i})
+				reads[r.owner] = append(reads[r.owner], i)
 			}
 		}
 	}
-	for changed := true; changed; {
-		changed = false
-		for _, e := range edges {
-			if live[e[0]] && !live[e[1]] {
-				live[e[1]] = true
-				changed = true
+	var reached []int
+	for i := range live {
+		if live[i] {
+			reached = append(reached, i)
+		}
+	}
+	for len(reached) > 0 {
+		reader := reached[len(reached)-1]
+		reached = reached[:len(reached)-1]
+		for _, i := range reads[reader] {
+			if !live[i] {
+				live[i] = true
+				reached = append(reached, i)
 			}
 		}
 	}
@@ -163,13 +170,17 @@ func (c *checker) usedUnderscore(d *scope.Def) {
 
 func (c *checker) deadInPattern(p *syntax.PatternParam, defs []*scope.Def) []bool {
 	return deadAmong(defs, p.Span().End, func() []ownedRegion {
+		owners := make(map[*scope.Def]int, len(defs))
+		for i, d := range defs {
+			owners[d] = i
+		}
 		var out []ownedRegion
 		for _, f := range p.Formals {
 			if f.Default == nil {
 				continue
 			}
 			if d, bound := c.table.Binder(f.Name); bound {
-				if i := slices.Index(defs, d); i >= 0 {
+				if i, owned := owners[d]; owned {
 					out = append(out, ownedRegion{span: f.Default.Span(), owner: i})
 				}
 			}

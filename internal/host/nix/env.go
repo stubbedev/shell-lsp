@@ -114,27 +114,71 @@ func children(set *syntax.AttrSet) []binding {
 	return slices.DeleteFunc(bindingsOf(set), func(b binding) bool { return len(b.path) > 1 })
 }
 
-func nested(bindings []binding, path []string) []binding {
+type attrKey struct {
+	depth int
+	names string
+}
+
+func keyOf(path []string) attrKey {
+	return attrKey{depth: len(path), names: strings.Join(path, envPathSeparator)}
+}
+
+type envSet struct {
+	bindings    []binding
+	holders     map[attrKey][]int
+	outputs     []string
+	inputs      []model.Input
+	outputsRead bool
+	inputsRead  bool
+}
+
+func (f *file) envSet(set *syntax.AttrSet) *envSet {
+	if known := f.envSets[set]; known != nil {
+		return known
+	}
+	if f.envSets == nil {
+		f.envSets = map[*syntax.AttrSet]*envSet{}
+	}
+	s := &envSet{}
+	f.envSets[set] = s
+	return s
+}
+
+func (s *envSet) index(set *syntax.AttrSet) {
+	s.bindings = bindingsOf(set)
+	s.holders = map[attrKey][]int{}
+	for i, b := range s.bindings {
+		outer := keyOf(b.path[:len(b.path)-1])
+		s.holders[outer] = append(s.holders[outer], i)
+		if b.value != nil {
+			own := keyOf(b.path)
+			s.holders[own] = append(s.holders[own], i)
+		}
+	}
+}
+
+func (s *envSet) under(path []string) []binding {
 	var out []binding
-	for _, b := range bindings {
-		switch {
-		case len(b.path) < len(path) || !slices.Equal(b.path[:len(path)], path):
-		case len(b.path) == len(path):
+	for _, i := range s.holders[keyOf(path)] {
+		if b := s.bindings[i]; len(b.path) == len(path) {
 			out = append(out, children(b.value)...)
-		case len(b.path) == len(path)+1:
+		} else {
 			out = append(out, b)
 		}
 	}
 	return out
 }
 
-func vars(env environment) []binding {
-	bindings := bindingsOf(env.set)
-	out := nested(bindings, env.attrPath())
+func (f *file) vars(env environment) []binding {
+	s := f.envSet(env.set)
+	if s.holders == nil {
+		s.index(env.set)
+	}
+	out := s.under(env.attrPath())
 	if env.source != derivationEnv {
 		return out
 	}
-	for _, b := range bindings {
+	for _, b := range s.bindings {
 		if len(b.path) == 1 && !strings.HasPrefix(b.path[0], "__") && !slices.Contains(unexported, b.path[0]) {
 			out = append(out, b)
 		}
@@ -239,8 +283,16 @@ func (f *file) inputs(env environment) []model.Input {
 	if env.set == nil {
 		return nil
 	}
+	s := f.envSet(env.set)
+	if !s.inputsRead {
+		s.inputsRead, s.inputs = true, f.inputsIn(env.set)
+	}
+	return s.inputs
+}
+
+func (f *file) inputsIn(set *syntax.AttrSet) []model.Input {
 	var out []model.Input
-	for _, b := range env.set.Bindings {
+	for _, b := range set.Bindings {
 		a, assigned := b.(*syntax.Assign)
 		if !assigned || !slices.Contains(inputLists, lastIdent(a.Path)) {
 			continue

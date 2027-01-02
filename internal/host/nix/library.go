@@ -601,7 +601,7 @@ func (d *Document) nixpkgsPath(span syntax.Span) ([]string, bool) {
 		if !ok || ref.Kind != scope.Dynamic {
 			return nil, false
 		}
-		for _, with := range r.table.Withs(ref.With) {
+		for with := range r.table.Withs(ref.With) {
 			if root, known := r.rootOf(chain, with.Scope, maxRootHops); known && root.nixpkgs {
 				return slices.Concat(root.path, []string{leaf.Name}), true
 			}

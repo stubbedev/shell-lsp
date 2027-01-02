@@ -534,7 +534,7 @@ func (r *reading) evaluatedDoc(chain []syntax.Node, known Evaluated) (string, bo
 		if !ok || ref.Kind != scope.Dynamic {
 			return "", false
 		}
-		for _, with := range r.table.Withs(ref.With) {
+		for with := range r.table.Withs(ref.With) {
 			if root, ok := r.rootOf(chain, with.Scope, maxRootHops); ok && root.nixpkgs {
 				return packageDoc(known, slices.Concat(root.path, []string{leaf.Name}))
 			}

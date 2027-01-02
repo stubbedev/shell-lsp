@@ -272,7 +272,7 @@ func TestWiths(t *testing.T) {
 	if !ok || ref.Kind != Dynamic || ref.With != inner {
 		t.Fatalf("y resolves to %+v", ref)
 	}
-	if got := table.Withs(ref.With); !slices.Equal(got, []*syntax.With{inner, outer}) {
+	if got := slices.Collect(table.Withs(ref.With)); !slices.Equal(got, []*syntax.With{inner, outer}) {
 		t.Errorf("Withs = %+v", got)
 	}
 }

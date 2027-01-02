@@ -2,6 +2,7 @@ package scope
 
 import (
 	"cmp"
+	"iter"
 	"slices"
 	"strings"
 
@@ -203,12 +204,11 @@ func (t *Table) ScopeOf(owner syntax.Node) (*Scope, bool) {
 
 func (t *Table) OuterWith(with *syntax.With) *syntax.With { return t.outerWiths[with] }
 
-func (t *Table) Withs(innermost *syntax.With) []*syntax.With {
-	var out []*syntax.With
-	for w := innermost; w != nil; w = t.outerWiths[w] {
-		out = append(out, w)
+func (t *Table) Withs(innermost *syntax.With) iter.Seq[*syntax.With] {
+	return func(yield func(*syntax.With) bool) {
+		for w := innermost; w != nil && yield(w); w = t.outerWiths[w] {
+		}
 	}
-	return out
 }
 
 func (t *Table) ScopeAt(offset int) *Scope {

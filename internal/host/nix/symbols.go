@@ -127,7 +127,6 @@ type symbolTable struct {
 	ix         *model.Index
 	next       model.Scope
 	attrChunks syntax.Chunks[attrs]
-	oneTargets syntax.Chunks[syntax.Expr]
 	exports    map[int]export
 	envScopes  map[environment]model.Scope
 	shellEnvs  map[model.Scope]environment
@@ -182,6 +181,8 @@ func newSymbolTable(f *file, ix *model.Index) *symbolTable {
 	}
 }
 
+const unscoped = model.Scope(0)
+
 func (b *symbolTable) newScope() model.Scope {
 	b.next++
 	return b.next
@@ -198,7 +199,7 @@ func (b *symbolTable) environment(env environment) model.Scope {
 	if env.set == nil {
 		return id
 	}
-	for _, v := range vars(env) {
+	for _, v := range b.f.vars(env) {
 		if !parser.IsName(b.f.src[v.name.Start:v.name.End]) {
 			continue
 		}
@@ -242,8 +243,8 @@ func (b *symbolTable) collect() {
 func (b *symbolTable) compact() {
 	b.entries, b.symbolOf, b.statements, b.consumed = nil, nil, nil, nil
 	b.loaded, b.selected, b.letAlias, b.exports, b.envScopes = nil, nil, nil, nil, nil
-	b.paths = nil
-	b.attrChunks, b.oneTargets = syntax.Chunks[attrs]{}, syntax.Chunks[syntax.Expr]{}
+	b.paths, b.f.envSets = nil, nil
+	b.attrChunks = syntax.Chunks[attrs]{}
 	b.tighten()
 	b.publish()
 }
@@ -757,17 +758,16 @@ func (b *symbolTable) lexical(u scope.Use) {
 			set.leave(u.Node.Span().Start)
 		}
 	}
-	if e := b.entries[u.Ref.Def.ID]; e.scope != model.Scope(0) {
+	if e := b.entries[u.Ref.Def.ID]; e.scope != unscoped {
 		b.readUse(u, e)
 	}
 }
 
 func (b *symbolTable) throughWith(u scope.Use) {
-	withs := b.f.table.Withs(u.Ref.With)
-	for i, with := range withs {
+	for with := range b.f.table.Withs(u.Ref.With) {
 		set := b.staticSet(with.Scope)
 		if set == nil {
-			b.readUse(u, entry{scope: b.withSlot(withs[i:]), kind: model.KindAttribute})
+			b.readUse(u, entry{scope: b.withSlot(with), kind: model.KindAttribute})
 			return
 		}
 		set.read(u.Name)

@@ -124,7 +124,7 @@ func meaning(tree *syntax.File, t *scope.Table, ref scope.Ref, ordinals map[*sco
 		return "global"
 	case scope.Dynamic:
 		span := ref.With.Scope.Span()
-		return "with " + strconv.Itoa(len(t.Withs(ref.With))) + " " + tree.Text[span.Start:span.End]
+		return "with " + strconv.Itoa(len(slices.Collect(t.Withs(ref.With)))) + " " + tree.Text[span.Start:span.End]
 	case scope.Undefined:
 	}
 	return "undefined"

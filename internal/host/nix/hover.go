@@ -63,7 +63,7 @@ func (d *Document) LexicalAt(offset int) (LexicalName, bool) {
 	found := LexicalName{Name: id.Name, Span: id.Span(), Source: "is built into Nix"}
 	if ref.Kind == scope.Dynamic {
 		found.Source = "is not bound in this file, so it comes from " + d.withSources(ref.With)
-		for _, with := range d.table.Withs(ref.With) {
+		for with := range d.table.Withs(ref.With) {
 			at := with.Span().Start
 			found.Origins = append(found.Origins, syntax.Span{Start: at, End: at + len("with")})
 		}
@@ -102,11 +102,10 @@ func (d *Document) identAt(offset int) *syntax.Ident {
 }
 
 func (d *Document) withSources(innermost *syntax.With) string {
-	withs := d.table.Withs(innermost)
-	names := make([]string, len(withs))
-	for i, with := range withs {
+	var names []string
+	for with := range d.table.Withs(innermost) {
 		s := with.Scope.Span()
-		names[i] = "`with " + d.tree.Text[s.Start:s.End] + "`"
+		names = append(names, "`with "+d.tree.Text[s.Start:s.End]+"`")
 	}
 	return strings.Join(names, " or ")
 }

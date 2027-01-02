@@ -437,21 +437,25 @@ func (f *file) stringBearing(arg syntax.Expr) bool {
 }
 
 func (f *file) scriptStrings(e syntax.Expr) []*syntax.String {
+	return f.appendScriptStrings(nil, e)
+}
+
+func (f *file) appendScriptStrings(out []*syntax.String, e syntax.Expr) []*syntax.String {
 	switch e := syntax.Unparenthesized(e).(type) {
 	case *syntax.String:
-		return []*syntax.String{e}
+		return append(out, e)
 	case *syntax.Binary:
 		if e.Op == syntax.OpAdd {
-			return slices.Concat(f.scriptStrings(e.Left), f.scriptStrings(e.Right))
+			return f.appendScriptStrings(f.appendScriptStrings(out, e.Left), e.Right)
 		}
 	case *syntax.If:
-		return slices.Concat(f.scriptStrings(e.Then), f.scriptStrings(e.Else))
+		return f.appendScriptStrings(f.appendScriptStrings(out, e.Then), e.Else)
 	case *syntax.Apply:
 		if stringWrap(f.callName(e.Fn)) {
-			return f.scriptStrings(e.Args[len(e.Args)-1])
+			return f.appendScriptStrings(out, e.Args[len(e.Args)-1])
 		}
 	}
-	return nil
+	return out
 }
 
 type provenString struct {

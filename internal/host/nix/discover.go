@@ -455,19 +455,19 @@ func (f *file) shaped(s shellString, found *surface, via call) (shellString, boo
 		s.stage = true
 		s.env = environment{set: c.set, source: derivationEnv, expr: c.merged}
 		s.phase = phaseRank(c.name)
-		s.provides = declaredOutputs(c.set)
+		s.provides = f.declaredOutputs(c.set)
 	case hookRole:
 		s.env = environment{set: c.set, source: derivationEnv, expr: c.merged}
 		s.phase = phaseRank(c.name)
 		s.directive = sourcedDirective
 	case unitRole:
 		s.env = environment{set: c.set, source: unitEnv, prefix: c.prefix, expr: c.merged}
-		s.directive = readsEnvironment(s.env)
+		s.directive = f.readsEnvironment(s.env)
 		s.option = f.optionPath(found)
 	case appRole:
 		s.env = environment{set: c.set, source: appEnv, expr: c.merged}
 		s.prelude = strictMode
-		s.directive = readsEnvironment(s.env)
+		s.directive = f.readsEnvironment(s.env)
 		if excluded := f.excluded(c.set); len(excluded) > 0 {
 			s.directive += directive.Render(directive.Disable, strings.Join(excluded, ",")) + "\n"
 		}
@@ -475,7 +475,7 @@ func (f *file) shaped(s shellString, found *surface, via call) (shellString, boo
 		s.derivation = true
 		s.env = environment{set: via.env, source: derivationEnv, expr: via.expr}
 		s.phase = phaseRank("buildCommand")
-		s.provides = declaredOutputs(via.env)
+		s.provides = f.declaredOutputs(via.env)
 	case shebangRole:
 		return f.withShebang(s)
 	case namedRole:
@@ -519,8 +519,8 @@ func (f *file) excluded(set *syntax.AttrSet) []string {
 	return out
 }
 
-func readsEnvironment(env environment) string {
-	if env.set != nil && len(vars(env)) > 0 || env.expr != nil {
+func (f *file) readsEnvironment(env environment) string {
+	if env.set != nil && len(f.vars(env)) > 0 || env.expr != nil {
 		return phaseDirective
 	}
 	return ""

@@ -46,10 +46,11 @@ type flowSource struct {
 }
 
 type flowSlot struct {
-	targets []syntax.Expr
-	path    []string
-	call    *syntax.Apply
-	arg     int
+	target syntax.Expr
+	path   []string
+	with   *syntax.With
+	call   *syntax.Apply
+	arg    int
 }
 
 type scopedSlot struct {
@@ -67,12 +68,6 @@ func (b *symbolTable) slot(id model.Scope) (flowSlot, bool) {
 		return flowSlot{}, false
 	}
 	return b.slots[i].slot, true
-}
-
-func (b *symbolTable) oneTarget(target syntax.Expr) []syntax.Expr {
-	out := b.oneTargets.Take(1)
-	out[0] = target
-	return out
 }
 
 type flowChain struct {
@@ -123,24 +118,26 @@ func (b *symbolTable) openable(target syntax.Expr) bool {
 
 func (b *symbolTable) openRead(target syntax.Expr, path []string, attr syntax.Attr, name string, rewrite pendingRewrite) {
 	id := b.newScope()
-	b.addSlot(id, flowSlot{targets: b.oneTarget(target), path: path})
+	b.addSlot(id, flowSlot{target: target, path: path})
 	b.ref(name, entry{scope: id, kind: model.KindAttribute}, nameSpan(attr), rewrite)
 }
 
-func (b *symbolTable) withSlot(withs []*syntax.With) model.Scope {
-	if id, done := b.withSlots[withs[0]]; done {
+func (b *symbolTable) withSlot(innermost *syntax.With) model.Scope {
+	if id := b.withSlots[innermost]; id != unscoped {
 		return id
 	}
-	id := b.newScope()
-	targets := make([]syntax.Expr, len(withs))
-	for i, with := range withs {
-		targets[i] = with.Scope
+	for with := range b.f.table.Withs(innermost) {
+		if _, chained := b.withSlots[with]; chained {
+			break
+		}
+		b.withSlots[with] = unscoped
 		if b.openable(with.Scope) {
 			b.chains = append(b.chains, flowChain{target: with.Scope})
 		}
 	}
-	b.addSlot(id, flowSlot{targets: targets})
-	b.withSlots[withs[0]] = id
+	id := b.newScope()
+	b.addSlot(id, flowSlot{with: innermost})
+	b.withSlots[innermost] = id
 	return id
 }
 

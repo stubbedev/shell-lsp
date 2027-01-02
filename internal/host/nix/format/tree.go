@@ -148,10 +148,11 @@ type selectTerm struct {
 
 type parenTerm struct {
 	termBase
-	open   *token
-	inner  expr
-	close  *token
-	simple simplicity
+	open    *token
+	inner   expr
+	close   *token
+	simple  simplicity
+	absorbs simplicity
 }
 
 type withExpr struct {
@@ -190,9 +191,10 @@ type ifExpr struct {
 
 type lambdaExpr struct {
 	exprBase
-	param param
-	colon *token
-	body  expr
+	param   param
+	colon   *token
+	body    expr
+	absorbs simplicity
 }
 
 type applyExpr struct {

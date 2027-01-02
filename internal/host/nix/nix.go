@@ -33,6 +33,8 @@ type file struct {
 
 	earlier Earlier
 
+	envSets map[*syntax.AttrSet]*envSet
+
 	quotesRead  map[*syntax.String]bool
 	quotedHoles map[*syntax.Interpolation]bool
 }

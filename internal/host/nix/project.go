@@ -519,9 +519,24 @@ func (p *Project) readDependencies() {
 			continue
 		}
 		u := p.units[i]
+		opened := map[*syntax.With]bool{}
 		for _, scoped := range u.slots {
+			if scoped.slot.with != nil {
+				p.openWiths(u, scoped.slot.with, opened)
+				continue
+			}
 			p.slotValues(u, scoped.slot)
 		}
+	}
+}
+
+func (p *Project) openWiths(u *symbolTable, innermost *syntax.With, opened map[*syntax.With]bool) {
+	for with := range u.f.table.Withs(innermost) {
+		if opened[with] {
+			return
+		}
+		opened[with] = true
+		p.eval(u, with.Scope)
 	}
 }
 
@@ -875,15 +890,18 @@ func (p *Project) slotValues(u *symbolTable, slot flowSlot) []flowValue {
 	if slot.call != nil {
 		return p.calleeAt(u, slot.call, slot.arg)
 	}
-	var out flowValues
-	for _, target := range slot.targets {
-		values := p.eval(u, target)
-		for _, name := range slot.path {
-			values = p.selectAll(values, name)
+	if slot.with != nil {
+		var out flowValues
+		for with := range u.f.table.Withs(slot.with) {
+			out.add(p.eval(u, with.Scope))
 		}
-		out.add(values)
+		return out.list
 	}
-	return out.list
+	values := p.eval(u, slot.target)
+	for _, name := range slot.path {
+		values = p.selectAll(values, name)
+	}
+	return values
 }
 
 func (p *Project) calleeAt(u *symbolTable, call *syntax.Apply, arg int) []flowValue {

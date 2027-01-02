@@ -74,12 +74,17 @@ func (c *checker) removal(d *scope.Def) []finding.Fix {
 
 func (c *checker) statementRemoval(span syntax.Span) textedit.Edit {
 	text := c.tree.Text
-	lineStart := textline.Start(text, span.Start)
-	lineEnd := textline.End(text, span.End)
-	if strings.TrimSpace(text[lineStart:span.Start]) == "" && strings.TrimSpace(text[span.End:lineEnd]) == "" {
-		return textedit.Edit{Start: lineStart, End: textline.Next(text, span.End)}
+	if aloneOnItsLines(text, span) {
+		return textedit.Edit{Start: textline.Start(text, span.Start), End: textline.Next(text, span.End)}
 	}
 	return textedit.Edit{Start: span.Start, End: span.End + len(text[span.End:]) - len(strings.TrimLeft(text[span.End:], " \t"))}
+}
+
+func aloneOnItsLines(text string, span syntax.Span) bool {
+	const blanks = " \t\r\v\f"
+	before := strings.TrimRight(text[:span.Start], blanks)
+	after := strings.TrimLeft(text[span.End:], blanks)
+	return (before == "" || before[len(before)-1] == char.Newline) && (after == "" || after[0] == char.Newline)
 }
 
 func (c *checker) inheritedRemoval(stmt *syntax.Inherit, d *scope.Def) textedit.Edit {

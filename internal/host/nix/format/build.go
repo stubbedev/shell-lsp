@@ -751,18 +751,7 @@ func rowDoc(r row, n, margin int) []item {
 }
 
 func shifted(doc []item, by int) []item {
-	out := make([]item, len(doc))
-	for i, it := range doc {
-		switch it.tag {
-		case tagText:
-			it.offset += int32(by) //nolint:gosec // G115: an offset is bounded by the width of a source line
-		case tagGroup:
-			it.items = shifted(it.items, by)
-		case tagSpacing:
-		}
-		out[i] = it
-	}
-	return out
+	return []item{{tag: tagGroup, group: groupSpliced, offset: int32(by), items: doc}} //nolint:gosec // G115: an offset is bounded by the width of a source line
 }
 
 func trailingEntry(t *token, n int, edge []item) []item {
@@ -1015,24 +1004,24 @@ func lambdaRHS(l *lambdaExpr, m int) []item {
 }
 
 func lambdaEndsAbsorbable(l *lambdaExpr) bool {
-	for chainsIntoBody(l) {
-		if _, named := l.param.(*nameParam); !named && !firstToken(l.body).inlinePre() {
-			return false
-		}
-		switch b := l.body.(type) {
-		case *lambdaExpr:
-			if !firstToken(b).lone() || len(b.colon.pre) > 0 {
-				return false
-			}
-			l = b
-			continue
-		case *withExpr:
-			_, named := l.param.(*nameParam)
-			return !named && isAbsorbable(b.body)
-		}
-		return parenAbsorbs(l.body)
+	if l.absorbs == simplicityUnknown {
+		l.absorbs = verdict(computeEndsAbsorbable(l))
 	}
-	return false
+	return l.absorbs == simplicityYes
+}
+
+func computeEndsAbsorbable(l *lambdaExpr) bool {
+	_, named := l.param.(*nameParam)
+	if !chainsIntoBody(l) || !named && !firstToken(l.body).inlinePre() {
+		return false
+	}
+	switch b := l.body.(type) {
+	case *lambdaExpr:
+		return firstToken(b).lone() && len(b.colon.pre) == 0 && lambdaEndsAbsorbable(b)
+	case *withExpr:
+		return !named && isAbsorbable(b.body)
+	}
+	return parenAbsorbs(l.body)
 }
 
 func bodyOnColonLine(l *lambdaExpr) bool {
@@ -1605,7 +1594,13 @@ func patternSeparator(l *lambdaExpr) []item {
 
 func parenOfAbsorbable(e expr) bool {
 	p, ok := e.(*parenTerm)
-	return ok && p.open.lone() && firstToken(p.inner).inlinePre() && parenAbsorbs(p.inner)
+	if !ok || !p.open.lone() {
+		return false
+	}
+	if p.absorbs == simplicityUnknown {
+		p.absorbs = verdict(firstToken(p.inner).inlinePre() && parenAbsorbs(p.inner))
+	}
+	return p.absorbs == simplicityYes
 }
 
 func parenAbsorbs(e expr) bool { return isAbsorbable(e) || parenOfAbsorbable(e) }

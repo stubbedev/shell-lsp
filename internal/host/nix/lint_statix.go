@@ -332,12 +332,20 @@ func (c *checker) withBuiltins(id *syntax.Ident) bool {
 	if !resolved || ref.Kind != scope.Dynamic {
 		return false
 	}
-	for _, w := range c.table.Withs(ref.With) {
-		if target, ok := w.Scope.(*syntax.Ident); ok && target.Name == builtinsName && c.global(target) {
-			return true
-		}
+	return c.opensBuiltins(ref.With)
+}
+
+func (c *checker) opensBuiltins(with *syntax.With) bool {
+	if with == nil {
+		return false
 	}
-	return false
+	opens, known := c.builtinWiths[with]
+	if !known {
+		target, ok := with.Scope.(*syntax.Ident)
+		opens = ok && target.Name == builtinsName && c.global(target) || c.opensBuiltins(c.table.OuterWith(with))
+		c.builtinWiths[with] = opens
+	}
+	return opens
 }
 
 func (c *checker) selection(n *syntax.Select) {

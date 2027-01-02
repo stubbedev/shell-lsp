@@ -50,6 +50,7 @@ const (
 	groupPriority
 	groupTransparent
 	groupRigid
+	groupSpliced
 )
 
 type lookahead struct {
@@ -69,6 +70,7 @@ type item struct {
 	opens  bool
 	trials bool
 	follow bool
+	joined bool
 	nest   int32
 	offset int32
 	count  int32
@@ -867,27 +869,38 @@ var (
 	emptyLine = []item{{tag: tagSpacing, space: lineEmpty}}
 )
 
+const copiedItems = 8
+
+func splices(held int, added []item) bool { return len(added) > max(held, copiedItems) }
+
 func seq(parts ...[]item) []item {
-	total, filled := 0, -1
-	for i, p := range parts {
-		total += len(p)
-		if len(p) > 0 && filled < 0 {
-			filled = i
-		}
+	for len(parts) > 0 && len(parts[0]) == 0 {
+		parts = parts[1:]
 	}
-	if total == 0 {
+	if len(parts) == 0 {
 		return nil
 	}
-	if len(parts[filled]) == total {
-		return parts[filled]
+	out, rest := parts[0], parts[1:]
+	total := len(out)
+	for _, p := range rest {
+		if splices(total, p) {
+			total++
+		} else {
+			total += len(p)
+		}
 	}
-	parts = parts[filled:]
-	out := parts[0]
+	if total == len(out) {
+		return out
+	}
 	if cap(out) < total {
 		out = append(make([]item, 0, max(total, 2*len(out))), out...)
 	}
-	for _, p := range parts[1:] {
-		out = append(out, p...)
+	for _, p := range rest {
+		if splices(len(out), p) {
+			out = append(out, item{tag: tagGroup, group: groupSpliced, items: p})
+		} else {
+			out = append(out, p...)
+		}
 	}
 	return out
 }
@@ -965,32 +978,55 @@ func leadsOut(it *item) bool {
 	return hardOrBlank(it) || (it.tag == tagText && it.kind == textComment)
 }
 
-func pushItem(out []item, it item) []item {
-	last := len(out) - 1
-	if last >= 0 {
-		prev := &out[last]
+type fixer struct {
+	out    []item
+	base   int
+	ledAt  int
+	ledEnd int
+	texts  strings.Builder
+	run    int
+}
+
+func (f *fixer) join(prev *item, text string) {
+	if !prev.joined {
+		f.run = f.texts.Len()
+		f.texts.WriteString(prev.text)
+		prev.joined = true
+	}
+	f.texts.WriteString(text)
+	prev.text = f.texts.String()[f.run:]
+}
+
+func (f *fixer) push(it item) {
+	if last := len(f.out) - 1; last >= f.base {
+		prev := &f.out[last]
 		if it.tag == tagSpacing && prev.tag == tagSpacing {
 			*prev = mergeSpacing(*prev, it)
-			return out
+			return
 		}
 		if it.tag == tagText && it.kind == textRegular && prev.tag == tagText && prev.kind == textRegular {
-			prev.text += it.text
-			return out
+			f.join(prev, it.text)
+			return
 		}
 	}
-	return append(out, it)
+	f.out = append(f.out, it)
 }
 
 func rigid(doc []item) []item { return grouped(groupRigid, doc) }
 
-func fixup(doc []item) []item { return fixupInto(make([]item, 0, len(doc)), doc, false) }
+func fixup(doc []item) []item {
+	f := &fixer{}
+	f.place(doc, false, 0)
+	return f.out
+}
 
-func fixupInto(out, doc []item, flat bool) []item {
+func (f *fixer) place(doc []item, flat bool, shift int32) {
 	for i := range doc {
 		it := doc[i]
 		switch it.tag {
 		case tagText:
-			out = pushItem(out, it)
+			it.offset += shift
+			f.push(it)
 		case tagSpacing:
 			if flat {
 				switch it.space {
@@ -1001,39 +1037,64 @@ func fixupInto(out, doc []item, flat bool) []item {
 				case spaceHard, lineHard, lineEmpty, lineCount:
 				}
 			}
-			out = pushItem(out, it)
+			f.push(it)
 		case tagGroup:
-			if flat || it.group == groupRigid {
-				out = fixupInto(out, it.items, true)
-				continue
+			switch {
+			case it.group == groupSpliced:
+				f.place(it.items, flat, shift+it.offset)
+			case flat || it.group == groupRigid:
+				f.place(it.items, true, shift)
+			default:
+				f.group(it, shift)
 			}
-			out = fixupGroup(out, it)
 		}
 	}
-	return out
 }
 
-func fixupGroup(out []item, it item) []item {
-	inner := fixupInto(make([]item, 0, len(it.items)), it.items, false)
-	for len(inner) > 0 && leadsOut(&inner[0]) {
-		out = pushItem(out, inner[0])
-		inner = inner[1:]
+func (f *fixer) group(it item, shift int32) {
+	outer, start := f.base, len(f.out)
+	f.base = start
+	f.place(it.items, false, shift)
+	f.base = outer
+	at := f.leading(start)
+	inner := f.out[at:]
+	edge, trails := item{}, false
+	if last := len(inner) - 1; last >= 0 && hardOrBlank(&inner[last]) {
+		edge, trails = inner[last], true
+		inner = inner[:last]
 	}
-	end := len(inner)
-	for end > 0 && hardOrBlank(&inner[end-1]) {
-		end--
-	}
-	moved := inner[end:]
-	inner = inner[:end]
 	if len(inner) == 1 && it.group == groupRegular && inner[0].tag == tagGroup && inner[0].group == groupRegular && !inner[0].trials {
-		inner = inner[0].items
+		it.items = inner[0].items
+	} else {
+		it.items = slices.Clone(inner)
 	}
-	if len(inner) > 0 {
-		it.items = inner
-		out = append(out, it)
+	f.out = f.out[:at]
+	f.meet(start)
+	if len(it.items) > 0 {
+		f.out = append(f.out, it)
 	}
-	for j := range moved {
-		out = pushItem(out, moved[j])
+	if trails {
+		f.push(edge)
 	}
-	return out
+}
+
+func (f *fixer) leading(start int) int {
+	at := start
+	if f.ledAt == start {
+		at = max(start, f.ledEnd-1)
+	}
+	for at < len(f.out) && leadsOut(&f.out[at]) {
+		at++
+	}
+	f.ledAt, f.ledEnd = start, at
+	return at
+}
+
+func (f *fixer) meet(at int) {
+	if at <= f.base || at == len(f.out) || f.out[at-1].tag != tagSpacing || f.out[at].tag != tagSpacing {
+		return
+	}
+	f.out[at-1] = mergeSpacing(f.out[at-1], f.out[at])
+	f.out = slices.Delete(f.out, at, at+1)
+	f.ledEnd = at
 }

@@ -55,7 +55,7 @@ func (d *Document) namesThroughWith(with *syntax.With) ([]string, bool) {
 		if use.Ref.Kind != scope.Dynamic {
 			continue
 		}
-		chain := d.table.Withs(use.Ref.With)
+		chain := slices.Collect(d.table.Withs(use.Ref.With))
 		if !slices.Contains(chain, with) {
 			continue
 		}
