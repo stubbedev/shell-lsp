@@ -873,10 +873,7 @@ func (w *Workspace) ignoreRules(path string) (gitignore.Rules, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading ignore rules %s: %w", path, err)
 	}
-	rules, err := gitrepo.ParseRules(path, raw)
-	if err != nil {
-		return nil, err
-	}
+	rules := gitrepo.ParseRules(raw)
 	w.mu.Lock()
 	w.ignores[key] = ignoreRules{size: info.Size(), modTime: info.ModTime(), stamp: stamp, rules: rules}
 	w.mu.Unlock()

@@ -246,28 +246,20 @@ func (d *fuzzDocument) offset(p lsp.Position) int {
 	return clienttext.Offset(d.text, d.lines, p, clienttext.UTF16)
 }
 
-func (d *fuzzDocument) apply(method string, edits []lsp.TextEdit) string {
-	type span struct {
-		start, end int
-		text       string
-	}
+func (d *fuzzDocument) checkEdits(method string, edits []lsp.TextEdit) {
+	type span struct{ start, end int }
 	spans := make([]span, 0, len(edits))
 	for _, e := range edits {
-		spans = append(spans, span{d.offset(e.Range.Start), d.offset(e.Range.End), e.NewText})
+		spans = append(spans, span{d.offset(e.Range.Start), d.offset(e.Range.End)})
 	}
 	slices.SortStableFunc(spans, func(x, y span) int { return x.start - y.start })
-	var sb strings.Builder
 	at := 0
 	for _, s := range spans {
 		if s.start < at {
 			d.t.Fatalf("%s returned overlapping edits %+v for %q", method, edits, d.text)
 		}
-		sb.WriteString(d.text[at:s.start])
-		sb.WriteString(s.text)
 		at = s.end
 	}
-	sb.WriteString(d.text[at:])
-	return sb.String()
 }
 
 func (d *fuzzDocument) formats(doc string) {
@@ -278,7 +270,7 @@ func (d *fuzzDocument) formats(doc string) {
 	} {
 		var edits []lsp.TextEdit
 		if raw := d.request(call.method, call.params); raw != nil && json.Unmarshal(raw, &edits) == nil {
-			d.apply(call.method, edits)
+			d.checkEdits(call.method, edits)
 		}
 	}
 }
@@ -308,10 +300,10 @@ func (d *fuzzDocument) codeActions(doc string, a, b lsp.Position) {
 }
 
 func (d *fuzzDocument) applyWorkspaceEdit(title string, edit *lsp.WorkspaceEdit) {
-	d.apply(title, edit.Changes[d.uri])
+	d.checkEdits(title, edit.Changes[d.uri])
 	for _, change := range edit.DocumentChanges {
 		if change.TextDocument.URI == d.uri {
-			d.apply(title, change.Edits)
+			d.checkEdits(title, change.Edits)
 		}
 	}
 }

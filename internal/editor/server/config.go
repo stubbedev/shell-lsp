@@ -103,7 +103,7 @@ func (s *Server) loadConfiguration(ctx context.Context) {
 	s.settingsChanged(ctx)
 }
 
-func (s *Server) handleDidChangeWorkspaceFolders(ctx context.Context, change lsp.DidChangeWorkspaceFoldersParams) error {
+func (s *Server) handleDidChangeWorkspaceFolders(ctx context.Context, change lsp.DidChangeWorkspaceFoldersParams) {
 	roots := s.workspace.Roots()
 	for _, folder := range change.Event.Removed {
 		if path, ok := s.folderPath(folder); ok {
@@ -118,7 +118,6 @@ func (s *Server) handleDidChangeWorkspaceFolders(ctx context.Context, change lsp
 	s.workspace.SetRoots(roots)
 	s.invalidateAll()
 	s.pullConfiguration(ctx)
-	return nil
 }
 
 func (s *Server) refreshDiagnostics(ctx context.Context) {

@@ -13,7 +13,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
-func (s *Server) handleDidOpen(_ context.Context, openParams lsp.DidOpenTextDocumentParams) error {
+func (s *Server) handleDidOpen(_ context.Context, openParams lsp.DidOpenTextDocumentParams) {
 	item := openParams.TextDocument
 	if path, err := fileuri.ToPath(item.URI); err == nil {
 		item.Text = s.workspace.KnownText(path, item.Text)
@@ -30,25 +30,22 @@ func (s *Server) handleDidOpen(_ context.Context, openParams lsp.DidOpenTextDocu
 		}
 		s.warmFlakeOf(docstore.LocationOf(item.URI), false)
 	}()
-	return nil
 }
 
-func (s *Server) handleDidSave(_ context.Context, saveParams lsp.DidSaveTextDocumentParams) error {
+func (s *Server) handleDidSave(_ context.Context, saveParams lsp.DidSaveTextDocumentParams) {
 	go s.warmFlakeOf(docstore.LocationOf(saveParams.TextDocument.URI), true)
-	return nil
 }
 
-func (s *Server) handleDidChange(_ context.Context, changeParams lsp.DidChangeTextDocumentParams) error {
+func (s *Server) handleDidChange(_ context.Context, changeParams lsp.DidChangeTextDocumentParams) {
 	uri := changeParams.TextDocument.URI
 	if err := s.docs.Change(uri, changeParams.TextDocument.Version, changeParams.ContentChanges); err != nil {
 		s.logger.Warn("didChange rejected", "err", err)
-		return nil
+		return
 	}
 	s.documentChanged(uri)
-	return nil
 }
 
-func (s *Server) handleDidClose(_ context.Context, closeParams lsp.DidCloseTextDocumentParams) error {
+func (s *Server) handleDidClose(_ context.Context, closeParams lsp.DidCloseTextDocumentParams) {
 	uri := closeParams.TextDocument.URI
 	s.docs.Close(uri)
 	last := s.snapshots.forget(uri)
@@ -63,7 +60,6 @@ func (s *Server) handleDidClose(_ context.Context, closeParams lsp.DidCloseTextD
 			s.workspace.Adopt(path, last.File)
 		}
 	}
-	return nil
 }
 
 func (s *Server) documentChanged(uri string) {

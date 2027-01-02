@@ -121,14 +121,8 @@ func (s *Server) invalidateAll() {
 	s.configs.invalidateAll()
 }
 
-func (s *Server) handleFilesChanged(_ context.Context, _ lsp.FileOperationsParams) error {
+func (s *Server) handleFilesChanged[P any](context.Context, P) {
 	s.invalidateAll()
-	return nil
-}
-
-func (s *Server) handleDidRenameFiles(_ context.Context, _ lsp.RenameFilesParams) error {
-	s.invalidateAll()
-	return nil
 }
 
 type move struct {

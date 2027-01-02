@@ -46,7 +46,8 @@ func (s *Server) nativeHoverAt(ctx context.Context, docs *docstore.View, here na
 	h, ok := g.Hover(here.source)
 	if proven, held := s.nixProvenOffset(here); held {
 		if !ok {
-			return s.provenShellHover(ctx, here, proven)
+			result, err := s.provenShellHover(ctx, here, proven)
+			return result, true, err
 		}
 		h.Markdown = s.findingsAbove(proven.whole, proven.variant, proven.offset, here.settings, here.generation, h.Markdown)
 	}
@@ -93,13 +94,13 @@ func (s *Server) nixProvenOffset(here nativeHere) (provenOffset, bool) {
 	return provenOffset{whole: wrapped, variant: wrapped.At(offset), offset: offset}, true
 }
 
-func (s *Server) provenShellHover(ctx context.Context, here nativeHere, proven provenOffset) (any, bool, error) {
+func (s *Server) provenShellHover(ctx context.Context, here nativeHere, proven provenOffset) (any, error) {
 	result, ok, err := s.shellHover(ctx, proven.whole, proven.variant, proven.offset, here.settings, here.generation)
 	if err != nil || !ok {
-		return nil, true, err
+		return nil, err
 	}
 	r := proven.whole.Doc.Positions(here.encoding).Range(result.Span)
-	return lsp.Hover{Contents: lsp.MarkupContent{Kind: s.hoverFormat(), Value: result.Markdown}, Range: &r}, true, nil
+	return lsp.Hover{Contents: lsp.MarkupContent{Kind: s.hoverFormat(), Value: result.Markdown}, Range: &r}, nil
 }
 
 func nixComments(g *hostnav.Group, here nativeHere) string {

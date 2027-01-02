@@ -222,7 +222,7 @@ func (s *Server) handleInitialize(_ context.Context, _ *docstore.View, initParam
 	}, nil
 }
 
-func (s *Server) handleInitialized(ctx context.Context, _ json.RawMessage) error {
+func (s *Server) handleInitialized(ctx context.Context, _ json.RawMessage) {
 	s.warmUp(ctx)
 	s.nixEval.arm()
 	s.wg.Go(func() {
@@ -238,7 +238,6 @@ func (s *Server) handleInitialized(ctx context.Context, _ json.RawMessage) error
 		s.syncNixEvaluation()
 		s.indexInBackground(ctx)
 	}()
-	return nil
 }
 
 func (s *Server) handleShutdown(context.Context, *docstore.View, json.RawMessage) (any, error) {
@@ -248,12 +247,10 @@ func (s *Server) handleShutdown(context.Context, *docstore.View, json.RawMessage
 	return nil, nil
 }
 
-func (s *Server) handleCancelRequest(_ context.Context, cancelParams CancelParams) error {
+func (s *Server) handleCancelRequest(_ context.Context, cancelParams CancelParams) {
 	s.cancels.cancel(string(cancelParams.ID))
-	return nil
 }
 
-func (s *Server) handleSetTrace(_ context.Context, traceParams SetTraceParams) error {
+func (s *Server) handleSetTrace(_ context.Context, traceParams SetTraceParams) {
 	s.setTrace(traceParams.Value)
-	return nil
 }

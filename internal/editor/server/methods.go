@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/project/navigation"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/shell/ide/actions"
 )
 
@@ -154,11 +155,11 @@ var methods = []method{
 	{"workspace/didChangeWorkspaceFolders", clientNotification, supported, capability{"workspace.workspaceFolders.changeNotifications", func(c *ServerCapabilities) {
 		ensure(&c.Workspace).WorkspaceFolders = &workspaceFoldersCapability{Supported: true, ChangeNotifications: true}
 	}}, "", onNotification((*Server).handleDidChangeWorkspaceFolders)},
-	{didChangeConfigurationMethod, clientNotification, supported, capability{}, "", onNotification((*Server).handleDidChangeConfiguration)},
+	{didChangeConfigurationMethod, clientNotification, supported, capability{}, "", onFallibleNotification((*Server).handleDidChangeConfiguration)},
 	{didChangeWatchedFilesMethod, clientNotification, supported, capability{}, "watchers are registered dynamically", onNotification((*Server).handleDidChangeWatchedFiles)},
-	{"workspace/didCreateFiles", clientNotification, supported, capability{"workspace.fileOperations.didCreate", func(c *ServerCapabilities) { fileOperations(c).DidCreate = &watchedFileOperations }}, "", onNotification((*Server).handleFilesChanged)},
-	{"workspace/didRenameFiles", clientNotification, supported, capability{"workspace.fileOperations.didRename", func(c *ServerCapabilities) { fileOperations(c).DidRename = &watchedFileOperations }}, "", onNotification((*Server).handleDidRenameFiles)},
-	{"workspace/didDeleteFiles", clientNotification, supported, capability{"workspace.fileOperations.didDelete", func(c *ServerCapabilities) { fileOperations(c).DidDelete = &watchedFileOperations }}, "", onNotification((*Server).handleFilesChanged)},
+	{"workspace/didCreateFiles", clientNotification, supported, capability{"workspace.fileOperations.didCreate", func(c *ServerCapabilities) { fileOperations(c).DidCreate = &watchedFileOperations }}, "", onNotification((*Server).handleFilesChanged[lsp.FileOperationsParams])},
+	{"workspace/didRenameFiles", clientNotification, supported, capability{"workspace.fileOperations.didRename", func(c *ServerCapabilities) { fileOperations(c).DidRename = &watchedFileOperations }}, "", onNotification((*Server).handleFilesChanged[lsp.RenameFilesParams])},
+	{"workspace/didDeleteFiles", clientNotification, supported, capability{"workspace.fileOperations.didDelete", func(c *ServerCapabilities) { fileOperations(c).DidDelete = &watchedFileOperations }}, "", onNotification((*Server).handleFilesChanged[lsp.FileOperationsParams])},
 
 	{progressCreateMethod, serverRequest, sent, capability{}, "workspace indexing and Bats run progress", nil},
 	{"window/showMessageRequest", serverRequest, notSent, capability{}, "the server never needs a decision from the user", nil},

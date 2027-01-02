@@ -42,8 +42,12 @@ type located struct {
 	stamp   diskwatch.Stamp
 }
 
-func ParseRules(_ string, data []byte) (gitignore.Rules, error) {
-	return gitignore.Parse(platform.Native.Fold(string(data))), nil
+func ParseRules(data []byte) gitignore.Rules {
+	return gitignore.Parse(platform.Native.Fold(string(data)))
+}
+
+func cachedRules(_ string, data []byte) (gitignore.Rules, error) {
+	return ParseRules(data), nil
 }
 
 func parseText(_ string, data []byte) (string, error) {
@@ -61,7 +65,7 @@ func NewIgnores(env Environment, read filecache.ReadFile, now func() time.Time, 
 		now:       now,
 		recheck:   recheck,
 		repos:     map[string]located{},
-		rules:     filecache.New(read, ParseRules, now, recheck),
+		rules:     filecache.New(read, cachedRules, now, recheck),
 		configs:   filecache.New(read, parseConfig, now, recheck),
 		texts:     filecache.New(read, parseText, now, recheck),
 	}

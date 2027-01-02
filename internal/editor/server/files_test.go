@@ -227,9 +227,7 @@ func TestAFullInvalidationRereadsTheGitConfigurationOfBakeFiles(t *testing.T) {
 		t.Fatalf("bake contexts = %v, want [vendored]", got)
 	}
 	writeFiles(t, dir, map[string]string{"home/.gitconfig": "[core]\n\texcludesFile = ~/second\n"})
-	if err := srv.handleFilesChanged(t.Context(), lsp.FileOperationsParams{}); err != nil {
-		t.Fatal(err)
-	}
+	srv.handleFilesChanged(t.Context(), lsp.FileOperationsParams{})
 	if got := contexts(); !slices.Equal(got, []string{"generated"}) {
 		t.Errorf("bake contexts after a full invalidation = %v, want [generated]", got)
 	}
@@ -268,9 +266,7 @@ func TestAFullInvalidationRereadsEveryConfigurationFile(t *testing.T) {
 			t.Fatalf("%s: a broken file loaded without an error", tt.file)
 		}
 		writeFiles(t, dir, map[string]string{tt.file: tt.fixed})
-		if err := srv.handleFilesChanged(t.Context(), lsp.FileOperationsParams{}); err != nil {
-			t.Fatal(err)
-		}
+		srv.handleFilesChanged(t.Context(), lsp.FileOperationsParams{})
 		if err := tt.load(); err != nil {
 			t.Errorf("%s after it was fixed and a full invalidation: %v", tt.file, err)
 		}

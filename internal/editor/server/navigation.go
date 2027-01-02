@@ -82,7 +82,7 @@ func toLocations(locations []navigation.Location, docs *docstore.View) []lsp.Loc
 	return out
 }
 
-func (s *Server) handleDidChangeWatchedFiles(ctx context.Context, watched lsp.DidChangeWatchedFilesParams) error {
+func (s *Server) handleDidChangeWatchedFiles(ctx context.Context, watched lsp.DidChangeWatchedFilesParams) {
 	projectChanged := false
 	for _, change := range watched.Changes {
 		path, err := fileuri.ToPath(change.URI)
@@ -99,10 +99,9 @@ func (s *Server) handleDidChangeWatchedFiles(ctx context.Context, watched lsp.Di
 	if projectChanged {
 		s.settings.outdate()
 		s.settingsChanged(ctx)
-		return nil
+		return
 	}
 	s.refreshDiagnostics(ctx)
-	return nil
 }
 
 func (s *Server) folderPath(folder lsp.WorkspaceFolder) (string, bool) {

@@ -98,7 +98,6 @@ func (w *workDone) end(message string) {
 	}
 }
 
-func (s *Server) handleWorkDoneProgressCancel(_ context.Context, cancelParams progressCreateParams) error {
+func (s *Server) handleWorkDoneProgressCancel(_ context.Context, cancelParams progressCreateParams) {
 	s.progress.cancel(cancelParams.Token)
-	return nil
 }

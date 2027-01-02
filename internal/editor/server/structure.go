@@ -224,17 +224,18 @@ func workspaceSymbol(file *workspace.File, docs *docstore.View, name string, kin
 	return lsp.SymbolInformation{Name: name, Kind: kind, Location: lsp.Location{URI: file.URI, Range: docs.Positions(file.Doc).Range(span)}}
 }
 
-func (s *Server) indexWorkspace(ctx context.Context, docs *docstore.View, u urgency) ([]*workspace.File, error) {
+func (s *Server) indexWorkspace(ctx context.Context, docs *docstore.View, u urgency) error {
 	progress, ctx, err := s.beginWorkDone(ctx, "Indexing shell files")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer progress.end("done")
-	return s.workspaceFiles(ctx, docs, u, func(done, total int) {
+	_, err = s.workspaceFiles(ctx, docs, u, func(done, total int) {
 		if done%progressStep == 0 {
 			progress.report(fmt.Sprintf("%d/%d files", done, total), done*100/max(total, 1))
 		}
 	})
+	return err
 }
 
 func (s *Server) workspaceFiles(ctx context.Context, docs *docstore.View, u urgency, report func(done, total int)) ([]*workspace.File, error) {

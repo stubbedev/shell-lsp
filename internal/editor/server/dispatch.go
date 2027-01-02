@@ -60,7 +60,14 @@ func onRequest[P any](handle func(*Server, context.Context, *docstore.View, P) (
 	}
 }
 
-func onNotification[P any](handle func(*Server, context.Context, P) error) notificationBinding {
+func onNotification[P any](handle func(*Server, context.Context, P)) notificationBinding {
+	return onFallibleNotification(func(s *Server, ctx context.Context, params P) error {
+		handle(s, ctx, params)
+		return nil
+	})
+}
+
+func onFallibleNotification[P any](handle func(*Server, context.Context, P) error) notificationBinding {
 	return func(s *Server) notificationHandler {
 		return func(ctx context.Context, raw json.RawMessage) error {
 			params, err := lsp.DecodeParams[P](raw)
