@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -59,12 +60,12 @@ type placedFailure struct {
 func anchorFailure(tree *parser.Tree, f bats.Failure) placedFailure {
 	for _, t := range tree.Tests {
 		if relative, ok := lineWithin(tree, t.Span, f.Line); ok {
-			return placedFailure{Failure: f, anchor: &failureAnchor{test: true, name: t.Name, relative: relative}}
+			return placedFailure{Failure: f, anchor: &failureAnchor{test: true, name: strings.Clone(t.Name), relative: relative}}
 		}
 	}
 	for _, fn := range tree.Functions {
 		if relative, ok := lineWithin(tree, fn.Span, f.Line); ok {
-			return placedFailure{Failure: f, anchor: &failureAnchor{name: fn.Name, relative: relative}}
+			return placedFailure{Failure: f, anchor: &failureAnchor{name: strings.Clone(fn.Name), relative: relative}}
 		}
 	}
 	return placedFailure{Failure: f}
