@@ -94,3 +94,10 @@ helper() { print -r -- help; }
 print -r -- "$1"
 >>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SL2001 2:1 -- nothing calls helper and nothing marks the file as sourced or interactive
+
+### defined in an expansion which bash cannot read
+#!/bin/bash
+echo "${x:-${(f)"$(f3() { date; })"}}"
+f3
+>>> SC2296 2:14
+>>> SC2329 2:20

@@ -52,9 +52,9 @@ func checkUnusedFunctions(p *pass) {
 	if len(p.tree.Functions) == 0 || !p.executedScript() {
 		return
 	}
-	usage := p.collectUsage(p.tree.File, true)
+	usage := p.collectUsage(p.tree, true)
 	for _, source := range p.sources {
-		usage.top.merge(p.collectUsage(source.Tree.File, false).top)
+		usage.top.merge(p.collectUsage(source.Tree, false).top)
 	}
 	used, complete := reachableFunctions(p.tree.Functions, usage)
 	if !complete {
@@ -222,7 +222,7 @@ func (r *usageRegion) merge(o *usageRegion) {
 	r.dynamic = r.dynamic || o.dynamic
 }
 
-func (sc *script) collectUsage(root syntax.Node, attributeBodies bool) functionUsage {
+func (sc *script) collectUsage(tree *parser.Tree, attributeBodies bool) functionUsage {
 	usage := functionUsage{top: newRegion(), bodies: map[*syntax.FuncDecl]*usageRegion{}}
 	var regions []*usageRegion
 	current := func() *usageRegion {
@@ -232,7 +232,7 @@ func (sc *script) collectUsage(root syntax.Node, attributeBodies bool) functionU
 		return regions[len(regions)-1]
 	}
 	var stack []syntax.Node
-	parser.Walk(root, func(n syntax.Node) bool {
+	tree.WalkExpanding(tree.File, func(n syntax.Node) bool {
 		if n == nil {
 			if _, ok := stack[len(stack)-1].(*syntax.FuncDecl); ok && attributeBodies {
 				regions = regions[:len(regions)-1]
@@ -353,21 +353,30 @@ func reachableFunctions(functions []parser.Function, usage functionUsage) (map[*
 	}
 	used := map[*syntax.FuncDecl]bool{}
 	pending := []*usageRegion{usage.top}
+	use := func(name string) {
+		for _, decl := range byName[name] {
+			if !used[decl] {
+				used[decl] = true
+				pending = append(pending, usage.bodies[decl])
+			}
+		}
+		delete(byName, name)
+	}
 	for len(pending) > 0 {
 		region := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
 		if region.dynamic {
 			return nil, false
 		}
-		for name, decls := range byName {
-			if !region.words[name] && !hasAnyPrefix(name, region.prefixes) {
-				continue
-			}
-			for _, decl := range decls {
-				if !used[decl] {
-					used[decl] = true
-					pending = append(pending, usage.bodies[decl])
-				}
+		for word := range region.words {
+			use(word)
+		}
+		if len(region.prefixes) == 0 {
+			continue
+		}
+		for name := range byName {
+			if hasAnyPrefix(name, region.prefixes) {
+				use(name)
 			}
 		}
 	}
