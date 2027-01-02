@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/shelldocs"
@@ -424,7 +425,7 @@ func (p *pass) collectCall(call *syntax.CallExpr) {
 				p.scanAlias(arg, span)
 			}
 		}
-	case p.tree.Lang() == syntax.LangKsh93 && strings.Contains(c.name, "."):
+	case p.tree.Lang() == dialect.LangKsh93 && strings.Contains(c.name, "."):
 		if root, _, _ := strings.Cut(c.name, "."); parser.IsName(root) {
 			p.variables.use(root)
 		}

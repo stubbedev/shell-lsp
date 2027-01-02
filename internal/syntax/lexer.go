@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 )
 
 // bytes that form or start a token
@@ -400,7 +401,7 @@ skipSpace:
 			break skipSpace
 		}
 	}
-	if p.lang.in(LangZsh) && p.zshWordStart() {
+	if p.lang.In(dialect.LangZsh) && p.zshWordStart() {
 		p.zshBraceDepth = 0 // unmatched braces start over in a new word
 	}
 	p.pos = p.nextPos()
@@ -408,7 +409,7 @@ skipSpace:
 	case p.quote&allRegTokens != 0:
 		switch r {
 		case char.Semicolon, char.DoubleQuote, char.SingleQuote, char.LeftParen, char.RightParen, char.Dollar, char.VerticalBar, char.Ampersand, char.GreaterThan, char.LessThan, char.Backtick:
-			if r == char.LessThan && p.lang.in(LangZsh) && p.zshNumRange() {
+			if r == char.LessThan && p.lang.In(dialect.LangZsh) && p.zshNumRange() {
 				p.advanceLitNone(r)
 				return
 			}
@@ -479,10 +480,10 @@ skipSpace:
 		// Like a blank, a shell metacharacter ends a let argument.
 		p.spaced = true
 		p.tok = p.regToken(r)
-	case p.quote&allArithmExpr != 0 && r == char.Dot && p.lang.in(LangKsh93) && paramNameStartRune(p.peek()):
+	case p.quote&allArithmExpr != 0 && r == char.Dot && p.lang.In(dialect.LangKsh93) && paramNameStartRune(p.peek()):
 		// A ksh93 vname like .sh.value, or a float like .5.
 		p.advanceLitOther(r)
-	case p.quote&allArithmExpr != 0 && r == char.Dot && p.lang.in(LangZsh) && char.Digit(p.peek()):
+	case p.quote&allArithmExpr != 0 && r == char.Dot && p.lang.In(dialect.LangZsh) && char.Digit(p.peek()):
 		// A zsh float like .5.
 		p.advanceLitOther(r)
 	case p.quote&allArithmExpr != 0 && arithmOps(r):
@@ -522,7 +523,7 @@ skipSpace:
 // extendedGlob determines whether we're parsing a Bash extended globbing expression.
 // For example, whether `*` or `@` are followed by `(` to form `@(foo)`.
 func (p *Parser) extendedGlob() bool {
-	if p.lang.in(LangZsh) {
+	if p.lang.In(dialect.LangZsh) {
 		// Zsh supports Bash extended globs via the KSH_GLOB option.
 		// In Bash we would parse extended globs as [ExtGlob] nodes,
 		// but trying to do that in Zsh would cause ambiguity with glob qualifiers.
@@ -541,7 +542,7 @@ func (p *Parser) extendedGlob() bool {
 // an arithmetic expression. An arithmetic expression cannot start with ')',
 // but `(())` and `$(())` are empty ones.
 func (p *Parser) anonFuncAhead() bool {
-	if !p.lang.in(LangZsh) {
+	if !p.lang.In(dialect.LangZsh) {
 		return false
 	}
 	next, after := p.peekTwo()
@@ -561,7 +562,7 @@ func (p *Parser) anonFuncAhead() bool {
 // A "((" anywhere but in a command's place, like the header of a C-style for
 // loop, is always arithmetic.
 func (p *Parser) dblParenArithm(left token) bool {
-	if !p.lang.in(langBashLike | langKshLike | LangZsh) {
+	if !p.has(dialect.ArithmCommand) {
 		return true
 	}
 	if left == dblLeftParen && (p.forHeader || p.quote&(noState|subCmd|subCmdBckquo|subCmdBraces) == 0) {
@@ -574,7 +575,7 @@ func (p *Parser) dblParenArithm(left token) bool {
 	if p.byteAhead(n+1) != char.RightParen {
 		return false
 	}
-	if p.probing || p.lang.in(LangZsh) {
+	if p.probing || p.lang.In(dialect.LangZsh) {
 		return true
 	}
 	body := p.bs[p.bsp : int(p.bsp)+n]
@@ -729,7 +730,7 @@ func (p *Parser) regToken(r rune) token {
 				p.rune()
 				return rdrAllClob
 			case char.Bang:
-				if p.lang.in(LangZsh) {
+				if p.lang.In(dialect.LangZsh) {
 					p.rune()
 					return rdrAllClob
 				}
@@ -739,7 +740,7 @@ func (p *Parser) regToken(r rune) token {
 					p.rune()
 					return appAllClob
 				case char.Bang:
-					if p.lang.in(LangZsh) {
+					if p.lang.In(dialect.LangZsh) {
 						p.rune()
 						return appAllClob
 					}
@@ -748,12 +749,12 @@ func (p *Parser) regToken(r rune) token {
 			}
 			return rdrAll
 		case char.VerticalBar:
-			if p.lang.in(LangZsh) {
+			if p.lang.In(dialect.LangZsh) {
 				p.rune()
 				return andPipe
 			}
 		case char.Bang:
-			if p.lang.in(LangZsh) {
+			if p.lang.In(dialect.LangZsh) {
 				p.rune()
 				return andBang
 			}
@@ -765,7 +766,7 @@ func (p *Parser) regToken(r rune) token {
 			p.rune()
 			return orOr
 		case char.Ampersand:
-			if !p.lang.in(langBashLike | langKshLike | LangZsh) {
+			if !p.has(dialect.PipeAll) {
 				break
 			}
 			p.rune()
@@ -775,13 +776,13 @@ func (p *Parser) regToken(r rune) token {
 	case char.Dollar:
 		switch p.rune() {
 		case char.SingleQuote:
-			if !p.lang.in(langBashLike | langKshLike | LangZsh) {
+			if !p.has(dialect.AnsiQuotes) {
 				break
 			}
 			p.rune()
 			return dollSglQuote
 		case char.DoubleQuote:
-			if !p.lang.in(langBashLike | langKshLike) {
+			if !p.has(dialect.LocalizedQuotes) {
 				break
 			}
 			p.rune()
@@ -790,7 +791,7 @@ func (p *Parser) regToken(r rune) token {
 			p.rune()
 			return dollBrace
 		case char.LeftBracket:
-			if !p.lang.in(langBashLike) {
+			if !p.has(dialect.DollarBracketArithm) {
 				// latter to not tokenise ${$[@]} as $[
 				break
 			}
@@ -805,7 +806,7 @@ func (p *Parser) regToken(r rune) token {
 		}
 		return dollar
 	case char.LeftParen:
-		if p.rune() == char.LeftParen && p.lang.in(langBashLike|langKshLike|LangZsh) && p.quote != testExpr && !p.anonFuncAhead() && p.dblParenArithm(dblLeftParen) {
+		if p.rune() == char.LeftParen && p.has(dialect.ArithmCommand) && p.quote != testExpr && !p.anonFuncAhead() && p.dblParenArithm(dblLeftParen) {
 			p.rune()
 			return dblLeftParen
 		}
@@ -816,19 +817,19 @@ func (p *Parser) regToken(r rune) token {
 	case char.Semicolon:
 		switch p.rune() {
 		case char.Semicolon:
-			if p.rune() == char.Ampersand && p.lang.in(langBashLike|langKshLike) {
+			if p.rune() == char.Ampersand && p.has(dialect.CaseContinue) {
 				p.rune()
 				return dblSemiAnd
 			}
 			return dblSemicolon
 		case char.Ampersand:
-			if !p.lang.in(langBashLike | langKshLike | LangZsh) {
+			if !p.has(dialect.CaseFallthrough) {
 				break
 			}
 			p.rune()
 			return semiAnd
 		case char.VerticalBar:
-			if !p.lang.in(LangMirBSDKorn | LangZsh) {
+			if !p.has(dialect.CaseResume) {
 				break
 			}
 			p.rune()
@@ -846,20 +847,20 @@ func (p *Parser) regToken(r rune) token {
 				p.rune()
 				return wordHdoc
 			case char.Hash:
-				if p.lang.in(LangKsh93) {
+				if p.lang.In(dialect.LangKsh93) {
 					p.rune()
 					return hashHdoc
 				}
 			}
 			return hdoc
 		case char.GreaterThan:
-			if p.rune() == char.Semicolon && p.lang.in(LangKsh93) {
+			if p.rune() == char.Semicolon && p.lang.In(dialect.LangKsh93) {
 				p.rune()
 				return rdrInOutTr
 			}
 			return rdrInOut
 		case char.Hash:
-			if !p.lang.in(LangKsh93) {
+			if !p.lang.In(dialect.LangKsh93) {
 				break
 			}
 			if p.rune() == char.Hash {
@@ -871,7 +872,7 @@ func (p *Parser) regToken(r rune) token {
 			p.rune()
 			return dplIn
 		case char.LeftParen:
-			if !p.lang.in(langBashLike | LangZsh | LangKsh93) {
+			if !p.has(dialect.ProcessSubstitution) {
 				break
 			}
 			p.rune()
@@ -886,12 +887,12 @@ func (p *Parser) regToken(r rune) token {
 				p.rune()
 				return appClob
 			case char.Bang:
-				if p.lang.in(LangZsh) {
+				if p.lang.In(dialect.LangZsh) {
 					p.rune()
 					return appClob
 				}
 			case char.Ampersand:
-				if !p.lang.in(LangZsh) {
+				if !p.lang.In(dialect.LangZsh) {
 					break
 				}
 				switch p.rune() {
@@ -907,7 +908,7 @@ func (p *Parser) regToken(r rune) token {
 			return appOut
 		case char.Ampersand:
 			r = p.rune()
-			if p.lang.in(LangZsh) {
+			if p.lang.In(dialect.LangZsh) {
 				switch r {
 				case char.VerticalBar:
 					p.rune()
@@ -922,22 +923,22 @@ func (p *Parser) regToken(r rune) token {
 			p.rune()
 			return rdrClob
 		case char.Bang:
-			if p.lang.in(LangZsh) {
+			if p.lang.In(dialect.LangZsh) {
 				p.rune()
 				return rdrClob
 			}
 		case char.Semicolon:
-			if p.lang.in(LangKsh93) {
+			if p.lang.In(dialect.LangKsh93) {
 				p.rune()
 				return rdrOutRepl
 			}
 		case char.Hash:
-			if p.lang.in(LangKsh93) {
+			if p.lang.In(dialect.LangKsh93) {
 				p.rune()
 				return seekOut
 			}
 		case char.LeftParen:
-			if !p.lang.in(langBashLike | LangZsh | LangKsh93) {
+			if !p.has(dialect.ProcessSubstitution) {
 				break
 			}
 			p.rune()
@@ -963,7 +964,7 @@ func (p *Parser) dqToken(r rune) token {
 			p.rune()
 			return dollBrace
 		case char.LeftBracket:
-			if !p.lang.in(langBashLike) {
+			if !p.has(dialect.DollarBracketArithm) {
 				break
 			}
 			p.rune()
@@ -1009,7 +1010,7 @@ func (p *Parser) paramToken(r rune) token {
 			p.rune()
 			return colStar
 		case char.Caret:
-			if !p.lang.in(LangZsh) {
+			if !p.lang.In(dialect.LangZsh) {
 				break
 			}
 			if p.rune() == char.Caret {
@@ -1018,7 +1019,7 @@ func (p *Parser) paramToken(r rune) token {
 			}
 			return colCaret
 		case char.Colon:
-			if p.lang.in(LangZsh) && p.peek() == char.Equals {
+			if p.lang.In(dialect.LangZsh) && p.peek() == char.Equals {
 				p.rune()
 				p.rune()
 				return colColAssgn
@@ -1115,7 +1116,7 @@ func (p *Parser) arithmToken(r rune) token {
 	case char.Ampersand:
 		switch p.rune() {
 		case char.Ampersand:
-			if p.rune() == char.Equals && p.lang.in(LangZsh) {
+			if p.rune() == char.Equals && p.lang.In(dialect.LangZsh) {
 				p.rune()
 				return andBoolAssgn
 			}
@@ -1128,7 +1129,7 @@ func (p *Parser) arithmToken(r rune) token {
 	case char.VerticalBar:
 		switch p.rune() {
 		case char.VerticalBar:
-			if p.rune() == char.Equals && p.lang.in(LangZsh) {
+			if p.rune() == char.Equals && p.lang.In(dialect.LangZsh) {
 				p.rune()
 				return orBoolAssgn
 			}
@@ -1193,7 +1194,7 @@ func (p *Parser) arithmToken(r rune) token {
 	case char.Asterisk:
 		switch p.rune() {
 		case char.Asterisk:
-			if p.rune() == char.Equals && p.lang.in(LangZsh) {
+			if p.rune() == char.Equals && p.lang.In(dialect.LangZsh) {
 				p.rune()
 				return powAssgn
 			}
@@ -1212,7 +1213,7 @@ func (p *Parser) arithmToken(r rune) token {
 	case char.Caret:
 		switch p.rune() {
 		case char.Caret:
-			if p.rune() == char.Equals && p.lang.in(LangZsh) {
+			if p.rune() == char.Equals && p.lang.In(dialect.LangZsh) {
 				p.rune()
 				return xorBoolAssgn
 			}
@@ -1238,7 +1239,7 @@ func (p *Parser) arithmToken(r rune) token {
 		p.rune()
 		return colon
 	case char.Hash:
-		if p.lang.in(LangZsh) && p.peek() == char.Hash {
+		if p.lang.In(dialect.LangZsh) && p.peek() == char.Hash {
 			p.val = p.arithmCharCode()
 			return _LitWord
 		}
@@ -1304,7 +1305,7 @@ func (p *Parser) isLitRedir() bool {
 	if lit[0] == char.LeftBrace && lit[len(lit)-1] == char.RightBrace {
 		name := lit[1 : len(lit)-1]
 		// Bash also allows an array element such as {name[idx]}.
-		if p.lang.in(langBashLike) && len(name) > 0 && name[len(name)-1] == char.RightBracket {
+		if p.has(dialect.ElementRedirect) && len(name) > 0 && name[len(name)-1] == char.RightBracket {
 			if i := bytes.IndexByte(name, char.LeftBracket); i > 0 && i < len(name)-2 {
 				name = name[:i]
 			}
@@ -1359,7 +1360,7 @@ loop:
 				break loop
 			}
 		case char.Dot:
-			if !p.lang.in(LangZsh|LangKsh93) && p.quote&allArithmExpr != 0 {
+			if !p.has(dialect.FloatArithmetic) && p.quote&allArithmExpr != 0 {
 				break loop
 			}
 		case char.LeftBracket, char.RightBracket:
@@ -1369,7 +1370,7 @@ loop:
 				}
 				continue
 			}
-			if p.lang.in(langBashLike|langKshLike|LangZsh) && p.quote&allArithmExpr != 0 {
+			if p.has(dialect.Arrays) && p.quote&allArithmExpr != 0 {
 				break loop
 			}
 			fallthrough
@@ -1381,7 +1382,7 @@ loop:
 	}
 	val := p.endLit()
 	// let arguments are words too, as in `{ let x=1}`.
-	if rbraceEnd == len(val) && p.lang.in(LangZsh) && p.zshWordEnd(p.r) {
+	if rbraceEnd == len(val) && p.lang.In(dialect.LangZsh) && p.zshWordEnd(p.r) {
 		val = p.zshSplitRbrace(val, rbrace, -1)
 	}
 	p.tok, p.val = tok, val
@@ -1415,7 +1416,7 @@ func (p *Parser) zshNumRange() bool {
 // Like zsh, this covers all words besides array elements,
 // where shfmt keeps a trailing '}' rather than reject it.
 func (p *Parser) zshBraces() bool {
-	return p.lang.in(LangZsh) && p.quote&(allRegTokens&^(subCmdBraces|arrayElems)) != 0
+	return p.lang.In(dialect.LangZsh) && p.quote&(allRegTokens&^(subCmdBraces|arrayElems)) != 0
 }
 
 // zshWordEnd reports whether r, which follows a `}`, ends an unquoted zsh word.
@@ -1473,7 +1474,7 @@ loop:
 		case char.Backslash: // escaped byte follows
 			p.rune()
 		case char.GreaterThan, char.LessThan:
-			if r == char.LessThan && p.lang.in(LangZsh) && p.zshNumRange() {
+			if r == char.LessThan && p.lang.In(dialect.LangZsh) && p.zshNumRange() {
 				// Zsh numeric range glob like <-> or <1-100>; consume until '>'.
 				for {
 					if r = p.rune(); r == char.GreaterThan || r == runeEOF {
@@ -1513,7 +1514,7 @@ loop:
 				p.rune()
 				break loop
 			}
-			if p.quote == subCmdBraces && p.lang.in(LangMirBSDKorn) {
+			if p.quote == subCmdBraces && p.lang.In(dialect.LangMirBSDKorn) {
 				// mksh closes it at any `}`, as in `${ echo foo}`.
 				break loop
 			}
@@ -1533,7 +1534,7 @@ loop:
 			// as arithmetic, unless the word cannot be an assignment.
 			// Words like `{a[i]}` are kept whole to prefix a redirect operator.
 			// Only the first '[' can follow a name.
-			if !sawBrack && p.lang.in(langBashLike|langKshLike|LangZsh) &&
+			if !sawBrack && p.has(dialect.Arrays) &&
 				validName(p.litBs[:len(p.litBs)-1]) &&
 				(p.nakedIndex || p.indexAssign()) {
 				tok = _Lit

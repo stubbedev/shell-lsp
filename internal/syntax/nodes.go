@@ -293,7 +293,7 @@ func (*NamespaceClause) commandNode() {}
 // Assign represents an assignment to a variable.
 //
 // Here and elsewhere, Index can mean either an index expression into an indexed
-// array, or a string key into an associative array. With [LangZsh] it is always
+// array, or a string key into an associative array. With [dialect.LangZsh] it is always
 // a [*Word], optionally inside a [*FlagsArithm], as zsh treats a subscript like
 // a double-quoted string and only evaluates it as arithmetic at run time
 // when the array turns out to be indexed.
@@ -309,7 +309,7 @@ type Assign struct {
 	Naked  bool       // without '='
 	Name   *Lit       // must be a valid name
 	Index  ArithmExpr // [i], ["k"]
-	Elems  []RefElem  // [j] and .name in a[i][j].name=x with [LangKsh93], [j] with [LangBash]
+	Elems  []RefElem  // [j] and .name in a[i][j].name=x with [dialect.LangKsh93], [j] with [dialect.LangBash]
 	Value  *Word      // =val
 	Array  *ArrayExpr // =(arr)
 }
@@ -346,7 +346,7 @@ type Redirect struct {
 	OpPos    Pos
 	ClosePos Pos // closing word of a here-document; unset if it ended at EOF or a backquote
 	Op       RedirOperator
-	N        *Lit  // fd>, or {varname}> with [LangBash] or [LangZsh]
+	N        *Lit  // fd>, or {varname}> with [dialect.LangBash] or [dialect.LangZsh]
 	Word     *Word // >word; nil only for ksh93's $(n<#)
 	Hdoc     *Word // here-document body
 }
@@ -420,7 +420,7 @@ func (b *Block) End() Pos { return posAddCol(b.Rbrace, 1) }
 // `{ try-list } always { always-list }`. The always block also runs when the
 // try block is left early via `break`, `continue`, or `return`.
 //
-// This node will only appear with [LangZsh].
+// This node will only appear with [dialect.LangZsh].
 type TryClause struct {
 	Try       *Block
 	AlwaysPos Pos // position of "always"
@@ -433,7 +433,7 @@ func (t *TryClause) End() Pos { return t.Always.End() }
 // NamespaceClause represents a ksh93 name space, whose commands create variables
 // and functions within it, such as `namespace foo { bar=1; }`.
 //
-// This node will only appear with [LangKsh93].
+// This node will only appear with [dialect.LangKsh93].
 type NamespaceClause struct {
 	Namespace Pos
 	Name      *Lit
@@ -445,7 +445,7 @@ func (n *NamespaceClause) End() Pos { return n.Body.End() }
 
 // IfClause represents an if statement.
 //
-// With [LangZsh], each branch may use one of the alternate forms instead of
+// With [dialect.LangZsh], each branch may use one of the alternate forms instead of
 // "then": a body in braces, as in `if cond { body }`, or a single sublist, as
 // in `if cond body`. An if statement whose last branch uses either of them
 // does not end with "fi".
@@ -553,7 +553,7 @@ func (f *ForClause) End() Pos {
 // which runs the list as many times as the word evaluates to arithmetically.
 // Unlike [ForClause], it has no [Loop].
 //
-// This node will only appear with [LangZsh].
+// This node will only appear with [dialect.LangZsh].
 type RepeatClause struct {
 	RepeatPos, DoPos, DonePos Pos
 	Braces                    bool // form with { } instead of do/done
@@ -588,7 +588,7 @@ func (*CStyleLoop) loopNode() {}
 type WordIter struct {
 	// Only one of these is set at a time.
 	Name  *Lit
-	Names []*Lit // When iterating with many names with [LangZsh].
+	Names []*Lit // When iterating with many names with [dialect.LangZsh].
 
 	InPos          Pos // position of "in"
 	Lparen, Rparen Pos // in zsh's form `for name (words)`, without "in"
@@ -620,7 +620,7 @@ func (w *WordIter) End() Pos {
 // CStyleLoop represents the behavior of a for clause similar to the C
 // language.
 //
-// This node will only appear with [LangBash].
+// This node will only appear with [dialect.LangBash].
 type CStyleLoop struct {
 	Lparen, Rparen Pos
 	// Init, Cond, Post can each be nil, if the for loop construct omits it.
@@ -647,17 +647,17 @@ type FuncDecl struct {
 	Parens   bool // with () parentheses, can only be false when RsrvWord==true
 
 	// Only one of these is set at a time.
-	// Neither is set when declaring an anonymous func with [LangZsh].
+	// Neither is set when declaring an anonymous func with [dialect.LangZsh].
 	Name  *Lit
-	Names []*Lit // When declaring many func names with [LangZsh].
+	Names []*Lit // When declaring many func names with [dialect.LangZsh].
 
 	// Params name the arguments of a ksh93 arithmetic function with
-	// [LangKsh93], such as x and y in `function .sh.math.hypot x y { ... }`.
+	// [dialect.LangKsh93], such as x and y in `function .sh.math.hypot x y { ... }`.
 	Params []*Lit
 
 	Body *Stmt
 
-	// Args are the arguments to an anonymous func with [LangZsh],
+	// Args are the arguments to an anonymous func with [dialect.LangZsh],
 	// which runs immediately.
 	Args []*Word
 }
@@ -785,46 +785,46 @@ type ParamExp struct {
 
 	Short bool // $a instead of ${a}
 
-	Flags *Lit // ${(flags)a} with [LangZsh]
+	Flags *Lit // ${(flags)a} with [dialect.LangZsh]
 
 	// Only one of these is set at a time.
 	Excl   bool // ${!a}
 	Length bool // ${#a}
 	Width  bool // mksh's ${%a}
-	IsSet  bool // ${+a} with [LangZsh]
+	IsSet  bool // ${+a} with [dialect.LangZsh]
 
 	// Attributes is set for ksh93's ${@a}, which expands to the type or the
-	// attributes of a, with [LangKsh93].
+	// attributes of a, with [dialect.LangKsh93].
 	Attributes bool
 
 	// Zsh expansion prefixes that override shell options for this expansion.
 	// They can stack with one another and with the operators above.
 	// The doubled forms (${==a}, ${~~a}, ${^^a}) force the option off.
-	Split     OptState // ${=a} / ${==a} word splitting with [LangZsh]
-	GlobSubst OptState // ${~a} / ${~~a} treat value as a glob pattern with [LangZsh]
-	RcExpand  OptState // ${^a} / ${^^a} RC_EXPAND_PARAM-style array expansion with [LangZsh]
+	Split     OptState // ${=a} / ${==a} word splitting with [dialect.LangZsh]
+	GlobSubst OptState // ${~a} / ${~~a} treat value as a glob pattern with [dialect.LangZsh]
+	RcExpand  OptState // ${^a} / ${^^a} RC_EXPAND_PARAM-style array expansion with [dialect.LangZsh]
 
 	// Only one of these is set at a time,
-	// or neither with [LangZsh] when the name is omitted.
+	// or neither with [dialect.LangZsh] when the name is omitted.
 	Param *Lit
 	// A nested parameter expression in the form of [*ParamExp] or [*CmdSubst],
-	// or either of those in a [*DblQuoted]. Only possible with [LangZsh].
+	// or either of those in a [*DblQuoted]. Only possible with [dialect.LangZsh].
 	NestedParam WordPart
 
-	Index ArithmExpr // ${a[i]}, ${a["k"]}; see [Assign.Index] for [LangZsh]
+	Index ArithmExpr // ${a[i]}, ${a["k"]}; see [Assign.Index] for [dialect.LangZsh]
 
 	// Subscripts holds any further subscripts after [ParamExp.Index],
-	// applied in order, as in ${a[1][2]}. Only possible with [LangZsh].
+	// applied in order, as in ${a[1][2]}. Only possible with [dialect.LangZsh].
 	Subscripts []ArithmExpr
 
 	// Elems holds the further subscripts and members after [ParamExp.Index],
-	// as in ${a[i][j].name}. It may hold [j] with [LangKsh93], and with
-	// [LangBash], which has no multidimensional arrays and rejects or misreads
+	// as in ${a[i][j].name}. It may hold [j] with [dialect.LangKsh93], and with
+	// [dialect.LangBash], which has no multidimensional arrays and rejects or misreads
 	// them only when running.
 	Elems []RefElem
 
 	// Only one of these is set at a time.
-	Modifiers []*Lit           // ${a:h2} with [LangZsh]
+	Modifiers []*Lit           // ${a:h2} with [dialect.LangZsh]
 	Slice     *Slice           // ${a:x:y}
 	Repl      *Replace         // ${a/x/y}
 	Names     ParNamesOperator // ${!prefix*} or ${!prefix@}
@@ -869,8 +869,8 @@ func (p *ParamExp) nakedIndex() bool {
 
 // RefElem is a further subscript or member after the first subscript of a
 // variable reference, such as [j] or .name in ${a[i][j].name} with
-// [LangKsh93], [j] in ${a[i][j]} with [LangBash], which has no
-// multidimensional arrays, or [j] in ${a[i][j]} with [LangZsh], which applies
+// [dialect.LangKsh93], [j] in ${a[i][j]} with [dialect.LangBash], which has no
+// multidimensional arrays, or [j] in ${a[i][j]} with [dialect.LangZsh], which applies
 // each subscript to the result of the one before.
 // Only one of its fields is set.
 type RefElem struct {
@@ -893,8 +893,8 @@ func refEnd(index ArithmExpr, elems []RefElem) Pos {
 
 // Slice represents a character slicing expression inside a [ParamExp].
 //
-// This node will only appear with [LangBash] and [LangMirBSDKorn].
-// [LangZsh] uses a subscript word like ${a[i,j]} in [ParamExp.Index] instead.
+// This node will only appear with [dialect.LangBash] and [dialect.LangMirBSDKorn].
+// [dialect.LangZsh] uses a subscript word like ${a[i,j]} in [ParamExp.Index] instead.
 type Slice struct {
 	Offset, Length ArithmExpr
 }
@@ -902,7 +902,7 @@ type Slice struct {
 // Replace represents a search and replace expression inside a [ParamExp].
 type Replace struct {
 	All        bool
-	Whole      bool // ${a:/x/y} with [LangZsh], replacing only a match of the whole value
+	Whole      bool // ${a:/x/y} with [dialect.LangZsh], replacing only a match of the whole value
 	Orig, With *Word
 }
 
@@ -933,7 +933,7 @@ func (a *ArithmExp) End() Pos {
 
 // ArithmCmd represents an arithmetic command.
 //
-// This node will only appear with [LangBash] and [LangMirBSDKorn].
+// This node will only appear with [dialect.LangBash] and [dialect.LangMirBSDKorn].
 type ArithmCmd struct {
 	Left, Right Pos
 	Unsigned    bool // mksh's ((# expr))
@@ -1018,7 +1018,7 @@ func (p *ParenArithm) End() Pos { return posAddCol(p.Rparen, 1) }
 // subscript, or nil when the flags are alone. With Brackets, it instead holds
 // the output base of an arithmetic expression, such as $(( [#16] expr )).
 //
-// This node will only appear with [LangZsh].
+// This node will only appear with [dialect.LangZsh].
 type FlagsArithm struct {
 	Flags    *Lit
 	Brackets bool // [flags] instead of (flags)
@@ -1037,7 +1037,7 @@ func (z *FlagsArithm) End() Pos {
 // such as abs(-5) or atan(y, x). Each argument is an expression without
 // a top-level comma.
 //
-// This node will only appear with [LangZsh].
+// This node will only appear with [dialect.LangZsh].
 type CallArithm struct {
 	Name           *Lit
 	Lparen, Rparen Pos
@@ -1094,7 +1094,7 @@ func (c *CaseItem) End() Pos {
 
 // TestClause represents a Bash extended test clause.
 //
-// This node will only appear with [LangBash] and [LangMirBSDKorn].
+// This node will only appear with [dialect.LangBash] and [dialect.LangMirBSDKorn].
 type TestClause struct {
 	Left, Right Pos
 
@@ -1155,7 +1155,7 @@ func (p *ParenTest) End() Pos { return posAddCol(p.Rparen, 1) }
 // or [[ -between 1 a b ]]; an infix one has a left operand and a single
 // argument, like [[ $s -pcre-match pat ]].
 //
-// This node will only appear with [LangZsh].
+// This node will only appear with [dialect.LangZsh].
 type ModuleTest struct {
 	Left *Word // nil for a prefix condition
 	Name *Lit
@@ -1181,10 +1181,10 @@ func (m *ModuleTest) End() Pos {
 // Args can contain a mix of regular and naked assignments. The naked
 // assignments can represent either options or variable names.
 //
-// This node will only appear with [LangBash], [LangMirBSDKorn], and [LangZsh].
+// This node will only appear with [dialect.LangBash], [dialect.LangMirBSDKorn], and [dialect.LangZsh].
 type DeclClause struct {
 	// Variant is one of "declare", "local", "export", "readonly",
-	// "typeset", or "nameref", or with [LangKsh93], a declaration command
+	// "typeset", or "nameref", or with [dialect.LangKsh93], a declaration command
 	// created by enum or typeset -T and given a compound or array value.
 	Variant *Lit
 	Args    []*Assign
@@ -1210,13 +1210,13 @@ func (d *DeclClause) End() Pos {
 
 // ArrayExpr represents a Bash array expression.
 //
-// This node will only appear with [LangBash].
+// This node will only appear with [dialect.LangBash].
 type ArrayExpr struct {
 	Lparen, Rparen Pos
 
 	Elems []*ArrayElem
 
-	// Stmts holds the list of a compound assignment with [LangKsh93], such as
+	// Stmts holds the list of a compound assignment with [dialect.LangKsh93], such as
 	// `(a=1 b=2)` or `(typeset -i a=1; b=2)`, instead of Elems.
 	Stmts []*Stmt
 
@@ -1232,12 +1232,12 @@ func (a *ArrayExpr) End() Pos { return posAddCol(a.Rparen, 1) }
 // Value can be nil; for example, declare -A x=([index]=).
 // Finally, neither can be nil; for example, declare -A x=([index]=value)
 //
-// With [LangKsh93], Array may hold a nested compound or array value instead
+// With [dialect.LangKsh93], Array may hold a nested compound or array value instead
 // of Value; for example, x=( (a=1) ) or x=([index]=(a=1)).
 type ArrayElem struct {
 	Index    ArithmExpr
-	Elems    []RefElem // [j] in [i][j]=x with [LangBash] and [LangKsh93]
-	Append   bool      // [i]+=x with [LangBash] and [LangKsh93]
+	Elems    []RefElem // [j] in [i][j]=x with [dialect.LangBash] and [dialect.LangKsh93]
+	Append   bool      // [i]+=x with [dialect.LangBash] and [dialect.LangKsh93]
 	Value    *Word
 	Array    *ArrayExpr
 	Comments []Comment
@@ -1272,7 +1272,7 @@ func (a *ArrayElem) End() Pos {
 // like the $alts in @($alts|x) are parsed like in any other word. It is
 // empty for an empty pattern, as in *().
 //
-// This node will only appear with [LangBash] and [LangMirBSDKorn].
+// This node will only appear with [dialect.LangBash] and [dialect.LangMirBSDKorn].
 type ExtGlob struct {
 	OpPos  Pos
 	Op     GlobOperator
@@ -1285,7 +1285,7 @@ func (e *ExtGlob) End() Pos { return posAddCol(e.Rparen, 1) }
 
 // ProcSubst represents a Bash process substitution.
 //
-// This node will only appear with [LangBash].
+// This node will only appear with [dialect.LangBash].
 type ProcSubst struct {
 	OpPos, Rparen Pos
 	Op            ProcOperator
@@ -1300,7 +1300,7 @@ func (s *ProcSubst) End() Pos { return posAddCol(s.Rparen, 1) }
 // TimeClause represents a Bash time clause. PosixFormat corresponds to the -p
 // flag.
 //
-// This node will only appear with [LangBash] and [LangMirBSDKorn].
+// This node will only appear with [dialect.LangBash] and [dialect.LangMirBSDKorn].
 type TimeClause struct {
 	Time        Pos
 	PosixFormat bool
@@ -1317,7 +1317,7 @@ func (c *TimeClause) End() Pos {
 
 // CoprocClause represents a Bash coproc clause.
 //
-// This node will only appear with [LangBash] and [LangZsh],
+// This node will only appear with [dialect.LangBash] and [dialect.LangZsh],
 // where Name is always nil.
 type CoprocClause struct {
 	Coproc Pos
@@ -1330,7 +1330,7 @@ func (c *CoprocClause) End() Pos { return c.Stmt.End() }
 
 // LetClause represents a Bash let clause.
 //
-// This node will only appear with [LangBash] and [LangMirBSDKorn].
+// This node will only appear with [dialect.LangBash] and [dialect.LangMirBSDKorn].
 type LetClause struct {
 	Let   Pos
 	Exprs []ArithmExpr

@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
+
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 )
 
 // TestWalkFileTests checks that Walk visits every node type, every node which
@@ -71,7 +73,7 @@ func TestWalkFileTests(t *testing.T) {
 	seen := make(map[string]bool)
 	unvisited := make(map[string]bool)
 	unordered := make(map[string]bool)
-	walkTest := func(p *Parser, lang LangVariant, in string) {
+	walkTest := func(p *Parser, lang dialect.Language, in string) {
 		comment := qt.Commentf("%s: %q", lang, in)
 		f, err := p.Parse(strings.NewReader(in), "")
 		qt.Assert(t, qt.IsNil(err), comment)
@@ -128,10 +130,10 @@ func TestWalkFileTests(t *testing.T) {
 			unvisited[field] = true
 		}
 	}
-	for lang := range langVariants.bits() {
+	for lang := range dialect.LangAll.Members() {
 		p := NewParser(Variant(lang), KeepComments(true))
 		for _, c := range slices.Concat(fileTests, fileTestsNoPrint, fileTestsKeepComments) {
-			if _, ok := c.byLangIndex[lang.index()].(*File); !ok {
+			if _, ok := c.byLangIndex[langIndex(lang)].(*File); !ok {
 				continue
 			}
 			for _, in := range c.inputs {
@@ -141,7 +143,7 @@ func TestWalkFileTests(t *testing.T) {
 	}
 	p := NewParser(KeepComments(true))
 	for _, c := range printTests {
-		walkTest(p, LangBash, c.in)
+		walkTest(p, dialect.LangBash, c.in)
 	}
 	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(unvisited)), []string(nil)))
 	qt.Check(t, qt.DeepEquals(slices.Sorted(maps.Keys(unordered)), []string(nil)))

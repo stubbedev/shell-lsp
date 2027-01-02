@@ -2,6 +2,7 @@ package lint
 
 import (
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
@@ -43,7 +44,7 @@ func checkUnknownTransformation(p *pass, pe *syntax.ParamExp) {
 		return
 	}
 	known, names := bashTransformations, "U, u, L, Q, E, P, A, K, a and k"
-	if p.tree.Lang() == syntax.LangMirBSDKorn {
+	if p.tree.Lang() == dialect.LangMirBSDKorn {
 		known, names = mkshTransformations, "Q and #"
 	}
 	op, literal := parser.Literal(pe.Exp.Word)

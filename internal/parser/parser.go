@@ -81,15 +81,15 @@ func (t *Tree) Bats() bool { return t.Shell.Bats() || len(t.Tests) > 0 }
 
 func (t *Tree) Runners() Wrappers { return Wrappers{Bats: t.Bats(), Programs: true} }
 
-func newSyntaxParser(lang syntax.LangVariant) *syntax.Parser {
+func newSyntaxParser(lang dialect.Language) *syntax.Parser {
 	return syntax.NewParser(syntax.Variant(lang), syntax.KeepComments(true), syntax.RecoverErrors(maxRecoveredTokens))
 }
 
-func ParseSnippet(text string, lang syntax.LangVariant) (*syntax.File, error) {
+func ParseSnippet(text string, lang dialect.Language) (*syntax.File, error) {
 	return newSyntaxParser(lang).Parse(strings.NewReader(text), "")
 }
 
-func ParseDocument(text string, lang syntax.LangVariant) (*syntax.Word, error) {
+func ParseDocument(text string, lang dialect.Language) (*syntax.Word, error) {
 	return newSyntaxParser(lang).Document(strings.NewReader(text))
 }
 

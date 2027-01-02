@@ -6,12 +6,12 @@ package syntax
 import (
 	"fmt"
 	"io"
-	"iter"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 )
 
 // ParserOption is a function which can be passed to NewParser
@@ -25,127 +25,18 @@ func KeepComments(enabled bool) ParserOption {
 	return func(p *Parser) { p.keepComments = enabled }
 }
 
-// LangVariant describes a shell language variant to use when tokenizing and
-// parsing shell code.
-type LangVariant int
-
-const (
-	// LangBash corresponds to the GNU Bash language, as described in its
-	// manual at https://www.gnu.org/software/bash/manual/bash.html.
-	//
-	// We currently follow Bash version 5.2.
-	//
-	// Its string representation is "bash".
-	LangBash LangVariant = 1 << iota
-
-	// LangPOSIX corresponds to the POSIX Shell language, as described at
-	// https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html.
-	//
-	// The words `[[`, `]]`, `select`, and `function`, which POSIX says may be
-	// reserved with unspecified results, are rejected at the start of a command,
-	// as they are reserved in the other dialects.
-	//
-	// Its string representation is "posix" or "sh".
-	LangPOSIX
-
-	// LangMirBSDKorn corresponds to the MirBSD Korn Shell, also known as
-	// mksh, as described at http://www.mirbsd.org/htman/i386/man1/mksh.htm.
-	// Note that it shares some features with Bash, due to the shared
-	// ancestry that is ksh.
-	//
-	// We currently follow mksh version 59.
-	//
-	// Its string representation is "mksh".
-	LangMirBSDKorn
-
-	// LangBats corresponds to the Bash Automated Testing System language,
-	// as described at https://github.com/bats-core/bats-core. Note that
-	// it's just a small extension of the Bash language.
-	//
-	// Its string representation is "bats".
-	LangBats
-
-	// LangZsh corresponds to the Z shell, as described at https://www.zsh.org/.
-	//
-	// Note that its support in the syntax package is experimental and
-	// incomplete for now. See https://github.com/mvdan/sh/issues/120.
-	//
-	// We currently follow Zsh version 5.9.
-	//
-	// Its string representation is "zsh".
-	LangZsh
-
-	// LangKsh93 corresponds to the AT&T Korn Shell 93, as described in its
-	// manual at https://github.com/ksh93/ksh/blob/dev/src/cmd/ksh93/sh.1.
-	// It shares most of its features with [LangMirBSDKorn], given their
-	// shared ancestry, and adds its own, such as compound variables.
-	//
-	// We currently follow ksh 93u+m.
-	//
-	// Its string representation is "ksh93".
-	LangKsh93
-
-	langVariants = LangBash | LangPOSIX | LangMirBSDKorn | LangBats | LangZsh | LangKsh93
-
-	// langKshLike contains the Korn shell variants.
-	langKshLike = LangMirBSDKorn | LangKsh93
-
-	// langBashLike contains Bash plus all variants which are extensions of it.
-	langBashLike = LangBash | LangBats
-
-	// langLazyParamExp contains the variants whose shells only check what
-	// follows ${ when the expansion runs, so that a script with an expansion
-	// like ${.sh.file} or ${(f)x} parses, and fails only if it runs it.
-	langLazyParamExp = langBashLike | LangPOSIX | LangMirBSDKorn
-)
-
 // Variant changes the shell language variant that the parser will
 // accept.
 //
 // The passed language variant must be one of the constant values defined in
 // this package.
-func Variant(l LangVariant) ParserOption {
+func Variant(l dialect.Language) ParserOption {
 	switch l {
-	case LangBash, LangPOSIX, LangMirBSDKorn, LangBats, LangZsh, LangKsh93:
+	case dialect.LangBash, dialect.LangPOSIX, dialect.LangMirBSDKorn, dialect.LangBats, dialect.LangZsh, dialect.LangKsh93:
 	default:
 		panic(fmt.Sprintf(errUnknownVariant, l))
 	}
 	return func(p *Parser) { p.lang = l }
-}
-
-func (l LangVariant) String() string {
-	switch l {
-	case LangBash:
-		return langNameBash
-	case LangPOSIX:
-		return langNamePOSIX
-	case LangMirBSDKorn:
-		return langNameMksh
-	case LangBats:
-		return langNameBats
-	case LangZsh:
-		return langNameZsh
-	case LangKsh93:
-		return langNameKsh93
-	}
-	return msgUnknownVariant
-}
-
-func (l LangVariant) in(l2 LangVariant) bool {
-	return l&l2 == l
-}
-
-func (l LangVariant) bits() iter.Seq[LangVariant] {
-	return func(yield func(LangVariant) bool) {
-		for n := LangVariant(1); n < langVariants; n <<= 1 {
-			if l&n == 0 {
-				continue
-			}
-			if !yield(n) {
-				return
-			}
-		}
-	}
 }
 
 // RecoverErrors allows the parser to skip up to a maximum number of
@@ -183,7 +74,7 @@ func StartAt(offset, line, col uint) ParserOption {
 // NewParser allocates a new [Parser] and applies any number of options.
 func NewParser(options ...ParserOption) *Parser {
 	p := &Parser{
-		lang:      LangBash,
+		lang:      dialect.LangBash,
 		startLine: 1,
 		startCol:  1,
 	}
@@ -257,7 +148,7 @@ func (p *Parser) Arithmetic(r io.Reader) (ArithmExpr, error) {
 // ExpansionWord parses a single word as if it were the word of an expansion
 // like ${name:-word}, within the ${ and } tokens: quotes and expansions apply,
 // and every other rune is literal text. This is how the text of an expansion
-// which [LangBash], [LangPOSIX] and [LangMirBSDKorn] parse as a literal, like
+// which [dialect.LangBash], [dialect.LangPOSIX] and [dialect.LangMirBSDKorn] parse as a literal, like
 // ${(f)"$(cmd)"}, reads, without its ${ and }.
 func (p *Parser) ExpansionWord(r io.Reader) (*Word, error) {
 	p.reset()
@@ -364,7 +255,7 @@ type Parser struct {
 	zshKeptRbrace Pos
 
 	keepComments bool
-	lang         LangVariant
+	lang         dialect.Language
 
 	recoveredErrors  int
 	recoverErrorsMax int
@@ -405,7 +296,7 @@ type Parser struct {
 	wordCont bool
 
 	// kshTypes holds the names of the types defined so far with enum or
-	// typeset -T, whose commands are declarations with [LangKsh93].
+	// typeset -T, whose commands are declarations with [dialect.LangKsh93].
 	kshTypes map[string]bool
 
 	accComs []Comment
@@ -616,7 +507,7 @@ const (
 	// rather than an arithmetic expression when the array is associative.
 	// Only used by Bash and mksh; see zshSubscript.
 	paramExpArithm
-	// zshSubscript is a subscript with [LangZsh], lexed like a double-quoted
+	// zshSubscript is a subscript with [dialect.LangZsh], lexed like a double-quoted
 	// string where brackets nest unless escaped; see [Assign.Index].
 	zshSubscript
 	// extGlobPattern is the pattern of an extended glob like @(a|$b),
@@ -712,7 +603,7 @@ func (p *Parser) doHeredocs() {
 	}
 	p.rune() // consume '\n', since we know p.tok == _Newl
 	old := p.quote
-	p.hdocParenEnds = old == subCmd && p.lang.in(langKshLike)
+	p.hdocParenEnds = old == subCmd && p.has(dialect.ParenEndsHeredoc)
 	p.heredocs = p.heredocs[:p.buriedHdocs]
 	for i, r := range hdocs {
 		if p.err != nil {
@@ -825,22 +716,22 @@ func (p *Parser) followRsrv(lpos Pos, left, val string) Pos {
 
 func (p *Parser) followStmts(left string, lpos Pos, stops ...string) ([]*Stmt, []Comment) {
 	// Language variants disallowing empty command lists:
-	// * [LangPOSIX]: "A list is a sequence of one or more AND-OR lists...".
-	// * [LangBash]: "A list is a sequence of one or more pipelines..."
+	// * [dialect.LangPOSIX]: "A list is a sequence of one or more AND-OR lists...".
+	// * [dialect.LangBash]: "A list is a sequence of one or more pipelines..."
 	//
 	// Language variants allowing empty command lists:
-	// * [LangZsh]: "A list is a sequence of zero or more sublists...".
-	// * [LangMirBSDKorn]: "Lists of commands can be created by separating pipelines...";
+	// * [dialect.LangZsh]: "A list is a sequence of zero or more sublists...".
+	// * [dialect.LangMirBSDKorn]: "Lists of commands can be created by separating pipelines...";
 	//   note that the man page is not explicit, but the shell clearly allows e.g. `{ }`.
 	if p.got(semicolon) {
-		if p.lang.in(LangZsh | LangMirBSDKorn) {
+		if p.has(dialect.EmptyList) {
 			return nil, nil // allow an empty list
 		}
 		p.followErr(lpos, left, noQuote(descStmtList))
 		return nil, nil
 	}
 	stmts, last := p.stmtList(stops...)
-	if len(stmts) < 1 && !p.lang.in(LangZsh|LangMirBSDKorn) {
+	if len(stmts) < 1 && !p.has(dialect.EmptyList) {
 		if p.recoverError() {
 			return []*Stmt{{Position: recoveredPos}}, nil
 		}
@@ -979,11 +870,11 @@ func isPOSIXOrBashKeyword(word string) bool {
 // Zsh's declaration builtins like `typeset` are reserved words too,
 // but they only differ from the builtins in how they parse assignment
 // arguments, so they are only included when decl is true.
-func isKeyword(word string, lang LangVariant, decl bool) bool {
+func isKeyword(word string, lang dialect.Language, decl bool) bool {
 	if isPOSIXOrBashKeyword(word) {
 		return true
 	}
-	if lang.in(LangZsh) {
+	if lang.In(dialect.LangZsh) {
 		// See the "Reserved Words" section of the zshmisc manual.
 		switch word {
 		case TextEnd, TextForeach, TextNocorrect, TextRepeat:
@@ -1027,9 +918,9 @@ type LangError struct {
 	// Feature briefly describes which language feature caused the error.
 	Feature string
 	// Langs lists some of the language variants which support the feature.
-	Langs []LangVariant
+	Langs []dialect.Language
 	// LangUsed is the language variant used which led to the error.
-	LangUsed LangVariant
+	LangUsed dialect.Language
 }
 
 func (e LangError) Error() string {
@@ -1077,20 +968,27 @@ func (p *Parser) paramTextErr(pos Pos, format string, args ...any) {
 	p.posErr(pos, format, args...)
 }
 
-func (p *Parser) checkLang(pos Pos, langSet LangVariant, format string, a ...any) {
-	if p.lang.in(langSet) {
+func (p *Parser) has(construct dialect.Construct) bool {
+	return p.lang.In(construct.Languages())
+}
+
+// require reports a construct which the parser's language lacks. The
+// arguments fill in the construct's name.
+func (p *Parser) require(pos Pos, construct dialect.Construct, args ...any) {
+	if p.has(construct) {
 		return
 	}
-	if langBashLike.in(langSet) {
+	langs := construct.Languages()
+	if dialect.LangBashLike.In(langs) {
 		// If we're reporting an error because a feature is for bash-like funcs,
 		// just mention "bash" rather than "bash/bats" for the sake of clarity.
-		langSet &^= LangBats
+		langs &^= dialect.LangBats
 	}
 	p.errPass(LangError{
 		Filename: p.f.Name,
 		Pos:      pos,
-		Feature:  fmt.Sprintf(format, a...),
-		Langs:    slices.Collect(langSet.bits()),
+		Feature:  fmt.Sprintf(construct.Name(), args...),
+		Langs:    slices.Collect(langs.Members()),
 		LangUsed: p.lang,
 	})
 }
@@ -1255,10 +1153,10 @@ func (p *Parser) wordPart() WordPart {
 		p.ensureNoNested(p.pos)
 		switch p.r {
 		case char.VerticalBar:
-			p.checkLang(p.pos, langBashLike|LangMirBSDKorn, featureReplyVar)
+			p.require(p.pos, dialect.ReplyVarSubstitution)
 			fallthrough
 		case char.Space, char.Tab, char.Newline:
-			p.checkLang(p.pos, langBashLike|langKshLike, featureReplyStdout)
+			p.require(p.pos, dialect.CurrentShellSubstitution)
 			cs := &CmdSubst{
 				Left:     p.pos,
 				TempFile: p.r != char.VerticalBar,
@@ -1293,7 +1191,7 @@ func (p *Parser) wordPart() WordPart {
 		p.ensureNoNested(pe.Dollar)
 		return pe
 	case assgnParen:
-		p.checkLang(p.pos, LangZsh, featureProcSubst, p.tok)
+		p.require(p.pos, dialect.FileProcessSubstitution, p.tok)
 		fallthrough
 	case cmdIn, cmdOut:
 		p.ensureNoNested(p.pos)
@@ -1310,7 +1208,7 @@ func (p *Parser) wordPart() WordPart {
 		for p.newLit(r); ; r = p.rune() {
 			switch r {
 			case char.Backslash:
-				if sq.Dollar && p.rune() == mkshControlEscape && p.lang.in(LangMirBSDKorn) {
+				if sq.Dollar && p.rune() == mkshControlEscape && p.lang.In(dialect.LangMirBSDKorn) {
 					// mksh's \c takes the next character as is, even ' or \.
 					p.rune()
 				}
@@ -1376,7 +1274,7 @@ func (p *Parser) wordPart() WordPart {
 		cs.Right = p.closedQuote(cs.Pos(), bckQuote)
 		return cs
 	case leftParen:
-		if (p.lang.in(LangZsh) || p.kshPatternGroup()) && p.r != char.RightParen {
+		if (p.lang.In(dialect.LangZsh) || p.kshPatternGroup()) && p.r != char.RightParen {
 			// Zsh glob qualifier like *(N) or .(:a), or a ksh93 pattern group
 			// like ~(E)re or {2}(ab); the only case where ( immediately after
 			// a word is not one is () for a function declaration, which the
@@ -1385,7 +1283,7 @@ func (p *Parser) wordPart() WordPart {
 		}
 		return nil
 	case dblLeftParen:
-		if p.lang.in(LangZsh) {
+		if p.lang.In(dialect.LangZsh) {
 			// A group which starts with another one, like ((a|b)|c)*.
 			return p.groupLit(2)
 		}
@@ -1398,7 +1296,7 @@ func (p *Parser) wordPart() WordPart {
 }
 
 func (p *Parser) extGlob() *ExtGlob {
-	p.checkLang(p.pos, langBashLike|langKshLike, featureExtGlob)
+	p.require(p.pos, dialect.ExtendedGlobs)
 	eg := &ExtGlob{Op: GlobOperator(p.tok), OpPos: p.pos}
 	old, oldDepth := p.preNested(extGlobPattern), p.extGlobDepth
 	p.extGlobDepth = 0
@@ -1476,14 +1374,14 @@ func (p *Parser) dblQuoted() *DblQuoted {
 // Such expansions are common in scripts which run them only under zsh or
 // ksh93, and in templates whose placeholders are filled in later.
 func (p *Parser) unexpandableStart() bool {
-	if !p.lang.in(langLazyParamExp) {
+	if !p.has(dialect.LazyParamExpansion) {
 		return false
 	}
 	switch r := p.r; {
 	case r == runeEOF || r == escNewl || paramNameRune(r) || r == char.Hash || r == char.Bang:
 		return false
 	case r == char.Percent:
-		return !p.lang.in(LangMirBSDKorn)
+		return !p.lang.In(dialect.LangMirBSDKorn)
 	case singleRuneParam(r):
 		next := p.peek()
 		return paramNameRune(next) || next == char.LeftBrace || next == char.LeftParen
@@ -1500,7 +1398,7 @@ func (p *Parser) unexpandableStart() bool {
 // is a parameter, with an optional prefix and subscript, which is followed
 // by nothing or by an operator, as nearly every expansion is.
 func (p *Parser) unexpandableAhead() bool {
-	if p.probing || !p.lang.in(langLazyParamExp) || p.r == escNewl || p.r == runeEOF {
+	if p.probing || !p.has(dialect.LazyParamExpansion) || p.r == escNewl || p.r == runeEOF {
 		return false
 	}
 	body, closed := p.textAhead(char.RightBrace)
@@ -1608,14 +1506,14 @@ func (p *Parser) paramExp() *ParamExp {
 		Short:  p.tok == dollar,
 	}
 	if !pe.Short && p.r == char.LeftParen {
-		p.checkLang(pe.Pos(), LangZsh, featureParamFlags)
+		p.require(pe.Pos(), dialect.ParamFlags)
 		pe.Flags = p.zshFlags()
 	}
 	// Zsh-only prefixes that change how the parameter is expanded.
 	// They may appear in any combination, like ${=^name}.
 	// Doubling the rune (${==a}, ${~~a}, ${^^a}) forces the option off.
 zshPrefixLoop:
-	for p.lang.in(LangZsh) {
+	for p.lang.In(dialect.LangZsh) {
 		var field *OptState
 		switch p.r {
 		case char.Equals:
@@ -1649,7 +1547,7 @@ zshPrefixLoop:
 		p.rune()
 		*field = state
 	}
-	if !pe.Short || p.lang.in(LangZsh) {
+	if !pe.Short || p.lang.In(dialect.LangZsh) {
 		// Prefixes, like ${#name} to get the length of a variable.
 		// Note that zsh allows the short forms $#name and $+name too,
 		// but not $%name nor $!name.
@@ -1660,21 +1558,21 @@ zshPrefixLoop:
 			}
 		case char.Percent:
 			if !pe.Short && p.paramNameStart(pe) {
-				p.checkLang(pe.Pos(), LangMirBSDKorn, featureParamWidth)
+				p.require(pe.Pos(), dialect.ParamWidth)
 				pe.Width = true
 			}
 		case char.Bang:
 			if !pe.Short && p.paramNameStart(pe) {
-				p.checkLang(pe.Pos(), langBashLike|langKshLike, featureIndirect)
+				p.require(pe.Pos(), dialect.IndirectExpansion)
 				pe.Excl = true
 			}
 		case char.Plus:
 			if p.paramNameStart(pe) {
-				p.checkLang(pe.Pos(), LangZsh, featureIsSet)
+				p.require(pe.Pos(), dialect.ParamIsSet)
 				pe.IsSet = true
 			}
 		case char.At:
-			if p.lang.in(LangKsh93) && !pe.Short && p.paramNameStart(pe) {
+			if p.lang.In(dialect.LangKsh93) && !pe.Short && p.paramNameStart(pe) {
 				pe.Attributes = true
 			}
 		}
@@ -1686,7 +1584,7 @@ zshPrefixLoop:
 	// In short mode, any indexing or suffixes is not allowed, and we don't require '}'.
 	// Zsh is an exception: $foo[1] and $foo[1,3] are valid. Note that $1[x] does not qualify.
 	if pe.Short {
-		if p.lang.in(LangZsh) && p.r == char.LeftBracket && (len(p.val) != 1 || !char.Digit(p.val[0])) {
+		if p.lang.In(dialect.LangZsh) && p.r == char.LeftBracket && (len(p.val) != 1 || !char.Digit(p.val[0])) {
 			p.pos = p.nextPos()
 			p.rune()
 			pe.Index = p.subscript(pe.Param)
@@ -1698,24 +1596,24 @@ zshPrefixLoop:
 	// Index expressions like ${foo[1]}. Note that expansion suffixes can be combined,
 	// like ${foo[@]//replace/with}.
 	if p.r == char.LeftBracket {
-		p.checkLang(p.nextPos(), langBashLike|langKshLike|LangZsh, featureArrays)
+		p.require(p.nextPos(), dialect.Arrays)
 		// In zsh some of these like ${@[-1]} or ${*[1,3]} work,
 		// so we don't do this sort of check at all.
-		if !p.lang.in(LangZsh) && pe.Param != nil && !p.validVarName(pe.Param.Value) {
+		if !p.lang.In(dialect.LangZsh) && pe.Param != nil && !p.validVarName(pe.Param.Value) {
 			p.paramTextErr(p.nextPos(), msgSpecialIndex)
 		}
 		p.pos = p.nextPos()
 		p.rune()
 		pe.Index = p.subscript(pe.Param)
 		switch {
-		case p.lang.in(LangZsh):
+		case p.lang.In(dialect.LangZsh):
 			for p.r == char.LeftBracket {
 				p.pos = p.nextPos()
 				p.rune()
 				pe.Subscripts = append(pe.Subscripts, p.eitherIndex())
 			}
-		case !p.lang.in(LangKsh93|langBashLike) && p.r == char.LeftBracket:
-			p.checkLang(p.nextPos(), LangZsh, featureSubscripts)
+		case !p.has(dialect.ElementReferences) && p.r == char.LeftBracket:
+			p.require(p.nextPos(), dialect.MultipleSubscripts)
 		}
 		pe.Elems = p.refElems()
 	}
@@ -1730,23 +1628,23 @@ zshPrefixLoop:
 	}
 	// Zsh applies ${#name} to the result of any further operator,
 	// so ${#name%pat} is the length of ${name%pat}.
-	zshLength := pe.Length && p.lang.in(LangZsh)
+	zshLength := pe.Length && p.lang.In(dialect.LangZsh)
 	if p.tok != _EOF && p.tok != illegalTok && (pe.Length && !zshLength || pe.Width || pe.IsSet || pe.Attributes) && !p.kshCountNames(pe) {
 		p.curErr(msgCombinedOperators)
 	}
 	switch p.tok {
 	case slash, dblSlash: // pattern search and replace
-		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, featureReplace)
+		p.require(p.pos, dialect.SearchReplace)
 		pe.Repl = &Replace{All: p.tok == dblSlash}
 		p.paramExpReplace(pe.Repl)
 	case colon: // slicing
-		if p.lang.in(LangZsh) && p.r == char.Slash {
+		if p.lang.In(dialect.LangZsh) && p.r == char.Slash {
 			p.rune()
 			pe.Repl = &Replace{Whole: true}
 			p.paramExpReplace(pe.Repl)
 			break
 		}
-		if p.lang.in(LangZsh) && (p.r == char.Ampersand || char.Letter(p.r)) {
+		if p.lang.In(dialect.LangZsh) && (p.r == char.Ampersand || char.Letter(p.r)) {
 			pos := p.nextPos()
 		loop:
 			for p.newLit(p.r); ; p.rune() {
@@ -1771,7 +1669,7 @@ zshPrefixLoop:
 			p.next()
 			return pe
 		}
-		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, featureSlicing)
+		p.require(p.pos, dialect.Slicing)
 		pe.Slice = &Slice{}
 		colonPos := p.pos
 		p.quote = paramExpSlice
@@ -1789,7 +1687,7 @@ zshPrefixLoop:
 		p.matchedArithm(pe.Dollar, dollBrace, rightBrace)
 		return pe
 	case caret, dblCaret, comma, dblComma: // upper/lower case
-		p.checkLang(p.pos, langBashLike|LangKsh93, featureParamOperator)
+		p.require(p.pos, dialect.CaseConversion)
 		pe.Exp = p.paramExpExp()
 	case at, star:
 		switch {
@@ -1799,11 +1697,11 @@ zshPrefixLoop:
 		case p.tok == star && !pe.Excl:
 			p.paramTextErr(p.pos, msgParamOperator, p.tok)
 		case pe.Excl && p.r == char.RightBrace:
-			p.checkLang(pe.Pos(), langBashLike|LangKsh93, featureNamesPrefix, p.tok)
+			p.require(pe.Pos(), dialect.NamesPrefix, p.tok)
 			pe.Names = ParNamesOperator(p.tok)
 			p.next()
 		case p.tok == at:
-			p.checkLang(p.pos, langBashLike|LangMirBSDKorn, featureParamOperator)
+			p.require(p.pos, dialect.ParamTransformation)
 			fallthrough
 		default:
 			pe.Exp = p.paramExpExp()
@@ -1834,18 +1732,18 @@ zshPrefixLoop:
 
 // refElems parses the further subscripts and members which may follow the
 // first subscript of a variable reference, while lexing rune by rune: [j]
-// and .name in a[i][j].name with [LangKsh93], and [j] in a[i][j] with
-// [LangBash], which accepts further subscripts when parsing and rejects or
+// and .name in a[i][j].name with [dialect.LangKsh93], and [j] in a[i][j] with
+// [dialect.LangBash], which accepts further subscripts when parsing and rejects or
 // misreads them only when running.
 func (p *Parser) refElems() []RefElem {
 	var elems []RefElem
-	for p.lang.in(LangKsh93 | langBashLike) {
+	for p.has(dialect.ElementReferences) {
 		switch {
 		case p.r == char.LeftBracket:
 			p.pos = p.nextPos()
 			p.rune()
 			elems = append(elems, RefElem{Index: p.eitherIndex()})
-		case p.r == char.Dot && p.lang.in(LangKsh93):
+		case p.r == char.Dot && p.lang.In(dialect.LangKsh93):
 			p.rune()
 			pos := p.nextPos()
 			for p.newLit(p.r); paramNameRune(p.r); p.rune() {
@@ -1875,7 +1773,7 @@ func (p *Parser) reference(name *Lit) (ArithmExpr, []RefElem) {
 // it also consumes the '+' of a "+=" which follows the reference, as in the
 // array element [i]+=x, and reports whether it did.
 func (p *Parser) elemReference(name *Lit, appendable bool) (ArithmExpr, []RefElem, bool) {
-	if !p.lang.in(LangKsh93 | langBashLike) {
+	if !p.has(dialect.ElementReferences) {
 		return p.subscript(name), nil, false
 	}
 	old := p.quote
@@ -1895,7 +1793,7 @@ func (p *Parser) elemReference(name *Lit, appendable bool) (ArithmExpr, []RefEle
 // ksh93's ${#prefix@} or ${#prefix*}, which count the variables whose names
 // start with prefix.
 func (p *Parser) kshCountNames(pe *ParamExp) bool {
-	return p.lang.in(LangKsh93) && pe.Length && (p.tok == at || p.tok == star) && p.r == char.RightBrace
+	return p.lang.In(dialect.LangKsh93) && pe.Length && (p.tok == at || p.tok == star) && p.r == char.RightBrace
 }
 
 // paramNameStart reports whether a parameter name can begin after a prefix rune
@@ -1904,7 +1802,7 @@ func (p *Parser) kshCountNames(pe *ParamExp) bool {
 // in the short form the prefix rune is the parameter itself, as in "$#" or $#"$foo".
 func (p *Parser) paramNameStart(pe *ParamExp) bool {
 	r := p.peek()
-	if paramNameStartRune(r) || (r == char.Dot && !pe.Short && p.lang.in(LangKsh93)) || (!pe.Short && (r == char.DoubleQuote || r == utf8.RuneSelf)) {
+	if paramNameStartRune(r) || (r == char.Dot && !pe.Short && p.lang.In(dialect.LangKsh93)) || (!pe.Short && (r == char.DoubleQuote || r == utf8.RuneSelf)) {
 		p.rune()
 		return true
 	}
@@ -1928,7 +1826,7 @@ func (p *Parser) nestedParameterStart(pe *ParamExp) (left token, quotePos Pos) {
 	switch p1 := p.peek(); p1 {
 	case char.LeftBrace, char.LeftParen:
 		p.pos = p.nextPos()
-		p.checkLang(p.pos, LangZsh, featureNestedParam)
+		p.require(p.pos, dialect.NestedParams)
 		if p.err != nil {
 			return illegalTok, Pos{}
 		}
@@ -1998,7 +1896,7 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 		// Note that $1a is equivalent to ${1}a, but ${1a} is not.
 		// POSIX Shell says the latter is unspecified behavior, so match Bash's behavior.
 		pos := p.nextPos()
-		if pe.Short && p.lang.in(LangZsh) && char.Digit(p.r) {
+		if pe.Short && p.lang.In(dialect.LangZsh) && char.Digit(p.r) {
 			// Zsh reads every digit of a short positional parameter,
 			// so $10 is ${10} rather than ${1}0.
 			for p.newLit(p.r); char.Digit(p.r); p.rune() {
@@ -2009,7 +1907,7 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 			p.rune()
 		} else {
 			// With ksh93, ${a.b} and ${.sh.version} name variables too.
-			dots := !pe.Short && p.lang.in(LangKsh93)
+			dots := !pe.Short && p.lang.In(dialect.LangKsh93)
 			for p.newLit(p.r); p.r != runeEOF; p.rune() {
 				if !paramNameRune(p.r) && p.r != escNewl && (!dots || p.r != char.Dot) {
 					break
@@ -2020,7 +1918,7 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 				if pe.Short {
 					return nil // just "$"
 				}
-				if p.lang.in(LangZsh) && p.val == textNone {
+				if p.lang.In(dialect.LangZsh) && p.val == textNone {
 					// Zsh allows omitting the parameter name, e.g. ${:-word}.
 					return pe
 				}
@@ -2048,7 +1946,7 @@ func (p *Parser) paramExpExp() *Expansion {
 	op := ParExpOperator(p.tok)
 	switch op {
 	case MatchEmpty, ArrayExclude, ArrayIntersect, AssignAlways, ArrayZip, ArrayZipLongest:
-		p.checkLang(p.pos, LangZsh, featureParamArg, op)
+		p.require(p.pos, dialect.ParamArgument, op)
 	}
 	p.quote = paramExpExp
 	p.next()
@@ -2058,9 +1956,9 @@ func (p *Parser) paramExpExp() *Expansion {
 		}
 		switch p.val {
 		case paramOpAttributes, paramOpKeyValue, paramOpUpperFirst, paramOpAssign, paramOpExpand, paramOpQuotedKeyValue, paramOpLower, paramOpPrompt, paramOpUpper:
-			p.checkLang(p.pos, langBashLike, featureParamOperator)
+			p.require(p.pos, dialect.BashTransformation)
 		case TextHash:
-			p.checkLang(p.pos, LangMirBSDKorn, featureParamOperator)
+			p.require(p.pos, dialect.HashTransformation)
 		case paramOpQuote:
 		}
 	}
@@ -2078,7 +1976,7 @@ func (p *Parser) paramExpExp() *Expansion {
 // whether an array is associative when they run the script, and ShellCheck
 // accepts it as well.
 func (p *Parser) subscript(name *Lit) ArithmExpr {
-	if name != nil && p.assocArray(name.Value) && (!p.lang.in(LangZsh) || p.r != char.LeftParen) {
+	if name != nil && p.assocArray(name.Value) && (!p.lang.In(dialect.LangZsh) || p.r != char.LeftParen) {
 		return p.keyIndex()
 	}
 	if p.keySubscriptAhead() {
@@ -2091,7 +1989,7 @@ func (p *Parser) subscript(name *Lit) ArithmExpr {
 // rune, after its '[', is text which does not parse as an arithmetic
 // expression, so that it can only be a string key.
 func (p *Parser) keySubscriptAhead() bool {
-	if p.probing || !p.lang.in(langBashLike|langKshLike) || p.r == char.RightBracket || p.r == escNewl || p.r == runeEOF {
+	if p.probing || !p.has(dialect.KeySubscripts) || p.r == char.RightBracket || p.r == escNewl || p.r == runeEOF {
 		return false
 	}
 	body, closed := p.textAhead(char.RightBracket)
@@ -2118,7 +2016,7 @@ func plainSubscript(body []byte) bool {
 // assocArray reports whether name is an associative array, so that its
 // subscripts are string keys.
 func (p *Parser) assocArray(name string) bool {
-	return p.assocArrays[name] || p.lang.in(LangZsh) && zshSpecialAssocArrays[name]
+	return p.assocArrays[name] || p.lang.In(dialect.LangZsh) && zshSpecialAssocArrays[name]
 }
 
 // zshSpecialAssocArrays holds the associative arrays which zsh modules
@@ -2156,7 +2054,7 @@ func (p *Parser) keyIndex() ArithmExpr {
 
 func (p *Parser) eitherIndex() ArithmExpr {
 	lpos := p.pos
-	if p.lang.in(LangZsh) {
+	if p.lang.In(dialect.LangZsh) {
 		return p.zshSubscript(lpos)
 	}
 	old := p.quote
@@ -2271,7 +2169,7 @@ func (p *Parser) stopToken() bool {
 		return p.backquoteEnd()
 	case _LitWord:
 		// Zsh does not require a semicolon to close a block.
-		return p.lang.in(LangZsh) && p.val == TextRightBrace
+		return p.lang.In(dialect.LangZsh) && p.val == TextRightBrace
 	}
 	return false
 }
@@ -2303,15 +2201,15 @@ func validName[T string | []byte](val T) bool {
 // by the @ or * which ends the parameter expansion.
 func (p *Parser) kshNamePrefix(pe *ParamExp, val string) bool {
 	prefix, found := strings.CutSuffix(val, TextDot)
-	return p.lang.in(LangKsh93) && (pe.Excl || pe.Length) && found &&
+	return p.lang.In(dialect.LangKsh93) && (pe.Excl || pe.Length) && found &&
 		p.validVarName(prefix) && (p.r == char.At || p.r == char.Asterisk) && p.peek() == char.RightBrace
 }
 
 // validVarName reports whether val is a valid variable name in the language
-// variant. With [LangKsh93], it may be a vname: identifiers separated by
+// variant. With [dialect.LangKsh93], it may be a vname: identifiers separated by
 // dots and optionally starting with one, like a.b or .sh.version.
 func (p *Parser) validVarName(val string) bool {
-	if !p.lang.in(LangKsh93) {
+	if !p.lang.In(dialect.LangKsh93) {
 		return ValidName(val)
 	}
 	rest := strings.TrimPrefix(val, TextDot)
@@ -2343,9 +2241,9 @@ func numberLiteral[T string | []byte](val T) bool {
 // Bash allows names like `a[i]`, unlike mksh.
 func (p *Parser) validFuncName(name string) bool {
 	switch {
-	case p.lang.in(LangPOSIX):
+	case p.lang.In(dialect.LangPOSIX):
 		return ValidName(name)
-	case p.lang.in(langKshLike):
+	case p.has(dialect.RestrictedFuncNames):
 		return !strings.ContainsAny(name, textPatternChars)
 	}
 	return true
@@ -2356,7 +2254,7 @@ func (p *Parser) hasValidIdent() bool {
 		return false
 	}
 	if end := p.eqlOffs; end > 0 {
-		if p.val[end-1] == char.Plus && p.lang.in(langBashLike|langKshLike|LangZsh) {
+		if p.val[end-1] == char.Plus && p.has(dialect.AppendAssignment) {
 			end-- // a+=x
 		}
 		if p.validVarName(p.val[:end]) {
@@ -2387,12 +2285,12 @@ func (p *Parser) getAssign(needEqual bool) *Assign {
 }
 
 // assign parses an assignment, which [Parser.getAssign] wraps to keep
-// a trailing '}' in its value with [LangZsh].
+// a trailing '}' in its value with [dialect.LangZsh].
 func (p *Parser) assign(needEqual bool) *Assign {
 	as := &Assign{}
 	if p.eqlOffs > 0 { // foo=bar
 		nameEnd := p.eqlOffs
-		if p.lang.in(langBashLike|langKshLike|LangZsh) && p.val[p.eqlOffs-1] == char.Plus {
+		if p.has(dialect.AppendAssignment) && p.val[p.eqlOffs-1] == char.Plus {
 			// a+=b
 			as.Append = true
 			nameEnd--
@@ -2421,7 +2319,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
 			}
 		}
 		if p.tok == assgnParen {
-			if !p.lang.in(LangZsh) {
+			if !p.lang.In(dialect.LangZsh) {
 				p.curErr(msgNestedArray)
 				return nil
 			}
@@ -2455,7 +2353,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
 		return as
 	}
 	if as.Value == nil && p.tok == leftParen {
-		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, featureArrays)
+		p.require(p.pos, dialect.Arrays)
 		name := as.Name
 		if as.Index != nil {
 			name = nil // zsh's a[i]=(values...)
@@ -2474,7 +2372,7 @@ func (p *Parser) assign(needEqual bool) *Assign {
 }
 
 // arrayExpr parses an array expression, starting at its "(". With
-// [LangKsh93], it may instead hold the list of a compound assignment, like
+// [dialect.LangKsh93], it may instead hold the list of a compound assignment, like
 // `(a=1 b=2)` or `(typeset -i a=1; b=2)`, and its elements may themselves be
 // compound or array values, like in `( (a=1) (a=2) )` or `([k]=(a=1))`.
 // The subscripts of its elements are string keys if name, the array assigned,
@@ -2483,13 +2381,13 @@ func (p *Parser) assign(needEqual bool) *Assign {
 func (p *Parser) arrayExpr(name *Lit) *ArrayExpr {
 	ae := &ArrayExpr{Lparen: p.pos}
 	newQuote := p.quote
-	if p.lang.in(langBashLike | LangZsh | LangKsh93) {
+	if p.has(dialect.ArrayElementIndexes) {
 		newQuote = arrayElems
 	}
 	old := p.preNested(newQuote)
 	p.next()
 	p.got(_Newl)
-	if p.lang.in(LangKsh93) && p.kshCompoundStart() {
+	if p.lang.In(dialect.LangKsh93) && p.kshCompoundStart() {
 		p.quote = subCmd
 		ae.Stmts, ae.Last = p.stmtList()
 		p.postNested(old)
@@ -2505,7 +2403,7 @@ func (p *Parser) arrayExpr(name *Lit) *ArrayExpr {
 			switch {
 			case p.tok != assgnParen:
 				p.follow(left, descKshIndex, assgn)
-			case p.lang.in(LangKsh93):
+			case p.lang.In(dialect.LangKsh93):
 				// ksh93 allows [k]=(values...), like zsh's a[i]=(values...).
 				// assgnParen consumed both '=' and '(',
 				// so rewrite as leftParen for the nested array below.
@@ -2516,7 +2414,7 @@ func (p *Parser) arrayExpr(name *Lit) *ArrayExpr {
 				return nil
 			}
 		}
-		if p.lang.in(LangKsh93) && p.tok == leftParen {
+		if p.lang.In(dialect.LangKsh93) && p.tok == leftParen {
 			if el.Array = p.arrayExpr(nil); el.Array == nil {
 				return nil
 			}
@@ -2592,14 +2490,14 @@ func (p *Parser) doRedirect(s *Stmt) {
 	}
 	r.N = p.getLit()
 	if r.N != nil && r.N.Value[0] == char.LeftBrace {
-		p.checkLang(r.N.Pos(), langBashLike|LangZsh|LangKsh93, featureVarRedirect)
+		p.require(r.N.Pos(), dialect.VarRedirect)
 	}
 	r.Op, r.OpPos = RedirOperator(p.tok), p.pos
 	switch r.Op {
 	case RdrAll, AppAll:
-		p.checkLang(p.pos, langBashLike|langKshLike|LangZsh, featureRedirect, r.Op)
+		p.require(p.pos, dialect.RedirectBoth, r.Op)
 	case AppClob, RdrAllClob, AppAllClob:
-		p.checkLang(p.pos, LangZsh, featureRedirect, r.Op)
+		p.require(p.pos, dialect.ZshRedirect, r.Op)
 	}
 	p.next()
 	switch r.Op {
@@ -2617,7 +2515,7 @@ func (p *Parser) doRedirect(s *Stmt) {
 			p.doHeredocs()
 		}
 	case WordHdoc:
-		p.checkLang(r.OpPos, langBashLike|langKshLike|LangZsh, featureHerestring)
+		p.require(r.OpPos, dialect.Herestring)
 		r.Word = p.followWordTok(token(r.Op), r.OpPos)
 	case SeekIn, SeekOut:
 		switch {
@@ -2708,9 +2606,9 @@ func (p *Parser) gotLineCom(s *Stmt) {
 // unspecified results, as an error is more helpful than parsing it as a
 // command name. It is only reserved when it starts a command,
 // so not after a redirect.
-func (p *Parser) posixReserved(s *Stmt, pos Pos, feature string) {
+func (p *Parser) posixReserved(s *Stmt, pos Pos, construct dialect.Construct) {
 	if len(s.Redirs) == 0 {
-		p.checkLang(pos, langBashLike|LangMirBSDKorn|LangZsh, featurePlain, feature)
+		p.require(pos, construct)
 	}
 }
 
@@ -2727,7 +2625,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		}
 		// Set for POSIX words which [Parser.posixReserved] rejects
 		// unless they name a func declaration.
-		var rsrvFeature string
+		reserved := dialect.NoConstruct
 		switch p.val {
 		case TextIf:
 			p.ifClause(s)
@@ -2736,15 +2634,15 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		case TextFor:
 			p.forClause(s)
 		case TextForeach:
-			if p.lang.in(LangZsh) {
+			if p.lang.In(dialect.LangZsh) {
 				p.forClause(s)
 			}
 		case TextRepeat:
-			if p.lang.in(LangZsh) {
+			if p.lang.In(dialect.LangZsh) {
 				p.repeatClause(s)
 			}
 		case TextEnd:
-			if p.lang.in(LangZsh) {
+			if p.lang.In(dialect.LangZsh) {
 				p.curErr(msgEndsForeach, p.val)
 			}
 		case TextCase:
@@ -2752,7 +2650,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		case TextRightBrace, TextThen, TextElif, TextElse, TextFi, TextDo, TextDone, TextEsac, TextBang:
 			// Only reserved as the first word, so not after a redirect,
 			// except in zsh.
-			if redirsStart > 0 && !p.lang.in(LangZsh) {
+			if redirsStart > 0 && !p.lang.In(dialect.LangZsh) {
 				break
 			}
 			switch p.val {
@@ -2774,53 +2672,53 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 				}
 			}
 		case TextDoubleLeftBracket, TextDoubleRightBracket:
-			if !p.lang.in(langBashLike | langKshLike | LangMirBSDKorn | LangZsh) {
+			if !p.has(dialect.DoubleBracketTest) {
 				// Unlike `function` and `select`, not valid func names either.
-				p.posixReserved(s, p.pos, featureTest)
+				p.posixReserved(s, p.pos, dialect.DoubleBracketTest)
 			} else if p.val == TextDoubleLeftBracket {
 				p.testClause(s)
 			} else {
 				p.curErr(msgClosesTest, dblRightBrack)
 			}
 		case TextLet:
-			if p.lang.in(langBashLike | langKshLike | LangZsh) {
+			if p.has(dialect.LetClause) {
 				p.letClause(s)
 			}
 		case TextFunction:
-			if p.lang.in(langBashLike | langKshLike | LangZsh) {
+			if p.has(dialect.FunctionKeyword) {
 				p.bashFuncDecl(s)
 			} else {
-				rsrvFeature = featureFunction
+				reserved = dialect.FunctionKeyword
 			}
 		case TextDeclare, TextLocal, TextExport, TextReadonly, TextTypeset, TextNameref:
 			if p.isDeclKeyword() {
 				p.declClause(s, nil)
 			}
 		case TextTime:
-			if p.lang.in(langBashLike | langKshLike | LangZsh) {
+			if p.has(dialect.TimeClause) {
 				p.timeClause(s)
 			}
 		case TextNamespace:
-			if p.lang.in(LangKsh93) {
+			if p.lang.In(dialect.LangKsh93) {
 				p.namespaceClause(s)
 			}
 		case TextCoproc:
 			switch {
-			case p.lang.in(langBashLike): // Note that mksh lacks this one.
+			case p.has(dialect.CoprocClause): // Note that mksh lacks this one.
 				p.coprocClause(s)
-			case p.lang.in(LangZsh):
+			case p.lang.In(dialect.LangZsh):
 				p.zshCoprocClause(s)
 			}
 		case TextSelect:
-			if p.lang.in(langBashLike | langKshLike | LangZsh) {
+			if p.has(dialect.SelectLoop) {
 				p.forClause(s)
 			} else {
-				rsrvFeature = featureSelect
+				reserved = dialect.SelectLoop
 			}
 		case TextBatsTest:
 			// Like ShellCheck, a space after @test starts a Bats test
 			// block in any language but zsh, even outside .bats files.
-			if p.r == char.Space && !p.lang.in(LangZsh) {
+			if p.r == char.Space && !p.lang.In(dialect.LangZsh) {
 				p.testDecl(s)
 			}
 		}
@@ -2835,7 +2733,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		p.next()
 		// In zsh, ( after a word is a glob qualifier unless followed
 		// immediately by ), which is the func declaration syntax.
-		if p.tok == leftParen && (!p.lang.in(LangZsh) || p.r == char.RightParen) {
+		if p.tok == leftParen && (!p.lang.In(dialect.LangZsh) || p.r == char.RightParen) {
 			p.next()
 			p.follow(name.ValuePos, descFuncStart, rightParen)
 			if !p.validFuncName(name.Value) {
@@ -2843,11 +2741,11 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 			}
 			p.funcDecl(s, name.ValuePos, false, true, name)
 		} else {
-			if rsrvFeature != textNone {
-				p.posixReserved(s, name.ValuePos, rsrvFeature)
+			if reserved != dialect.NoConstruct {
+				p.posixReserved(s, name.ValuePos, reserved)
 			}
 			w := p.wordOne(name)
-			if (p.lang.in(LangZsh) || p.kshPatternGroup()) && !p.spaced {
+			if (p.lang.In(dialect.LangZsh) || p.kshPatternGroup()) && !p.spaced {
 				w.Parts = append(w.Parts, p.wordParts(nil)...)
 			}
 			p.callExpr(s, w, false)
@@ -2882,7 +2780,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 			fpos := p.pos
 			p.next()
 			if p.tok == _LitWord && p.val == TextLeftBrace {
-				p.checkLang(fpos, LangZsh, featureAnonymousFunc)
+				p.require(fpos, dialect.AnonymousFunctions)
 			}
 			p.funcDecl(s, fpos, false, true)
 			break
@@ -2898,7 +2796,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 	}
 	if redirsStart > 0 && s.Cmd != nil {
 		if _, ok := s.Cmd.(*CallExpr); !ok {
-			p.checkLang(s.Pos(), LangZsh, featureLeadingRedirect)
+			p.require(s.Pos(), dialect.LeadingRedirect)
 		}
 	}
 	for p.peekRedir() {
@@ -2912,7 +2810,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 			// right recursion should only read a single element
 			return s
 		}
-		if p.tok == orAnd && p.lang.in(langKshLike) {
+		if p.tok == orAnd && p.has(dialect.CoprocessPipe) {
 			// No need to check for LangPOSIX, as on that language
 			// we parse |& as two tokens.
 			break
@@ -2958,7 +2856,7 @@ func (p *Parser) arithmExpCmd(s *Stmt) {
 	old := p.preNested(arithmExprCmd)
 	p.next()
 	if p.got(hash) {
-		p.checkLang(ar.Pos(), LangMirBSDKorn, featureUnsigned)
+		p.require(ar.Pos(), dialect.UnsignedExpressions)
 		ar.Unsigned = true
 	}
 	ar.X = p.followArithm(dblLeftParen, ar.Left)
@@ -2978,7 +2876,7 @@ func (p *Parser) gotBlock(s *Stmt) bool {
 		return true
 	}
 	// "always" must directly follow the closing brace on the same line.
-	p.checkLang(p.pos, LangZsh, featureAlways)
+	p.require(p.pos, dialect.AlwaysBlock)
 	tc := &TryClause{Try: b, AlwaysPos: p.pos}
 	p.next()
 	for p.got(_Newl) || p.got(semicolon) {
@@ -3003,12 +2901,12 @@ func (p *Parser) openBlock() *Block {
 	case p.tok == _LitWord && p.val == TextLeftBrace:
 		p.next()
 		return p.blockBody(lbrace)
-	case p.tok == _LitWord && p.val == TextBraces && p.lang.in(LangZsh):
+	case p.tok == _LitWord && p.val == TextBraces && p.lang.In(dialect.LangZsh):
 		b := &Block{Lbrace: lbrace, Rbrace: posAddCol(lbrace, 1)}
 		b.Last, p.accComs = p.accComs, nil // e.g. `always # c\n{}`
 		p.next()
 		return b
-	case !p.lang.in(LangZsh), p.tok != _LitWord && p.tok != _Lit,
+	case !p.lang.In(dialect.LangZsh), p.tok != _LitWord && p.tok != _Lit,
 		!strings.HasPrefix(p.val, TextLeftBrace), p.val == TextBraces,
 		strings.HasPrefix(p.val, textCommentBrace): // would start a comment
 		return nil
@@ -3117,10 +3015,10 @@ func (p *Parser) ifClause(s *Stmt) {
 func (p *Parser) ifBranch(ic *IfClause, rsrv string) {
 	// A zsh condition ends at a statement not followed by a separator,
 	// so that the body can follow as in `if a { b }`.
-	p.unsepEnds = p.lang.in(LangZsh)
+	p.unsepEnds = p.lang.In(dialect.LangZsh)
 	ic.Cond, ic.CondLast = p.followStmts(rsrv, ic.Position, TextThen)
 	p.unsepEnds = false // followStmts may return without parsing a list
-	if p.lang.in(LangZsh) {
+	if p.lang.In(dialect.LangZsh) {
 		switch {
 		case p.tok == _LitWord && p.val == TextLeftBrace:
 			ic.Braces = true
@@ -3183,7 +3081,7 @@ func (p *Parser) whileClause(s *Stmt) {
 	p.next()
 	// A zsh loop condition ends at a statement not followed by a separator,
 	// so that the body can follow as in `while ((x)) { body }`.
-	p.unsepEnds = p.lang.in(LangZsh)
+	p.unsepEnds = p.lang.In(dialect.LangZsh)
 	wc.Cond, wc.CondLast = p.followStmts(rsrv, wc.WhilePos, TextDo)
 	p.unsepEnds = false // followStmts may return without parsing a list
 	var end string
@@ -3217,25 +3115,25 @@ func (p *Parser) repeatClause(s *Stmt) {
 }
 
 // loopBody parses the body of the loop n, as `do list done` or `{ list }`.
-// With [LangZsh], it can also be `list end` in a foreach loop,
+// With [dialect.LangZsh], it can also be `list end` in a foreach loop,
 // or a single statement in the short form, for which it returns an empty end.
 func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string, body []*Stmt, last []Comment, donePos Pos) {
 	// Comments left over from the header go before the body,
 	// including those between zsh's parenthesized words.
 	s.Comments, p.accComs = append(s.Comments, p.accComs...), nil
-	if p.lang.in(LangZsh) {
+	if p.lang.In(dialect.LangZsh) {
 		for p.got(semicolon) || p.got(_Newl) {
 		}
 	}
 	start := TextDo
 	end = TextDone
 	if pos, ok := p.gotRsrv(TextLeftBrace); ok {
-		p.checkLang(pos, langBashLike|langKshLike|LangZsh, featureBraceLoop, rsrv)
+		p.require(pos, dialect.BraceLoop, rsrv)
 		doPos = pos
 		start, end = TextLeftBrace, TextRightBrace
 	} else if pos, ok := p.gotRsrv(TextDo); ok {
 		doPos = pos
-	} else if !p.lang.in(LangZsh) {
+	} else if !p.lang.In(dialect.LangZsh) {
 		header := rsrv + descForWords
 		if _, ok := n.(*WhileClause); ok {
 			header = rsrv + descCond
@@ -3275,7 +3173,7 @@ func (p *Parser) loop(ftok string, fpos Pos) Loop {
 	}
 	switch p.tok {
 	case leftParen, dblLeftParen:
-		p.checkLang(p.pos, langBashLike|LangZsh|LangKsh93, featureCStyleFor)
+		p.require(p.pos, dialect.CStyleFor)
 	}
 	if p.tok == dblLeftParen {
 		cl := &CStyleLoop{Lparen: p.pos}
@@ -3306,7 +3204,7 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
 		// `for key value in ${(kv)assoc}`, and a name may be a positional
 		// parameter, as in `for 1 2 in "${(@0)tmp}"`.
 		if wi.Names == nil {
-			p.checkLang(fpos, LangZsh, featureMultiNameFor)
+			p.require(fpos, dialect.MultiNameFor)
 			wi.Names = []*Lit{wi.Name}
 			wi.Name = nil
 		}
@@ -3317,7 +3215,7 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
 		return wi
 	}
 	newLine := p.got(_Newl)
-	zsh := p.lang.in(LangZsh)
+	zsh := p.lang.In(dialect.LangZsh)
 	if pos, ok := p.gotRsrv(TextIn); ok {
 		wi.InPos = pos
 		for !p.stopToken() {
@@ -3366,7 +3264,7 @@ func (p *Parser) iterName() bool {
 	case TextIn, TextLeftBrace, TextRightBrace, TextThen, TextElif, TextElse, TextFi, TextDo, TextDone, TextEsac, TextEnd:
 		return false
 	}
-	if !p.lang.in(LangZsh) && !ValidName(p.val) {
+	if !p.lang.In(dialect.LangZsh) && !ValidName(p.val) {
 		return false
 	}
 	return !isKeyword(p.val, p.lang, true)
@@ -3392,7 +3290,7 @@ func (p *Parser) caseClause(s *Stmt) {
 	if pos, ok := p.gotRsrv(TextLeftBrace); ok {
 		cc.In = pos
 		cc.Braces = true
-		p.checkLang(cc.Pos(), LangMirBSDKorn|LangZsh, featureCaseBrace)
+		p.require(cc.Pos(), dialect.CaseBrace)
 		end = TextRightBrace
 	} else {
 		cc.In = p.followRsrv(cc.Case, descCaseWord, TextIn)
@@ -3408,7 +3306,7 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
 	for p.tok != _EOF && (p.tok != _LitWord || p.val != stop) {
 		ci := &CaseItem{}
 		ci.Comments, p.accComs = p.accComs, nil
-		if p.lang.in(LangZsh) {
+		if p.lang.In(dialect.LangZsh) {
 			ci.Patterns, ci.Lparen = p.zshCasePatterns()
 		} else {
 			if p.tok == leftParen {
@@ -3472,7 +3370,7 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
 	return items
 }
 
-// zshCasePatterns parses the patterns of a case item with [LangZsh], up to the
+// zshCasePatterns parses the patterns of a case item with [dialect.LangZsh], up to the
 // ")" which ends them, left as the current token. A leading "(" either opens
 // the list of patterns, as in `(a|b) cmd`, or starts a parenthesized group
 // which is part of the first pattern, as in `(a|b)*) cmd`; zsh tells them
@@ -3682,7 +3580,7 @@ func (p *Parser) testExprBinary() TestExpr {
 			X:     left,
 		}
 		if b.Op == TsReMatch {
-			p.checkLang(p.pos, langBashLike|LangZsh|LangKsh93, featureRegexTest)
+			p.require(p.pos, dialect.RegexTest)
 			p.rxOpenParens = 0
 			// TODO(mvdan): Using nested states within a regex will break in
 			// all sorts of ways. The better fix is likely to use a stop
@@ -3708,11 +3606,11 @@ func (p *Parser) testExprUnary() TestExpr {
 		switch op {
 		case illegalTok:
 		case tsRefVar: // not available in mksh nor zsh
-			if p.lang.in(langBashLike | LangKsh93) {
+			if p.has(dialect.TestNameRef) {
 				p.tok = op
 			}
 		case tsModif: // not available in mksh
-			if p.lang.in(langBashLike | LangZsh | LangKsh93) {
+			if p.has(dialect.TestModified) {
 				p.tok = op
 			}
 		default:
@@ -3767,7 +3665,7 @@ func (p *Parser) testExprUnary() TestExpr {
 // be, names a zsh condition provided by a module: zsh accepts any word
 // starting with '-' there and looks the condition up when the test runs.
 func (p *Parser) zshModuleTestName(name string) bool {
-	return p.lang.in(LangZsh) && len(name) > 1 && name[0] == char.Minus
+	return p.lang.In(dialect.LangZsh) && len(name) > 1 && name[0] == char.Minus
 }
 
 // zshPrefixModuleTest parses the arguments of a prefix zsh condition provided
@@ -3828,11 +3726,11 @@ func (p *Parser) testOperandsEnd() bool {
 func (p *Parser) isDeclKeyword() bool {
 	switch p.val {
 	case TextDeclare:
-		return p.lang.in(langBashLike | LangZsh) // Note that mksh lacks this one.
+		return p.has(dialect.DeclareBuiltin) // Note that mksh lacks this one.
 	case TextLocal: // ksh93 lacks this one.
-		return p.lang.in(langBashLike | LangMirBSDKorn | LangZsh)
+		return p.has(dialect.LocalBuiltin)
 	case TextExport, TextReadonly, TextTypeset, TextNameref:
-		return p.lang.in(langBashLike | langKshLike | LangZsh)
+		return p.has(dialect.TypesetBuiltins)
 	}
 	return false
 }
@@ -3940,21 +3838,21 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
 	switch len(names) {
 	case 0:
 		if hasParens || (p.tok == _LitWord && p.val == TextLeftBrace) {
-			p.checkLang(fpos, LangZsh, featureAnonymousFunc)
-		} else if !p.lang.in(LangZsh) {
+			p.require(fpos, dialect.AnonymousFunctions)
+		} else if !p.lang.In(dialect.LangZsh) {
 			p.followErr(fpos, TextFunction, noQuote(descName))
 		}
 		names = nil // avoid non-nil zero-length slices
 	case 1:
 		// allowed in all variants
 	default:
-		if p.lang.in(LangKsh93) && strings.HasPrefix(names[0].Value, textMathPrefix) {
+		if p.lang.In(dialect.LangKsh93) && strings.HasPrefix(names[0].Value, textMathPrefix) {
 			// The other words name the arguments of an arithmetic function.
 			params = names[1:]
 			names = names[:1]
 			break
 		}
-		p.checkLang(fpos, LangZsh, featureMultiNameFunc)
+		p.require(fpos, dialect.MultiNameFunctions)
 	}
 	if hasParens {
 		p.follow(fpos, TextFunction+textSpace+descFuncStart, rightParen)
@@ -4011,7 +3909,7 @@ func (p *Parser) unexpectedInCallExpr(ce *CallExpr) {
 	// Note that we'll only keep the first error that happens.
 	if len(ce.Args) > 0 {
 		if cmd := ce.Args[0].Lit(); isBashCompoundCommand(_LitWord, cmd) {
-			p.checkLang(p.pos, langBashLike, featureBuiltin, cmd)
+			p.require(p.pos, dialect.BashBuiltin, cmd)
 		}
 	}
 	p.curErr(msgCommandWords, p.tok)
@@ -4054,7 +3952,7 @@ loop:
 			}
 			w := p.wordOne(p.lit(p.pos, p.val))
 			p.next()
-			if (p.lang.in(LangZsh) || p.kshPatternGroup()) && !p.spaced {
+			if (p.lang.In(dialect.LangZsh) || p.kshPatternGroup()) && !p.spaced {
 				w.Parts = append(w.Parts, p.wordParts(nil)...)
 			}
 			ce.Args = append(ce.Args, w)
@@ -4074,17 +3972,17 @@ loop:
 			globQuest, globStar, globPlus, globAt, globExcl:
 			ce.Args = append(ce.Args, p.wordAnyNumber())
 		case dblLeftParen:
-			if p.lang.in(LangZsh) {
+			if p.lang.In(dialect.LangZsh) {
 				ce.Args = append(ce.Args, p.wordAnyNumber())
 				break
 			}
 			p.curErr(msgOpensArithm, p.tok)
 		case leftParen:
-			if p.lang.in(LangZsh) && p.r != char.RightParen {
+			if p.lang.In(dialect.LangZsh) && p.r != char.RightParen {
 				ce.Args = append(ce.Args, p.wordAnyNumber())
 				break
 			}
-			if p.lang.in(LangZsh) && len(ce.Assigns) == 0 {
+			if p.lang.In(dialect.LangZsh) && len(ce.Assigns) == 0 {
 				// Zsh defines many functions at once with `foo bar () { ... }`.
 				if names, ok := funcNames(ce.Args); ok {
 					p.next()
@@ -4109,7 +4007,7 @@ loop:
 	}
 	if len(ce.Args) == 0 {
 		ce.Args = nil
-	} else if !p.lang.in(LangZsh) {
+	} else if !p.lang.In(dialect.LangZsh) {
 		// Zsh allows arrays and elements in assignments before a command,
 		// like `a=(1 2) cmd`, which apply for the command's duration.
 		p.checkInlineAssigns(ce.Assigns)
@@ -4121,7 +4019,7 @@ loop:
 // `${ stmts;}` even as an argument, as in `${ echo foo }`, like in mksh and
 // ksh93; bash needs a separator before it.
 func (p *Parser) funsubEnd() bool {
-	return p.quote == subCmdBraces && p.lang.in(langKshLike) && p.val == TextRightBrace
+	return p.quote == subCmdBraces && p.has(dialect.UnseparatedFunsubEnd) && p.val == TextRightBrace
 }
 
 func (p *Parser) checkInlineAssigns(assigns []*Assign) {
@@ -4143,7 +4041,7 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 	} else {
 		fd.Names = names
 	}
-	if p.lang.in(LangZsh) {
+	if p.lang.In(dialect.LangZsh) {
 		// Zsh allows a separator before the body, as in `function f; cmd`.
 		p.got(semicolon)
 	}
@@ -4155,7 +4053,7 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 		// Zsh only allows `always` after a block which is a statement by itself.
 		p.posErr(tc.AlwaysPos, msgAlwaysAfterFunc)
 	}
-	if len(names) == 0 && p.lang.in(LangZsh) {
+	if len(names) == 0 && p.lang.In(dialect.LangZsh) {
 		p.anonFuncArgs(s, fd)
 	}
 	s.Cmd = fd
@@ -4185,7 +4083,7 @@ func (p *Parser) anonFuncArgs(s *Stmt, fd *FuncDecl) {
 // word part, starts one of the ksh93 pattern groups whose prefix is not one
 // of the extended globs, like {2}(ab), {1,3}(ab), ~(E)re, %(pairs) or *-(x).
 func (p *Parser) kshPatternGroup() bool {
-	if !p.lang.in(LangKsh93) || p.tok != leftParen || p.spaced || p.val == textNone {
+	if !p.lang.In(dialect.LangKsh93) || p.tok != leftParen || p.spaced || p.val == textNone {
 		return false
 	}
 	switch p.val[len(p.val)-1] {
@@ -4246,8 +4144,8 @@ func (p *Parser) arithmExp(left token) *ArithmExp {
 	ar := &ArithmExp{Left: p.pos, Bracket: left == dollBrack, Bare: left == dblLeftParen}
 	old := p.preNested(arithmExpr)
 	p.next()
-	if !p.lang.in(LangZsh) && p.got(hash) {
-		p.checkLang(ar.Pos(), LangMirBSDKorn, featureUnsigned)
+	if !p.lang.In(dialect.LangZsh) && p.got(hash) {
+		p.require(ar.Pos(), dialect.UnsignedExpressions)
 		ar.Unsigned = true
 	}
 	ar.X = p.followArithm(left, ar.Left)
@@ -4294,7 +4192,7 @@ func (p *Parser) namespaceClause(s *Stmt) {
 	s.Cmd = nc
 }
 
-// kshTypeDecl turns a call with [LangKsh93] into a declaration clause when
+// kshTypeDecl turns a call with [dialect.LangKsh93] into a declaration clause when
 // it is named after a type defined earlier with enum or typeset -T, or when
 // one of its arguments, the current token, is an assignment of a compound or
 // array value. Such a command is a declaration command created by enum or
@@ -4302,7 +4200,7 @@ func (p *Parser) namespaceClause(s *Stmt) {
 // type is defined, even if the type is defined in another file. It reports
 // whether it did so.
 func (p *Parser) kshTypeDecl(s *Stmt, ce *CallExpr) bool {
-	if !p.lang.in(LangKsh93) || len(ce.Assigns) > 0 || len(ce.Args) == 0 {
+	if !p.lang.In(dialect.LangKsh93) || len(ce.Assigns) > 0 || len(ce.Args) == 0 {
 		return false
 	}
 	names, ok := funcNames(ce.Args[:1])
@@ -4327,11 +4225,11 @@ func (p *Parser) kshTypeDecl(s *Stmt, ce *CallExpr) bool {
 }
 
 // recordKshTypes remembers the types which a declaration clause defines with
-// [LangKsh93], like Pt_t in `typeset -T Pt_t=(x=0)` or Color_t in
+// [dialect.LangKsh93], like Pt_t in `typeset -T Pt_t=(x=0)` or Color_t in
 // `enum Color_t=(red green)`, so that later commands named after them are
 // parsed as declarations.
 func (p *Parser) recordKshTypes(ds *DeclClause) {
-	if !p.lang.in(LangKsh93) {
+	if !p.lang.In(dialect.LangKsh93) {
 		return
 	}
 	switch ds.Variant.Value {
@@ -4438,10 +4336,10 @@ func (p *Parser) braceGroup() *Block {
 }
 
 // closesBlock reports whether the current token is a "}" which closes a block
-// with [LangZsh], which unlike other shells does not require a separator
+// with [dialect.LangZsh], which unlike other shells does not require a separator
 // before it, as in `{ local x }`.
 func (p *Parser) closesBlock() bool {
-	return p.lang.in(LangZsh) && p.tok == _LitWord && p.val == TextRightBrace
+	return p.lang.In(dialect.LangZsh) && p.tok == _LitWord && p.val == TextRightBrace
 }
 
 func (p *Parser) recordAssocArray(name string) {

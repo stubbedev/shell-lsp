@@ -239,7 +239,7 @@ type builder struct {
 	keys        []subscriptKey
 	compounds   int
 	namespaces  []string
-	lang        syntax.LangVariant
+	lang        dialect.Language
 	dialect     dialect.Dialect
 	features    dialect.Features
 	expansions  *syntax.Parser
@@ -900,9 +900,9 @@ func (b *builder) applyFlags(f declFlags, word string) declFlags {
 		switch {
 		case flag == 'g':
 			f.global = set
-		case flag == 'f' || flag == 'p' || flag == 'F' && (b.lang == syntax.LangBash || b.lang == syntax.LangBats):
+		case flag == 'f' || flag == 'p' || flag == 'F' && b.lang.In(dialect.LangBashLike):
 			f.inspects = set
-		case flag == 'T' && b.lang == syntax.LangKsh93:
+		case flag == 'T' && b.lang == dialect.LangKsh93:
 			f.definesType = set
 		case !isAttr:
 		case set:

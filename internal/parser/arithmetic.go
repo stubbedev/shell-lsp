@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -73,7 +74,7 @@ func arithmeticNames(text string, base int) (ArithmeticNames, bool) {
 	if IsDigits(text) {
 		return ArithmeticNames{}, true
 	}
-	expr, err := syntax.NewParser(syntax.Variant(syntax.LangZsh)).Arithmetic(strings.NewReader(text))
+	expr, err := syntax.NewParser(syntax.Variant(dialect.LangZsh)).Arithmetic(strings.NewReader(text))
 	if err != nil || expr == nil {
 		return ArithmeticNames{}, false
 	}

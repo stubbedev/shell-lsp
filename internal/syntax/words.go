@@ -102,15 +102,6 @@ const (
 )
 
 const (
-	langNameBash  = "bash"
-	langNamePOSIX = "posix"
-	langNameMksh  = "mksh"
-	langNameBats  = "bats"
-	langNameZsh   = "zsh"
-	langNameKsh93 = "ksh93"
-)
-
-const (
 	zshParamAliases            = "aliases"
 	zshParamBuiltins           = "builtins"
 	zshParamCommands           = "commands"

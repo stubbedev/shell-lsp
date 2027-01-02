@@ -14,21 +14,23 @@ import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
+
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 )
 
 func TestPrintFiles(t *testing.T) {
 	t.Parallel()
-	for lang := range langVariants.bits() {
+	for lang := range dialect.LangAll.Members() {
 		t.Run(lang.String(), func(t *testing.T) {
 			parser := NewParser(Variant(lang), KeepComments(true))
 			printer := NewPrinter()
 			for _, c := range slices.Concat(fileTests, fileTestsKeepComments) {
-				want, _ := c.byLangIndex[lang.index()].(*File)
+				want, _ := c.byLangIndex[langIndex(lang)].(*File)
 				if want == nil {
 					continue
 				}
-				if wantBash, _ := c.byLangIndex[LangBash.index()].(*File); wantBash != nil &&
-					lang != LangBash && want != wantBash {
+				if wantBash, _ := c.byLangIndex[langIndex(dialect.LangBash)].(*File); wantBash != nil &&
+					lang != dialect.LangBash && want != wantBash {
 					// Skip cases where a non-Bash language parses differently than Bash.
 					// For example, `((foo))` prints as `( (foo))` only when in POSIX.
 					continue
@@ -46,7 +48,7 @@ func TestPrintFiles(t *testing.T) {
 // as [TestPrintFiles] only prints the canonical input of each case.
 func TestPrintZsh(t *testing.T) {
 	t.Parallel()
-	parser := NewParser(Variant(LangZsh), KeepComments(true))
+	parser := NewParser(Variant(dialect.LangZsh), KeepComments(true))
 	printer := NewPrinter()
 	for _, tc := range []printCase{
 		{"{ foo; } always\n{ bar; }", "{ foo; } always { bar; }"},
@@ -98,7 +100,7 @@ func TestPrintZsh(t *testing.T) {
 // TestPrintMksh covers formatting which only arises with mksh syntax.
 func TestPrintMksh(t *testing.T) {
 	t.Parallel()
-	parser := NewParser(Variant(LangMirBSDKorn), KeepComments(true))
+	parser := NewParser(Variant(dialect.LangMirBSDKorn), KeepComments(true))
 	printer := NewPrinter()
 	for _, tc := range []printCase{
 		samePrint("((# a)) && echo $((# b))"),
@@ -1775,10 +1777,10 @@ func TestPrintMinify(t *testing.T) {
 func TestPrintMinifyNotBroken(t *testing.T) {
 	t.Parallel()
 	printer := NewPrinter(Minify(true))
-	for lang := range langVariants.bits() {
+	for lang := range dialect.LangAll.Members() {
 		parser := NewParser(Variant(lang), KeepComments(true))
 		for _, tc := range slices.Concat(fileTests, fileTestsNoPrint) {
-			want, _ := tc.byLangIndex[lang.index()].(*File)
+			want, _ := tc.byLangIndex[langIndex(lang)].(*File)
 			if want == nil {
 				continue
 			}

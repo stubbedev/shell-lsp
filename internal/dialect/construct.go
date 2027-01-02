@@ -1,0 +1,201 @@
+package dialect
+
+// Construct is a piece of shell syntax which only some languages have.
+type Construct uint8
+
+const (
+	NoConstruct Construct = iota
+	ArithmCommand
+	PipeAll
+	AnsiQuotes
+	LocalizedQuotes
+	DollarBracketArithm
+	CaseFallthrough
+	CaseContinue
+	CaseResume
+	ProcessSubstitution
+	ElementRedirect
+	ParenEndsHeredoc
+	EmptyList
+	LazyParamExpansion
+	ElementReferences
+	RepeatedSubscripts
+	KeySubscripts
+	AppendAssignment
+	ArrayElementIndexes
+	RestrictedFuncNames
+	LetClause
+	TimeClause
+	CoprocClause
+	CoprocessPipe
+	TestNameRef
+	TestModified
+	DeclareBuiltin
+	LocalBuiltin
+	TypesetBuiltins
+	UnseparatedFunsubEnd
+	DoubleBracketTest
+	FunctionKeyword
+	SelectLoop
+	SubscriptFlags
+	FloatArithmetic
+	MathCalls
+	UnsignedExpressions
+	ReplyVarSubstitution
+	CurrentShellSubstitution
+	FileProcessSubstitution
+	ExtendedGlobs
+	ParamFlags
+	ParamWidth
+	IndirectExpansion
+	ParamIsSet
+	NamesPrefix
+	Arrays
+	MultipleSubscripts
+	SearchReplace
+	Slicing
+	CaseConversion
+	ParamTransformation
+	BashTransformation
+	HashTransformation
+	NestedParams
+	ParamArgument
+	VarRedirect
+	RedirectBoth
+	ZshRedirect
+	Herestring
+	AnonymousFunctions
+	LeadingRedirect
+	AlwaysBlock
+	BraceLoop
+	CStyleFor
+	MultiNameFor
+	CaseBrace
+	RegexTest
+	MultiNameFunctions
+	BashBuiltin
+)
+
+type constructSpec struct {
+	name      string
+	languages Language
+}
+
+// The constructs without a name are ones the parser never reports as missing,
+// as the other languages read the same text as something else.
+var constructs = [...]constructSpec{
+	ArithmCommand:            {languages: LangBashLike | LangKshLike | LangZsh},
+	PipeAll:                  {languages: LangBashLike | LangKshLike | LangZsh},
+	AnsiQuotes:               {languages: LangBashLike | LangKshLike | LangZsh},
+	LocalizedQuotes:          {languages: LangBashLike | LangKshLike},
+	DollarBracketArithm:      {languages: LangBashLike},
+	CaseFallthrough:          {languages: LangBashLike | LangKshLike | LangZsh},
+	CaseContinue:             {languages: LangBashLike | LangKshLike},
+	CaseResume:               {languages: LangMirBSDKorn | LangZsh},
+	ProcessSubstitution:      {languages: LangBashLike | LangZsh | LangKsh93},
+	ElementRedirect:          {languages: LangBashLike},
+	ParenEndsHeredoc:         {languages: LangKshLike},
+	EmptyList:                {languages: LangMirBSDKorn | LangZsh},
+	LazyParamExpansion:       {languages: LangBashLike | LangPOSIX | LangMirBSDKorn},
+	ElementReferences:        {languages: LangBashLike | LangKsh93},
+	RepeatedSubscripts:       {languages: LangBashLike | LangMirBSDKorn | LangKsh93},
+	KeySubscripts:            {languages: LangBashLike | LangKshLike},
+	AppendAssignment:         {languages: LangBashLike | LangKshLike | LangZsh},
+	ArrayElementIndexes:      {languages: LangBashLike | LangZsh | LangKsh93},
+	RestrictedFuncNames:      {languages: LangKshLike},
+	LetClause:                {languages: LangBashLike | LangKshLike | LangZsh},
+	TimeClause:               {languages: LangBashLike | LangKshLike | LangZsh},
+	CoprocClause:             {languages: LangBashLike},
+	CoprocessPipe:            {languages: LangKshLike},
+	TestNameRef:              {languages: LangBashLike | LangKsh93},
+	TestModified:             {languages: LangBashLike | LangZsh | LangKsh93},
+	DeclareBuiltin:           {languages: LangBashLike | LangZsh},
+	LocalBuiltin:             {languages: LangBashLike | LangMirBSDKorn | LangZsh},
+	TypesetBuiltins:          {languages: LangBashLike | LangKshLike | LangZsh},
+	UnseparatedFunsubEnd:     {languages: LangKshLike},
+	DoubleBracketTest:        {name: featureTest, languages: LangBashLike | LangKshLike | LangZsh},
+	FunctionKeyword:          {name: featureFunction, languages: LangBashLike | LangKshLike | LangZsh},
+	SelectLoop:               {name: featureSelect, languages: LangBashLike | LangKshLike | LangZsh},
+	SubscriptFlags:           {name: featureSubscriptFlags, languages: LangZsh},
+	FloatArithmetic:          {name: featureFloat, languages: LangZsh | LangKsh93},
+	MathCalls:                {name: featureMathCalls, languages: LangZsh | LangKsh93},
+	UnsignedExpressions:      {name: featureUnsigned, languages: LangMirBSDKorn},
+	ReplyVarSubstitution:     {name: featureReplyVar, languages: LangBashLike | LangMirBSDKorn},
+	CurrentShellSubstitution: {name: featureReplyStdout, languages: LangBashLike | LangKshLike},
+	FileProcessSubstitution:  {name: featureProcSubst, languages: LangZsh},
+	ExtendedGlobs:            {name: featureExtGlob, languages: LangBashLike | LangKshLike},
+	ParamFlags:               {name: featureParamFlags, languages: LangZsh},
+	ParamWidth:               {name: featureParamWidth, languages: LangMirBSDKorn},
+	IndirectExpansion:        {name: featureIndirect, languages: LangBashLike | LangKshLike},
+	ParamIsSet:               {name: featureIsSet, languages: LangZsh},
+	NamesPrefix:              {name: featureNamesPrefix, languages: LangBashLike | LangKsh93},
+	Arrays:                   {name: featureArrays, languages: LangBashLike | LangKshLike | LangZsh},
+	MultipleSubscripts:       {name: featureSubscripts, languages: LangZsh},
+	SearchReplace:            {name: featureReplace, languages: LangBashLike | LangKshLike | LangZsh},
+	Slicing:                  {name: featureSlicing, languages: LangBashLike | LangKshLike | LangZsh},
+	CaseConversion:           {name: featureParamOperator, languages: LangBashLike | LangKsh93},
+	ParamTransformation:      {name: featureParamOperator, languages: LangBashLike | LangMirBSDKorn},
+	BashTransformation:       {name: featureParamOperator, languages: LangBashLike},
+	HashTransformation:       {name: featureParamOperator, languages: LangMirBSDKorn},
+	NestedParams:             {name: featureNestedParam, languages: LangZsh},
+	ParamArgument:            {name: featureParamArg, languages: LangZsh},
+	VarRedirect:              {name: featureVarRedirect, languages: LangBashLike | LangZsh | LangKsh93},
+	RedirectBoth:             {name: featureRedirect, languages: LangBashLike | LangKshLike | LangZsh},
+	ZshRedirect:              {name: featureRedirect, languages: LangZsh},
+	Herestring:               {name: featureHerestring, languages: LangBashLike | LangKshLike | LangZsh},
+	AnonymousFunctions:       {name: featureAnonymousFunc, languages: LangZsh},
+	LeadingRedirect:          {name: featureLeadingRedirect, languages: LangZsh},
+	AlwaysBlock:              {name: featureAlways, languages: LangZsh},
+	BraceLoop:                {name: featureBraceLoop, languages: LangBashLike | LangKshLike | LangZsh},
+	CStyleFor:                {name: featureCStyleFor, languages: LangBashLike | LangZsh | LangKsh93},
+	MultiNameFor:             {name: featureMultiNameFor, languages: LangZsh},
+	CaseBrace:                {name: featureCaseBrace, languages: LangMirBSDKorn | LangZsh},
+	RegexTest:                {name: featureRegexTest, languages: LangBashLike | LangZsh | LangKsh93},
+	MultiNameFunctions:       {name: featureMultiNameFunc, languages: LangZsh},
+	BashBuiltin:              {name: featureBuiltin, languages: LangBashLike},
+}
+
+// Name describes the construct in an error, as a format for the arguments
+// which the parser reports it with.
+func (c Construct) Name() string { return constructs[c].name }
+
+func (c Construct) Languages() Language { return constructs[c].languages }
+
+const (
+	featureSubscriptFlags  = "subscript flags"
+	featureFloat           = "floating point arithmetic"
+	featureMathCalls       = "math function calls"
+	featureUnsigned        = "unsigned expressions"
+	featureReplyVar        = "`${|stmts;}`"
+	featureReplyStdout     = "`${ stmts;}`"
+	featureProcSubst       = "%#q process substitutions"
+	featureExtGlob         = "extended globs"
+	featureParamFlags      = "parameter expansion flags"
+	featureParamWidth      = "`${%%foo}`"
+	featureIndirect        = "`${!foo}`"
+	featureIsSet           = "`${+foo}`"
+	featureNamesPrefix     = "`${!foo%s}`"
+	featureArrays          = "arrays"
+	featureSubscripts      = "multiple subscripts"
+	featureReplace         = "search and replace"
+	featureSlicing         = "slicing"
+	featureParamOperator   = "this expansion operator"
+	featureNestedParam     = "nested parameter expansions"
+	featureParamArg        = "${name%sarg}"
+	featureVarRedirect     = "`{varname}` redirects"
+	featureRedirect        = "%#q redirects"
+	featureHerestring      = "herestrings"
+	featureTest            = "`[[ ]]` tests"
+	featureFunction        = "`function` declarations"
+	featureSelect          = "`select` loops"
+	featureAnonymousFunc   = "anonymous functions"
+	featureLeadingRedirect = "redirects before compound commands"
+	featureAlways          = "`always` blocks"
+	featureBraceLoop       = "%s loops with braces"
+	featureCStyleFor       = "c-style fors"
+	featureMultiNameFor    = "multi-name for loops"
+	featureCaseBrace       = "`case i {`"
+	featureRegexTest       = "regex tests"
+	featureMultiNameFunc   = "multi-name functions"
+	featureBuiltin         = "the %#q builtin"
+)

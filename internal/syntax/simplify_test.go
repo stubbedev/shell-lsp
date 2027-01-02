@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
+
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 )
 
 type simplifyTest struct {
@@ -91,9 +93,9 @@ var simplifyTestsZsh = [...]simplifyTest{
 func TestSimplify(t *testing.T) {
 	t.Parallel()
 	printer := NewPrinter()
-	for lang, tests := range map[LangVariant][]simplifyTest{
-		LangBash: simplifyTests[:],
-		LangZsh:  simplifyTestsZsh[:],
+	for lang, tests := range map[dialect.Language][]simplifyTest{
+		dialect.LangBash: simplifyTests[:],
+		dialect.LangZsh:  simplifyTestsZsh[:],
 	} {
 		parser := NewParser(Variant(lang))
 		for _, tc := range tests {

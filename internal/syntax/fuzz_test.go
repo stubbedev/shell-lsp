@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
+
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 )
 
 func FuzzQuote(f *testing.F) {
@@ -18,17 +20,17 @@ func FuzzQuote(f *testing.F) {
 	}
 
 	// Keep in sync with ExampleQuote.
-	f.Add("foo", uint8(LangBash))
-	f.Add("bar $baz", uint8(LangBash))
-	f.Add(`"won't"`, uint8(LangBash))
-	f.Add(`~/home`, uint8(LangBash))
-	f.Add("#1304", uint8(LangBash))
-	f.Add("name=value", uint8(LangBash))
-	f.Add(`glob-*`, uint8(LangBash))
-	f.Add("invalid-\xe2'", uint8(LangBash))
-	f.Add("nonprint-\x0b\x1b", uint8(LangBash))
+	f.Add("foo", uint8(dialect.LangBash))
+	f.Add("bar $baz", uint8(dialect.LangBash))
+	f.Add(`"won't"`, uint8(dialect.LangBash))
+	f.Add(`~/home`, uint8(dialect.LangBash))
+	f.Add("#1304", uint8(dialect.LangBash))
+	f.Add("name=value", uint8(dialect.LangBash))
+	f.Add(`glob-*`, uint8(dialect.LangBash))
+	f.Add("invalid-\xe2'", uint8(dialect.LangBash))
+	f.Add("nonprint-\x0b\x1b", uint8(dialect.LangBash))
 	f.Fuzz(func(t *testing.T, s string, langVariant uint8) {
-		lang := LangVariant(langVariant)
+		lang := dialect.Language(langVariant)
 		quoted, err := Quote(s, lang)
 		if err != nil {
 			// Cannot be quoted; not interesting.
@@ -77,22 +79,22 @@ func FuzzQuote(f *testing.F) {
 }
 
 func FuzzParsePrint(f *testing.F) {
-	add := func(src string, variant LangVariant) {
+	add := func(src string, variant dialect.Language) {
 		// For now, default to just KeepComments.
 		f.Add(src, uint8(variant), true, false,
 			uint8(0), false, false, false, false, false, false)
 	}
 
 	for _, test := range errorCases {
-		add(test.in, LangBash)
+		add(test.in, dialect.LangBash)
 	}
 	for _, test := range printTests {
-		add(test.in, LangBash)
+		add(test.in, dialect.LangBash)
 	}
 	for _, test := range fileTests {
 		for _, in := range test.inputs {
-			for lang := range langVariants.bits() {
-				if test.byLangIndex[lang.index()] != nil {
+			for lang := range dialect.LangAll.Members() {
+				if test.byLangIndex[langIndex(lang)] != nil {
 					add(in, lang)
 				}
 			}
@@ -116,8 +118,8 @@ func FuzzParsePrint(f *testing.F) {
 		minify bool,
 		functionNextLine bool,
 	) {
-		lang := LangVariant(langVariant)
-		if lang.count() != 1 || !lang.in(langVariants) {
+		lang := dialect.Language(langVariant)
+		if langCount(lang) != 1 || !lang.In(dialect.LangAll) {
 			t.Skip()
 		}
 		if indent > 16 {

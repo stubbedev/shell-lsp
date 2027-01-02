@@ -101,7 +101,7 @@ func Format(tree *parser.Tree, opts Options) (string, error) {
 	return once, nil
 }
 
-func parse(text string, lang syntax.LangVariant, simplify bool) (*syntax.File, error) {
+func parse(text string, lang dialect.Language, simplify bool) (*syntax.File, error) {
 	file, err := syntax.NewParser(syntax.Variant(lang), syntax.KeepComments(true)).Parse(strings.NewReader(text), "")
 	if err != nil {
 		return nil, fmt.Errorf("parsing %s for formatting: %w", lang, err)
@@ -118,8 +118,8 @@ func render(file *syntax.File, d dialect.Dialect, opts Options, sizeHint int) (s
 		syntax.BinaryNextLine(opts.BinaryNextLine),
 		syntax.SwitchCaseIndent(opts.SwitchCaseIndent),
 		syntax.SpaceRedirects(opts.SpaceRedirects),
-		syntax.KeepPadding(opts.KeepPadding),           //nolint:staticcheck // shfmt still honours keep_padding from .editorconfig, so matching its output needs it
-		syntax.FunctionNextLine(opts.FunctionNextLine), //nolint:staticcheck // shfmt's fn applies to functions only, where BlockNextLine also moves then and do
+		syntax.KeepPadding(opts.KeepPadding), //nolint:staticcheck // shfmt still honours keep_padding from .editorconfig, so matching its output needs it
+		syntax.FunctionNextLine(opts.FunctionNextLine),
 		syntax.Minify(opts.Minify),
 	)
 	var out strings.Builder

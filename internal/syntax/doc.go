@@ -2,7 +2,7 @@
 // See LICENSE for licensing information
 
 // Package syntax implements parsing and formatting of shell programs.
-// It supports POSIX Shell, Bash, mksh, Zsh, and Bats via [LangVariant].
+// It supports POSIX Shell, Bash, mksh, Zsh, and Bats via [dialect.Language].
 //
 // [NewParser] builds a syntax tree from source, [NewPrinter] formats it back
 // into source and is the engine behind shfmt, and [Walk] and [Preorder]

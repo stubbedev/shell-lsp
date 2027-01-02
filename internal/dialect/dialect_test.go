@@ -3,8 +3,6 @@ package dialect
 import (
 	"slices"
 	"testing"
-
-	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 func TestDetectPrecedence(t *testing.T) {
@@ -259,9 +257,9 @@ func TestEveryDialectIsDescribedOnce(t *testing.T) {
 			t.Errorf("FromName(%q) = %v, %t; want %v", d.String(), got, ok, d)
 		}
 	}
-	languages := map[Dialect]syntax.LangVariant{
-		Bash: syntax.LangBash, Posix: syntax.LangBash, Dash: syntax.LangBash, Busybox: syntax.LangBash,
-		Zsh: syntax.LangZsh, Ksh: syntax.LangKsh93,
+	languages := map[Dialect]Language{
+		Bash: LangBash, Posix: LangBash, Dash: LangBash, Busybox: LangBash,
+		Zsh: LangZsh, Ksh: LangKsh93,
 	}
 	for d, want := range languages {
 		if got := d.Language(); got != want {
@@ -370,15 +368,15 @@ func TestShellLanguage(t *testing.T) {
 	bats := Input{URI: "file:///t/unit.bats", Text: "#!/usr/bin/env bats\n"}
 	for _, tc := range []struct {
 		shell Shell
-		want  syntax.LangVariant
+		want  Language
 	}{
-		{ShellOf(Bash, bats), syntax.LangBats},
-		{ShellOf(Zsh, bats), syntax.LangZsh},
-		{ShellOf(Posix, bats), syntax.LangBash},
-		{ShellOf(Ksh, Input{Text: "#!/bin/mksh\n"}), syntax.LangMirBSDKorn},
-		{ShellOf(Bash, Input{Text: "#!/bin/mksh\n"}), syntax.LangBash},
-		{FlavorBats.Shell(), syntax.LangBats},
-		{FlavorMksh.Shell(), syntax.LangMirBSDKorn},
+		{ShellOf(Bash, bats), LangBats},
+		{ShellOf(Zsh, bats), LangZsh},
+		{ShellOf(Posix, bats), LangBash},
+		{ShellOf(Ksh, Input{Text: "#!/bin/mksh\n"}), LangMirBSDKorn},
+		{ShellOf(Bash, Input{Text: "#!/bin/mksh\n"}), LangBash},
+		{FlavorBats.Shell(), LangBats},
+		{FlavorMksh.Shell(), LangMirBSDKorn},
 	} {
 		if got := tc.shell.Lang(); got != tc.want {
 			t.Errorf("%+v.Lang() = %s, want %s", tc.shell, got, tc.want)

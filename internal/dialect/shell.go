@@ -5,8 +5,6 @@ import (
 	"iter"
 	"path/filepath"
 	"strings"
-
-	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 type Flavor uint8
@@ -17,23 +15,18 @@ const (
 	FlavorMksh
 )
 
-const (
-	mkshInterpreter  = "mksh"
-	ksh93Interpreter = "ksh93"
-)
-
 type flavorSpec struct {
 	name     string
 	of       Dialect
-	language syntax.LangVariant
+	language Language
 	features Features
 	detect   func(Input) bool
 }
 
 var flavors = [...]flavorSpec{
-	FlavorBats: {name: BatsInterpreter, of: Bash, language: syntax.LangBats, features: specs[Bash].features, detect: Input.bats},
+	FlavorBats: {name: BatsInterpreter, of: Bash, language: LangBats, features: specs[Bash].features, detect: Input.bats},
 	FlavorMksh: {
-		name: mkshInterpreter, of: Ksh, language: syntax.LangMirBSDKorn,
+		name: langNameMksh, of: Ksh, language: LangMirBSDKorn,
 		features: Features{
 			Arrays: true, DoubleBracket: true, Local: true, SplitsUnquoted: true, GlobsUnquoted: true,
 			DeclarationAssigns: true, QuotedRegexLiteral: true, SubscriptsRunCode: true, NegativeStatus: true,
@@ -65,7 +58,7 @@ func ShellFromName(name string) (Shell, bool) {
 			return Flavor(f).Shell(), true
 		}
 	}
-	if normalized == ksh93Interpreter {
+	if normalized == langNameKsh93 {
 		return Shell{Dialect: Ksh, ksh93: true}, true
 	}
 	d, ok := FromName(normalized)
@@ -89,13 +82,13 @@ func ShellNames() []string {
 			names = append(names, spec.name)
 		}
 	}
-	return append(names, ksh93Interpreter)
+	return append(names, langNameKsh93)
 }
 
 func (s Shell) Name() string {
 	switch {
 	case s.ksh93:
-		return ksh93Interpreter
+		return langNameKsh93
 	case s.Flavor == FlavorNone:
 		return s.Dialect.String()
 	}
@@ -111,7 +104,7 @@ func ShellOf(d Dialect, in Input) Shell {
 	return d.Shell()
 }
 
-func (s Shell) Lang() syntax.LangVariant {
+func (s Shell) Lang() Language {
 	if s.Flavor == FlavorNone {
 		return s.Dialect.Language()
 	}
@@ -192,7 +185,7 @@ func (in Input) bats() bool {
 
 func (in Input) mksh() bool {
 	if name, ok := Interpreter(in.Text); ok {
-		return name == mkshInterpreter
+		return name == langNameMksh
 	}
 	return filepath.Base(in.URI) == ".mkshrc"
 }

@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 )
 
 func lit(s string) *Lit { return &Lit{Value: s} }
@@ -136,38 +138,38 @@ type fileTestCase struct {
 	byLangIndex [langVariantsCount]any
 
 	// The real shells where testing the input succeeds or fails in the opposite way.
-	flipConfirmSet LangVariant
+	flipConfirmSet dialect.Language
 
 	// A real shell which cannot be confirmed with on this input, and why.
 	shellBug shellBug
 
 	// The languages with an explicit entry in byLangIndex.
-	langsSet LangVariant
+	langsSet dialect.Language
 }
 
-func flipConfirm2(langSet LangVariant) func(*fileTestCase) {
+func flipConfirm2(langSet dialect.Language) func(*fileTestCase) {
 	return func(c *fileTestCase) { c.flipConfirmSet = langSet }
 }
 
-func shellBugConfirm2(langSet LangVariant, reason string) func(*fileTestCase) {
+func shellBugConfirm2(langSet dialect.Language, reason string) func(*fileTestCase) {
 	return func(c *fileTestCase) { c.shellBug = shellBug{langSet, reason} }
 }
 
-func (c *fileTestCase) setForLangs(val any, langSets ...LangVariant) {
+func (c *fileTestCase) setForLangs(val any, langSets ...dialect.Language) {
 	// The parameter is a slice to allow omitting the argument.
 	switch len(langSets) {
 	case 0:
 		// The ksh93 dialect is not yet conformant with ksh 93u+m, so its
 		// expectations are spelled out per case rather than inherited.
-		c.langsSet = langVariants &^ LangKsh93
+		c.langsSet = dialect.LangAll &^ dialect.LangKsh93
 		for i := range c.byLangIndex {
 			c.byLangIndex[i] = val
 		}
 		return
 	case 1:
 		c.langsSet |= langSets[0]
-		for lang := range langSets[0].bits() {
-			c.byLangIndex[lang.index()] = val
+		for lang := range langSets[0].Members() {
+			c.byLangIndex[langIndex(lang)] = val
 		}
 	default:
 		panic("use a LangVariant bitset")
@@ -186,17 +188,17 @@ func printsAs(s string) func(*fileTestCase) {
 	return func(c *fileTestCase) { c.printedAs = s }
 }
 
-func langSkip(langSets ...LangVariant) func(*fileTestCase) {
+func langSkip(langSets ...dialect.Language) func(*fileTestCase) {
 	return func(c *fileTestCase) { c.setForLangs(nil, langSets...) }
 }
 
-func langFile(wantNode any, langSets ...LangVariant) func(*fileTestCase) {
+func langFile(wantNode any, langSets ...dialect.Language) func(*fileTestCase) {
 	return func(c *fileTestCase) {
 		c.setForLangs(fullProg(wantNode), langSets...)
 	}
 }
 
-func langErr2(wantErr string, langSets ...LangVariant) func(*fileTestCase) {
+func langErr2(wantErr string, langSets ...dialect.Language) func(*fileTestCase) {
 	return func(c *fileTestCase) { c.setForLangs(wantErr, langSets...) }
 }
 
@@ -377,8 +379,8 @@ var fileTests = []fileTestCase{
 			Op: Eql,
 			X:  litWord("a"),
 			Y:  litWord("2"),
-		}), LangBash|LangMirBSDKorn|LangZsh),
-		langFile(subshell(stmt(subshell(litStmt("a", "==", "2")))), LangPOSIX),
+		}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langFile(subshell(stmt(subshell(litStmt("a", "==", "2")))), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"if (($# > 2)); then b; fi"},
@@ -389,7 +391,7 @@ var fileTests = []fileTestCase{
 				Y:  litWord("2"),
 			})),
 			Then: litStmts("b"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -400,7 +402,7 @@ var fileTests = []fileTestCase{
 			Op: Gtr,
 			X:  word(cmdSubst(litStmt("date", "-u"))),
 			Y:  litWord("DATE"),
-		}), LangBash|LangMirBSDKorn|LangZsh),
+		}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{": $((0x$foo == 10))"},
@@ -422,9 +424,9 @@ var fileTests = []fileTestCase{
 				Y:  litWord("2"),
 			},
 			Unsigned: true,
-		}, LangMirBSDKorn),
-		langErr2("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", LangBash),
-		langErr2("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", LangKsh93),
+		}, dialect.LangMirBSDKorn),
+		langErr2("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", dialect.LangBash),
+		langErr2("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"$((# 1 + 2))", "$(( # 1 + 2 ))"},
@@ -435,13 +437,13 @@ var fileTests = []fileTestCase{
 				Y:  litWord("2"),
 			},
 			Unsigned: true,
-		}, LangMirBSDKorn),
-		langErr2("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", LangBash),
-		langErr2("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", LangKsh93),
+		}, dialect.LangMirBSDKorn),
+		langErr2("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", dialect.LangBash),
+		langErr2("1:1: unsigned expressions are a mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"((3#20))"},
-		langFile(arithmCmd(litWord("3#20")), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(arithmCmd(litWord("3#20")), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$(([#16] a + 1))", "$(( [#16]a+1 ))"},
@@ -449,7 +451,7 @@ var fileTests = []fileTestCase{
 			Brackets: true,
 			Flags:    lit("#16"),
 			X:        &BinaryArithm{Op: Add, X: litWord("a"), Y: litWord("1")},
-		}), LangZsh),
+		}), dialect.LangZsh),
 		printsAs("$(([#16] a + 1))"),
 	),
 	fileTest(
@@ -457,7 +459,7 @@ var fileTests = []fileTestCase{
 		langFile(&ParamExp{
 			Param: lit("a"),
 			Index: litWord("(#)16"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${#a[(#)16]}"},
@@ -465,7 +467,7 @@ var fileTests = []fileTestCase{
 			Length: true,
 			Param:  lit("a"),
 			Index:  litWord("(#)16"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"((1.2 > 0.3))"},
@@ -473,16 +475,16 @@ var fileTests = []fileTestCase{
 			Op: Gtr,
 			X:  litWord("1.2"),
 			Y:  litWord("0.3"),
-		}), LangZsh|LangKsh93),
-		langErr2("1:4: floating point arithmetic is a zsh/ksh93 feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		}), dialect.LangZsh|dialect.LangKsh93),
+		langErr2("1:4: floating point arithmetic is a zsh/ksh93 feature; tried parsing as LANG", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"$((abs(-5)))"},
 		langFile(arithmExp(&CallArithm{
 			Name: lit("abs"),
 			Args: []ArithmExpr{&UnaryArithm{Op: Minus, X: litWord("5")}},
-		}), LangZsh),
-		langErr2("1:7: math function calls are a zsh/ksh93 feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		}), dialect.LangZsh),
+		langErr2("1:7: math function calls are a zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"$((atan(1.0, x) * 4))", "$(( atan( 1.0 ,x )*4 ))", "$((atan(\n1.0,\nx\n)*4))"},
@@ -493,11 +495,11 @@ var fileTests = []fileTestCase{
 				Args: []ArithmExpr{litWord("1.0"), litWord("x")},
 			},
 			Y: litWord("4"),
-		}), LangZsh),
+		}), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"((f()))", "(( f( ) ))"},
-		langFile(arithmCmd(&CallArithm{Name: lit("f")}), LangZsh),
+		langFile(arithmCmd(&CallArithm{Name: lit("f")}), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$((f(a = g(1), (b, c))))"},
@@ -518,14 +520,14 @@ var fileTests = []fileTestCase{
 					Y:  litWord("c"),
 				}),
 			},
-		}), LangZsh),
+		}), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${a[abs(-2)]}"},
 		langFile(&ParamExp{
 			Param: lit("a"),
 			Index: litWord("abs(-2)"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -563,7 +565,7 @@ var fileTests = []fileTestCase{
 				Y:  litWord("2"),
 			})),
 			Do: litStmts("b"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"until a; do b; done", "until a\ndo\nb\ndone"},
@@ -628,7 +630,7 @@ var fileTests = []fileTestCase{
 		langFile(&ForClause{
 			Loop: &WordIter{Name: lit("i")},
 			Do:   litStmts("foo"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -644,7 +646,7 @@ var fileTests = []fileTestCase{
 				litWord("echo"),
 				word(litParamExp("i")),
 			)),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -656,8 +658,8 @@ var fileTests = []fileTestCase{
 		langFile(&ForClause{
 			Loop: &WordIter{Names: lits("a", "b", "c")},
 			Do:   litStmts("foo"),
-		}, LangZsh),
-		langErr2("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		}, dialect.LangZsh),
+		langErr2("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		// A zsh loop name need not be a valid variable name, as zsh
@@ -678,7 +680,7 @@ var fileTests = []fileTestCase{
 				word(litParamExp("1")),
 				word(litParamExp("2")),
 			)),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"for 1 2 3; do print $1; done"},
@@ -688,7 +690,7 @@ var fileTests = []fileTestCase{
 				litWord("print"),
 				word(litParamExp("1")),
 			)),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -705,8 +707,8 @@ var fileTests = []fileTestCase{
 				word(litParamExp("a")),
 				word(litParamExp("b")),
 			)),
-		}, LangZsh),
-		langErr2("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		}, dialect.LangZsh),
+		langErr2("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"for a b \\\n\tc in x; do foo; done"},
@@ -716,8 +718,8 @@ var fileTests = []fileTestCase{
 				Items: litWords("x"),
 			},
 			Do: litStmts("foo"),
-		}, LangZsh),
-		langErr2("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		}, dialect.LangZsh),
+		langErr2("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{
@@ -733,7 +735,7 @@ var fileTests = []fileTestCase{
 		langFile(&ForClause{
 			Loop: &WordIter{Name: lit("i"), Items: litWords("a", "b")},
 			Do:   litStmts("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -745,7 +747,7 @@ var fileTests = []fileTestCase{
 		langFile(&ForClause{
 			Loop: &WordIter{Name: lit("i"), Items: litWords("a", "b")},
 			Do:   litStmts("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -757,21 +759,21 @@ var fileTests = []fileTestCase{
 		langFile(&ForClause{
 			Loop: &WordIter{Name: lit("i")},
 			Do:   litStmts("bar"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"for a b (1 2 3 4); do foo; done", "for a b (1 2 3 4) foo"},
 		langFile(&ForClause{
 			Loop: &WordIter{Names: lits("a", "b"), Items: litWords("1", "2", "3", "4")},
 			Do:   litStmts("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"for i ( ); do foo; done", "for i ( ) foo"},
 		langFile(&ForClause{
 			Loop: &WordIter{Name: lit("i")},
 			Do:   litStmts("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		// Like zsh, `()` starts an anonymous function as the body.
@@ -779,7 +781,7 @@ var fileTests = []fileTestCase{
 		langFile(&ForClause{
 			Loop: &WordIter{Name: lit("i")},
 			Do:   stmts(&FuncDecl{Parens: true, Body: litStmt("foo")}),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"for i (a); do foo | bar; done", "for i (a) foo | bar"},
@@ -790,7 +792,7 @@ var fileTests = []fileTestCase{
 				X:  litStmt("foo"),
 				Y:  litStmt("bar"),
 			}),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"for i (a); do foo; done &\nbar", "for i (a) foo & bar"},
@@ -803,13 +805,13 @@ var fileTests = []fileTestCase{
 				Background: true,
 			},
 			litStmt("bar"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"for i (a); do; done", "for i (a)", "foreach i (a) end"},
 		langFile(&ForClause{
 			Loop: &WordIter{Name: lit("i"), Items: litWords("a")},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"for i (a); do; done && foo", "for i (a) && foo"},
@@ -819,13 +821,13 @@ var fileTests = []fileTestCase{
 				Loop: &WordIter{Name: lit("i"), Items: litWords("a")},
 			}),
 			Y: litStmt("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"{ for i (a); do; done; }", "{ for i (a) }"},
 		langFile(block(stmt(&ForClause{
 			Loop: &WordIter{Name: lit("i"), Items: litWords("a")},
-		})), LangZsh),
+		})), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"for i (a); do for j (b); do foo; done; done", "for i (a) for j (b) foo"},
@@ -835,7 +837,7 @@ var fileTests = []fileTestCase{
 				Loop: &WordIter{Name: lit("j"), Items: litWords("b")},
 				Do:   litStmts("foo"),
 			}),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"for ((i = 0; ; )); do foo; done", "for ((i = 0;;)) foo", "for ((i = 0;;)) { foo }"},
@@ -848,14 +850,14 @@ var fileTests = []fileTestCase{
 				},
 			},
 			Do: litStmts("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"while ((x)); do foo; done", "while ((x)) do foo; done", "while ((x)) { foo }", "while ((x)) foo"},
 		langFile(&WhileClause{
 			Cond: stmts(arithmCmd(litWord("x"))),
 			Do:   litStmts("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"until [[ x ]]; do foo; done", "until [[ x ]] { foo }", "until [[ x ]] foo"},
@@ -863,21 +865,21 @@ var fileTests = []fileTestCase{
 			Until: true,
 			Cond:  stmts(&TestClause{X: litWord("x")}),
 			Do:    litStmts("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"while (a); do b; done", "while (a) { b }", "while (a) b"},
 		langFile(&WhileClause{
 			Cond: stmts(subshell(litStmt("a"))),
 			Do:   litStmts("b"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"while { a; }; do b; done", "while { a } b"},
 		langFile(&WhileClause{
 			Cond: stmts(block(litStmt("a"))),
 			Do:   litStmts("b"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"while a && (b); do c; done", "while a && (b) c"},
@@ -888,28 +890,28 @@ var fileTests = []fileTestCase{
 				Y:  stmt(subshell(litStmt("b"))),
 			}),
 			Do: litStmts("c"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		// A separator continues the condition, so a block after it is part of it.
 		[]string{"while (a); { b; }; do; done", "while (a); { b }"},
 		langFile(&WhileClause{
 			Cond: stmts(subshell(litStmt("a")), block(litStmt("b"))),
-		}, LangZsh),
+		}, dialect.LangZsh),
 		printsAs("while\n\t(a)\n\t{ b; }\ndo; done"),
 	),
 	fileTest(
 		[]string{"while (a); do; done", "while (a)"},
 		langFile(&WhileClause{
 			Cond: stmts(subshell(litStmt("a"))),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"if [[ a ]] { foo }\n", "if [[ a ]] {\n\tfoo\n}\n"},
 		langFile(&IfClause{
 			Cond: stmts(&TestClause{X: litWord("a")}),
 			Then: litStmts("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 		printsAs("if [[ a ]]; then foo; fi"),
 	),
 	fileTest(
@@ -921,7 +923,7 @@ var fileTests = []fileTestCase{
 				X:  litStmt("foo"),
 				Y:  litStmt("bar"),
 			}),
-		}, LangZsh),
+		}, dialect.LangZsh),
 		printsAs("if ((a)); then foo && bar; fi"),
 	),
 	fileTest(
@@ -929,7 +931,7 @@ var fileTests = []fileTestCase{
 		langFile(&IfClause{
 			Cond: stmts(&TestClause{X: litWord("a")}),
 			Then: stmts(litCall("foo", "elif", "bar")),
-		}, LangZsh),
+		}, dialect.LangZsh),
 		printsAs("if [[ a ]]; then foo elif bar; fi"),
 	),
 	fileTest(
@@ -945,7 +947,7 @@ var fileTests = []fileTestCase{
 				Then: litStmts("bar"),
 				Else: &IfClause{Then: litStmts("baz")},
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 		printsAs("if [[ a ]]; then foo; elif [[ b ]]; then bar; else baz; fi"),
 	),
 	fileTest(
@@ -957,7 +959,7 @@ var fileTests = []fileTestCase{
 				Cond: stmts(&TestClause{X: litWord("b")}),
 				Then: litStmts("bar"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 		printsAs("if [[ a ]]; then foo; elif [[ b ]]; then bar; fi"),
 	),
 	fileTest(
@@ -966,7 +968,7 @@ var fileTests = []fileTestCase{
 			Cond: stmts(&TestClause{X: litWord("a")}),
 			Then: litStmts("foo"),
 			Else: &IfClause{Then: litStmts("bar")},
-		}, LangZsh),
+		}, dialect.LangZsh),
 		printsAs("if [[ a ]]; then foo; else bar; fi"),
 	),
 	fileTest(
@@ -978,7 +980,7 @@ var fileTests = []fileTestCase{
 				Cond: stmts(&TestClause{X: litWord("b")}),
 				Then: litStmts("bar"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 		printsAs("if a; then foo; elif [[ b ]]; then bar; fi"),
 	),
 	fileTest(
@@ -987,7 +989,7 @@ var fileTests = []fileTestCase{
 			Cond: litStmts("a"),
 			Then: litStmts("foo"),
 			Else: &IfClause{Then: stmts(block(litStmt("bar")))},
-		}, LangZsh),
+		}, dialect.LangZsh),
 		printsAs("if a; then foo; else { bar; }; fi"),
 	),
 	fileTest(
@@ -996,13 +998,13 @@ var fileTests = []fileTestCase{
 			Select: true,
 			Loop:   &WordIter{Name: lit("i"), Items: litWords("a", "b")},
 			Do:     litStmts("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		// Only a reserved word with zsh.
 		[]string{"foreach i x"},
 		langFile(litCall("foreach", "i", "x")),
-		langSkip(LangZsh),
+		langSkip(dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -1023,7 +1025,7 @@ var fileTests = []fileTestCase{
 		langFile(&RepeatClause{
 			Count: litWord("3"),
 			Do:    litStmts("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"repeat 3; do foo && bar | baz; done", "repeat 3 foo && bar | baz"},
@@ -1038,7 +1040,7 @@ var fileTests = []fileTestCase{
 					Y:  litStmt("baz"),
 				}),
 			}),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"repeat 3; do foo; done &\nbar", "repeat 3 foo &\nbar", "repeat 3 foo & bar"},
@@ -1048,7 +1050,7 @@ var fileTests = []fileTestCase{
 				Background: true,
 			},
 			litStmt("bar"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"repeat 3; do repeat 2; do foo; done; done", "repeat 3 repeat 2 foo"},
@@ -1058,7 +1060,7 @@ var fileTests = []fileTestCase{
 				Count: litWord("2"),
 				Do:    litStmts("foo"),
 			}),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -1072,18 +1074,18 @@ var fileTests = []fileTestCase{
 				Y:  litWord("1"),
 			})),
 			Do: litStmts("foo", "bar"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"repeat \"$(\n\tfoo\n)\"\ndo\n\tbar\ndone", "repeat \"$(foo)\"; do bar; done"},
 		langFile(&RepeatClause{
 			Count: word(dblQuoted(cmdSubst(litStmt("foo")))),
 			Do:    litStmts("bar"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"repeat 3; do; done", "repeat 3 { }", "repeat 3 do\ndone", "repeat 3", "repeat 3;"},
-		langFile(&RepeatClause{Count: litWord("3")}, LangZsh),
+		langFile(&RepeatClause{Count: litWord("3")}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"repeat 3; do; done && foo", "repeat 3 && foo"},
@@ -1091,30 +1093,30 @@ var fileTests = []fileTestCase{
 			Op: AndStmt,
 			X:  stmt(&RepeatClause{Count: litWord("3")}),
 			Y:  litStmt("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"repeat 3 & foo"},
-		langErr2("1:10: `&` can only immediately follow a statement", LangZsh),
+		langErr2("1:10: `&` can only immediately follow a statement", dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"repeat 3 &| foo"},
-		langErr2("1:10: `&|` can only immediately follow a statement", LangZsh),
+		langErr2("1:10: `&|` can only immediately follow a statement", dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"repeat 3 &! foo"},
-		langErr2("1:10: `&!` can only immediately follow a statement", LangZsh),
+		langErr2("1:10: `&!` can only immediately follow a statement", dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"{ repeat 3; do; done; }", "{ repeat 3 }", "{ repeat 3; }"},
-		langFile(block(stmt(&RepeatClause{Count: litWord("3")})), LangZsh),
+		langFile(block(stmt(&RepeatClause{Count: litWord("3")})), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"while foo; do repeat 3; do; done; done", "while foo; do repeat 3; done"},
 		langFile(&WhileClause{
 			Cond: litStmts("foo"),
 			Do:   stmts(&RepeatClause{Count: litWord("3")}),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"repeat 3; do foo; done >a | bar"},
@@ -1128,13 +1130,13 @@ var fileTests = []fileTestCase{
 				Redirs: []*Redirect{{Op: RdrOut, Word: litWord("a")}},
 			},
 			Y: litStmt("bar"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		// Only a reserved word with zsh.
 		[]string{"repeat 3 foo"},
 		langFile(litCall("repeat", "3", "foo")),
-		langSkip(LangZsh),
+		langSkip(dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -1165,8 +1167,8 @@ var fileTests = []fileTestCase{
 				litWord("echo"),
 				word(litParamExp("i")),
 			)),
-		}, LangBash|LangZsh|LangKsh93),
-		langErr2("1:5: c-style fors are a bash/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangZsh|dialect.LangKsh93),
+		langErr2("1:5: c-style fors are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{
@@ -1176,7 +1178,7 @@ var fileTests = []fileTestCase{
 		langFile(&ForClause{
 			Loop: &CStyleLoop{},
 			Do:   litStmts("foo"),
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{
@@ -1192,7 +1194,7 @@ var fileTests = []fileTestCase{
 				},
 			},
 			Do: litStmts("foo"),
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{
@@ -1203,7 +1205,7 @@ var fileTests = []fileTestCase{
 			Select: true,
 			Loop:   &WordIter{Name: lit("i")},
 			Do:     litStmts("foo"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -1221,7 +1223,7 @@ var fileTests = []fileTestCase{
 				litWord("echo"),
 				word(litParamExp("i")),
 			)),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"select i in 1 2 3; { echo $i; }"},
@@ -1235,17 +1237,17 @@ var fileTests = []fileTestCase{
 				litWord("echo"),
 				word(litParamExp("i")),
 			)),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 		printsAs("select i in 1 2 3; do echo $i; done"),
 	),
 	fileTest(
 		[]string{"select foo bar"},
-		langErr2("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // dash runs it as a command
+		langErr2("1:1: `select` loops are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
+		flipConfirm2(dialect.LangPOSIX), // dash runs it as a command
 	),
 	fileTest(
 		[]string{"select i in a; do b; done"},
-		langErr2("1:1: `select` loops are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr2("1:1: `select` loops are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"echo select"},
@@ -1257,7 +1259,7 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Name:   lit("select"),
 			Body:   stmt(block(litStmt("a"))),
-		}, LangPOSIX),
+		}, dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`' ' "foo bar"`},
@@ -1300,7 +1302,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"=a s{s s=s"},
 		langFile(litCall("=a", "s{s", "s=s")),
-		langSkip(LangZsh),
+		langSkip(dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"foo && bar", "foo&&bar", "foo &&\nbar"},
@@ -1401,11 +1403,11 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"foo |&"},
-		langFile(&Stmt{Cmd: litCall("foo"), Coprocess: true}, LangMirBSDKorn),
+		langFile(&Stmt{Cmd: litCall("foo"), Coprocess: true}, dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo \\\n\t|&"},
-		langFile(&Stmt{Cmd: litCall("foo"), Coprocess: true}, LangMirBSDKorn),
+		langFile(&Stmt{Cmd: litCall("foo"), Coprocess: true}, dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo |& bar", "foo|&bar"},
@@ -1413,22 +1415,22 @@ var fileTests = []fileTestCase{
 			Op: PipeAll,
 			X:  litStmt("foo"),
 			Y:  litStmt("bar"),
-		}, LangBash|LangZsh),
+		}, dialect.LangBash|dialect.LangZsh),
 		langFile([]*Stmt{
 			{Cmd: litCall("foo"), Coprocess: true},
 			litStmt("bar"),
-		}, LangMirBSDKorn),
+		}, dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"foo &|", "foo &!"},
-		langFile(&Stmt{Cmd: litCall("foo"), Disown: true}, LangZsh),
+		langFile(&Stmt{Cmd: litCall("foo"), Disown: true}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"foo &|\nbar"},
 		langFile([]*Stmt{
 			{Cmd: litCall("foo"), Disown: true},
 			litStmt("bar"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -1442,7 +1444,7 @@ var fileTests = []fileTestCase{
 			Name:   lit("foo"),
 			Body:   stmt(block(litStmt("a"), litStmt("b"))),
 		}),
-		langSkip(LangZsh), // fails on foo ( )
+		langSkip(dialect.LangZsh), // fails on foo ( )
 	),
 	fileTest(
 		[]string{"foo() { a; }\nbar", "foo() {\na\n}; bar"},
@@ -1469,7 +1471,7 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Name:   lit("-foo_.,+-bar"),
 			Body:   stmt(block(litStmt("a"))),
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"a[b]() { x; }"},
@@ -1477,8 +1479,8 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Name:   lit("a[b]"),
 			Body:   stmt(block(litStmt("x"))),
-		}, LangBash|LangZsh),
-		langErr2("1:1: invalid func name", LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangZsh),
+		langErr2("1:1: invalid func name", dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"function a[b] { x; }"},
@@ -1486,8 +1488,8 @@ var fileTests = []fileTestCase{
 			RsrvWord: true,
 			Name:     lit("a[b]"),
 			Body:     stmt(block(litStmt("x"))),
-		}, LangBash|LangZsh),
-		langErr2("1:10: invalid func name", LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangZsh),
+		langErr2("1:10: invalid func name", dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"function a[b]c() { x; }"},
@@ -1496,8 +1498,8 @@ var fileTests = []fileTestCase{
 			Parens:   true,
 			Name:     lit("a[b]c"),
 			Body:     stmt(block(litStmt("x"))),
-		}, LangBash|LangZsh),
-		langErr2("1:10: invalid func name", LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangZsh),
+		langErr2("1:10: invalid func name", dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{
@@ -1509,8 +1511,8 @@ var fileTests = []fileTestCase{
 			Parens:   true,
 			Name:     lit("foo"),
 			Body:     stmt(block(litStmt("a"), litStmt("b"))),
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr2("1:1: `function` declarations are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{
@@ -1521,12 +1523,12 @@ var fileTests = []fileTestCase{
 			RsrvWord: true,
 			Name:     lit("foo"),
 			Body:     stmt(block(litStmt("a"), litStmt("b"))),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"function foo\n{\n\ta\n}"},
-		langErr2("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // dash runs it as a command and a block
+		langErr2("1:1: `function` declarations are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
+		flipConfirm2(dialect.LangPOSIX), // dash runs it as a command and a block
 	),
 	fileTest(
 		[]string{"function() { a; }"},
@@ -1534,7 +1536,7 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Name:   lit("function"),
 			Body:   stmt(block(litStmt("a"))),
-		}, LangPOSIX),
+		}, dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"function foo() (a)"},
@@ -1543,8 +1545,8 @@ var fileTests = []fileTestCase{
 			Parens:   true,
 			Name:     lit("foo"),
 			Body:     stmt(subshell(litStmt("a"))),
-		}, LangBash),
-		langErr2("1:1: `function` declarations are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangBash),
+		langErr2("1:1: `function` declarations are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"function f1 f2 f3() {\n\ta\n}"},
@@ -1553,7 +1555,7 @@ var fileTests = []fileTestCase{
 			Parens:   true,
 			Names:    lits("f1", "f2", "f3"),
 			Body:     stmt(block(litStmt("a"))),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"function f1 f2 f3() {\n\ta\n}"},
@@ -1562,16 +1564,16 @@ var fileTests = []fileTestCase{
 			Parens:   true,
 			Names:    lits("f1", "f2", "f3"),
 			Body:     stmt(block(litStmt("a"))),
-		}, LangZsh),
-		langErr2("1:1: multi-name functions are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		}, dialect.LangZsh),
+		langErr2("1:1: multi-name functions are a zsh feature; tried parsing as LANG", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"function {\n\ta\n}"},
 		langFile(&FuncDecl{
 			RsrvWord: true,
 			Body:     stmt(block(litStmt("a"))),
-		}, LangZsh),
-		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		}, dialect.LangZsh),
+		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"f1 f2 f3() {\n\ta\n}", "f1 f2 f3 () {\n\ta\n}"},
@@ -1579,7 +1581,7 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Names:  lits("f1", "f2", "f3"),
 			Body:   stmt(block(litStmt("a"))),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"f1 f2() a b"},
@@ -1587,7 +1589,7 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Names:  lits("f1", "f2"),
 			Body:   litStmt("a", "b"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"function f1 f2; a b", "function f1 f2\na b"},
@@ -1595,7 +1597,7 @@ var fileTests = []fileTestCase{
 			RsrvWord: true,
 			Names:    lits("f1", "f2"),
 			Body:     litStmt("a", "b"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"function f1; if a; then b; fi"},
@@ -1603,7 +1605,7 @@ var fileTests = []fileTestCase{
 			RsrvWord: true,
 			Name:     lit("f1"),
 			Body:     stmt(&IfClause{Cond: litStmts("a"), Then: litStmts("b")}),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"() { a $1; } b c", "() { a $1 } b c", "() {\n\ta $1\n} b c"},
@@ -1612,7 +1614,7 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Body:   stmt(block(stmt(call(litWord("a"), word(litParamExp("1")))))),
 			Args:   litWords("b", "c"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"function { a; } b >c"},
@@ -1623,7 +1625,7 @@ var fileTests = []fileTestCase{
 				Args:     litWords("b"),
 			},
 			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("c")}},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"() (a) b && c"},
@@ -1635,7 +1637,7 @@ var fileTests = []fileTestCase{
 				Args:   litWords("b"),
 			}),
 			Y: litStmt("c"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"a $(() { b; } c)", "a $(() { b } c)"},
@@ -1644,15 +1646,15 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Body:   stmt(block(litStmt("b"))),
 			Args:   litWords("c"),
-		})))), LangZsh),
+		})))), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"() {\n\ta\n}"},
 		langFile(&FuncDecl{
 			Parens: true,
 			Body:   stmt(block(litStmt("a"))),
-		}, LangZsh),
-		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		}, dialect.LangZsh),
+		langErr2("1:1: anonymous functions are a zsh feature; tried parsing as LANG", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"() { a; } b c", "() { a } b c", "() {\na\n} b c"},
@@ -1660,7 +1662,7 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Body:   stmt(block(litStmt("a"))),
 			Args:   litWords("b", "c"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`function { a; } "$@"`, `function { a } "$@"`},
@@ -1668,7 +1670,7 @@ var fileTests = []fileTestCase{
 			RsrvWord: true,
 			Body:     stmt(block(litStmt("a"))),
 			Args:     []*Word{word(dblQuoted(litParamExp("@")))},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"() (a) b"},
@@ -1676,7 +1678,7 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Body:   stmt(subshell(litStmt("a"))),
 			Args:   litWords("b"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"() { a; } b c >d", "() { a; } b >d c"},
@@ -1687,7 +1689,7 @@ var fileTests = []fileTestCase{
 				Args:   litWords("b", "c"),
 			},
 			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("d")}},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"function { a; } b >c"},
@@ -1698,7 +1700,7 @@ var fileTests = []fileTestCase{
 				Args:     litWords("b"),
 			},
 			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("c")}},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"() { a; } b && c", "() { a } b&&c"},
@@ -1710,7 +1712,7 @@ var fileTests = []fileTestCase{
 				Args:   litWords("b"),
 			}),
 			Y: litStmt("c"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"{ () { a; } b; }", "{ () { a } b }"},
@@ -1718,7 +1720,7 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Body:   stmt(block(litStmt("a"))),
 			Args:   litWords("b"),
-		})), LangZsh),
+		})), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"a=b foo=$bar foo=start$bar"},
@@ -1974,7 +1976,7 @@ var fileTests = []fileTestCase{
 					lit("\n"),
 				),
 			}},
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{
@@ -2134,7 +2136,7 @@ var fileTests = []fileTestCase{
 				Word: litWord("foo"),
 			}},
 		})),
-		langSkip(LangZsh), // actually tries to read foo when confirming
+		langSkip(dialect.LangZsh), // actually tries to read foo when confirming
 	),
 	fileTest(
 		[]string{"foo <<EOF >f\nbar\nEOF"},
@@ -2178,7 +2180,7 @@ var fileTests = []fileTestCase{
 				Word: litWord("EOF"),
 				Hdoc: litWord("bar\n"),
 			}},
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{
@@ -2739,9 +2741,9 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{
 				{Op: RdrAll, Word: litWord("a")},
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:6: `&>` redirects are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr2("1:6: `&>` redirects are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
+		flipConfirm2(dialect.LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
 	),
 	fileTest(
 		[]string{"true &>>b"},
@@ -2750,9 +2752,9 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{
 				{Op: AppAll, Word: litWord("b")},
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:6: `&>>` redirects are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr2("1:6: `&>>` redirects are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
+		flipConfirm2(dialect.LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
 	),
 	fileTest(
 		[]string{"foo 2>file bar", "2>file foo bar"},
@@ -2795,7 +2797,7 @@ var fileTests = []fileTestCase{
 				{Op: RdrAllClob, Word: litWord("b")},
 				{Op: AppAllClob, Word: litWord("c")},
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -2810,7 +2812,7 @@ var fileTests = []fileTestCase{
 				{Op: RdrAllClob, Word: litWord("c")},
 				{Op: AppAllClob, Word: litWord("d")},
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -2826,7 +2828,7 @@ var fileTests = []fileTestCase{
 				{Op: AppAll, Word: litWord("c")},
 				{Op: AppAllClob, Word: litWord("d")},
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -2839,8 +2841,8 @@ var fileTests = []fileTestCase{
 				Op:   WordHdoc,
 				Word: litWord("input"),
 			}},
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:5: herestrings are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr2("1:5: herestrings are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{
@@ -2853,7 +2855,7 @@ var fileTests = []fileTestCase{
 				Op:   WordHdoc,
 				Word: word(dblQuoted(lit("spaced input"))),
 			}},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"foo >(foo)"},
@@ -2863,7 +2865,7 @@ var fileTests = []fileTestCase{
 				Op:    CmdOut,
 				Stmts: litStmts("foo"),
 			}),
-		), LangBash),
+		), dialect.LangBash),
 	),
 	fileTest(
 		[]string{"foo < <(foo)"},
@@ -2876,7 +2878,7 @@ var fileTests = []fileTestCase{
 					Stmts: litStmts("foo"),
 				}),
 			}},
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"a<(b) c>(d)"},
@@ -2889,7 +2891,7 @@ var fileTests = []fileTestCase{
 				Op:    CmdOut,
 				Stmts: litStmts("d"),
 			}),
-		), LangBash|LangZsh),
+		), dialect.LangBash|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"a <(b)>(c) $(d)<(e)"},
@@ -2903,7 +2905,7 @@ var fileTests = []fileTestCase{
 				cmdSubst(litStmt("d")),
 				&ProcSubst{Op: CmdIn, Stmts: litStmts("e")},
 			),
-		), LangBash|LangZsh),
+		), dialect.LangBash|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"foo =(bar)"},
@@ -2913,7 +2915,7 @@ var fileTests = []fileTestCase{
 				Op:    CmdInTemp,
 				Stmts: litStmts("bar"),
 			}),
-		), LangZsh),
+		), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"foo {fd}<f"},
@@ -2922,7 +2924,7 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{
 				{Op: RdrIn, N: lit("{fd}"), Word: litWord("f")},
 			},
-		}, LangBash|LangZsh),
+		}, dialect.LangBash|dialect.LangZsh),
 	),
 	// Only bash allows an array element as the fd variable. See issue #719.
 	fileTest(
@@ -2932,7 +2934,7 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{
 				{Op: RdrIn, N: lit("{fds[3]}"), Word: litWord("f")},
 			},
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"! foo"},
@@ -2940,7 +2942,7 @@ var fileTests = []fileTestCase{
 			Negated: true,
 			Cmd:     litCall("foo"),
 		}),
-		langSkip(LangZsh), // fails to confirm?
+		langSkip(dialect.LangZsh), // fails to confirm?
 	),
 	fileTest(
 		[]string{"foo &\nbar", "foo & bar", "foo&bar"},
@@ -2980,7 +2982,7 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{
 				{Op: RdrOut, Word: litWord("/dev/null")},
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"! foo && bar"},
@@ -2992,7 +2994,7 @@ var fileTests = []fileTestCase{
 			},
 			Y: litStmt("bar"),
 		}),
-		langSkip(LangZsh), // fails to confirm?
+		langSkip(dialect.LangZsh), // fails to confirm?
 	),
 	fileTest(
 		[]string{"! foo | bar"},
@@ -3004,7 +3006,7 @@ var fileTests = []fileTestCase{
 			},
 			Negated: true,
 		}),
-		langSkip(LangZsh), // fails to confirm?
+		langSkip(dialect.LangZsh), // fails to confirm?
 	),
 	fileTest(
 		[]string{
@@ -3066,28 +3068,28 @@ var fileTests = []fileTestCase{
 				word(litParamExp("bar"), lit("#baz")),
 			)),
 			TempFile: true,
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"${ foo bar;}", "${ foo bar }", "${\nfoo bar }"},
 		langFile(&CmdSubst{
 			Stmts:    stmts(call(litWord("foo"), litWord("bar"))),
 			TempFile: true,
-		}, langKshLike),
+		}, dialect.LangKshLike),
 	),
 	fileTest(
 		[]string{"${ foo bar;}", "${ foo bar}"},
 		langFile(&CmdSubst{
 			Stmts:    stmts(call(litWord("foo"), litWord("bar"))),
 			TempFile: true,
-		}, LangMirBSDKorn),
+		}, dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"${ foo a}b;}", "${ foo a}b }"},
 		langFile(&CmdSubst{
 			Stmts:    stmts(call(litWord("foo"), litWord("a}b"))),
 			TempFile: true,
-		}, LangKsh93),
+		}, dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"a=($foo#bar b)"},
@@ -3097,13 +3099,13 @@ var fileTests = []fileTestCase{
 				word(litParamExp("foo"), lit("#bar")),
 				litWord("b"),
 			),
-		}}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"{ foo } }; }"},
 		langFile(block(litStmt("foo", "}", "}"))),
 		// TODO: turn these nil files into error tests
-		langSkip(LangZsh),
+		langSkip(dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"foo {"},
@@ -3111,45 +3113,45 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"foo }"},
-		langFile(litStmt("foo", "}"), LangBash),
+		langFile(litStmt("foo", "}"), dialect.LangBash),
 	),
 	fileTest(
 		// TODO: should shfmt lean towards no semicolons in Zsh mode?
 		[]string{"{ foo; }", "{ foo }"},
-		langFile(block(litStmt("foo")), LangZsh),
+		langFile(block(litStmt("foo")), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"{ }"},
 		langErr2("1:1: `{` must be followed by a statement list"),
-		langFile(block(), LangZsh|LangMirBSDKorn),
+		langFile(block(), dialect.LangZsh|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"{ }", "{}"}, // Note that "{}" is a command in POSIX/Bash.
-		langFile(block(), LangZsh),
+		langFile(block(), dialect.LangZsh),
 	),
 	// Zsh splits a leading `{` off a word in command position,
 	// and an unmatched trailing `}` off any unquoted word.
 	fileTest(
 		[]string{"{foo; bar baz}"},
 		langFile([]*Stmt{litStmt("{foo"), litStmt("bar", "baz}")}),
-		langFile(block(litStmt("foo"), litStmt("bar", "baz")), LangZsh),
+		langFile(block(litStmt("foo"), litStmt("bar", "baz")), dialect.LangZsh),
 		printsAs("{foo\nbar baz}"),
 	),
 	fileTest(
 		[]string{"{foo bar;}"},
 		langErr2("1:10: `}` can only be used to close a block"),
-		langFile(block(litStmt("foo", "bar")), LangZsh),
+		langFile(block(litStmt("foo", "bar")), dialect.LangZsh),
 		printsAs("{ foo bar; }"),
 	),
 	fileTest(
 		[]string{"{foo bar }"},
 		langFile(litStmt("{foo", "bar", "}")),
-		langFile(block(litStmt("foo", "bar")), LangZsh),
+		langFile(block(litStmt("foo", "bar")), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"{ foo bar}"},
 		langErr2("1:1: reached EOF without matching `{` with `}`"),
-		langFile(block(litStmt("foo", "bar")), LangZsh),
+		langFile(block(litStmt("foo", "bar")), dialect.LangZsh),
 		printsAs("{ foo bar; }"),
 	),
 	fileTest(
@@ -3159,7 +3161,7 @@ var fileTests = []fileTestCase{
 			litWord("foo"),
 			word(litParamExp("bar")),
 			word(dblQuoted(lit("baz"))),
-		))), LangZsh),
+		))), dialect.LangZsh),
 		printsAs("{ foo $bar \"baz\"; }"),
 	),
 	fileTest(
@@ -3170,24 +3172,24 @@ var fileTests = []fileTestCase{
 			litWord("{a,b}"),
 			word(lit("{"), litParamExp("c"), lit(",d}")),
 			word(lit("x{"), cmdSubst(litStmt("e")), lit(",f}")),
-		))), LangZsh),
+		))), dialect.LangZsh),
 		printsAs("{ foo {a,b} {$c,d} x{$(e),f}; }"),
 	),
 	fileTest(
 		[]string{"{foo,bar}"},
 		langFile(litWord("{foo,bar}")),
-		langFile(block(litStmt("foo,bar")), LangZsh),
+		langFile(block(litStmt("foo,bar")), dialect.LangZsh),
 	),
 	fileTest(
 		// In zsh, this is a block followed by a word, not a brace expansion.
 		[]string{"{true,x} y"},
 		langFile(litStmt("{true,x}", "y")),
-		langErr2("1:10: statements must be separated by &, ; or a newline", LangZsh),
+		langErr2("1:10: statements must be separated by &, ; or a newline", dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo a}"},
 		langFile(litStmt("echo", "a}")),
-		langErr2("1:7: `}` can only be used to close a block", LangZsh),
+		langErr2("1:7: `}` can only be used to close a block", dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo {a} a}b }a"},
@@ -3196,29 +3198,29 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"{foo bar}}"},
 		langFile(litStmt("{foo", "bar}}")),
-		langErr2("1:9: `}` ending a word before a closing `}` must be quoted or escaped", LangZsh),
-		flipConfirm2(LangZsh), // valid zsh, but `bar}` cannot be formatted
+		langErr2("1:9: `}` ending a word before a closing `}` must be quoted or escaped", dialect.LangZsh),
+		flipConfirm2(dialect.LangZsh), // valid zsh, but `bar}` cannot be formatted
 	),
 	fileTest(
 		// zsh only splits one `}` off the word, closing the inner block.
 		[]string{"{{true}}"},
 		langFile(litWord("{{true}}")),
-		langErr2("1:7: `}` ending a word before a closing `}` must be quoted or escaped", LangZsh),
+		langErr2("1:7: `}` ending a word before a closing `}` must be quoted or escaped", dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"{{true}} }"},
-		langErr2("1:7: `}` ending a word before a closing `}` must be quoted or escaped", LangZsh),
-		flipConfirm2(LangZsh), // valid zsh, but `true}` cannot be formatted
+		langErr2("1:7: `}` ending a word before a closing `}` must be quoted or escaped", dialect.LangZsh),
+		flipConfirm2(dialect.LangZsh), // valid zsh, but `true}` cannot be formatted
 	),
 	fileTest(
 		[]string{"{{true} }"},
-		langFile(block(stmt(block(litStmt("true")))), LangZsh),
+		langFile(block(stmt(block(litStmt("true")))), dialect.LangZsh),
 		printsAs("{ { true; }; }"),
 	),
 	fileTest(
 		// A lone `}` is not kept in a word.
 		[]string{"{ { true; }}"},
-		langFile(block(stmt(block(litStmt("true")))), LangZsh),
+		langFile(block(stmt(block(litStmt("true")))), dialect.LangZsh),
 		printsAs("{ { true; }; }"),
 	),
 	fileTest(
@@ -3226,23 +3228,23 @@ var fileTests = []fileTestCase{
 		langFile(&Stmt{
 			Cmd:    block(litStmt("true")),
 			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}},
-		}, LangZsh),
+		}, dialect.LangZsh),
 		printsAs("{ true; } >f"),
 	),
 	fileTest(
 		// A numeric range glob continues the word.
 		[]string{"echo a}<1-5>"},
-		langFile(litStmt("echo", "a}<1-5>"), LangZsh),
+		langFile(litStmt("echo", "a}<1-5>"), dialect.LangZsh),
 	),
 	fileTest(
 		// Braces are counted separately within a command substitution.
 		[]string{"{ a{$(b})}"},
-		langErr2("1:8: `}` can only be used to close a block", LangZsh),
+		langErr2("1:8: `}` can only be used to close a block", dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"`{foo bar}`"},
 		langFile(cmdSubst(litStmt("{foo", "bar}"))),
-		langFile(cmdSubst(stmt(block(litStmt("foo", "bar")))), LangZsh),
+		langFile(cmdSubst(stmt(block(litStmt("foo", "bar")))), dialect.LangZsh),
 		printsAs("$({foo bar})"),
 	),
 	fileTest(
@@ -3251,7 +3253,7 @@ var fileTests = []fileTestCase{
 		langFile(block(&Stmt{
 			Cmd:    litCall("foo", "{a"),
 			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}},
-		}), LangZsh),
+		}), dialect.LangZsh),
 		printsAs("{ foo {a >f; }"),
 	),
 	fileTest(
@@ -3260,7 +3262,7 @@ var fileTests = []fileTestCase{
 		langFile(block(stmt(&DeclClause{
 			Variant: lit("local"),
 			Args:    litAssigns("a", "b=c"),
-		})), LangZsh),
+		})), dialect.LangZsh),
 		printsAs("{ local a b=c; }"),
 	),
 	fileTest(
@@ -3269,7 +3271,7 @@ var fileTests = []fileTestCase{
 		langFile(block(stmt(&DeclClause{
 			Variant: lit("local"),
 			Args:    litAssigns("a"),
-		})), LangZsh),
+		})), dialect.LangZsh),
 		printsAs("{ local a; }"),
 	),
 	// Zsh does not split a `}` off an assignment.
@@ -3279,7 +3281,7 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"{ x=a} }"},
-		langFile(block(stmt(&CallExpr{Assigns: litAssigns("x=a}")})), LangZsh),
+		langFile(block(stmt(&CallExpr{Assigns: litAssigns("x=a}")})), dialect.LangZsh),
 		printsAs("{ x=a}; }"),
 	),
 	fileTest(
@@ -3292,7 +3294,7 @@ var fileTests = []fileTestCase{
 			Loop: &WordIter{Name: lit("i"), Items: litWords("a}")},
 			Do:   litStmts("true"),
 		}),
-		langErr2("1:1: `for foo in words` must be followed by `;` or a newline", LangZsh),
+		langErr2("1:1: `for foo in words` must be followed by `;` or a newline", dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"case i in a}) true ;; esac"},
@@ -3304,7 +3306,7 @@ var fileTests = []fileTestCase{
 				Stmts:    litStmts("true"),
 			}},
 		}),
-		langErr2("1:12: case patterns must be separated with `|`", LangZsh),
+		langErr2("1:12: case patterns must be separated with `|`", dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"case i in a) {foo};; esac"},
@@ -3323,14 +3325,14 @@ var fileTests = []fileTestCase{
 				Patterns: litWords("a"),
 				Stmts:    stmts(block(litStmt("foo"))),
 			}},
-		}, LangZsh),
+		}, dialect.LangZsh),
 		printsAs("case i in a) {foo} ;; esac"),
 	),
 	fileTest(
 		// Only assignments keep a trailing `}`, not arguments.
 		[]string{"{ foo a=b}"},
 		langErr2("1:1: reached EOF without matching `{` with `}`"),
-		langFile(block(litStmt("foo", "a=b")), LangZsh),
+		langFile(block(litStmt("foo", "a=b")), dialect.LangZsh),
 		printsAs("{ foo a=b; }"),
 	),
 	fileTest(
@@ -3339,19 +3341,19 @@ var fileTests = []fileTestCase{
 			Name:  lit("x"),
 			Index: litWord("1"),
 			Value: litWord("a}"),
-		}}})), LangZsh),
+		}}})), dialect.LangZsh),
 		printsAs("{ x[1]=a}; }"),
 	),
 	fileTest(
 		[]string{"{ x[1]=a}"},
-		langErr2("1:1: reached EOF without matching `{` with `}`", LangZsh),
+		langErr2("1:1: reached EOF without matching `{` with `}`", dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"{ local a=b} }"},
 		langFile(block(stmt(&DeclClause{
 			Variant: lit("local"),
 			Args:    litAssigns("a=b}"),
-		})), LangZsh),
+		})), dialect.LangZsh),
 		printsAs("{ local a=b}; }"),
 	),
 	fileTest(
@@ -3360,12 +3362,12 @@ var fileTests = []fileTestCase{
 			Op: Assgn,
 			X:  litWord("x"),
 			Y:  litWord("1"),
-		}))), LangZsh),
+		}))), dialect.LangZsh),
 		printsAs("{ let x=1; }"),
 	),
 	fileTest(
 		[]string{"{ [[ a ]]}"},
-		langFile(block(stmt(&TestClause{X: litWord("a")})), LangZsh),
+		langFile(block(stmt(&TestClause{X: litWord("a")})), dialect.LangZsh),
 		printsAs("{ [[ a ]]; }"),
 	),
 	fileTest(
@@ -3377,7 +3379,7 @@ var fileTests = []fileTestCase{
 				Word: litWord("EOF"),
 				Hdoc: litWord("bar\n"),
 			}},
-		}), LangZsh),
+		}), dialect.LangZsh),
 		printsAs("{ foo <<EOF; }\nbar\nEOF"),
 	),
 	fileTest(
@@ -3385,15 +3387,15 @@ var fileTests = []fileTestCase{
 		langFile(&TryClause{
 			Try:    block(litStmt("foo")),
 			Always: block(litStmt("bar")),
-		}, LangZsh),
-		langErr2("1:10: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		}, dialect.LangZsh),
+		langErr2("1:10: `always` blocks are a zsh feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"{foo} always {bar}"},
 		langFile(&TryClause{
 			Try:    block(litStmt("foo")),
 			Always: block(litStmt("bar")),
-		}, LangZsh),
+		}, dialect.LangZsh),
 		printsAs("{ foo; } always { bar; }"),
 	),
 	fileTest(
@@ -3404,11 +3406,11 @@ var fileTests = []fileTestCase{
 		langFile(&TryClause{
 			Try:    block(litStmt("foo")),
 			Always: block(litStmt("bar")),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"{ } always { }", "{} always {}", "{ } always\n{ }"},
-		langFile(&TryClause{Try: block(), Always: block()}, LangZsh),
+		langFile(&TryClause{Try: block(), Always: block()}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"{ foo; } always { bar; } >a | baz"},
@@ -3422,38 +3424,38 @@ var fileTests = []fileTestCase{
 				Redirs: []*Redirect{{Op: RdrOut, Word: litWord("a")}},
 			},
 			Y: litStmt("baz"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"( )"},
 		langErr2("1:1: `(` must be followed by a statement list"),
-		langFile(subshell(), LangZsh|LangMirBSDKorn),
+		langFile(subshell(), dialect.LangZsh|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"if; then; fi"},
 		langErr2("1:1: `if` must be followed by a statement list"),
-		langFile(&IfClause{}, LangZsh|LangMirBSDKorn),
-		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
-		langSkip(LangKsh93),      // ksh93 allows empty loop bodies, not `if` ones
+		langFile(&IfClause{}, dialect.LangZsh|dialect.LangMirBSDKorn),
+		langSkip(dialect.LangMirBSDKorn), // only allows empty lists with newlines?
+		langSkip(dialect.LangKsh93),      // ksh93 allows empty loop bodies, not `if` ones
 	),
 	fileTest(
 		[]string{"if foo; then; fi"},
 		langErr2("1:9: `then` must be followed by a statement list"),
-		langFile(&IfClause{Cond: litStmts("foo")}, LangZsh|LangMirBSDKorn),
-		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
-		langSkip(LangKsh93),
+		langFile(&IfClause{Cond: litStmts("foo")}, dialect.LangZsh|dialect.LangMirBSDKorn),
+		langSkip(dialect.LangMirBSDKorn), // only allows empty lists with newlines?
+		langSkip(dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"while; do exit; done", "while\ndo exit\ndone"},
 		langErr2("1:1: `while` must be followed by a statement list"),
-		langFile(&WhileClause{Do: litStmts("exit")}, LangZsh|LangMirBSDKorn),
-		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
+		langFile(&WhileClause{Do: litStmts("exit")}, dialect.LangZsh|dialect.LangMirBSDKorn),
+		langSkip(dialect.LangMirBSDKorn), // only allows empty lists with newlines?
 	),
 	fileTest(
 		[]string{"while false; do; done"},
 		langErr2("1:14: `do` must be followed by a statement list"),
-		langFile(&WhileClause{Cond: litStmts("false")}, LangZsh|LangMirBSDKorn),
-		langSkip(LangMirBSDKorn), // only allows empty lists with newlines?
+		langFile(&WhileClause{Cond: litStmts("false")}, dialect.LangZsh|dialect.LangMirBSDKorn),
+		langSkip(dialect.LangMirBSDKorn), // only allows empty lists with newlines?
 	),
 	fileTest(
 		[]string{"$({ foo; })"},
@@ -3475,7 +3477,7 @@ var fileTests = []fileTestCase{
 		[]string{"$( (echo foo bar) )", "$((echo foo bar) )"},
 		langFile(cmdSubst(stmt(
 			subshell(litStmt("echo", "foo", "bar")),
-		)), langBashLike|langKshLike|LangZsh),
+		)), dialect.LangBashLike|dialect.LangKshLike|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$( (echo a) | (echo b) )", "$((echo a) | (echo b))", "$((echo a)|(echo b))"},
@@ -3483,7 +3485,7 @@ var fileTests = []fileTestCase{
 			Op: Pipe,
 			X:  stmt(subshell(litStmt("echo", "a"))),
 			Y:  stmt(subshell(litStmt("echo", "b"))),
-		})), langBashLike|langKshLike|LangZsh),
+		})), dialect.LangBashLike|dialect.LangKshLike|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"( (echo a) || echo b)", "((echo a) || echo b)", "((echo a)||echo b)"},
@@ -3491,14 +3493,14 @@ var fileTests = []fileTestCase{
 			Op: OrStmt,
 			X:  stmt(subshell(litStmt("echo", "a"))),
 			Y:  litStmt("echo", "b"),
-		})), langBashLike|langKshLike|LangZsh),
+		})), dialect.LangBashLike|dialect.LangKshLike|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo $( (a b c) )", "echo $((a b c))"},
 		langFile(call(
 			litWord("echo"),
 			word(cmdSubst(stmt(subshell(litStmt("a", "b", "c"))))),
-		), langBashLike|langKshLike),
+		), dialect.LangBashLike|dialect.LangKshLike),
 	),
 	fileTest(
 		[]string{"( (a $op b) )", "((a $op b))"},
@@ -3506,7 +3508,7 @@ var fileTests = []fileTestCase{
 			litWord("a"),
 			word(litParamExp("op")),
 			litWord("b"),
-		))))), langBashLike|langKshLike),
+		))))), dialect.LangBashLike|dialect.LangKshLike),
 	),
 	fileTest(
 		[]string{"( ([ -f a ] || [ -f b ]) )", "(([ -f a ] || [ -f b ]))"},
@@ -3514,7 +3516,7 @@ var fileTests = []fileTestCase{
 			Op: OrStmt,
 			X:  litStmt("[", "-f", "a", "]"),
 			Y:  litStmt("[", "-f", "b", "]"),
-		})))), langBashLike|langKshLike),
+		})))), dialect.LangBashLike|dialect.LangKshLike),
 	),
 	fileTest(
 		[]string{"$()"},
@@ -3632,12 +3634,12 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{`{foo}`},
 		langFile(litWord(`{foo}`)),
-		langFile(block(litStmt("foo")), LangZsh),
+		langFile(block(litStmt("foo")), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`{"foo"`},
 		langFile(word(lit("{"), dblQuoted(lit("foo")))),
-		langSkip(LangZsh),
+		langSkip(dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`foo"bar"`, "fo\\\no\"bar\"", "fo\\\r\no\"bar\""},
@@ -3725,57 +3727,57 @@ var fileTests = []fileTestCase{
 		langFile(&CmdSubst{
 			Stmts:    litStmts("foo"),
 			TempFile: true,
-		}, LangBash|LangMirBSDKorn),
-		langErr2("1:1: `${ stmts;}` is a bash/mksh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr2("1:1: `${ stmts;}` is a bash/mksh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"${\n\tfoo\n\tbar\n}", "${ foo; bar;}"},
 		langFile(&CmdSubst{
 			Stmts:    litStmts("foo", "bar"),
 			TempFile: true,
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"${|foo;}", "${| foo; }"},
 		langFile(&CmdSubst{
 			Stmts:    litStmts("foo"),
 			ReplyVar: true,
-		}, LangBash|LangMirBSDKorn),
-		langErr2("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
-		langErr2("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr2("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", dialect.LangPOSIX),
+		langErr2("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"${|\n\tfoo\n\tbar\n}", "${|foo; bar;}"},
 		langFile(&CmdSubst{
 			Stmts:    litStmts("foo", "bar"),
 			ReplyVar: true,
-		}, LangBash|LangMirBSDKorn),
-		langErr2("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr2("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{`"${ foo;}"`, `"${ foo; }"`},
 		langFile(dblQuoted(&CmdSubst{
 			Stmts:    litStmts("foo"),
 			TempFile: true,
-		}), LangBash|LangMirBSDKorn),
-		langErr2("1:2: `${ stmts;}` is a bash/mksh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		}), dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr2("1:2: `${ stmts;}` is a bash/mksh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`"${|foo;}"`, `"${| foo; }"`},
 		langFile(dblQuoted(&CmdSubst{
 			Stmts:    litStmts("foo"),
 			ReplyVar: true,
-		}), LangBash|LangMirBSDKorn),
-		langErr2("1:2: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
-		langErr2("1:2: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		}), dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr2("1:2: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", dialect.LangPOSIX),
+		langErr2("1:2: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{`${ foo;}bar`},
 		langFile(word(&CmdSubst{
 			Stmts:    litStmts("foo"),
 			TempFile: true,
-		}, lit("bar")), LangBash|LangMirBSDKorn),
-		langErr2("1:1: `${ stmts;}` is a bash/mksh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		}, lit("bar")), dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr2("1:1: `${ stmts;}` is a bash/mksh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`"$foo"`},
@@ -3807,7 +3809,7 @@ var fileTests = []fileTestCase{
 			word(litParamExp("3"), lit("0a")),
 			word(litParamExp("_a")),
 		)),
-		langSkip(LangZsh), // TODO: $#a parses as ParamExp, but $!a does not
+		langSkip(dialect.LangZsh), // TODO: $#a parses as ParamExp, but $!a does not
 	),
 	fileTest(
 		[]string{`"$!"`},
@@ -3879,7 +3881,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{`${}`},
 		langErr2("1:3: invalid parameter name"),
-		langFile(&ParamExp{}, LangZsh),
+		langFile(&ParamExp{}, dialect.LangZsh),
 		langFile(litWord(`${}`), langLazyParamExp),
 	),
 	fileTest(
@@ -3891,7 +3893,7 @@ var fileTests = []fileTestCase{
 			litWord(`${@a@}`),
 			litWord(`${$x}`),
 		), langLazyParamExp),
-		langSkip(LangKsh93),
+		langSkip(dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{`echo ${@ x} ${a b} ${foo;} ${foo]} ${1a} ${#<} ${foo*} ${%<}`},
@@ -3918,7 +3920,7 @@ var fileTests = []fileTestCase{
 			litWord(`${2[@]}`),
 			litWord(`${!<}`),
 			litWord(`${!"x"}`),
-		), langBashLike|LangMirBSDKorn),
+		), dialect.LangBashLike|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`echo ${x"y"} "${@"x"}" ${#"x"} ${x'y'}`},
@@ -3929,12 +3931,12 @@ var fileTests = []fileTestCase{
 			litWord(`${#"x"}`),
 			litWord(`${x'y'}`),
 		), langLazyParamExp),
-		flipConfirm2(LangPOSIX), // dash rejects a quote right after the parameter
+		flipConfirm2(dialect.LangPOSIX), // dash rejects a quote right after the parameter
 	),
 	fileTest(
 		[]string{`echo ${!(a|b)}`},
 		langFile(call(litWord("echo"), litWord(`${!(a|b)}`)), langLazyParamExp),
-		shellBugConfirm2(LangBash, "an extglob makes the check run the input, which fails with bad substitution"),
+		shellBugConfirm2(dialect.LangBash, "an extglob makes the check run the input, which fails with bad substitution"),
 	),
 	fileTest(
 		[]string{"if true; then x=${.sh.file}; fi\necho ok"},
@@ -3948,7 +3950,7 @@ var fileTests = []fileTestCase{
 			}),
 			litStmt("echo", "ok"),
 		}, langLazyParamExp),
-		langSkip(LangKsh93),
+		langSkip(dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{`${foo}"bar"`},
@@ -4138,7 +4140,7 @@ var fileTests = []fileTestCase{
 				Orig: word(sglQuoted("a")),
 				With: word(lit("b"), sglQuoted("c"), lit("d")),
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo%bar}${foo%%bar*}`},
@@ -4200,8 +4202,8 @@ var fileTests = []fileTestCase{
 					Word: litWord("bar"),
 				},
 			})),
-		), LangZsh),
-		flipConfirm2(LangMirBSDKorn), // TODO: why is this a valid substitution in mksh?
+		), dialect.LangZsh),
+		flipConfirm2(dialect.LangMirBSDKorn), // TODO: why is this a valid substitution in mksh?
 	),
 	fileTest(
 		[]string{"foo=force_expansion\necho ${foo:|bar}"},
@@ -4215,7 +4217,7 @@ var fileTests = []fileTestCase{
 					Word: litWord("bar"),
 				},
 			})),
-		), LangZsh),
+		), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"foo=force_expansion\necho ${foo:*bar}"},
@@ -4229,15 +4231,15 @@ var fileTests = []fileTestCase{
 					Word: litWord("bar"),
 				},
 			})),
-		), LangZsh),
+		), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[1]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("1"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:6: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr2("1:6: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`${foo[ 1 ]}`},
@@ -4245,14 +4247,14 @@ var fileTests = []fileTestCase{
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("1"),
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`${foo[ 1 ]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord(" 1 "),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`$foo[1]`},
@@ -4260,7 +4262,7 @@ var fileTests = []fileTestCase{
 			Short: true,
 			Param: lit("foo"),
 			Index: litWord("1"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`a$foo[1]b`},
@@ -4273,7 +4275,7 @@ var fileTests = []fileTestCase{
 				Index: litWord("1"),
 			},
 			lit("b"),
-		), LangZsh),
+		), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`"a$foo[1]b"`},
@@ -4285,7 +4287,7 @@ var fileTests = []fileTestCase{
 				Index: litWord("1"),
 			},
 			lit("b"),
-		), LangZsh),
+		), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[1,3]}`, `${foo[ 1 , 3 ]}`},
@@ -4296,22 +4298,22 @@ var fileTests = []fileTestCase{
 				X:  litWord("1"),
 				Y:  litWord("3"),
 			},
-		}, LangBash|LangMirBSDKorn),
-		langErr2("1:6: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr2("1:6: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`${foo[1,3]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("1,3"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[ 1 , 3 ]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord(" 1 , 3 "),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${var[1][2]}`},
@@ -4319,14 +4321,14 @@ var fileTests = []fileTestCase{
 			Param:      lit("var"),
 			Index:      litWord("1"),
 			Subscripts: []ArithmExpr{litWord("2")},
-		}, LangZsh),
+		}, dialect.LangZsh),
 		langFile(&ParamExp{
 			Param: lit("var"),
 			Index: litWord("1"),
 			Elems: []RefElem{{Index: litWord("2")}},
-		}, langBashLike|LangKsh93),
-		langErr2("1:9: multiple subscripts are a zsh feature; tried parsing as LANG", LangMirBSDKorn),
-		langErr2("1:6: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangBashLike|dialect.LangKsh93),
+		langErr2("1:9: multiple subscripts are a zsh feature; tried parsing as LANG", dialect.LangMirBSDKorn),
+		langErr2("1:6: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`${var[(r)f*][1,2][-1]:-x}`},
@@ -4338,7 +4340,7 @@ var fileTests = []fileTestCase{
 			},
 			Subscripts: []ArithmExpr{litWord("1,2"), litWord("-1")},
 			Exp:        &Expansion{Op: DefaultUnsetOrNull, Word: litWord("x")},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${var[1][2]:u}`},
@@ -4347,7 +4349,7 @@ var fileTests = []fileTestCase{
 			Index:      litWord("1"),
 			Subscripts: []ArithmExpr{litWord("2")},
 			Modifiers:  []*Lit{lit("u")},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${a:(1):(2)}`},
@@ -4357,8 +4359,8 @@ var fileTests = []fileTestCase{
 				Offset: parenArit(litWord("1")),
 				Length: parenArit(litWord("2")),
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:4: slicing is a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr2("1:4: slicing is a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`${args[cmd,#]}`},
@@ -4369,12 +4371,12 @@ var fileTests = []fileTestCase{
 				X:  litWord("cmd"),
 				Y:  litWord("#"),
 			},
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 		langFile(&ParamExp{
 			Param: lit("args"),
 			Index: litWord("cmd,#"),
-		}, LangZsh),
-		langErr2("1:7: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangZsh),
+		langErr2("1:7: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`${foo[1,-1]}`},
@@ -4388,26 +4390,26 @@ var fileTests = []fileTestCase{
 					X:  litWord("1"),
 				},
 			},
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("1,-1"),
-		}, LangZsh),
-		langErr2("1:6: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangZsh),
+		langErr2("1:6: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`${@[-1]}`},
 		langFile(&ParamExp{
 			Param: lit("@"),
 			Index: litWord("-1"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${*[-1]}`},
 		langFile(&ParamExp{
 			Param: lit("*"),
 			Index: litWord("-1"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`$foo[1,3]`},
@@ -4415,7 +4417,7 @@ var fileTests = []fileTestCase{
 			Short: true,
 			Param: lit("foo"),
 			Index: litWord("1,3"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${signals[(i)QUIT]}`},
@@ -4425,11 +4427,11 @@ var fileTests = []fileTestCase{
 				Flags: lit("i"),
 				X:     litWord("QUIT"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 		langFile(&ParamExp{
 			Param: lit("signals"),
 			Index: litWord("(i)QUIT"),
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"$((${base}#ff + $b#11))", "$(( ${base}#ff + $b#11 ))"},
@@ -4437,7 +4439,7 @@ var fileTests = []fileTestCase{
 			Op: Add,
 			X:  word(&ParamExp{Param: lit("base")}, lit("#ff")),
 			Y:  word(litParamExp("b"), lit("#11")),
-		}), LangBash|LangMirBSDKorn|LangKsh93),
+		}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"((n = ${base}#ff))"},
@@ -4445,7 +4447,7 @@ var fileTests = []fileTestCase{
 			Op: Assgn,
 			X:  litWord("n"),
 			Y:  word(&ParamExp{Param: lit("base")}, lit("#ff")),
-		}), LangBash|LangMirBSDKorn|LangKsh93),
+		}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"$((x$foo = 42))", "$(( x$foo = 42 ))"},
@@ -4453,7 +4455,7 @@ var fileTests = []fileTestCase{
 			Op: Assgn,
 			X:  word(lit("x"), litParamExp("foo")),
 			Y:  litWord("42"),
-		}), langVariants),
+		}), dialect.LangAll),
 	),
 	fileTest(
 		[]string{"((x$foo++))", "(( x$foo++ ))"},
@@ -4461,7 +4463,7 @@ var fileTests = []fileTestCase{
 			Op:   Inc,
 			Post: true,
 			X:    word(lit("x"), litParamExp("foo")),
-		}), langVariants&^LangPOSIX),
+		}), dialect.LangAll&^dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"$(($0 = 2))", "$(($0=2))"},
@@ -4469,7 +4471,7 @@ var fileTests = []fileTestCase{
 			Op: Assgn,
 			X:  word(litParamExp("0")),
 			Y:  litWord("2"),
-		}), langVariants),
+		}), dialect.LangAll),
 	),
 	fileTest(
 		[]string{"$(($(a) = 2))", "$(($(a)=2))"},
@@ -4477,7 +4479,7 @@ var fileTests = []fileTestCase{
 			Op: Assgn,
 			X:  word(cmdSubst(litStmt("a"))),
 			Y:  litWord("2"),
-		}), langVariants),
+		}), dialect.LangAll),
 	),
 	fileTest(
 		[]string{"let $0++"},
@@ -4485,12 +4487,12 @@ var fileTests = []fileTestCase{
 			Op:   Inc,
 			Post: true,
 			X:    word(litParamExp("0")),
-		}), LangBash|LangMirBSDKorn|LangKsh93|LangZsh),
+		}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$((1$x = 2))"},
-		langErr2("1:8: `=` must follow a name", langVariants),
-		flipConfirm2(langVariants), // shells only reject the name when running
+		langErr2("1:8: `=` must follow a name", dialect.LangAll),
+		flipConfirm2(dialect.LangAll), // shells only reject the name when running
 	),
 	fileTest(
 		[]string{"$((a[1][2]))", "$(( a[1][2] ))"},
@@ -4499,7 +4501,7 @@ var fileTests = []fileTestCase{
 			Param: lit("a"),
 			Index: litWord("1"),
 			Elems: []RefElem{{Index: litWord("2")}},
-		})), LangBash|LangMirBSDKorn|LangKsh93),
+		})), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"((a[1][2] = 3))", "(( a[1][2] = 3 ))"},
@@ -4512,37 +4514,37 @@ var fileTests = []fileTestCase{
 				Elems: []RefElem{{Index: litWord("2")}},
 			}),
 			Y: litWord("3"),
-		}), LangBash|LangMirBSDKorn|LangKsh93),
+		}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
 		printsAs("((a[1][2] = 3))"),
 	),
 	fileTest(
 		[]string{"$((1[2]))"},
-		langFile(word(cmdSubst(stmt(subshell(litStmt("1[2]"))))), LangBash|LangMirBSDKorn|LangKsh93),
+		langFile(word(cmdSubst(stmt(subshell(litStmt("1[2]"))))), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
 		printsAs("$( (1[2]) )"),
-		langErr2("1:5: `[` must follow a name like a[i]", LangPOSIX|LangZsh),
-		flipConfirm2(LangPOSIX|LangZsh), // shells only reject the subscript when running
+		langErr2("1:5: `[` must follow a name like a[i]", dialect.LangPOSIX|dialect.LangZsh),
+		flipConfirm2(dialect.LangPOSIX|dialect.LangZsh), // shells only reject the subscript when running
 	),
 	fileTest(
 		[]string{"$((.5))"},
-		langFile(arithmExp(litWord(".5")), LangZsh|LangKsh93),
+		langFile(arithmExp(litWord(".5")), dialect.LangZsh|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"$((1 + .5))"},
-		langFile(arithmExp(&BinaryArithm{Op: Add, X: litWord("1"), Y: litWord(".5")}), LangZsh|LangKsh93),
-		langErr2("1:8: floating point arithmetic is a zsh/ksh93 feature; tried parsing as LANG", LangBash|LangPOSIX|LangMirBSDKorn),
-		flipConfirm2(LangBash|LangPOSIX|LangMirBSDKorn), // shells only reject the number when running
+		langFile(arithmExp(&BinaryArithm{Op: Add, X: litWord("1"), Y: litWord(".5")}), dialect.LangZsh|dialect.LangKsh93),
+		langErr2("1:8: floating point arithmetic is a zsh/ksh93 feature; tried parsing as LANG", dialect.LangBash|dialect.LangPOSIX|dialect.LangMirBSDKorn),
+		flipConfirm2(dialect.LangBash|dialect.LangPOSIX|dialect.LangMirBSDKorn), // shells only reject the number when running
 	),
 	fileTest(
 		[]string{"$((.5))"},
-		langErr2("1:4: floating point arithmetic is a zsh/ksh93 feature; tried parsing as LANG", LangBash|LangPOSIX|LangMirBSDKorn),
-		flipConfirm2(LangBash|LangPOSIX|LangMirBSDKorn), // shells only reject the number when running
+		langErr2("1:4: floating point arithmetic is a zsh/ksh93 feature; tried parsing as LANG", dialect.LangBash|dialect.LangPOSIX|dialect.LangMirBSDKorn),
+		flipConfirm2(dialect.LangBash|dialect.LangPOSIX|dialect.LangMirBSDKorn), // shells only reject the number when running
 	),
 	fileTest(
 		[]string{"echo ${foo[1 2]}"},
 		langFile(call(litWord("echo"), word(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("1 2"),
-		})), LangBash|LangMirBSDKorn),
+		})), dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"m=([:]=: [a b]=1 [a.b]=2 [\"x]\"]=3 [$(echo ])]=4 [i + 1]=5)"},
@@ -4556,7 +4558,7 @@ var fileTests = []fileTestCase{
 				{Index: word(cmdSubst(litStmt("echo", "]"))), Value: litWord("4")},
 				{Index: &BinaryArithm{Op: Add, X: litWord("i"), Y: litWord("1")}, Value: litWord("5")},
 			}},
-		}}}, LangBash|LangKsh93),
+		}}}, dialect.LangBash|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"f() { m=([:]=1); }\ndeclare -A m\nm[:]=2\necho \"${n[:]}\""},
@@ -4575,7 +4577,7 @@ var fileTests = []fileTestCase{
 			}}),
 			stmt(&CallExpr{Assigns: []*Assign{{Name: lit("m"), Index: litWord(":"), Value: litWord("2")}}}),
 			stmt(call(litWord("echo"), word(dblQuoted(&ParamExp{Param: lit("n"), Index: litWord(":")})))),
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`${ZSH_VERSION[(s:.:w)2]}`},
@@ -4585,7 +4587,7 @@ var fileTests = []fileTestCase{
 				Flags: lit("s:.:w"),
 				X:     litWord("2"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`$foo[(r)pattern]`},
@@ -4596,7 +4598,7 @@ var fileTests = []fileTestCase{
 				Flags: lit("r"),
 				X:     litWord("pattern"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${array[(i)]}`},
@@ -4605,7 +4607,7 @@ var fileTests = []fileTestCase{
 			Index: &FlagsArithm{
 				Flags: lit("i"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${array[(i)--]}`},
@@ -4615,7 +4617,7 @@ var fileTests = []fileTestCase{
 				Flags: lit("i"),
 				X:     litWord("--"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${array[(R)/*]}`},
@@ -4625,7 +4627,7 @@ var fileTests = []fileTestCase{
 				Flags: lit("R"),
 				X:     litWord("/*"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${array[(i)&]}`},
@@ -4635,7 +4637,7 @@ var fileTests = []fileTestCase{
 				Flags: lit("i"),
 				X:     litWord("&"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[(r)ab,(r)cd]}`},
@@ -4645,7 +4647,7 @@ var fileTests = []fileTestCase{
 				Flags: lit("r"),
 				X:     litWord("ab,(r)cd"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[(n:2:)4]}`},
@@ -4655,28 +4657,28 @@ var fileTests = []fileTestCase{
 				Flags: lit("n:2:"),
 				X:     litWord("4"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[(1+1)*2]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("(1+1)*2"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[(1+1)*$x]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: word(lit("(1+1)*"), litParamExp("x")),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${foo[a\\\nb]}"},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: word(lit("a"), lit("b")),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[(e)*]}`},
@@ -4686,7 +4688,7 @@ var fileTests = []fileTestCase{
 				Flags: lit("e"),
 				X:     litWord("*"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[-1]}`},
@@ -4696,25 +4698,25 @@ var fileTests = []fileTestCase{
 				Op: Minus,
 				X:  litWord("1"),
 			},
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("-1"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[i + 1]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("i + 1"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[foo-bar]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("foo-bar"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`$foo[foo-bar]`},
@@ -4722,70 +4724,70 @@ var fileTests = []fileTestCase{
 			Short: true,
 			Param: lit("foo"),
 			Index: litWord("foo-bar"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[foo:bar]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("foo:bar"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[foo bar]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("foo bar"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[x?y!z]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("x?y!z"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[a\]b]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord(`a\]b`),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[a[b]c]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("a[b]c"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo["k"]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord(`"k"`),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[$k-1]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: word(litParamExp("k"), lit("-1")),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[${k}-1]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: word(&ParamExp{Param: lit("k")}, lit("-1")),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[$(cmd)-x]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: word(cmdSubst(litStmt("cmd")), lit("-x")),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[$bar[1]]}`},
@@ -4796,7 +4798,7 @@ var fileTests = []fileTestCase{
 				Param: lit("bar"),
 				Index: litWord("1"),
 			}),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`((foo[foo-bar]))`},
@@ -4804,14 +4806,14 @@ var fileTests = []fileTestCase{
 			Short: true,
 			Param: lit("foo"),
 			Index: litWord("foo-bar"),
-		})), LangZsh),
+		})), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[@]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("@"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[*]-etc}`},
@@ -4822,36 +4824,36 @@ var fileTests = []fileTestCase{
 				Op:   DefaultUnset,
 				Word: litWord("etc"),
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[bar]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: litWord("bar"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[$bar]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: word(litParamExp("bar")),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo[${bar}]}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Index: word(&ParamExp{Param: lit("bar")}),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo:1}`, `${foo: 1 }`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Slice: &Slice{Offset: litWord("1")},
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:6: slicing is a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr2("1:6: slicing is a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`${foo:1:2}`, `${foo: 1 : 2 }`},
@@ -4861,7 +4863,7 @@ var fileTests = []fileTestCase{
 				Offset: litWord("1"),
 				Length: litWord("2"),
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo:a:b}`},
@@ -4871,7 +4873,7 @@ var fileTests = []fileTestCase{
 				Offset: litWord("a"),
 				Length: litWord("b"),
 			},
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`${foo:1:-2}`},
@@ -4881,7 +4883,7 @@ var fileTests = []fileTestCase{
 				Offset: litWord("1"),
 				Length: &UnaryArithm{Op: Minus, X: litWord("2")},
 			},
-		}, LangBash|LangMirBSDKorn), // TODO: zsh -n is buggy here
+		}, dialect.LangBash|dialect.LangMirBSDKorn), // TODO: zsh -n is buggy here
 	),
 	fileTest(
 		[]string{`${foo::+3}`},
@@ -4890,7 +4892,7 @@ var fileTests = []fileTestCase{
 			Slice: &Slice{
 				Length: &UnaryArithm{Op: Plus, X: litWord("3")},
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo: -1}`},
@@ -4899,7 +4901,7 @@ var fileTests = []fileTestCase{
 			Slice: &Slice{
 				Offset: &UnaryArithm{Op: Minus, X: litWord("1")},
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo: +2+3}`},
@@ -4912,7 +4914,7 @@ var fileTests = []fileTestCase{
 					Y:  litWord("3"),
 				},
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo:a?1:2:3}`},
@@ -4930,29 +4932,29 @@ var fileTests = []fileTestCase{
 				},
 				Length: litWord("3"),
 			},
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`${foo/a/b}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Repl:  &Replace{Orig: litWord("a"), With: litWord("b")},
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:6: search and replace is a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr2("1:6: search and replace is a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"${foo/ /\t}"},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Repl:  &Replace{Orig: litWord(" "), With: litWord("\t")},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo/[/]-}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Repl:  &Replace{Orig: litWord("["), With: litWord("]-")},
-		}, LangBash|LangMirBSDKorn), // TODO: zsh parses as a pattern?
+		}, dialect.LangBash|dialect.LangMirBSDKorn), // TODO: zsh parses as a pattern?
 	),
 	fileTest(
 		[]string{`${foo/bar/b/a/r}`},
@@ -4962,7 +4964,7 @@ var fileTests = []fileTestCase{
 				Orig: litWord("bar"),
 				With: litWord("b/a/r"),
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo/$a/$'\''}`},
@@ -4972,7 +4974,7 @@ var fileTests = []fileTestCase{
 				Orig: word(litParamExp("a")),
 				With: word(sglDQuoted(`\'`)),
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo//b1/b2}`},
@@ -4983,35 +4985,35 @@ var fileTests = []fileTestCase{
 				Orig: litWord("b1"),
 				With: litWord("b2"),
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo///}`, `${foo//}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Repl:  &Replace{All: true},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo/-//}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Repl:  &Replace{Orig: litWord("-"), With: litWord("/")},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo//#/}`, `${foo//#}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Repl:  &Replace{All: true, Orig: litWord("#")},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${foo//[42]/}`},
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Repl:  &Replace{All: true, Orig: litWord("[42]")},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${a^b} ${a^^b} ${a,b} ${a,,b}`},
@@ -5044,7 +5046,7 @@ var fileTests = []fileTestCase{
 					Word: litWord("b"),
 				},
 			}),
-		), LangBash),
+		), dialect.LangBash),
 	),
 	fileTest(
 		[]string{`${a@E} ${b@a} ${@@Q} ${!ref@P}`},
@@ -5078,7 +5080,7 @@ var fileTests = []fileTestCase{
 					Word: litWord("P"),
 				},
 			}),
-		), LangBash),
+		), dialect.LangBash),
 	),
 	fileTest(
 		[]string{`${a@K} ${b@k}`},
@@ -5097,7 +5099,7 @@ var fileTests = []fileTestCase{
 					Word: litWord("k"),
 				},
 			}),
-		), LangBash),
+		), dialect.LangBash),
 	),
 	fileTest(
 		[]string{`${a@Q} ${b@#}`},
@@ -5116,8 +5118,8 @@ var fileTests = []fileTestCase{
 					Word: litWord("#"),
 				},
 			}),
-		), LangMirBSDKorn),
-		langErr2("1:4: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		), dialect.LangMirBSDKorn),
+		langErr2("1:4: this expansion operator is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{`${#foo}`},
@@ -5131,8 +5133,8 @@ var fileTests = []fileTestCase{
 		langFile(&ParamExp{
 			Width: true,
 			Param: lit("foo"),
-		}, LangMirBSDKorn),
-		langErr2("1:1: `${%foo}` is a mksh feature; tried parsing as LANG", LangKsh93),
+		}, dialect.LangMirBSDKorn),
+		langErr2("1:1: `${%foo}` is a mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{`${!foo} ${!bar[@]}`},
@@ -5146,8 +5148,8 @@ var fileTests = []fileTestCase{
 				Param: lit("bar"),
 				Index: litWord("@"),
 			}),
-		), LangBash|LangMirBSDKorn),
-		langErr2("1:1: `${!foo}` is a bash/mksh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		), dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr2("1:1: `${!foo}` is a bash/mksh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`${!foo*} ${!bar@}`},
@@ -5162,9 +5164,9 @@ var fileTests = []fileTestCase{
 				Param: lit("bar"),
 				Names: NamesPrefixWords,
 			}),
-		), LangBash|LangKsh93),
-		langErr2("1:1: `${!foo}` is a bash/mksh/ksh93 feature; tried parsing as LANG", LangPOSIX),
-		langErr2("1:1: `${!foo*}` is a bash/ksh93 feature; tried parsing as LANG", LangMirBSDKorn),
+		), dialect.LangBash|dialect.LangKsh93),
+		langErr2("1:1: `${!foo}` is a bash/mksh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
+		langErr2("1:1: `${!foo*}` is a bash/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`${#?}`},
@@ -5190,7 +5192,7 @@ var fileTests = []fileTestCase{
 				},
 			}),
 		)),
-		langSkip(LangZsh),
+		langSkip(dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${##2} ${###}`},
@@ -5274,7 +5276,7 @@ var fileTests = []fileTestCase{
 				Param: lit("arr"),
 				Index: litWord("0"),
 			}),
-		}), LangBash|LangMirBSDKorn|LangZsh),
+		}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`$((++arr[0]))`},
@@ -5285,7 +5287,7 @@ var fileTests = []fileTestCase{
 				Param: lit("arr"),
 				Index: litWord("0"),
 			}),
-		}), LangBash|LangMirBSDKorn|LangZsh),
+		}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`$((${a:-1}))`},
@@ -5295,7 +5297,7 @@ var fileTests = []fileTestCase{
 				Op:   DefaultUnsetOrNull,
 				Word: litWord("1"),
 			},
-		})), LangBash|LangMirBSDKorn|LangZsh),
+		})), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$((5 * 2 - 1))", "$((5*2-1))"},
@@ -5454,7 +5456,7 @@ var fileTests = []fileTestCase{
 				Index: litWord("i"),
 			}),
 			Y: litWord("4"),
-		}), LangBash|LangMirBSDKorn|LangZsh),
+		}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$((a += 2, b -= 3))"},
@@ -5494,7 +5496,7 @@ var fileTests = []fileTestCase{
 			Op: XorBool,
 			X:  litWord("a"),
 			Y:  litWord("2"),
-		}), LangZsh),
+		}), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$((a ^^= 2, b **= 3))"},
@@ -5510,7 +5512,7 @@ var fileTests = []fileTestCase{
 				X:  litWord("b"),
 				Y:  litWord("3"),
 			},
-		}), LangZsh),
+		}), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$((a &&= 2, b ||= 3))"},
@@ -5526,7 +5528,7 @@ var fileTests = []fileTestCase{
 				X:  litWord("b"),
 				Y:  litWord("3"),
 			},
-		}), LangZsh),
+		}), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$((a == b && c > d))"},
@@ -5634,8 +5636,8 @@ var fileTests = []fileTestCase{
 				},
 				Y: litWord("42"),
 			},
-		}), LangBash|LangPOSIX|LangMirBSDKorn|LangKsh93),
-		langErr2("1:6: ternary operator missing `:` after `?`", LangZsh),
+		}), dialect.LangBash|dialect.LangPOSIX|dialect.LangMirBSDKorn|dialect.LangKsh93),
+		langErr2("1:6: ternary operator missing `:` after `?`", dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$((1 ? (a = 1) : 42))"},
@@ -5675,30 +5677,30 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{`$''`},
-		langFile(sglDQuoted(""), LangBash|LangMirBSDKorn|LangZsh),
-		langFile(word(lit("$"), sglQuoted("")), LangPOSIX),
+		langFile(sglDQuoted(""), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langFile(word(lit("$"), sglQuoted("")), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`$""`},
-		langFile(dblDQuoted(), LangBash|LangMirBSDKorn),
-		langFile(word(lit("$"), dblQuoted()), LangPOSIX|LangZsh),
+		langFile(dblDQuoted(), dialect.LangBash|dialect.LangMirBSDKorn),
+		langFile(word(lit("$"), dblQuoted()), dialect.LangPOSIX|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`$'foo'`},
-		langFile(sglDQuoted("foo"), LangBash|LangMirBSDKorn|LangZsh),
-		langFile(word(lit("$"), sglQuoted("foo")), LangPOSIX),
+		langFile(sglDQuoted("foo"), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langFile(word(lit("$"), sglQuoted("foo")), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`$'f+oo${'`},
-		langFile(sglDQuoted("f+oo${"), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(sglDQuoted("f+oo${"), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$'foo bar`'"},
-		langFile(sglDQuoted("foo bar`"), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(sglDQuoted("foo bar`"), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$'a ${b} c'"},
-		langFile(sglDQuoted("a ${b} c"), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(sglDQuoted("a ${b} c"), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`$"a ${b} c"`},
@@ -5706,7 +5708,7 @@ var fileTests = []fileTestCase{
 			lit("a "),
 			&ParamExp{Param: lit("b")},
 			lit(" c"),
-		), LangBash|LangMirBSDKorn),
+		), dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`"a $b c"`},
@@ -5718,32 +5720,32 @@ var fileTests = []fileTestCase{
 			lit("a "),
 			litParamExp("b"),
 			lit(" c"),
-		), LangBash|LangMirBSDKorn),
+		), dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"$'f\\'oo\n'"},
-		langFile(sglDQuoted("f\\'oo\n"), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(sglDQuoted("f\\'oo\n"), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`$"foo"`},
-		langFile(dblDQuoted(lit("foo")), LangBash|LangMirBSDKorn),
-		langFile(word(lit("$"), dblQuoted(lit("foo"))), LangPOSIX),
+		langFile(dblDQuoted(lit("foo")), dialect.LangBash|dialect.LangMirBSDKorn),
+		langFile(word(lit("$"), dblQuoted(lit("foo"))), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`$"foo$"`},
-		langFile(dblDQuoted(lit("foo"), lit("$")), LangBash|LangMirBSDKorn),
+		langFile(dblDQuoted(lit("foo"), lit("$")), dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`$"foo bar"`},
-		langFile(dblDQuoted(lit("foo bar")), LangBash|LangMirBSDKorn),
+		langFile(dblDQuoted(lit("foo bar")), dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`$'f\'oo'`},
-		langFile(sglDQuoted(`f\'oo`), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(sglDQuoted(`f\'oo`), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`$"f\"oo"`},
-		langFile(dblDQuoted(lit(`f\"oo`)), LangBash|LangMirBSDKorn),
+		langFile(dblDQuoted(lit(`f\"oo`)), dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`"foo$"`},
@@ -5835,7 +5837,7 @@ var fileTests = []fileTestCase{
 				},
 				{Op: Break, Patterns: litWords("2")},
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -5850,8 +5852,8 @@ var fileTests = []fileTestCase{
 				Patterns: litWords("1"),
 				Stmts:    litStmts("a"),
 			}},
-		}, LangMirBSDKorn|LangZsh),
-		langSkip(LangKsh93),
+		}, dialect.LangMirBSDKorn|dialect.LangZsh),
+		langSkip(dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"case i in 1) a ;;& 2) b ;; esac"},
@@ -5869,7 +5871,7 @@ var fileTests = []fileTestCase{
 					Stmts:    litStmts("b"),
 				},
 			},
-		}, LangBash|LangMirBSDKorn|LangKsh93),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"case i in 1) a ;| 2) b ;; esac"},
@@ -5887,8 +5889,8 @@ var fileTests = []fileTestCase{
 					Stmts:    litStmts("b"),
 				},
 			},
-		}, LangMirBSDKorn|LangZsh),
-		langErr2("1:17: `|` can only immediately follow a statement", LangKsh93),
+		}, dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr2("1:17: `|` can only immediately follow a statement", dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"case $i in 1) cat <<EOF ;;\nfoo\nEOF\nesac"},
@@ -5924,7 +5926,7 @@ var fileTests = []fileTestCase{
 					Stmts:    litStmts("bar"),
 				},
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"case i in (a|b)c) foo ;; (d)#) bar ;; (e)) baz ;; esac"},
@@ -5935,7 +5937,7 @@ var fileTests = []fileTestCase{
 				{Op: Break, Patterns: []*Word{word(lit("("), lit("d"), lit(")"), lit("#"))}, Stmts: litStmts("bar")},
 				{Op: Break, Patterns: []*Word{word(lit("("), lit("e"), lit(")"))}, Stmts: litStmts("baz")},
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		// Unlike upstream, the fork reads `(a)` as a group in the first
@@ -5949,7 +5951,7 @@ var fileTests = []fileTestCase{
 				Patterns: []*Word{word(lit("("), lit("a"), lit(")")), litWord("b")},
 				Stmts:    litStmts("foo"),
 			}},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		// A group may hold empty alternatives, as in zsh's own completion
@@ -5962,7 +5964,7 @@ var fileTests = []fileTestCase{
 				{Op: Break, Patterns: []*Word{word(lit("("), lit("un"), lit("|"), lit(")"), lit("esc"), lit("(|ape)"))}, Stmts: litStmts("b")},
 				{Op: Break, Patterns: []*Word{word(lit("("), lit("|"), lit("scalar*"), lit(")"))}, Stmts: litStmts("c")},
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		// zsh applies ${#name} to the result of any further operator,
@@ -5984,7 +5986,7 @@ var fileTests = []fileTestCase{
 				Param:  lit("b"),
 				Repl:   &Replace{Orig: litWord("x"), With: litWord("y")},
 			}),
-		), LangZsh),
+		), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${(M)#words[1,CURRENT-1]:#*=*} ${#precommands:|builtin_precommands} ${#words[2,CURRENT-1]:#(-*|*=*)} ${#BUFFER:$highlight_start_index}"},
@@ -6012,7 +6014,7 @@ var fileTests = []fileTestCase{
 				Param:  lit("BUFFER"),
 				Slice:  &Slice{Offset: word(litParamExp("highlight_start_index"))},
 			}),
-		), LangZsh),
+		), dialect.LangZsh),
 	),
 	fileTest(
 		// A qualifier or a group may start a pattern, as in
@@ -6026,7 +6028,7 @@ var fileTests = []fileTestCase{
 				{Op: Break, Patterns: []*Word{word(lit("("), lit("#i"), lit(")"), lit("include"))}, Stmts: litStmts("c")},
 				{Op: Break, Patterns: []*Word{word(lit("("), lit("input"), lit("|"), lit("owner"), lit("|"), lit("user"), lit(")"), lit("_pw"))}, Stmts: litStmts("d")},
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"foo | while read a; do b; done"},
@@ -6157,9 +6159,9 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"[[ a ]]"},
-		langFile(&TestClause{X: litWord("a")}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // dash runs it as a command
+		langFile(&TestClause{X: litWord("a")}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr2("1:1: `[[ ]]` tests are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
+		flipConfirm2(dialect.LangPOSIX), // dash runs it as a command
 	),
 	fileTest(
 		[]string{"foo | [[ a ]]"},
@@ -6167,9 +6169,9 @@ var fileTests = []fileTestCase{
 			Op: Pipe,
 			X:  litStmt("foo"),
 			Y:  stmt(&TestClause{X: litWord("a")}),
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langErr2("1:7: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // dash runs it as a command
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr2("1:7: `[[ ]]` tests are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
+		flipConfirm2(dialect.LangPOSIX), // dash runs it as a command
 	),
 	fileTest(
 		[]string{"echo [[ a ]]"},
@@ -6177,8 +6179,8 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"]] a"},
-		langErr2("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
-		flipConfirm2(LangPOSIX), // dash runs it as a command
+		langErr2("1:1: `[[ ]]` tests are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
+		flipConfirm2(dialect.LangPOSIX), // dash runs it as a command
 	),
 	// Words after a prefix are never reserved.
 	fileTest(
@@ -6186,7 +6188,7 @@ var fileTests = []fileTestCase{
 		langFile(&CallExpr{
 			Assigns: litAssigns("x=1"),
 			Args:    litWords("[[", "a", "]]"),
-		}, LangPOSIX|LangBash|LangMirBSDKorn),
+		}, dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{">f [[ a ]]\n>f ]] a\n>f select x\n>f function foo"},
@@ -6195,7 +6197,7 @@ var fileTests = []fileTestCase{
 			{Cmd: litCall("]]", "a"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 			{Cmd: litCall("select", "x"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 			{Cmd: litCall("function", "foo"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
-		}, LangPOSIX),
+		}, dialect.LangPOSIX),
 	),
 	// Unlike zsh, other shells only reserve words which end or continue
 	// a compound command when they start a command, so not after a redirect.
@@ -6211,15 +6213,15 @@ var fileTests = []fileTestCase{
 			{Cmd: litCall("done"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 			{Cmd: litCall("esac"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
 			{Cmd: litCall("!"), Redirs: []*Redirect{{Op: RdrOut, Word: litWord("f")}}},
-		}, LangPOSIX|LangBash|LangMirBSDKorn),
-		langErr2("1:4: `}` can only be used to close a block", LangZsh),
+		}, dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr2("1:4: `}` can only be used to close a block", dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ a ]]\nb"},
 		langFile(stmts(
 			&TestClause{X: litWord("a")},
 			litCall("b"),
-		), LangBash|LangMirBSDKorn|LangZsh),
+		), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ a > b ]]"},
@@ -6227,14 +6229,14 @@ var fileTests = []fileTestCase{
 			Op: TsAfter,
 			X:  litWord("a"),
 			Y:  litWord("b"),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -prefix -c ]]"},
 		langFile(&TestClause{X: &ModuleTest{
 			Name: lit("-prefix"),
 			Args: litWords("-c"),
-		}}, LangZsh),
+		}}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -between 1 a b || $s -pcre-match p && -suffix x ]]"},
@@ -6256,11 +6258,11 @@ var fileTests = []fileTestCase{
 					Args: litWords("x"),
 				},
 			},
-		}}, LangZsh),
+		}}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -prefix ]]"},
-		langFile(&TestClause{X: litWord("-prefix")}, LangZsh),
+		langFile(&TestClause{X: litWord("-prefix")}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -prefix == x ]]"},
@@ -6268,7 +6270,7 @@ var fileTests = []fileTestCase{
 			Op: TsMatch,
 			X:  litWord("-prefix"),
 			Y:  litWord("x"),
-		}}, LangZsh),
+		}}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ 1 -nt 2 ]]"},
@@ -6276,7 +6278,7 @@ var fileTests = []fileTestCase{
 			Op: TsNewer,
 			X:  litWord("1"),
 			Y:  litWord("2"),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ 1 -eq 2 ]]"},
@@ -6284,7 +6286,7 @@ var fileTests = []fileTestCase{
 			Op: TsEql,
 			X:  litWord("1"),
 			Y:  litWord("2"),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -1 -eq -1 ]]"},
@@ -6293,7 +6295,7 @@ var fileTests = []fileTestCase{
 			// TODO: parse as unary expressions
 			X: litWord("-1"),
 			Y: litWord("-1"),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ +3 -eq 1+2 ]]"},
@@ -6302,7 +6304,7 @@ var fileTests = []fileTestCase{
 			// TODO: parse as unary and binary expressions
 			X: litWord("+3"),
 			Y: litWord("1+2"),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -6312,7 +6314,7 @@ var fileTests = []fileTestCase{
 		langFile(&TestClause{X: &UnaryTest{
 			Op: TsRefVar,
 			X:  litWord("a"),
-		}}, LangBash),
+		}}, dialect.LangBash),
 	),
 	fileTest(
 		// '#' in the middle of a word inside [[ ]] continues the word.
@@ -6320,7 +6322,7 @@ var fileTests = []fileTestCase{
 		langFile(&TestClause{X: &UnaryTest{
 			Op: TsNempStr,
 			X:  word(litParamExp("foo"), lit("#bar")),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`[[ "a"#b == $(c)#d ]]`},
@@ -6328,14 +6330,14 @@ var fileTests = []fileTestCase{
 			Op: TsMatch,
 			X:  word(dblQuoted(lit("a")), lit("#b")),
 			Y:  word(cmdSubst(litStmt("c")), lit("#d")),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -n ./(../)#(.jj)(#qN/) ]]"},
 		langFile(&TestClause{X: &UnaryTest{
 			Op: TsNempStr,
 			X:  word(lit("./"), lit("(../)"), lit("#"), lit("(.jj)"), lit("(#qN/)")),
-		}}, LangZsh),
+		}}, dialect.LangZsh),
 	),
 	// '#' after a newline or an operator inside [[ ]] starts a comment.
 	fileTest(
@@ -6345,7 +6347,7 @@ var fileTests = []fileTestCase{
 			Op: OrTest,
 			X:  litWord("a"),
 			Y:  litWord("b"),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ a &&#c\nb ]]"},
@@ -6354,17 +6356,17 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  litWord("a"),
 			Y:  litWord("b"),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[\n#c\na ]]"},
 		printsAs("[[\n\t#c\n\ta ]]"),
-		langFile(&TestClause{X: litWord("a")}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(&TestClause{X: litWord("a")}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ (#c\na)#c\n]]"},
 		printsAs("[[ ( #c\n\ta) #c\n]]"),
-		langFile(&TestClause{X: parenTest(litWord("a"))}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(&TestClause{X: parenTest(litWord("a"))}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ a ||\n#c\nb ]] | x"},
@@ -6377,12 +6379,12 @@ var fileTests = []fileTestCase{
 				Y:  litWord("b"),
 			}}),
 			Y: litStmt("x"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ a <#c\nb ]]"},
-		langErr2("1:6: `<` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm2(LangZsh), // TODO: zsh allows a newline after a binary operator
+		langErr2("1:6: `<` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		flipConfirm2(dialect.LangZsh), // TODO: zsh allows a newline after a binary operator
 	),
 	fileTest(
 		[]string{"[[ a =~ b ]]", "[[ a =~ b ]];"},
@@ -6390,7 +6392,7 @@ var fileTests = []fileTestCase{
 			Op: TsReMatch,
 			X:  litWord("a"),
 			Y:  litWord("b"),
-		}}, LangBash),
+		}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`[[ a =~ " foo "$bar ]]`},
@@ -6401,7 +6403,7 @@ var fileTests = []fileTestCase{
 				dblQuoted(lit(" foo ")),
 				litParamExp("bar"),
 			),
-		}}, LangBash),
+		}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`[[ a =~ foo"bar" ]]`},
@@ -6412,7 +6414,7 @@ var fileTests = []fileTestCase{
 				lit("foo"),
 				dblQuoted(lit("bar")),
 			),
-		}}, LangBash),
+		}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`[[ a =~ [ab](c |d) ]]`},
@@ -6420,7 +6422,7 @@ var fileTests = []fileTestCase{
 			Op: TsReMatch,
 			X:  litWord("a"),
 			Y:  litWord("[ab](c |d)"),
-		}}, LangBash),
+		}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`[[ a =~ ( ]]<>;&) ]]`},
@@ -6428,7 +6430,7 @@ var fileTests = []fileTestCase{
 			Op: TsReMatch,
 			X:  litWord("a"),
 			Y:  litWord("( ]]<>;&)"),
-		}}, LangBash),
+		}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`[[ a =~ ($foo) ]]`},
@@ -6436,7 +6438,7 @@ var fileTests = []fileTestCase{
 			Op: TsReMatch,
 			X:  litWord("a"),
 			Y:  word(lit("("), litParamExp("foo"), lit(")")),
-		}}, LangBash),
+		}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`[[ a =~ (^${foo} |$foo x) ]]`},
@@ -6450,7 +6452,7 @@ var fileTests = []fileTestCase{
 				litParamExp("foo"),
 				lit(" x)"),
 			),
-		}}, LangBash),
+		}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`[[ a =~ b\ c|d ]]`},
@@ -6458,7 +6460,7 @@ var fileTests = []fileTestCase{
 			Op: TsReMatch,
 			X:  litWord("a"),
 			Y:  litWord(`b\ c|d`),
-		}}, LangBash),
+		}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`[[ a == -n ]]`},
@@ -6466,7 +6468,7 @@ var fileTests = []fileTestCase{
 			Op: TsMatch,
 			X:  litWord("a"),
 			Y:  litWord("-n"),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`[[ a == (b|c)* ]]`},
@@ -6474,7 +6476,7 @@ var fileTests = []fileTestCase{
 			Op: TsMatch,
 			X:  litWord("a"),
 			Y:  word(lit("(b|c)"), lit("*")),
-		}}, LangZsh),
+		}}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`[[ a == (#i)bar ]]`},
@@ -6482,19 +6484,19 @@ var fileTests = []fileTestCase{
 			Op: TsMatch,
 			X:  litWord("a"),
 			Y:  word(lit("(#i)"), lit("bar")),
-		}}, LangZsh),
+		}}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`echo (foo|bar).baz`},
-		langFile(call(litWord("echo"), word(lit("(foo|bar)"), lit(".baz"))), LangZsh),
+		langFile(call(litWord("echo"), word(lit("(foo|bar)"), lit(".baz"))), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`ls (#i)*.mod`},
-		langFile(call(litWord("ls"), word(lit("(#i)"), lit("*.mod"))), LangZsh),
+		langFile(call(litWord("ls"), word(lit("(#i)"), lit("*.mod"))), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`echo (y(es|)|\()`},
-		langFile(call(litWord("echo"), litWord(`(y(es|)|\()`)), LangZsh),
+		langFile(call(litWord("echo"), litWord(`(y(es|)|\()`)), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`[[ a =~ -n ]]`},
@@ -6502,7 +6504,7 @@ var fileTests = []fileTestCase{
 			Op: TsReMatch,
 			X:  litWord("a"),
 			Y:  litWord("-n"),
-		}}, LangBash),
+		}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"[[ a =~ b$ || c =~ d$ ]]"},
@@ -6518,13 +6520,13 @@ var fileTests = []fileTestCase{
 				X:  litWord("c"),
 				Y:  word(lit("d"), lit("$")),
 			},
-		}}, LangBash),
+		}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"[[ -n $a ]]"},
 		langFile(&TestClause{
 			X: &UnaryTest{Op: TsNempStr, X: word(litParamExp("a"))},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ ! $a < 'b' ]]"},
@@ -6535,7 +6537,7 @@ var fileTests = []fileTestCase{
 				X:  word(litParamExp("a")),
 				Y:  word(sglQuoted("b")),
 			},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -6546,7 +6548,7 @@ var fileTests = []fileTestCase{
 		langFile(&TestClause{X: &UnaryTest{
 			Op: TsNot,
 			X:  &UnaryTest{Op: TsExists, X: word(litParamExp("a"))},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -6558,7 +6560,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  litWord("a"),
 			Y:  litWord("b"),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ (a && b) ]]"},
@@ -6566,7 +6568,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  litWord("a"),
 			Y:  litWord("b"),
-		})}, LangBash|LangMirBSDKorn|LangZsh),
+		})}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -6577,7 +6579,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  litWord("a"),
 			Y:  parenTest(litWord("b")),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ (a && b) || -f c ]]"},
@@ -6589,7 +6591,7 @@ var fileTests = []fileTestCase{
 				Y:  litWord("b"),
 			}),
 			Y: &UnaryTest{Op: TsRegFile, X: litWord("c")},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -6600,7 +6602,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  &UnaryTest{Op: TsSocket, X: litWord("a")},
 			Y:  &UnaryTest{Op: TsSmbLink, X: litWord("b")},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -k a && -N b ]]"},
@@ -6608,7 +6610,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  &UnaryTest{Op: TsSticky, X: litWord("a")},
 			Y:  &UnaryTest{Op: TsModif, X: litWord("b")},
-		}}, LangBash|LangZsh|LangKsh93),
+		}}, dialect.LangBash|dialect.LangZsh|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"[[ -G a && -O b ]]"},
@@ -6616,7 +6618,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  &UnaryTest{Op: TsGrpOwn, X: litWord("a")},
 			Y:  &UnaryTest{Op: TsUsrOwn, X: litWord("b")},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -d a && -c b ]]"},
@@ -6624,7 +6626,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  &UnaryTest{Op: TsDirect, X: litWord("a")},
 			Y:  &UnaryTest{Op: TsCharSp, X: litWord("b")},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -b a && -p b ]]"},
@@ -6632,7 +6634,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  &UnaryTest{Op: TsBlckSp, X: litWord("a")},
 			Y:  &UnaryTest{Op: TsNmPipe, X: litWord("b")},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -g a && -u b ]]"},
@@ -6640,7 +6642,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  &UnaryTest{Op: TsGIDSet, X: litWord("a")},
 			Y:  &UnaryTest{Op: TsUIDSet, X: litWord("b")},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -r a && -w b ]]"},
@@ -6648,7 +6650,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  &UnaryTest{Op: TsRead, X: litWord("a")},
 			Y:  &UnaryTest{Op: TsWrite, X: litWord("b")},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -x a && -s b ]]"},
@@ -6656,7 +6658,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  &UnaryTest{Op: TsExec, X: litWord("a")},
 			Y:  &UnaryTest{Op: TsNoEmpty, X: litWord("b")},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -t a && -z b ]]"},
@@ -6664,7 +6666,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  &UnaryTest{Op: TsFdTerm, X: litWord("a")},
 			Y:  &UnaryTest{Op: TsEmpStr, X: litWord("b")},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ -o a && -v b ]]"},
@@ -6672,7 +6674,7 @@ var fileTests = []fileTestCase{
 			Op: AndTest,
 			X:  &UnaryTest{Op: TsOptSet, X: litWord("a")},
 			Y:  &UnaryTest{Op: TsVarSet, X: litWord("b")},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ a -ot b && c -ef d ]]"},
@@ -6688,7 +6690,7 @@ var fileTests = []fileTestCase{
 				X:  litWord("c"),
 				Y:  litWord("d"),
 			},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ a = b && c != d ]]"},
@@ -6704,7 +6706,7 @@ var fileTests = []fileTestCase{
 				X:  litWord("c"),
 				Y:  litWord("d"),
 			},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ a -ne b && c -le d ]]"},
@@ -6720,7 +6722,7 @@ var fileTests = []fileTestCase{
 				X:  litWord("c"),
 				Y:  litWord("d"),
 			},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ c -ge d ]]"},
@@ -6728,7 +6730,7 @@ var fileTests = []fileTestCase{
 			Op: TsGeq,
 			X:  litWord("c"),
 			Y:  litWord("d"),
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ a -lt b && c -gt d ]]"},
@@ -6744,7 +6746,7 @@ var fileTests = []fileTestCase{
 				X:  litWord("c"),
 				Y:  litWord("d"),
 			},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"[[ 1.2 -gt 0.3 ]]"},
@@ -6752,7 +6754,7 @@ var fileTests = []fileTestCase{
 			Op: TsGtr,
 			X:  litWord("1.2"),
 			Y:  litWord("0.3"),
-		}}, LangZsh),
+		}}, dialect.LangZsh),
 		// TODO: reject floating point here, just like with arithmetic expressions
 		// langErr2(``, LangBash|LangMirBSDKorn),
 	),
@@ -6765,44 +6767,44 @@ var fileTests = []fileTestCase{
 				{Naked: true, Value: litWord("-f")},
 				{Naked: true, Name: lit("func")},
 			},
-		}, langBashLike|LangZsh),
+		}, dialect.LangBashLike|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"(local bar)"},
 		langFile(subshell(stmt(&DeclClause{
 			Variant: lit("local"),
 			Args:    litAssigns("bar"),
-		})), LangBash|LangMirBSDKorn|LangZsh),
-		langFile(subshell(litStmt("local", "bar")), LangPOSIX|LangKsh93),
+		})), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langFile(subshell(litStmt("local", "bar")), dialect.LangPOSIX|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"local {a,b}_c=1"},
 		langFile(&DeclClause{
 			Variant: lit("local"),
 			Args:    []*Assign{{Naked: true, Value: litWord("{a,b}_c=1")}},
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langFile(litStmt("local", "{a,b}_c=1"), LangPOSIX|LangKsh93),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langFile(litStmt("local", "{a,b}_c=1"), dialect.LangPOSIX|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"typeset"},
-		langFile(&DeclClause{Variant: lit("typeset")}, LangBash|LangMirBSDKorn|LangZsh),
-		langFile(litStmt("typeset"), LangPOSIX),
+		langFile(&DeclClause{Variant: lit("typeset")}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langFile(litStmt("typeset"), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"export bar"},
 		langFile(&DeclClause{
 			Variant: lit("export"),
 			Args:    litAssigns("bar"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langFile(litStmt("export", "bar"), LangPOSIX),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langFile(litStmt("export", "bar"), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"readonly -n"},
 		langFile(&DeclClause{
 			Variant: lit("readonly"),
 			Args:    []*Assign{{Naked: true, Value: litWord("-n")}},
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langFile(litStmt("readonly", "-n"), LangPOSIX),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langFile(litStmt("readonly", "-n"), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"nameref bar="},
@@ -6811,8 +6813,8 @@ var fileTests = []fileTestCase{
 			Args: []*Assign{{
 				Name: lit("bar"),
 			}},
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langFile(litStmt("nameref", "bar="), LangPOSIX),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langFile(litStmt("nameref", "bar="), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"declare -a +n -b$o foo=bar"},
@@ -6824,7 +6826,7 @@ var fileTests = []fileTestCase{
 				{Naked: true, Value: word(lit("-b"), litParamExp("o"))},
 				{Name: lit("foo"), Value: litWord("bar")},
 			},
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{
@@ -6843,8 +6845,8 @@ var fileTests = []fileTestCase{
 					),
 				},
 			},
-		}, LangBash),
-		langErr2("1:16: the `declare` builtin is a bash feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangBash),
+		langErr2("1:16: the `declare` builtin is a bash feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"local -a foo=(b1)"},
@@ -6857,7 +6859,7 @@ var fileTests = []fileTestCase{
 					Array: arrValues(litWord("b1")),
 				},
 			},
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"a=b local c"},
@@ -6865,11 +6867,11 @@ var fileTests = []fileTestCase{
 			Variant: lit("local"),
 			Args:    litAssigns("c"),
 			Assigns: litAssigns("a=b"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 		langFile(&CallExpr{
 			Assigns: litAssigns("a=b"),
 			Args:    litWords("local", "c"),
-		}, LangPOSIX),
+		}, dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"IFS=: local x=($(echo a:b))"},
@@ -6880,8 +6882,8 @@ var fileTests = []fileTestCase{
 				Array: arrValues(word(cmdSubst(litStmt("echo", "a:b")))),
 			}},
 			Assigns: litAssigns("IFS=:"),
-		}, LangBash|LangZsh),
-		langErr2("1:15: the `local` builtin is a bash feature; tried parsing as LANG", LangPOSIX),
+		}, dialect.LangBash|dialect.LangZsh),
+		langErr2("1:15: the `local` builtin is a bash feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"declare -A foo=([a]=b)"},
@@ -6897,7 +6899,7 @@ var fileTests = []fileTestCase{
 					}}},
 				},
 			},
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"declare -A keys=([a.b]=1 [:]=: [8.4]='8')"},
@@ -6914,7 +6916,7 @@ var fileTests = []fileTestCase{
 					}},
 				},
 			},
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"declare foo[a]="},
@@ -6924,7 +6926,7 @@ var fileTests = []fileTestCase{
 				Name:  lit("foo"),
 				Index: litWord("a"),
 			}},
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"declare foo[*]"},
@@ -6935,7 +6937,7 @@ var fileTests = []fileTestCase{
 				Index: litWord("*"),
 				Naked: true,
 			}},
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`declare foo["x y"]`},
@@ -6946,7 +6948,7 @@ var fileTests = []fileTestCase{
 				Index: word(dblQuoted(lit("x y"))),
 				Naked: true,
 			}},
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`declare foo['x y']`},
@@ -6957,15 +6959,15 @@ var fileTests = []fileTestCase{
 				Index: word(sglQuoted("x y")),
 				Naked: true,
 			}},
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"foo=([)"},
 		langFile(&CallExpr{Assigns: []*Assign{{
 			Name:  lit("foo"),
 			Array: arrValues(litWord("[")),
-		}}}, LangMirBSDKorn),
-		langErr2("1:6: `[` must be followed by an expression", LangKsh93),
+		}}}, dialect.LangMirBSDKorn),
+		langErr2("1:6: `[` must be followed by an expression", dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{
@@ -6982,7 +6984,7 @@ var fileTests = []fileTestCase{
 				}}}),
 			},
 			litCall("d"),
-		), LangBash|LangMirBSDKorn|LangZsh),
+		), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"declare -f $func >/dev/null"},
@@ -7000,7 +7002,7 @@ var fileTests = []fileTestCase{
 			Redirs: []*Redirect{
 				{Op: RdrOut, Word: litWord("/dev/null")},
 			},
-		}, LangBash|LangZsh),
+		}, dialect.LangBash|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"declare a\n{ x; }"},
@@ -7010,7 +7012,7 @@ var fileTests = []fileTestCase{
 				Args:    litAssigns("a"),
 			},
 			block(litStmt("x")),
-		), LangBash),
+		), dialect.LangBash),
 	),
 	fileTest(
 		[]string{"eval a=b foo"},
@@ -7018,73 +7020,73 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"time", "time\n"},
-		langFile(litStmt("time"), LangPOSIX),
-		langFile(&TimeClause{}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(litStmt("time"), dialect.LangPOSIX),
+		langFile(&TimeClause{}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"time -p"},
-		langFile(litStmt("time", "-p"), LangPOSIX),
-		langFile(&TimeClause{PosixFormat: true}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(litStmt("time", "-p"), dialect.LangPOSIX),
+		langFile(&TimeClause{PosixFormat: true}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"time -a"},
-		langFile(litStmt("time", "-a"), LangPOSIX),
-		langFile(&TimeClause{Stmt: litStmt("-a")}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(litStmt("time", "-a"), dialect.LangPOSIX),
+		langFile(&TimeClause{Stmt: litStmt("-a")}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"time --"},
-		langFile(litStmt("time", "--"), LangPOSIX),
-		langFile(&TimeClause{Stmt: litStmt("--")}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(litStmt("time", "--"), dialect.LangPOSIX),
+		langFile(&TimeClause{Stmt: litStmt("--")}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"time foo"},
-		langFile(&TimeClause{Stmt: litStmt("foo")}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(&TimeClause{Stmt: litStmt("foo")}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"time { foo; }"},
-		langFile(&TimeClause{Stmt: stmt(block(litStmt("foo")))}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile(&TimeClause{Stmt: stmt(block(litStmt("foo")))}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"time\nfoo"},
 		langFile([]*Stmt{
 			stmt(&TimeClause{}),
 			litStmt("foo"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"coproc foo bar"},
 		langFile(litStmt("coproc", "foo", "bar")),
-		langFile(&CoprocClause{Stmt: litStmt("foo", "bar")}, langBashLike|LangZsh),
+		langFile(&CoprocClause{Stmt: litStmt("foo", "bar")}, dialect.LangBashLike|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"coproc name { foo; }"},
 		langFile(&CoprocClause{
 			Name: litWord("name"),
 			Stmt: stmt(block(litStmt("foo"))),
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"coproc $namevar { foo; }"},
 		langFile(&CoprocClause{
 			Name: word(litParamExp("namevar")),
 			Stmt: stmt(block(litStmt("foo"))),
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"coproc foo", "coproc foo;"},
-		langFile(&CoprocClause{Stmt: litStmt("foo")}, LangBash),
+		langFile(&CoprocClause{Stmt: litStmt("foo")}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"coproc { foo; }"},
 		langFile(&CoprocClause{
 			Stmt: stmt(block(litStmt("foo"))),
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"coproc (foo)"},
 		langFile(&CoprocClause{
 			Stmt: stmt(subshell(litStmt("foo"))),
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"coproc name foo | bar"},
@@ -7095,20 +7097,20 @@ var fileTests = []fileTestCase{
 				X:  litStmt("foo"),
 				Y:  litStmt("bar"),
 			}),
-		}, LangBash),
+		}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"coproc $()", "coproc ``"},
 		langFile(&CoprocClause{Stmt: stmt(call(
 			word(cmdSubst()),
-		))}, LangBash),
+		))}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`let i++`},
 		langFile(letClause(
 			&UnaryArithm{Op: Inc, Post: true, X: litWord("i")},
-		), LangBash|LangMirBSDKorn|LangZsh),
-		langFile(litStmt("let", "i++"), LangPOSIX),
+		), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langFile(litStmt("let", "i++"), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`let a++ b++ c +d`},
@@ -7117,23 +7119,23 @@ var fileTests = []fileTestCase{
 			&UnaryArithm{Op: Inc, Post: true, X: litWord("b")},
 			litWord("c"),
 			&UnaryArithm{Op: Plus, X: litWord("d")},
-		), LangBash|LangMirBSDKorn|LangZsh),
+		), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`let ++i >/dev/null`},
 		langFile(&Stmt{
 			Cmd:    letClause(&UnaryArithm{Op: Inc, X: litWord("i")}),
 			Redirs: []*Redirect{{Op: RdrOut, Word: litWord("/dev/null")}},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	// A blank and a '#' start a comment after let arguments, as after any words.
 	fileTest(
 		[]string{"let a\nc", "let a # b\nc", "let a  #b\nc", "let a #b # c\nc"},
-		langFile([]*Stmt{stmt(letClause(litWord("a"))), litStmt("c")}, LangBash|LangMirBSDKorn|LangZsh),
+		langFile([]*Stmt{stmt(letClause(litWord("a"))), litStmt("c")}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"let a#b"},
-		langFile(letClause(litWord("a#b")), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(letClause(litWord("a#b")), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	// let arguments are regular words, so unquoted shell metacharacters end them.
 	fileTest(
@@ -7143,7 +7145,7 @@ var fileTests = []fileTestCase{
 			Op: Pipe,
 			X:  stmt(letClause(litWord("a"))),
 			Y:  litStmt("b"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"let a&&b||c"},
@@ -7156,7 +7158,7 @@ var fileTests = []fileTestCase{
 				Y:  litStmt("b"),
 			}),
 			Y: litStmt("c"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"let a&b"},
@@ -7167,7 +7169,7 @@ var fileTests = []fileTestCase{
 				Background: true,
 			},
 			litStmt("b"),
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"let a>b<c"},
@@ -7178,7 +7180,7 @@ var fileTests = []fileTestCase{
 				{Op: RdrOut, Word: litWord("b")},
 				{Op: RdrIn, Word: litWord("c")},
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -7204,8 +7206,8 @@ var fileTests = []fileTestCase{
 					Y:  litWord("4"),
 				},
 			},
-		), LangBash),
-		langErr2("1:7: the `let` builtin is a bash feature; tried parsing as LANG", LangPOSIX),
+		), dialect.LangBash),
+		langErr2("1:7: the `let` builtin is a bash feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{
@@ -7218,7 +7220,7 @@ var fileTests = []fileTestCase{
 				X:  litWord("a"),
 				Y:  word(cmdSubst(litStmt("echo", "3"))),
 			},
-		), LangBash),
+		), dialect.LangBash),
 	),
 	fileTest(
 		[]string{"(foo-bar)"},
@@ -7237,7 +7239,7 @@ var fileTests = []fileTestCase{
 				X:    litWord("i"),
 			}),
 			litCall("bar"),
-		), LangBash|LangMirBSDKorn|LangZsh),
+		), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -7255,7 +7257,7 @@ var fileTests = []fileTestCase{
 				Name:  lit("foo"),
 				Array: arrValues(litWord("bar")),
 			}}},
-		), LangBash|LangMirBSDKorn|LangZsh),
+		), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -7273,7 +7275,7 @@ var fileTests = []fileTestCase{
 					X:    litWord("i"),
 				})),
 			}},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"a+=1"},
@@ -7283,8 +7285,8 @@ var fileTests = []fileTestCase{
 				Name:   lit("a"),
 				Value:  litWord("1"),
 			}},
-		}, LangBash|LangMirBSDKorn|LangZsh),
-		langFile(litStmt("a+=1"), LangPOSIX),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langFile(litStmt("a+=1"), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"b+=(2 3)"},
@@ -7292,7 +7294,7 @@ var fileTests = []fileTestCase{
 			Append: true,
 			Name:   lit("b"),
 			Array:  arrValues(litWords("2", "3")...),
-		}}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"a[1]=(b c)"},
@@ -7300,11 +7302,11 @@ var fileTests = []fileTestCase{
 			Name:  lit("a"),
 			Index: litWord("1"),
 			Array: arrValues(litWords("b", "c")...),
-		}}}, LangZsh),
+		}}}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"a[2]=b c[3]= d[x]+=e"},
-		langFile(litStmt("a[2]=b", "c[3]=", "d[x]+=e"), LangPOSIX),
+		langFile(litStmt("a[2]=b", "c[3]=", "d[x]+=e"), dialect.LangPOSIX),
 		langFile(&CallExpr{Assigns: []*Assign{
 			{
 				Name:  lit("a"),
@@ -7321,16 +7323,16 @@ var fileTests = []fileTestCase{
 				Append: true,
 				Value:  litWord("e"),
 			},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"a[foo-bar]=b"},
-		langFile(litStmt("a[foo-bar]=b"), LangPOSIX),
+		langFile(litStmt("a[foo-bar]=b"), dialect.LangPOSIX),
 		langFile(&CallExpr{Assigns: []*Assign{{
 			Name:  lit("a"),
 			Index: litWord("foo-bar"),
 			Value: litWord("b"),
-		}}}, LangZsh),
+		}}}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"typeset -A a=([foo-bar]=b)"},
@@ -7346,7 +7348,7 @@ var fileTests = []fileTestCase{
 					}}},
 				},
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"*[i]=x"},
@@ -7371,7 +7373,7 @@ var fileTests = []fileTestCase{
 				{Name: lit("a"), Value: word(cmdSubst(litStmt("b[c]")))},
 				{Naked: true, Name: lit("d"), Index: litWord("e")},
 			},
-		}, LangBash|LangMirBSDKorn|LangZsh),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"a[]"},
@@ -7386,7 +7388,7 @@ var fileTests = []fileTestCase{
 		langFile(&CallExpr{Assigns: []*Assign{
 			{Name: lit("a"), Index: litWord("b"), Value: litWord("c")},
 			{Name: lit("d"), Index: litWord("e"), Append: true, Value: litWord("f")},
-		}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		// The lookahead for '=' after the index reaches the end of the read buffer.
@@ -7396,7 +7398,7 @@ var fileTests = []fileTestCase{
 			Index:  litWord(strings.Repeat("1", bufSize-1)),
 			Append: true,
 			Value:  litWord("x"),
-		}}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"a[b] +=c"},
@@ -7408,8 +7410,8 @@ var fileTests = []fileTestCase{
 			Name:  lit("arr"),
 			Index: litWord("0,1"),
 			Value: litWord("x"),
-		}}}, LangZsh),
-		langFile(lit("arr[0,1]=x"), LangPOSIX),
+		}}}, dialect.LangZsh),
+		langFile(lit("arr[0,1]=x"), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"b[i]+=2"},
@@ -7418,7 +7420,7 @@ var fileTests = []fileTestCase{
 			Name:   lit("b"),
 			Index:  litWord("i"),
 			Value:  litWord("2"),
-		}}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"b[ i ]+=2"},
@@ -7428,7 +7430,7 @@ var fileTests = []fileTestCase{
 			Name:   lit("b"),
 			Index:  litWord("i"),
 			Value:  litWord("2"),
-		}}}, LangBash|LangMirBSDKorn),
+		}}}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`$((a + "b + $c"))`},
@@ -7443,14 +7445,14 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{`let 'i++'`},
-		langFile(letClause(word(sglQuoted("i++"))), LangBash|LangMirBSDKorn|LangZsh),
+		langFile(letClause(word(sglQuoted("i++"))), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`echo ${a["x y"]}`},
 		langFile(call(litWord("echo"), word(&ParamExp{
 			Param: lit("a"),
 			Index: word(dblQuoted(lit("x y"))),
-		})), LangBash),
+		})), dialect.LangBash),
 	),
 	fileTest(
 		[]string{
@@ -7463,7 +7465,7 @@ var fileTests = []fileTestCase{
 				lit("x y"),
 			}}),
 			Value: litWord("b"),
-		}}}, LangBash),
+		}}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`((a["x y"] = b))`, `((a["x y"]=b))`},
@@ -7475,7 +7477,7 @@ var fileTests = []fileTestCase{
 				Index: word(dblQuoted(lit("x y"))),
 			}),
 			Y: litWord("b"),
-		}), LangBash|LangMirBSDKorn),
+		}), dialect.LangBash|dialect.LangMirBSDKorn),
 		langFile(arithmCmd(&BinaryArithm{
 			Op: Assgn,
 			X: word(&ParamExp{
@@ -7484,7 +7486,7 @@ var fileTests = []fileTestCase{
 				Index: litWord(`"x y"`),
 			}),
 			Y: litWord("b"),
-		}), LangZsh),
+		}), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -7497,7 +7499,7 @@ var fileTests = []fileTestCase{
 				Index: word(dblQuoted(lit("x y"))),
 				Value: litWord("b"),
 			}}},
-		}}}, LangBash),
+		}}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{
@@ -7510,7 +7512,7 @@ var fileTests = []fileTestCase{
 				{Index: litWord("x")},
 				{Index: litWord("y")},
 			}},
-		}}}, LangBash),
+		}}}, dialect.LangBash),
 	),
 	fileTest(
 		[]string{`a=(foo[0-9])`},
@@ -7519,7 +7521,7 @@ var fileTests = []fileTestCase{
 			Array: &ArrayExpr{Elems: []*ArrayElem{
 				{Value: litWord("foo[0-9]")},
 			}},
-		}}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`a=("foo"[0-9])`},
@@ -7528,7 +7530,7 @@ var fileTests = []fileTestCase{
 			Array: &ArrayExpr{Elems: []*ArrayElem{
 				{Value: word(dblQuoted(lit("foo")), lit("[0-9]"))},
 			}},
-		}}}, LangBash|LangMirBSDKorn|LangZsh),
+		}}}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"a[1][2]=x"},
@@ -7537,7 +7539,7 @@ var fileTests = []fileTestCase{
 			Index: litWord("1"),
 			Elems: []RefElem{{Index: litWord("2")}},
 			Value: litWord("x"),
-		}}}, langBashLike|LangKsh93),
+		}}}, dialect.LangBashLike|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"typeset a[i][j]+=x"},
@@ -7547,7 +7549,7 @@ var fileTests = []fileTestCase{
 			Index:  litWord("i"),
 			Elems:  []RefElem{{Index: litWord("j")}},
 			Value:  litWord("x"),
-		}}}, langBashLike),
+		}}}, dialect.LangBashLike),
 	),
 	fileTest(
 		[]string{`echo "${a[1][$j]}" ${#a[1][2]}`},
@@ -7564,7 +7566,7 @@ var fileTests = []fileTestCase{
 				Index:  litWord("1"),
 				Elems:  []RefElem{{Index: litWord("2")}},
 			}),
-		), langBashLike|LangKsh93),
+		), dialect.LangBashLike|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"a=([1][2]=x [3]=y)"},
@@ -7574,7 +7576,7 @@ var fileTests = []fileTestCase{
 				{Index: litWord("1"), Elems: []RefElem{{Index: litWord("2")}}, Value: litWord("x")},
 				{Index: litWord("3"), Value: litWord("y")},
 			}},
-		}}}, langBashLike|LangKsh93),
+		}}}, dialect.LangBashLike|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"a=([1]+=x [1][2]+=y [3]=z)"},
@@ -7585,7 +7587,7 @@ var fileTests = []fileTestCase{
 				{Index: litWord("1"), Elems: []RefElem{{Index: litWord("2")}}, Append: true, Value: litWord("y")},
 				{Index: litWord("3"), Value: litWord("z")},
 			}},
-		}}}, langBashLike|LangKsh93),
+		}}}, dialect.LangBashLike|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"a=(x+=y \"b\"+=c)"},
@@ -7595,23 +7597,23 @@ var fileTests = []fileTestCase{
 				{Value: litWord("x+=y")},
 				{Value: word(dblQuoted(lit("b")), lit("+=c"))},
 			}},
-		}}}, langBashLike),
+		}}}, dialect.LangBashLike),
 	),
 	fileTest(
 		[]string{"echo $'\\c'' $'\\c\\x'"},
-		langFile(call(litWord("echo"), word(sglDQuoted(`\c'`)), word(sglDQuoted(`\c\x`))), LangMirBSDKorn),
+		langFile(call(litWord("echo"), word(sglDQuoted(`\c'`)), word(sglDQuoted(`\c\x`))), dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"echo $'\\c\\' x'"},
-		langFile(call(litWord("echo"), word(sglDQuoted(`\c\' x`))), LangBash|LangKsh93|LangZsh),
+		langFile(call(litWord("echo"), word(sglDQuoted(`\c\' x`))), dialect.LangBash|dialect.LangKsh93|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo $([[ x ]])", "echo `[[ x ]]`"},
-		langFile(call(litWord("echo"), word(cmdSubst(stmt(&TestClause{X: litWord("x")})))), langBashLike|LangMirBSDKorn|LangKsh93|LangZsh),
+		langFile(call(litWord("echo"), word(cmdSubst(stmt(&TestClause{X: litWord("x")})))), dialect.LangBashLike|dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo \"$([[ x ]])\"", "echo \"`[[ x ]]`\""},
-		langFile(call(litWord("echo"), word(dblQuoted(cmdSubst(stmt(&TestClause{X: litWord("x")}))))), langBashLike|LangMirBSDKorn|LangKsh93|LangZsh),
+		langFile(call(litWord("echo"), word(dblQuoted(cmdSubst(stmt(&TestClause{X: litWord("x")}))))), dialect.LangBashLike|dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"a]b"},
@@ -7619,11 +7621,11 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"echo a[b c[de]f"},
-		langFile(litStmt("echo", "a[b", "c[de]f"), LangPOSIX),
+		langFile(litStmt("echo", "a[b", "c[de]f"), dialect.LangPOSIX),
 		langFile(call(litWord("echo"),
 			word(lit("a"), lit("[b")),
 			litWord("c[de]f"),
-		), LangBash|LangMirBSDKorn|LangZsh),
+		), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"<<EOF | b\nfoo\nEOF"},
@@ -7700,14 +7702,14 @@ var fileTests = []fileTestCase{
 			&ExtGlob{Op: GlobOneOrMore, Parts: parts(lit("d"))},
 			&ExtGlob{Op: GlobOne, Parts: parts(lit("e"))},
 			&ExtGlob{Op: GlobExcept, Parts: parts(lit("f"))},
-		)), LangBash|LangMirBSDKorn),
+		)), dialect.LangBash|dialect.LangMirBSDKorn),
 		langFile(call(litWord("echo"), word(
 			lit("?"), lit("(b)"),
 			lit("*"), lit("(c)"),
 			lit("+"), lit("(d)"),
 			lit("@"), lit("(e)"),
 			lit("!"), lit("(f)"),
-		)), LangZsh),
+		)), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo foo@(b*(c|d))bar"},
@@ -7715,7 +7717,7 @@ var fileTests = []fileTestCase{
 			lit("foo"),
 			&ExtGlob{Op: GlobOne, Parts: parts(lit("b*(c|d)"))},
 			lit("bar"),
-		)), LangBash|LangMirBSDKorn),
+		)), dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"echo $a@(b)$c?(d)$e*(f)$g+(h)$i!(j)$k"},
@@ -7731,7 +7733,7 @@ var fileTests = []fileTestCase{
 			litParamExp("i"),
 			&ExtGlob{Op: GlobExcept, Parts: parts(lit("j"))},
 			litParamExp("k"),
-		)), LangBash|LangMirBSDKorn),
+		)), dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`echo @(${a}|$b|"c"|'d'|$(e)|f(g)$h)`},
@@ -7749,7 +7751,7 @@ var fileTests = []fileTestCase{
 				lit("|f(g)"),
 				litParamExp("h"),
 			)},
-		)), LangBash|LangMirBSDKorn),
+		)), dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`[[ $a == @(${b}) ]]`},
@@ -7759,7 +7761,7 @@ var fileTests = []fileTestCase{
 			Y: word(&ExtGlob{Op: GlobOne, Parts: parts(
 				&ParamExp{Param: lit("b")},
 			)}),
-		}}, LangBash|LangMirBSDKorn),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`case a in !(x|$b)) ;; esac`},
@@ -7772,7 +7774,7 @@ var fileTests = []fileTestCase{
 					litParamExp("b"),
 				)})},
 			}},
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`case a in @()) ;; esac`},
@@ -7782,7 +7784,7 @@ var fileTests = []fileTestCase{
 				Op:       Break,
 				Patterns: []*Word{word(&ExtGlob{Op: GlobOne})},
 			}},
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"echo @() ?() *() +() !()"},
@@ -7793,7 +7795,7 @@ var fileTests = []fileTestCase{
 			word(&ExtGlob{Op: GlobZeroOrMore}),
 			word(&ExtGlob{Op: GlobOneOrMore}),
 			word(&ExtGlob{Op: GlobExcept}),
-		), LangBash|LangMirBSDKorn),
+		), dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{`[[ $a == @() ]]`},
@@ -7801,17 +7803,17 @@ var fileTests = []fileTestCase{
 			Op: TsMatch,
 			X:  word(litParamExp("a")),
 			Y:  word(&ExtGlob{Op: GlobOne}),
-		}}, LangBash|LangMirBSDKorn),
+		}}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"@() a"},
-		langFile(call(word(&ExtGlob{Op: GlobOne}), litWord("a")), LangBash|LangMirBSDKorn),
-		shellBugConfirm2(LangBash, "bash cannot check extended globs with -n, so it runs the input, and no command is named @()"),
+		langFile(call(word(&ExtGlob{Op: GlobOne}), litWord("a")), dialect.LangBash|dialect.LangMirBSDKorn),
+		shellBugConfirm2(dialect.LangBash, "bash cannot check extended globs with -n, so it runs the input, and no command is named @()"),
 	),
 	fileTest(
 		[]string{"@()b"},
-		langFile(call(word(&ExtGlob{Op: GlobOne}, lit("b"))), LangBash|LangMirBSDKorn),
-		shellBugConfirm2(LangBash, "bash cannot check extended globs with -n, so it runs the input, and no command is named @()"),
+		langFile(call(word(&ExtGlob{Op: GlobOne}, lit("b"))), dialect.LangBash|dialect.LangMirBSDKorn),
+		shellBugConfirm2(dialect.LangBash, "bash cannot check extended globs with -n, so it runs the input, and no command is named @()"),
 	),
 	fileTest(
 		[]string{"@() { a; }", "@(){ a; }"},
@@ -7819,8 +7821,8 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Name:   lit("@"),
 			Body:   stmt(block(litStmt("a"))),
-		}, LangBash|LangMirBSDKorn),
-		flipConfirm2(LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
+		flipConfirm2(dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"*() (a)"},
@@ -7828,8 +7830,8 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Name:   lit("*"),
 			Body:   stmt(subshell(litStmt("a"))),
-		}, LangBash),
-		flipConfirm2(LangBash),
+		}, dialect.LangBash),
+		flipConfirm2(dialect.LangBash),
 	),
 	fileTest(
 		[]string{`"^$1[[:space:]]"`},
@@ -7842,61 +7844,61 @@ var fileTests = []fileTestCase{
 	// Zsh glob qualifiers are parsed as part of the word.
 	fileTest(
 		[]string{"echo *(.)"},
-		langFile(call(litWord("echo"), word(lit("*"), lit("(.)"))), LangZsh),
+		langFile(call(litWord("echo"), word(lit("*"), lit("(.)"))), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo **(/)"},
-		langFile(call(litWord("echo"), word(lit("**"), lit("(/)"))), LangZsh),
+		langFile(call(litWord("echo"), word(lit("**"), lit("(/)"))), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo *.txt(@)"},
-		langFile(call(litWord("echo"), word(lit("*.txt"), lit("(@)"))), LangZsh),
+		langFile(call(litWord("echo"), word(lit("*.txt"), lit("(@)"))), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo *(om[1,5])"},
-		langFile(call(litWord("echo"), word(lit("*"), lit("(om[1,5])"))), LangZsh),
+		langFile(call(litWord("echo"), word(lit("*"), lit("(om[1,5])"))), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo /bin/sh(:t)"},
-		langFile(call(litWord("echo"), word(lit("/bin/sh"), lit("(:t)"))), LangZsh),
+		langFile(call(litWord("echo"), word(lit("/bin/sh"), lit("(:t)"))), dialect.LangZsh),
 	),
 	// Zsh glob qualifiers on words without glob metacharacters or slashes.
 	fileTest(
 		[]string{"echo .(:a)"},
-		langFile(call(litWord("echo"), word(lit("."), lit("(:a)"))), LangZsh),
+		langFile(call(litWord("echo"), word(lit("."), lit("(:a)"))), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo ~(:t)"},
-		langFile(call(litWord("echo"), word(lit("~"), lit("(:t)"))), LangZsh),
+		langFile(call(litWord("echo"), word(lit("~"), lit("(:t)"))), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`echo {go.mod,shfmt}(N*)`},
-		langFile(call(litWord("echo"), word(lit("{go.mod,shfmt}"), lit("(N*)"))), LangZsh),
+		langFile(call(litWord("echo"), word(lit("{go.mod,shfmt}"), lit("(N*)"))), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo $var(Nms-3)"},
-		langFile(call(litWord("echo"), word(litParamExp("var"), lit("(Nms-3)"))), LangZsh),
+		langFile(call(litWord("echo"), word(litParamExp("var"), lit("(Nms-3)"))), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo a(A) b(B)"},
-		langFile(call(litWord("echo"), word(lit("a"), lit("(A)")), word(lit("b"), lit("(B)"))), LangZsh),
+		langFile(call(litWord("echo"), word(lit("a"), lit("(A)")), word(lit("b"), lit("(B)"))), dialect.LangZsh),
 	),
 	// Zsh numeric range globs.
 	fileTest(
 		[]string{"echo <->"},
-		langFile(litCall("echo", "<->"), LangZsh),
+		langFile(litCall("echo", "<->"), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo <5-10>"},
-		langFile(litCall("echo", "<5-10>"), LangZsh),
+		langFile(litCall("echo", "<5-10>"), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo foo<->.txt"},
-		langFile(litCall("echo", "foo<->.txt"), LangZsh),
+		langFile(litCall("echo", "foo<->.txt"), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"echo <5->.*"},
-		langFile(litCall("echo", "<5->.*"), LangZsh),
+		langFile(litCall("echo", "<5->.*"), dialect.LangZsh),
 	),
 	fileTest(
 		// <2-3 is a redirect, not a numeric range glob (no closing >).
@@ -7904,7 +7906,7 @@ var fileTests = []fileTestCase{
 		langFile(&Stmt{
 			Cmd:    litCall("echo"),
 			Redirs: []*Redirect{{Op: RdrIn, Word: litWord("2-3")}},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"@test \"desc\" { body; }"},
@@ -7989,14 +7991,14 @@ var fileTests = []fileTestCase{
 			Parens: true,
 			Name:   lit("@test"),
 			Body:   stmt(block(litStmt("body"))),
-		}, langBatsTests&^LangPOSIX),
+		}, langBatsTests&^dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{"${+foo}"},
 		langFile(&ParamExp{
 			IsSet: true,
 			Param: lit("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$+foo $#bar"},
@@ -8011,7 +8013,7 @@ var fileTests = []fileTestCase{
 				Length: true,
 				Param:  lit("bar"),
 			}),
-		), LangZsh),
+		), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${${foo#head}%tail}"},
@@ -8027,15 +8029,15 @@ var fileTests = []fileTestCase{
 				Op:   RemSmallSuffix,
 				Word: litWord("tail"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${#"${foo}"}`},
 		langFile(&ParamExp{
 			Length:      true,
 			NestedParam: dblQuoted(&ParamExp{Param: lit("foo")}),
-		}, LangZsh),
-		flipConfirm2(LangZsh), // TODO: why is this a bad substitution in zsh?
+		}, dialect.LangZsh),
+		flipConfirm2(dialect.LangZsh), // TODO: why is this a bad substitution in zsh?
 	),
 	fileTest(
 		[]string{"${$(echo footail)%tail}"},
@@ -8045,25 +8047,25 @@ var fileTests = []fileTestCase{
 				Op:   RemSmallSuffix,
 				Word: litWord("tail"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${foo:u}"},
 		langFile(&ParamExp{
 			Param:     lit("foo"),
 			Modifiers: lits("u"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 		langFile(&ParamExp{
 			Param: lit("foo"),
 			Slice: &Slice{Offset: litWord("u")},
-		}, LangBash|LangMirBSDKorn),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"${foo:t5:h2:l}"},
 		langFile(&ParamExp{
 			Param:     lit("foo"),
 			Modifiers: lits("t5", "h2", "l"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$${foo}"},
@@ -8077,42 +8079,42 @@ var fileTests = []fileTestCase{
 		langFile(&ParamExp{
 			Split: OptOn,
 			Param: lit("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${~foo}"},
 		langFile(&ParamExp{
 			GlobSubst: OptOn,
 			Param:     lit("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${^foo}"},
 		langFile(&ParamExp{
 			RcExpand: OptOn,
 			Param:    lit("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${==foo}"},
 		langFile(&ParamExp{
 			Split: OptOff,
 			Param: lit("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${~~foo}"},
 		langFile(&ParamExp{
 			GlobSubst: OptOff,
 			Param:     lit("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${^^foo}"},
 		langFile(&ParamExp{
 			RcExpand: OptOff,
 			Param:    lit("foo"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$=foo $^bar $~baz"},
@@ -8132,7 +8134,7 @@ var fileTests = []fileTestCase{
 				GlobSubst: OptOn,
 				Param:     lit("baz"),
 			}),
-		), LangZsh),
+		), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${(o)=items}"},
@@ -8140,7 +8142,7 @@ var fileTests = []fileTestCase{
 			Flags: lit("o"),
 			Split: OptOn,
 			Param: lit("items"),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${(aO)foo} ${(s/x/)foo}"},
@@ -8153,7 +8155,7 @@ var fileTests = []fileTestCase{
 				Flags: lit("s/x/"),
 				Param: lit("foo"),
 			}),
-		), LangZsh),
+		), dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${:-word}`},
@@ -8164,7 +8166,7 @@ var fileTests = []fileTestCase{
 				Op:   DefaultUnsetOrNull,
 				Word: litWord("word"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${:+word}`},
@@ -8175,7 +8177,7 @@ var fileTests = []fileTestCase{
 				Op:   AlternateUnsetOrNull,
 				Word: litWord("word"),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${(%):-%N}`},
@@ -8185,7 +8187,7 @@ var fileTests = []fileTestCase{
 				Op:   DefaultUnsetOrNull,
 				Word: word(lit("%N")),
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 }
 
@@ -8197,7 +8199,7 @@ var fileTestsNoPrint = []fileTestCase{
 			Op:   Hdoc,
 			Word: litWord("EOF"),
 			Hdoc: litWord("foo\n"),
-		}}}), langKshLike),
+		}}}), dialect.LangKshLike),
 	),
 	fileTest(
 		[]string{"$(<<'EOF'\nfoo\nEOF)"},
@@ -8205,7 +8207,7 @@ var fileTestsNoPrint = []fileTestCase{
 			Op:   Hdoc,
 			Word: word(sglQuoted("EOF")),
 			Hdoc: litWord("foo\n"),
-		}}}), langKshLike),
+		}}}), dialect.LangKshLike),
 	),
 	fileTest(
 		[]string{"(<<EOF\nfoo\nEOF)"},
@@ -8213,7 +8215,7 @@ var fileTestsNoPrint = []fileTestCase{
 			Op:   Hdoc,
 			Word: litWord("EOF"),
 			Hdoc: litWord("foo\n"),
-		}}}), langKshLike),
+		}}}), dialect.LangKshLike),
 	),
 	fileTest(
 		[]string{"$(<<EOF\nfoo\n EOF)\nEOF\n)"},
@@ -8221,15 +8223,15 @@ var fileTestsNoPrint = []fileTestCase{
 			Op:   Hdoc,
 			Word: litWord("EOF"),
 			Hdoc: litWord("foo\n EOF)\n"),
-		}}}), langBashLike|langKshLike),
+		}}}), dialect.LangBashLike|dialect.LangKshLike),
 	),
 	fileTest(
 		[]string{`$[foo]`},
-		langFile(word(lit("$"), lit("[foo]")), LangPOSIX),
+		langFile(word(lit("$"), lit("[foo]")), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`"$[foo]"`},
-		langFile(dblQuoted(lit("$"), lit("[foo]")), LangPOSIX),
+		langFile(dblQuoted(lit("$"), lit("[foo]")), dialect.LangPOSIX),
 	),
 	fileTest(
 		[]string{`"$[1 + 3]"`},
@@ -8237,7 +8239,7 @@ var fileTestsNoPrint = []fileTestCase{
 			Op: Add,
 			X:  litWord("1"),
 			Y:  litWord("3"),
-		})), LangBash),
+		})), dialect.LangBash),
 	),
 }
 
@@ -8329,7 +8331,7 @@ var fileTestsKeepComments = []fileTestCase{
 		langFile(&TryClause{
 			Try:    block(litStmt("foo")),
 			Always: &Block{Last: []Comment{{Text: " c"}}},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"{ foo; } always { # c\n\tbar\n}", "{ foo; } always # c\n{ bar; }"},
@@ -8339,7 +8341,7 @@ var fileTestsKeepComments = []fileTestCase{
 				Comments: []Comment{{Text: " c"}},
 				Cmd:      litCall("bar"),
 			}),
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{
@@ -8366,7 +8368,7 @@ var fileTestsKeepComments = []fileTestCase{
 			Cond:     litStmts("foo"),
 			ThenLast: []Comment{{Text: " bar"}},
 			Last:     []Comment{},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"if foo; then\n\tbar\nelif baz; then\n\t# c\nelse\n\t# d\nfi"},
@@ -8382,37 +8384,37 @@ var fileTestsKeepComments = []fileTestCase{
 				},
 				Last: []Comment{},
 			},
-		}, LangZsh),
+		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"while foo; do\n\t# bar\ndone"},
 		langFile(&WhileClause{
 			Cond:   litStmts("foo"),
 			DoLast: []Comment{{Text: " bar"}},
-		}, LangZsh|LangMirBSDKorn),
-		langErr2("1:12: `do` must be followed by a statement list", LangKsh93),
+		}, dialect.LangZsh|dialect.LangMirBSDKorn),
+		langErr2("1:12: `do` must be followed by a statement list", dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"for i; do\n\t# bar\ndone"},
 		langFile(&ForClause{
 			Loop:   &WordIter{Name: lit("i")},
 			DoLast: []Comment{{Text: " bar"}},
-		}, LangZsh|LangMirBSDKorn),
-		langErr2("1:8: `do` must be followed by a statement list", LangKsh93),
+		}, dialect.LangZsh|dialect.LangMirBSDKorn),
+		langErr2("1:8: `do` must be followed by a statement list", dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"{\n\t# foo\n}"},
 		langFile(&Block{
 			Last: []Comment{{Text: " foo"}},
-		}, LangZsh|LangMirBSDKorn),
-		langErr2("1:1: `{` must be followed by a statement list", LangKsh93),
+		}, dialect.LangZsh|dialect.LangMirBSDKorn),
+		langErr2("1:1: `{` must be followed by a statement list", dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"(\n\t# foo\n)"},
 		langFile(&Subshell{
 			Last: []Comment{{Text: " foo"}},
-		}, LangZsh|LangMirBSDKorn),
-		langErr2("1:1: `(` must be followed by a statement list", LangKsh93),
+		}, dialect.LangZsh|dialect.LangMirBSDKorn),
+		langErr2("1:1: `(` must be followed by a statement list", dialect.LangKsh93),
 	),
 }
 
@@ -8420,7 +8422,7 @@ type sanityChecker struct {
 	tb   testing.TB
 	src  string
 	file *File // nil if not checking a whole file
-	lang LangVariant
+	lang dialect.Language
 }
 
 // checkLoopBody checks the positions of a loop body according to its form.
@@ -8523,9 +8525,9 @@ func (c sanityChecker) visit(node Node) bool {
 				// ended by an escaped backquote
 			case strings.HasPrefix(c.src[endOff:], "\\\n"), strings.HasPrefix(c.src[endOff:], "\\\r\n"):
 				// ended by an escaped newline
-			case end == '}' && c.lang.in(LangZsh):
+			case end == '}' && c.lang.In(dialect.LangZsh):
 				// ended by a zsh closing brace, as in `{ foo}`
-			case end == '}' && c.lang.in(LangMirBSDKorn):
+			case end == '}' && c.lang.In(dialect.LangMirBSDKorn):
 				// ended by an mksh closing brace, as in `${ foo}`
 			default:
 				c.tb.Errorf("Unexpected Stmt.End() %d %q in %q",
@@ -8585,7 +8587,7 @@ func (c sanityChecker) visit(node Node) bool {
 		case end < len(c.src) && (c.src[end] == '\n' || c.src[end] == '`'):
 			// heredoc literals that end with the
 			// stop word and a newline or closing backquote
-		case end < len(c.src) && c.src[end] == ')' && c.lang.in(langKshLike):
+		case end < len(c.src) && c.src[end] == ')' && c.lang.In(dialect.LangKshLike):
 			// heredoc literals that end with the stop word and
 			// the closing parenthesis, like in mksh and ksh93
 		case end == len(c.src):
@@ -8826,7 +8828,7 @@ func init() {
 	fileTests = append(fileTests,
 		fileTest(
 			[]string{`${a:/b/c}`},
-			langFile(&ParamExp{Param: lit("a"), Repl: &Replace{Whole: true, Orig: litWord("b"), With: litWord("c")}}, LangZsh),
+			langFile(&ParamExp{Param: lit("a"), Repl: &Replace{Whole: true, Orig: litWord("b"), With: litWord("c")}}, dialect.LangZsh),
 		),
 	)
 }

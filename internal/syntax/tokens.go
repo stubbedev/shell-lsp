@@ -198,20 +198,20 @@ const (
 	DplIn                                        // <&
 	DplOut                                       // >&
 	RdrClob                                      // >|
-	AppClob                                      // >>| with [LangZsh]
+	AppClob                                      // >>| with [dialect.LangZsh]
 	Hdoc                                         // <<
 	DashHdoc                                     // <<-
 	WordHdoc                                     // <<<
 	RdrAll                                       // &>
-	RdrAllClob                                   // &>| with [LangZsh]
+	RdrAllClob                                   // &>| with [dialect.LangZsh]
 	AppAll                                       // &>>
-	AppAllClob                                   // &>>| with [LangZsh]
-	HashHdoc                                     // <<# with [LangKsh93]
-	RdrOutReplace                                // >; with [LangKsh93]
-	RdrInOutTrunc                                // <>; with [LangKsh93]
-	SeekIn                                       // <# with [LangKsh93]
-	SeekInCopy                                   // <## with [LangKsh93]
-	SeekOut                                      // ># with [LangKsh93]
+	AppAllClob                                   // &>>| with [dialect.LangZsh]
+	HashHdoc                                     // <<# with [dialect.LangKsh93]
+	RdrOutReplace                                // >; with [dialect.LangKsh93]
+	RdrInOutTrunc                                // <>; with [dialect.LangKsh93]
+	SeekIn                                       // <# with [dialect.LangKsh93]
+	SeekInCopy                                   // <## with [dialect.LangKsh93]
+	SeekOut                                      // ># with [dialect.LangKsh93]
 
 	// Deprecated: use [RdrClob]
 	//
@@ -277,12 +277,12 @@ const (
 	RemLargeSuffix                                     // %%
 	RemSmallPrefix                                     // #
 	RemLargePrefix                                     // ##
-	MatchEmpty                                         // :# with [LangZsh]
-	ArrayExclude                                       // :| with [LangZsh]
-	ArrayIntersect                                     // :* with [LangZsh]
-	AssignAlways                                       // ::= with [LangZsh]
-	ArrayZip                                           // :^ with [LangZsh]
-	ArrayZipLongest                                    // :^^ with [LangZsh]
+	MatchEmpty                                         // :# with [dialect.LangZsh]
+	ArrayExclude                                       // :| with [dialect.LangZsh]
+	ArrayIntersect                                     // :* with [dialect.LangZsh]
+	AssignAlways                                       // ::= with [dialect.LangZsh]
+	ArrayZip                                           // :^ with [dialect.LangZsh]
+	ArrayZipLongest                                    // :^^ with [dialect.LangZsh]
 	UpperFirst                                         // ^
 	UpperAll                                           // ^^
 	LowerFirst                                         // ,
@@ -299,7 +299,7 @@ const (
 	Dec                                           // --
 	Plus        = UnAritOperator(plus)            // +
 	Minus       = UnAritOperator(minus)           // -
-	CharCode    = UnAritOperator(hash)            // # with [LangZsh]
+	CharCode    = UnAritOperator(hash)            // # with [dialect.LangZsh]
 )
 
 type BinAritOperator token

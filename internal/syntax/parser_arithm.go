@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 )
 
 // compact specifies whether we allow spaces between expressions.
@@ -71,7 +72,7 @@ func (p *Parser) arithmExprTernary(compact bool) ArithmExpr {
 		p.followErrExp(questPos, TernQuest)
 	}
 	var trueExpr ArithmExpr
-	if p.lang.in(LangZsh) {
+	if p.lang.In(dialect.LangZsh) {
 		// zsh reads the operand between ? and : at the precedence of ?:
 		// itself, so an assignment or a comma there needs parentheses.
 		p.enterNode()
@@ -182,7 +183,7 @@ func (p *Parser) arithmExprUnary(compact bool) ArithmExpr {
 
 	switch op := UnAritOperator(p.tok); op {
 	case CharCode:
-		if !p.lang.in(LangZsh) {
+		if !p.lang.In(dialect.LangZsh) {
 			break
 		}
 		// Zsh's #name is the code of the first character of the value of name.
@@ -227,11 +228,11 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 		pe.Rparen = p.matched(pe.Lparen, leftParen, rightParen)
 		if p.quote == paramExpArithm && p.tok == _LitWord {
 			// Zsh subscripts never get here, so this only reports the error.
-			p.checkLang(pe.Lparen, LangZsh, featureSubscriptFlags)
+			p.require(pe.Lparen, dialect.SubscriptFlags)
 		}
 		x = pe
 	case leftBrack:
-		if p.lang.in(LangZsh) && p.quote&(arithmExpr|arithmExprLet|arithmExprCmd) != 0 {
+		if p.lang.In(dialect.LangZsh) && p.quote&(arithmExpr|arithmExprLet|arithmExprCmd) != 0 {
 			return p.zshOutputBase(compact)
 		}
 		p.curErr(msgFollowIndexName, p.tok)
@@ -243,7 +244,7 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 		}
 		// A float like .5, which only zsh and ksh93 support, lexes as a
 		// literal there; see [Parser.next].
-		p.checkLang(p.pos, LangZsh|LangKsh93, featureFloat)
+		p.require(p.pos, dialect.FloatArithmetic)
 		return nil
 	case _LitWord:
 		l := p.getLit()
@@ -263,7 +264,7 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 		// Bash and mksh, like ksh93, accept further subscripts as in
 		// a[i][j] when parsing, and reject or misread them only when
 		// running.
-		for p.tok == leftBrack && !p.spaced && p.lang.in(LangKsh93|langBashLike|LangMirBSDKorn) {
+		for p.tok == leftBrack && !p.spaced && p.has(dialect.RepeatedSubscripts) {
 			pe.Elems = append(pe.Elems, RefElem{Index: p.eitherIndex()})
 		}
 		x = p.wordOne(pe)
@@ -334,7 +335,7 @@ func (p *Parser) zshOutputBase(compact bool) ArithmExpr {
 // callArithm parses a zsh math function call like atan(y, x),
 // whose arguments are separated by commas.
 func (p *Parser) callArithm(name *Lit) *CallArithm {
-	p.checkLang(p.pos, LangZsh|LangKsh93, featureMathCalls)
+	p.require(p.pos, dialect.MathCalls)
 	ca := &CallArithm{Name: name, Lparen: p.pos}
 	p.enterNode()
 	p.nextArith(false)
@@ -481,7 +482,7 @@ func (p *Parser) arithmMatchingErr(pos Pos, left, right token) {
 	case rightParen, _EOF:
 		p.matchingErr(pos, left, right)
 	case period:
-		p.checkLang(p.pos, LangZsh|LangKsh93, featureFloat)
+		p.require(p.pos, dialect.FloatArithmetic)
 	default:
 		if p.quote&allArithmExpr != 0 {
 			p.curErr(msgArithmOperator, p.tok)
@@ -539,7 +540,7 @@ func (p *Parser) parsesArithm(src []byte, left token) bool {
 	}
 	p.next()
 	if p.got(hash) {
-		p.checkLang(p.pos, LangMirBSDKorn, featureUnsigned)
+		p.require(p.pos, dialect.UnsignedExpressions)
 	}
 	expr := p.arithmExpr(false)
 	if p.err == nil && p.tok != _EOF {

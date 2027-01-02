@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -84,7 +85,7 @@ func ExampleNewParser_options() {
 
 	// Parser errors with LangPOSIX
 	r = strings.NewReader(src)
-	_, err = syntax.NewParser(syntax.Variant(syntax.LangPOSIX)).Parse(r, "")
+	_, err = syntax.NewParser(syntax.Variant(dialect.LangPOSIX)).Parse(r, "")
 	fmt.Println(err)
 
 	syntax.NewPrinter().Print(os.Stdout, f)
@@ -113,8 +114,8 @@ func ExampleQuote() {
 		"nonprint-\x0b\x1b",
 	} {
 		// We assume Bash syntax here.
-		// For general shell syntax quoting, use syntax.LangPOSIX.
-		quoted, err := syntax.Quote(s, syntax.LangBash)
+		// For general shell syntax quoting, use dialect.LangPOSIX.
+		quoted, err := syntax.Quote(s, dialect.LangBash)
 		if err != nil {
 			fmt.Printf("%q cannot be quoted: %v\n", s, err)
 		} else {

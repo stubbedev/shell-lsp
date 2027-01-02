@@ -92,7 +92,7 @@ func (p *pass) checkBracedOnLine(start, end int) {
 }
 
 func (p *pass) startsParameter(c byte) bool {
-	return char.NameChar(c) || strings.IndexByte(specialParameterChars, c) >= 0 || c == char.Dot && p.tree.Lang() == syntax.LangKsh93
+	return char.NameChar(c) || strings.IndexByte(specialParameterChars, c) >= 0 || c == char.Dot && p.tree.Lang() == dialect.LangKsh93
 }
 
 func (p *pass) braces() *braceScanner {

@@ -11,7 +11,6 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/directive"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
-	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 type Dialect uint8
@@ -27,8 +26,8 @@ const (
 
 const (
 	ShellLanguageID = "shellscript"
-	BatsLanguageID  = "bats"
-	BatsInterpreter = "bats"
+	BatsLanguageID  = langNameBats
+	BatsInterpreter = langNameBats
 	BatsExtension   = ".bats"
 )
 
@@ -46,14 +45,14 @@ type spec struct {
 	aliases      []string
 	family       family
 	width        uint8
-	language     syntax.LangVariant
+	language     Language
 	features     Features
 }
 
 var specs = [...]spec{
 	Bash: {
-		name: "bash", aliases: []string{BatsLanguageID, ShellLanguageID, "bashrc"},
-		family: posixFamily, width: 3, language: syntax.LangBash,
+		name: langNameBash, aliases: []string{BatsLanguageID, ShellLanguageID, "bashrc"},
+		family: posixFamily, width: 3, language: LangBash,
 		features: Features{
 			Arrays: true, DoubleBracket: true, Local: true, SplitsUnquoted: true, GlobsUnquoted: true,
 			DeclarationAssigns: true, AssociativePairs: true, QuotedRegexLiteral: true, SubscriptsRunCode: true,
@@ -61,25 +60,25 @@ var specs = [...]spec{
 		},
 	},
 	Zsh: {
-		name: "zsh", family: zshFamily, language: syntax.LangZsh,
+		name: langNameZsh, family: zshFamily, language: LangZsh,
 		features: Features{
 			Arrays: true, DoubleBracket: true, Local: true, LastPipeInShell: true, DeclarationAssigns: true,
 			ArithmeticStatus: true, AssignsPositionals: true, AssociativePairs: true, NegativeStatus: true,
 		},
 	},
 	Posix: {
-		name: "sh", aliases: []string{"posix", "posixsh"},
-		family: posixFamily, width: 0, language: syntax.LangBash,
+		name: "sh", aliases: []string{langNamePOSIX, "posixsh"},
+		family: posixFamily, width: 0, language: LangBash,
 		features: Features{SplitsUnquoted: true, GlobsUnquoted: true, QuotedRegexLiteral: true},
 	},
 	Dash: {
 		name: "dash", interpreters: []string{"ash"},
-		family: posixFamily, width: 1, language: syntax.LangBash,
+		family: posixFamily, width: 1, language: LangBash,
 		features: Features{Local: true, SplitsUnquoted: true, GlobsUnquoted: true, DeclarationAssigns: true, QuotedRegexLiteral: true},
 	},
 	Ksh: {
-		name: "ksh", interpreters: []string{"ksh88", ksh93Interpreter, mkshInterpreter, "oksh"},
-		family: kshFamily, language: syntax.LangKsh93,
+		name: "ksh", interpreters: []string{"ksh88", langNameKsh93, langNameMksh, "oksh"},
+		family: kshFamily, language: LangKsh93,
 		features: Features{
 			Arrays: true, DoubleBracket: true, SplitsUnquoted: true, GlobsUnquoted: true, LastPipeInShell: true,
 			DeclarationAssigns: true, NegativeStatus: true,
@@ -87,7 +86,7 @@ var specs = [...]spec{
 	},
 	Busybox: {
 		name: "busybox", aliases: []string{"busybox sh", "busybox ash"},
-		family: posixFamily, width: 2, language: syntax.LangBash,
+		family: posixFamily, width: 2, language: LangBash,
 		features: Features{
 			DoubleBracket: true, Local: true, SplitsUnquoted: true, GlobsUnquoted: true, DeclarationAssigns: true,
 			ClearsErrexitInSubstitutions: true, WrapsReturnStatus: true,
@@ -134,7 +133,7 @@ func Interpreters() []string {
 	return out
 }
 
-func (d Dialect) Language() syntax.LangVariant { return d.spec().language }
+func (d Dialect) Language() Language { return d.spec().language }
 
 func (d Dialect) family() family { return d.spec().family }
 

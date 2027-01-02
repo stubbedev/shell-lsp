@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 func TestKshParsesKsh93UnlessTheScriptIsMksh(t *testing.T) {
@@ -13,13 +12,13 @@ func TestKshParsesKsh93UnlessTheScriptIsMksh(t *testing.T) {
 
 	for _, tc := range []struct {
 		src  string
-		lang syntax.LangVariant
+		lang dialect.Language
 		ok   bool
 	}{
-		{"#!/bin/ksh\nprint -r -- \"${.sh.version}\"\n", syntax.LangKsh93, true},
-		{"#!/bin/ksh\nprint -r -- ${|REPLY=1;}\n", syntax.LangKsh93, false},
-		{"#!/bin/mksh\nprint -r -- ${|REPLY=1;}\n", syntax.LangMirBSDKorn, true},
-		{"#!/bin/mksh\nprint -r -- \"${.sh.version}\"\n", syntax.LangMirBSDKorn, true},
+		{"#!/bin/ksh\nprint -r -- \"${.sh.version}\"\n", dialect.LangKsh93, true},
+		{"#!/bin/ksh\nprint -r -- ${|REPLY=1;}\n", dialect.LangKsh93, false},
+		{"#!/bin/mksh\nprint -r -- ${|REPLY=1;}\n", dialect.LangMirBSDKorn, true},
+		{"#!/bin/mksh\nprint -r -- \"${.sh.version}\"\n", dialect.LangMirBSDKorn, true},
 	} {
 		tree := Parse(tc.src, dialect.Ksh)
 		if tree.Lang() != tc.lang || (len(tree.Errors) == 0) != tc.ok {

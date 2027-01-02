@@ -6,6 +6,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -23,7 +24,7 @@ func (t *Tree) ParseHeredocFragment(span Span, suffix string) (*syntax.Word, err
 	})
 }
 
-var fragmentParsers = sync.Pool{New: func() any { return newSyntaxParser(syntax.LangBash) }}
+var fragmentParsers = sync.Pool{New: func() any { return newSyntaxParser(dialect.LangBash) }}
 
 func parseClosed[T any](t *Tree, span Span, suffix string, parse func(*syntax.Parser, []byte) (T, error)) (T, error) {
 	line := sort.SearchInts(t.lineStarts, span.Start+1)

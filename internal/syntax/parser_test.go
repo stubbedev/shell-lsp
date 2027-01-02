@@ -22,16 +22,17 @@ import (
 	"github.com/go-quicktest/qt"
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/syntax/testenv"
 )
 
 func TestParseFiles(t *testing.T) {
 	t.Parallel()
-	for lang := range langVariants.bits() {
+	for lang := range dialect.LangAll.Members() {
 		t.Run(lang.String(), func(t *testing.T) {
 			p := NewParser(Variant(lang))
 			for i, c := range slices.Concat(fileTests, fileTestsNoPrint) {
-				want := c.byLangIndex[lang.index()]
+				want := c.byLangIndex[langIndex(lang)]
 				switch want := want.(type) {
 				case nil:
 					continue
@@ -51,11 +52,11 @@ func TestParseFiles(t *testing.T) {
 
 func TestParseErr(t *testing.T) {
 	t.Parallel()
-	for lang := range langVariants.bits() {
+	for lang := range dialect.LangAll.Members() {
 		t.Run(lang.String(), func(t *testing.T) {
 			p := NewParser(Variant(lang), KeepComments(true))
 			for _, c := range errorCases {
-				want := c.byLangIndex[lang.index()]
+				want := c.byLangIndex[langIndex(lang)]
 				if want == "" {
 					continue
 				}
@@ -72,9 +73,9 @@ func TestParseConfirm(t *testing.T) {
 	}
 	// The ksh93 dialect in this fork is not yet complete enough to match
 	// ksh 93u+m on every case; see the follow-up issue on ksh93 conformance.
-	skipLang := LangKsh93
+	skipLang := dialect.LangKsh93
 	t.Parallel()
-	for lang := range langVariants.bits() {
+	for lang := range dialect.LangAll.Members() {
 		if lang == skipLang {
 			continue
 		}
@@ -87,31 +88,31 @@ func TestParseConfirm(t *testing.T) {
 				external.require(t)
 			}
 			for i, c := range slices.Concat(fileTests, fileTestsNoPrint) {
-				want := c.byLangIndex[lang.index()]
+				want := c.byLangIndex[langIndex(lang)]
 				switch want.(type) {
 				case nil:
 					continue
 				case *File:
 					for j, in := range c.inputs {
-						wantErr := lang.in(c.flipConfirmSet)
+						wantErr := lang.In(c.flipConfirmSet)
 						t.Run(fmt.Sprintf("OK/%03d-%d", i, j), c.shellBug.confirm(lang, in, external.cmd, wantErr))
 					}
 				case string:
 					for j, in := range c.inputs {
-						wantErr := !lang.in(c.flipConfirmSet)
+						wantErr := !lang.In(c.flipConfirmSet)
 						t.Run(fmt.Sprintf("Err/%03d-%d", i, j), c.shellBug.confirm(lang, in, external.cmd, wantErr))
 					}
 				}
 			}
-			if lang == LangZsh {
+			if lang == dialect.LangZsh {
 				return // TODO: we don't confirm errors with zsh yet
 			}
 			for i, c := range errorCases {
-				want := c.byLangIndex[lang.index()]
+				want := c.byLangIndex[langIndex(lang)]
 				if want == "" {
 					continue
 				}
-				wantErr := !lang.in(c.flipConfirmSet)
+				wantErr := !lang.In(c.flipConfirmSet)
 				t.Run(fmt.Sprintf("ErrOld/%03d", i), c.shellBug.confirm(lang, c.in, external.cmd, wantErr))
 			}
 		})
@@ -125,11 +126,11 @@ func TestKeywordsConfirm(t *testing.T) {
 	}
 	t.Parallel()
 	for _, tc := range []struct {
-		lang LangVariant
+		lang dialect.Language
 		args []string
 	}{
-		{LangBash, []string{"-c", "compgen -k"}},
-		{LangZsh, []string{"-f", "-c", "zmodload zsh/parameter; print -rl -- ${(k)reswords}"}},
+		{dialect.LangBash, []string{"-c", "compgen -k"}},
+		{dialect.LangZsh, []string{"-f", "-c", "zmodload zsh/parameter; print -rl -- ${(k)reswords}"}},
 	} {
 		t.Run(tc.lang.String(), func(t *testing.T) {
 			t.Parallel()
@@ -146,11 +147,11 @@ func TestKeywordsConfirm(t *testing.T) {
 
 func TestParseKeepComments(t *testing.T) {
 	t.Parallel()
-	for lang := range langVariants.bits() {
+	for lang := range dialect.LangAll.Members() {
 		t.Run(lang.String(), func(t *testing.T) {
 			p := NewParser(Variant(lang), KeepComments(true))
 			for i, c := range fileTestsKeepComments {
-				want, _ := c.byLangIndex[lang.index()].(*File)
+				want, _ := c.byLangIndex[langIndex(lang)].(*File)
 				if want == nil {
 					continue
 				}
@@ -230,15 +231,15 @@ func TestPrintPosOverflow(t *testing.T) {
 	// Both the line and the column overflow, so positions only have an offset.
 	prefix := strings.Repeat("\n", lineMax) + strings.Repeat(" ", colMax)
 	tests := []struct {
-		lang     LangVariant
+		lang     dialect.Language
 		in, want string
 	}{
-		{LangBash, "a; b", "a\nb"},
-		{LangBash, "for i in a b; do foo; done", "for i in a b;do foo;done"},
-		{LangBash, "if a; then b; elif c; then d; fi", "if a;then b;elif c;then d;fi"},
-		{LangZsh, "for i (a b) foo", "for i (a b);do foo;done"},
-		{LangZsh, "while ((x)) { foo }", "while ((x));do foo;done"},
-		{LangZsh, "foreach i (a b) foo; end", "for i (a b);do foo;done"},
+		{dialect.LangBash, "a; b", "a\nb"},
+		{dialect.LangBash, "for i in a b; do foo; done", "for i in a b;do foo;done"},
+		{dialect.LangBash, "if a; then b; elif c; then d; fi", "if a;then b;elif c;then d;fi"},
+		{dialect.LangZsh, "for i (a b) foo", "for i (a b);do foo;done"},
+		{dialect.LangZsh, "while ((x)) { foo }", "while ((x));do foo;done"},
+		{dialect.LangZsh, "foreach i (a b) foo; end", "for i (a b);do foo;done"},
 	}
 	for _, test := range tests {
 		t.Run("", func(t *testing.T) {
@@ -337,28 +338,28 @@ type externalShell struct {
 // Note that externalShells is a map, and not an array,
 // because [LangVariant.index] is not a constant expression.
 // This seems fine; this table is only for the sake of testing.
-var externalShells = map[LangVariant]externalShell{
-	LangBash: {"bash", func(tb testing.TB) {
+var externalShells = map[dialect.Language]externalShell{
+	dialect.LangBash: {"bash", func(tb testing.TB) {
 		if !testenv.HasBash53() {
 			testenv.SkipExternal(tb, "bash 5.3 required to run")
 		}
 	}},
-	LangPOSIX: {"dash", func(tb testing.TB) {
+	dialect.LangPOSIX: {"dash", func(tb testing.TB) {
 		if !onceHasDash059() {
 			testenv.SkipExternal(tb, "dash 0.5.9+ required to run")
 		}
 	}},
-	LangMirBSDKorn: {"mksh", func(tb testing.TB) {
+	dialect.LangMirBSDKorn: {"mksh", func(tb testing.TB) {
 		if !onceHasMksh59() {
 			testenv.SkipExternal(tb, "mksh 59 required to run")
 		}
 	}},
-	LangZsh: {"zsh", func(tb testing.TB) {
+	dialect.LangZsh: {"zsh", func(tb testing.TB) {
 		if !onceHasZsh59() {
 			testenv.SkipExternal(tb, "zsh 5.9 required to run")
 		}
 	}},
-	LangKsh93: {"ksh", func(tb testing.TB) {
+	dialect.LangKsh93: {"ksh", func(tb testing.TB) {
 		if !onceHasKsh93um() {
 			testenv.SkipExternal(tb, "ksh 93u+m required to run")
 		}
@@ -439,11 +440,11 @@ var cmpOpt = cmp.FilterValues(func(p1, p2 Pos) bool { return true }, cmp.Ignore(
 // shellBug names the real shells which crash, hang or contradict themselves
 // on a test's input, so that the input cannot be confirmed with them, and why.
 type shellBug struct {
-	langs  LangVariant
+	langs  dialect.Language
 	reason string
 }
 
-func (b shellBug) confirm(lang LangVariant, in, cmd string, wantErr bool) func(*testing.T) {
+func (b shellBug) confirm(lang dialect.Language, in, cmd string, wantErr bool) func(*testing.T) {
 	if b.langs&lang != 0 {
 		return func(t *testing.T) {
 			t.Logf("input: %s", in)
@@ -484,10 +485,10 @@ type errorCase struct {
 	byLangIndex [langVariantsCount]string
 
 	// The languages with an explicit entry in byLangIndex.
-	langsSet LangVariant
+	langsSet dialect.Language
 
 	// The real shells where testing the input succeeds rather than failing as expected.
-	flipConfirmSet LangVariant
+	flipConfirmSet dialect.Language
 
 	// A real shell which cannot be confirmed with on this input, and why.
 	shellBug shellBug
@@ -501,14 +502,14 @@ func errCase(in string, opts ...func(*errorCase)) errorCase {
 	return c
 }
 
-func langErr(want string, langSets ...LangVariant) func(*errorCase) {
+func langErr(want string, langSets ...dialect.Language) func(*errorCase) {
 	return func(c *errorCase) {
 		// The parameter is a slice to allow omitting the argument.
 		switch len(langSets) {
 		case 0:
 			// ksh93 shares mksh's syntax table, so its error expectations are
 			// spelled out per case rather than inherited from the default.
-			c.langsSet = langVariants &^ LangKsh93
+			c.langsSet = dialect.LangAll &^ dialect.LangKsh93
 			for i := range c.byLangIndex {
 				c.byLangIndex[i] = want
 			}
@@ -519,29 +520,29 @@ func langErr(want string, langSets ...LangVariant) func(*errorCase) {
 			panic("use a LangVariant bitset")
 		}
 		c.langsSet |= langSets[0]
-		for lang := range langSets[0].bits() {
-			c.byLangIndex[lang.index()] = want
+		for lang := range langSets[0].Members() {
+			c.byLangIndex[langIndex(lang)] = want
 		}
 	}
 }
 
-func flipConfirm(langSet LangVariant) func(*errorCase) {
+func flipConfirm(langSet dialect.Language) func(*errorCase) {
 	return func(c *errorCase) { c.flipConfirmSet = langSet }
 }
 
-var flipConfirmAll = flipConfirm(langVariants)
+var flipConfirmAll = flipConfirm(dialect.LangAll)
 
 // The languages where, as in ShellCheck, "@test " starts a Bats test block.
-const langBatsTests = langVariants &^ LangZsh
+const langBatsTests = dialect.LangAll &^ dialect.LangZsh
 
-func shellBugConfirm(langSet LangVariant, reason string) func(*errorCase) {
+func shellBugConfirm(langSet dialect.Language, reason string) func(*errorCase) {
 	return func(c *errorCase) { c.shellBug = shellBug{langSet, reason} }
 }
 
 // The real shells which allow unclosed heredocs.
 // Unlike upstream, the fork rejects them for every language, so that
 // shell-lsp can name the near miss; the body stays in Redirect.Hdoc.
-var flipConfirmUnclosedHeredoc = flipConfirm(LangBash | LangPOSIX | LangBats | LangZsh | LangKsh93)
+var flipConfirmUnclosedHeredoc = flipConfirm(dialect.LangBash | dialect.LangPOSIX | dialect.LangBats | dialect.LangZsh | dialect.LangKsh93)
 
 func init() {
 	seenInputs := make(map[string]bool)
@@ -595,38 +596,38 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"z=($\\\n#\\\n\\\n$#\x91\\\n",
-		langErr("4:3: invalid UTF-8 encoding", LangBash),
+		langErr("4:3: invalid UTF-8 encoding", dialect.LangBash),
 	),
 	errCase(
 		`${ `,
-		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
+		langErr("1:1: reached EOF without matching `${` with `}`", dialect.LangMirBSDKorn),
 	),
 	errCase(
 		`${ foo;`,
-		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
+		langErr("1:1: reached EOF without matching `${` with `}`", dialect.LangMirBSDKorn),
 	),
 	errCase(
 		`${ foo }`,
-		langErr("1:1: reached EOF without matching `${` with `}`", LangBash),
+		langErr("1:1: reached EOF without matching `${` with `}`", dialect.LangBash),
 	),
 	errCase(
 		`${|`,
-		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
-		langErr("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:1: reached EOF without matching `${` with `}`", dialect.LangMirBSDKorn),
+		langErr("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		`${|foo;`,
-		langErr("1:1: reached EOF without matching `${` with `}`", LangMirBSDKorn),
-		langErr("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:1: reached EOF without matching `${` with `}`", dialect.LangMirBSDKorn),
+		langErr("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		`${|foo }`,
-		langErr("1:1: reached EOF without matching `${` with `}`", LangBash),
-		langErr("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:1: reached EOF without matching `${` with `}`", dialect.LangBash),
+		langErr("1:1: `${|stmts;}` is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		`${ { foo; }bar; }`,
-		langErr("1:12: statements must be separated by &, ; or a newline", LangBash|LangMirBSDKorn),
+		langErr("1:12: statements must be separated by &, ; or a newline", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"((foo\x80bar",
@@ -659,12 +660,12 @@ var errorCases = []errorCase{
 	errCase(
 		"! !",
 		langErr("1:1: cannot negate a command multiple times"),
-		flipConfirm(LangBash), // bash allows lone `!`, unlike dash, mksh, and us.
+		flipConfirm(dialect.LangBash), // bash allows lone `!`, unlike dash, mksh, and us.
 	),
 	errCase(
 		"! ! foo",
 		langErr("1:1: cannot negate a command multiple times"),
-		flipConfirm(LangBash|LangMirBSDKorn), // bash allows lone `!`, unlike dash, mksh, and us.
+		flipConfirm(dialect.LangBash|dialect.LangMirBSDKorn), // bash allows lone `!`, unlike dash, mksh, and us.
 	),
 	errCase(
 		"}",
@@ -676,17 +677,17 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"foo }",
-		langErr("1:5: `}` can only be used to close a block", LangZsh),
+		langErr("1:5: `}` can only be used to close a block", dialect.LangZsh),
 	),
 	errCase(
 		"{ foo; } always",
-		langErr("1:10: `always` must be followed by `{`", LangZsh),
-		langErr("1:10: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:10: `always` must be followed by `{`", dialect.LangZsh),
+		langErr("1:10: `always` blocks are a zsh feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"{ foo; } always foo",
-		langErr("1:10: `always` must be followed by `{`", LangZsh),
-		langErr("1:10: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:10: `always` must be followed by `{`", dialect.LangZsh),
+		langErr("1:10: `always` blocks are a zsh feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"{ foo; } >a always { bar; }",
@@ -698,8 +699,8 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"f() { foo; } always { bar; }",
-		langErr("1:14: `always` cannot follow a function body", LangZsh),
-		langErr("1:14: `always` blocks are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:14: `always` cannot follow a function body", dialect.LangZsh),
+		langErr("1:14: `always` blocks are a zsh feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"then",
@@ -740,17 +741,17 @@ var errorCases = []errorCase{
 	errCase(
 		">f { foo; }",
 		langErr("1:1: redirects before compound commands are a zsh feature; tried parsing as LANG"),
-		langErr("", LangZsh),
+		langErr("", dialect.LangZsh),
 	),
 	errCase(
 		">f foo() { bar; }",
 		langErr("1:1: redirects before compound commands are a zsh feature; tried parsing as LANG"),
-		langErr("", LangZsh),
+		langErr("", dialect.LangZsh),
 	),
 	errCase(
 		">f if foo; then bar; fi",
 		langErr("1:1: redirects before compound commands are a zsh feature; tried parsing as LANG"),
-		langErr("", LangZsh),
+		langErr("", dialect.LangZsh),
 	),
 	errCase(
 		"if done; then b; fi",
@@ -775,12 +776,12 @@ var errorCases = []errorCase{
 	errCase(
 		"{ ; }",
 		langErr("1:1: `{` must be followed by a statement list"),
-		langErr("", LangZsh|LangMirBSDKorn|LangKsh93),
+		langErr("", dialect.LangZsh|dialect.LangMirBSDKorn|dialect.LangKsh93),
 	),
 	errCase(
 		`"foo"(){ :; }`,
 		langErr("1:1: invalid func name"),
-		flipConfirm(LangMirBSDKorn), // TODO: support non-literal func names
+		flipConfirm(dialect.LangMirBSDKorn), // TODO: support non-literal func names
 	),
 	errCase(
 		`foo$bar(){ :; }`,
@@ -789,7 +790,7 @@ var errorCases = []errorCase{
 	errCase(
 		"{",
 		langErr("1:1: `{` must be followed by a statement list"),
-		langErr("1:1: reached EOF without matching `{` with `}`", LangZsh|LangMirBSDKorn),
+		langErr("1:1: reached EOF without matching `{` with `}`", dialect.LangZsh|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"{ foo;",
@@ -853,18 +854,18 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"foo(",
-		langErr("1:1: `foo(` must be followed by `)`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
-		langErr("1:4: reached EOF without matching `(` with `)`", LangZsh),
+		langErr("1:1: `foo(` must be followed by `)`", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
+		langErr("1:4: reached EOF without matching `(` with `)`", dialect.LangZsh),
 	),
 	errCase(
 		"foo(bar",
-		langErr("1:1: `foo(` must be followed by `)`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
-		langErr("1:4: reached EOF without matching `(` with `)`", LangZsh),
+		langErr("1:1: `foo(` must be followed by `)`", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
+		langErr("1:4: reached EOF without matching `(` with `)`", dialect.LangZsh),
 	),
 	errCase(
 		"à(",
-		langErr("1:1: `foo(` must be followed by `)`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
-		langErr("1:3: reached EOF without matching `(` with `)`", LangZsh),
+		langErr("1:1: `foo(` must be followed by `)`", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
+		langErr("1:3: reached EOF without matching `(` with `)`", dialect.LangZsh),
 	),
 	errCase(
 		"foo'",
@@ -889,12 +890,12 @@ var errorCases = []errorCase{
 	errCase(
 		"foo()",
 		langErr("1:1: `foo()` must be followed by a statement"),
-		flipConfirm(LangMirBSDKorn), // TODO: some variants allow a missing body
+		flipConfirm(dialect.LangMirBSDKorn), // TODO: some variants allow a missing body
 	),
 	errCase(
 		"foo() {",
 		langErr("1:7: `{` must be followed by a statement list"),
-		langErr("1:7: reached EOF without matching `{` with `}`", LangZsh|LangMirBSDKorn),
+		langErr("1:7: reached EOF without matching `{` with `}`", dialect.LangZsh|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"foo() { bar;",
@@ -902,35 +903,35 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"foo-bar() { x; }",
-		langErr("1:1: invalid func name", LangPOSIX),
+		langErr("1:1: invalid func name", dialect.LangPOSIX),
 	),
 	errCase(
 		"foò() { x; }",
-		langErr("1:1: invalid func name", LangPOSIX),
+		langErr("1:1: invalid func name", dialect.LangPOSIX),
 	),
 	errCase(
 		"a]() { x; }",
-		langErr("1:1: invalid func name", LangPOSIX|LangMirBSDKorn),
+		langErr("1:1: invalid func name", dialect.LangPOSIX|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"a*b() { x; }",
-		langErr("1:1: invalid func name", LangPOSIX|LangMirBSDKorn),
+		langErr("1:1: invalid func name", dialect.LangPOSIX|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"a[$i] b",
-		langErr("1:1: `a[b]` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `a[b]` must be followed by `=`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 		flipConfirmAll, // is cmd
 	),
 	errCase(
 		"a[$i]+ b",
-		langErr("1:1: `a[b]+` must be followed by `=`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `a[b]+` must be followed by `=`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 		flipConfirmAll, // is cmd
 	),
 	errCase(
 		"echo foo(",
-		langErr("1:9: a command can only contain words and redirects; encountered `(`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
-		langErr("1:9: reached EOF without matching `(` with `)`", LangZsh),
-		langErr("1:9: a command can only contain words and redirects; encountered `(`", LangKsh93),
+		langErr("1:9: a command can only contain words and redirects; encountered `(`", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
+		langErr("1:9: reached EOF without matching `(` with `)`", dialect.LangZsh),
+		langErr("1:9: a command can only contain words and redirects; encountered `(`", dialect.LangKsh93),
 	),
 	errCase(
 		"echo &&",
@@ -1063,13 +1064,13 @@ var errorCases = []errorCase{
 		"<<-EOF\n\t",
 		langErr("1:1: unclosed here-document `EOF`"),
 		flipConfirmUnclosedHeredoc,
-		shellBugConfirm(LangKsh93, "ksh93u+m 1.0.10 hangs at an unclosed <<- here-document ending in a tab"),
+		shellBugConfirm(dialect.LangKsh93, "ksh93u+m 1.0.10 hangs at an unclosed <<- here-document ending in a tab"),
 	),
 	errCase(
 		"<<-'EOF'\n\t",
 		langErr("1:1: unclosed here-document `EOF`"),
 		flipConfirmUnclosedHeredoc,
-		shellBugConfirm(LangKsh93, "ksh93u+m 1.0.10 hangs at an unclosed <<- here-document ending in a tab"),
+		shellBugConfirm(dialect.LangKsh93, "ksh93u+m 1.0.10 hangs at an unclosed <<- here-document ending in a tab"),
 	),
 	errCase(
 		"<<\nEOF\nbar\nEOF",
@@ -1089,12 +1090,12 @@ var errorCases = []errorCase{
 	errCase(
 		"cat <<EOF && (\nfoo\n)\nbar\nEOF",
 		langErr("1:14: `(` must be followed by a statement list"),
-		langErr("1:14: reached EOF without matching `(` with `)`", LangZsh|LangMirBSDKorn),
+		langErr("1:14: reached EOF without matching `(` with `)`", dialect.LangZsh|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"if",
 		langErr("1:1: `if` must be followed by a statement list"),
-		langErr("1:1: `if <cond>` must be followed by `then`", LangZsh|LangMirBSDKorn),
+		langErr("1:1: `if <cond>` must be followed by `then`", dialect.LangZsh|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"if true;",
@@ -1126,12 +1127,12 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"while",
-		langErr("1:1: `while` must be followed by a statement list", LangPOSIX|LangBash|LangBats),
-		langErr("1:1: `while <cond>` must be followed by `do`", LangMirBSDKorn),
+		langErr("1:1: `while` must be followed by a statement list", dialect.LangPOSIX|dialect.LangBash|dialect.LangBats),
+		langErr("1:1: `while <cond>` must be followed by `do`", dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"while true;",
-		langErr("1:1: `while <cond>` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `while <cond>` must be followed by `do`", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
 	),
 	errCase(
 		"while true; do bar",
@@ -1143,12 +1144,12 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"until",
-		langErr("1:1: `until` must be followed by a statement list", LangPOSIX|LangBash|LangBats),
-		langErr("1:1: `until <cond>` must be followed by `do`", LangMirBSDKorn),
+		langErr("1:1: `until` must be followed by a statement list", dialect.LangPOSIX|dialect.LangBash|dialect.LangBats),
+		langErr("1:1: `until <cond>` must be followed by `do`", dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"until true;",
-		langErr("1:1: `until <cond>` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `until <cond>` must be followed by `do`", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
 	),
 	errCase(
 		"until true; do bar",
@@ -1164,31 +1165,31 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"for i",
-		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
-		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
+		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", dialect.LangZsh),
 	),
 	errCase(
 		"for i in;",
-		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo [in words]` must be followed by `do`", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
 	),
 	errCase(
 		"for i in 1 2 3;",
-		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo [in words]` must be followed by `do`", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
 	),
 	errCase(
 		"for i in 1 2 &",
-		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
-		langErr("1:1: `for foo in words` must be followed by `;` or a newline", LangZsh),
+		langErr("1:1: `for foo [in words]` must be followed by `do`", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
+		langErr("1:1: `for foo in words` must be followed by `;` or a newline", dialect.LangZsh),
 	),
 	errCase(
 		"for i in 1 2",
-		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
-		langErr("1:1: `for foo in words` must be followed by `;` or a newline", LangZsh),
+		langErr("1:1: `for foo [in words]` must be followed by `do`", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
+		langErr("1:1: `for foo in words` must be followed by `;` or a newline", dialect.LangZsh),
 	),
 	errCase(
 		"for i in 1 2 (",
 		langErr("1:14: word list can only contain words"),
-		langErr("1:14: reached EOF without matching `(` with `)`", LangZsh),
+		langErr("1:14: reached EOF without matching `(` with `)`", dialect.LangZsh),
 	),
 	errCase(
 		"for i in 1 2 3; do echo $i;",
@@ -1196,7 +1197,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"for i in 1 2 3; echo $i;",
-		langErr("1:1: `for foo [in words]` must be followed by `do`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo [in words]` must be followed by `do`", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
 	),
 	errCase(
 		"for 'i' in 1 2 3; do echo $i; done",
@@ -1204,126 +1205,126 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"for in 1 2 3; do echo $i; done",
-		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
 		// zsh reads `in` as the first name and accepts it, as does zsh -n.
-		flipConfirm(LangZsh),
+		flipConfirm(dialect.LangZsh),
 	),
 	errCase(
 		"select",
-		langErr("1:1: `select` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `select` must be followed by a literal", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"select i",
-		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", LangBash|LangMirBSDKorn),
-		langErr("1:1: `select foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr("1:1: `select foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", dialect.LangZsh),
 	),
 	errCase(
 		"select i in;",
-		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn),
+		langErr("1:1: `select foo [in words]` must be followed by `do`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"select i in 1 2 3;",
-		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn),
+		langErr("1:1: `select foo [in words]` must be followed by `do`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"select i in 1 2 3; do echo $i;",
-		langErr("1:1: `select` statement must end with `done`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `select` statement must end with `done`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"select i in 1 2 3; echo $i;",
-		langErr("1:1: `select foo [in words]` must be followed by `do`", LangBash|LangMirBSDKorn),
+		langErr("1:1: `select foo [in words]` must be followed by `do`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"select 'i' in 1 2 3; do echo $i; done",
-		langErr("1:1: `select` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `select` must be followed by a literal", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"select in 1 2 3; do echo $i; done",
-		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", LangBash|LangMirBSDKorn),
-		langErr("1:1: `select foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
+		langErr("1:1: `select foo` must be followed by `in`, `do`, `;`, or a newline", dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr("1:1: `select foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", dialect.LangZsh),
 	),
 	errCase(
 		"for a repeat in 1 2; do echo $a; done",
-		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
-		langErr("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", dialect.LangZsh),
+		langErr("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"for a typeset in 1 2; do echo $a; done",
-		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", LangZsh),
-		langErr("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", LangPOSIX|LangBash|LangMirBSDKorn),
+		langErr("1:1: `for foo` must be followed by `in`, `(`, `do`, `{`, `;`, or a newline", dialect.LangZsh),
+		langErr("1:1: multi-name for loops are a zsh feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"repeat",
-		langErr("1:1: `repeat` must be followed by a word", LangZsh),
+		langErr("1:1: `repeat` must be followed by a word", dialect.LangZsh),
 	),
 	errCase(
 		"repeat 3 fi",
-		langErr("1:10: `fi` can only be used to end an `if`", LangZsh),
+		langErr("1:10: `fi` can only be used to end an `if`", dialect.LangZsh),
 	),
 	errCase(
 		"{ repeat 3 else }",
-		langErr("1:12: `else` can only be used in an `if`", LangZsh),
+		langErr("1:12: `else` can only be used in an `if`", dialect.LangZsh),
 	),
 	errCase(
 		"end",
-		langErr("1:1: `end` can only be used to end a `foreach`", LangZsh),
+		langErr("1:1: `end` can only be used to end a `foreach`", dialect.LangZsh),
 	),
 	errCase(
 		"foreach i (a) foo; end; end",
-		langErr("1:25: `end` can only be used to end a `foreach`", LangZsh),
+		langErr("1:25: `end` can only be used to end a `foreach`", dialect.LangZsh),
 	),
 	errCase(
 		"for i (a b) foo",
-		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:1: `for foo` must be followed by `in`, `do`, `;`, or a newline", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
 	),
 	errCase(
 		"while (a) b",
-		langErr("1:11: statements must be separated by &, ; or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:11: statements must be separated by &, ; or a newline", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
 	),
 	errCase(
 		"while (a) { b; }",
-		langErr("1:11: statements must be separated by &, ; or a newline", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
-		flipConfirm(LangMirBSDKorn), // undocumented; mksh only means to allow it in for loops
+		langErr("1:11: statements must be separated by &, ; or a newline", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
+		flipConfirm(dialect.LangMirBSDKorn), // undocumented; mksh only means to allow it in for loops
 	),
 	errCase(
 		"for i (a b",
-		langErr("1:7: reached EOF without matching `(` with `)`", LangZsh),
+		langErr("1:7: reached EOF without matching `(` with `)`", dialect.LangZsh),
 	),
 	errCase(
 		"for i (a | b) foo",
-		langErr("1:10: word list can only contain words", LangZsh),
+		langErr("1:10: word list can only contain words", dialect.LangZsh),
 	),
 	errCase(
 		"for i (a b) & foo",
-		langErr("1:13: `&` can only immediately follow a statement", LangZsh),
+		langErr("1:13: `&` can only immediately follow a statement", dialect.LangZsh),
 	),
 	errCase(
 		"foreach i (a b) foo",
-		langErr("1:1: `foreach` statement must end with `end`", LangZsh),
+		langErr("1:1: `foreach` statement must end with `end`", dialect.LangZsh),
 	),
 	errCase(
 		"foreach i (a b) foo; done",
-		langErr("1:22: `done` can only be used to end a loop", LangZsh),
+		langErr("1:22: `done` can only be used to end a loop", dialect.LangZsh),
 	),
 	errCase(
 		"while ((x)) { foo",
-		langErr("1:1: `while` statement must end with `}`", LangZsh),
+		langErr("1:1: `while` statement must end with `}`", dialect.LangZsh),
 	),
 	errCase(
 		"repeat 3 foo; done",
-		langErr("1:15: `done` can only be used to end a loop", LangZsh),
+		langErr("1:15: `done` can only be used to end a loop", dialect.LangZsh),
 	),
 	errCase(
 		"repeat 3; do foo",
-		langErr("1:1: `repeat` statement must end with `done`", LangZsh),
+		langErr("1:1: `repeat` statement must end with `done`", dialect.LangZsh),
 	),
 	errCase(
 		"repeat 3 { foo",
-		langErr("1:1: `repeat` statement must end with `}`", LangZsh),
+		langErr("1:1: `repeat` statement must end with `}`", dialect.LangZsh),
 	),
 	errCase(
 		"repeat 3 { foo; done",
-		langErr("1:17: `done` can only be used to end a loop", LangZsh),
+		langErr("1:17: `done` can only be used to end a loop", dialect.LangZsh),
 	),
 	errCase(
 		"echo foo &\n;",
@@ -1380,56 +1381,56 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo $(((3))",
-		langErr("1:6: reached `)` without matching `$((` with `))`", LangPOSIX),
-		langErr("1:6: reached EOF without matching `$(` with `)`", langBashLike|LangMirBSDKorn|LangZsh),
+		langErr("1:6: reached `)` without matching `$((` with `))`", dialect.LangPOSIX),
+		langErr("1:6: reached EOF without matching `$(` with `)`", dialect.LangBashLike|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"echo $((+))",
-		langErr("1:9: `+` must be followed by an expression", LangPOSIX|LangZsh),
+		langErr("1:9: `+` must be followed by an expression", dialect.LangPOSIX|dialect.LangZsh),
 	),
 	errCase(
 		"echo $((a b c))",
-		langErr("1:11: not a valid arithmetic operator: `b`", LangPOSIX|LangZsh),
+		langErr("1:11: not a valid arithmetic operator: `b`", dialect.LangPOSIX|dialect.LangZsh),
 	),
 	errCase(
 		"echo $((a ; c))",
-		langErr("1:11: not a valid arithmetic operator: `;`", LangPOSIX|LangZsh),
+		langErr("1:11: not a valid arithmetic operator: `;`", dialect.LangPOSIX|dialect.LangZsh),
 	),
 	errCase(
 		"echo $((abs (1)))",
-		langErr("1:13: not a valid arithmetic operator: `(`", LangZsh),
+		langErr("1:13: not a valid arithmetic operator: `(`", dialect.LangZsh),
 	),
 	errCase(
 		"echo $((f(,1)))",
-		langErr("1:10: `(` must be followed by an expression", LangZsh),
+		langErr("1:10: `(` must be followed by an expression", dialect.LangZsh),
 	),
 	errCase(
 		"echo $((f(1,)))",
-		langErr("1:12: `,` must be followed by an expression", LangZsh),
+		langErr("1:12: `,` must be followed by an expression", dialect.LangZsh),
 	),
 	errCase(
 		"echo $((f(1 2)))",
-		langErr("1:10: reached LitWord without matching `(` with `)`", LangZsh),
+		langErr("1:10: reached LitWord without matching `(` with `)`", dialect.LangZsh),
 	),
 	errCase(
 		"echo $((f(1",
-		langErr("1:10: reached EOF without matching `(` with `)`", LangZsh),
+		langErr("1:10: reached EOF without matching `(` with `)`", dialect.LangZsh),
 	),
 	errCase(
 		"echo $((a *))",
-		langErr("1:11: `*` must be followed by an expression", LangPOSIX|LangZsh),
+		langErr("1:11: `*` must be followed by an expression", dialect.LangPOSIX|dialect.LangZsh),
 	),
 	errCase(
 		"echo $((++))",
-		langErr("1:9: `++` must be followed by a literal", LangPOSIX|LangZsh),
+		langErr("1:9: `++` must be followed by a literal", dialect.LangPOSIX|dialect.LangZsh),
 	),
 	errCase(
 		"echo $((a ? b))",
-		langErr("1:11: ternary operator missing `:` after `?`", LangPOSIX|LangZsh),
+		langErr("1:11: ternary operator missing `:` after `?`", dialect.LangPOSIX|dialect.LangZsh),
 	),
 	errCase(
 		"echo $((a : b))",
-		langErr("1:11: ternary operator missing `?` before `:`", LangPOSIX|LangZsh),
+		langErr("1:11: ternary operator missing `?` before `:`", dialect.LangPOSIX|dialect.LangZsh),
 	),
 	errCase(
 		"echo $((/",
@@ -1442,7 +1443,7 @@ var errorCases = []errorCase{
 	errCase(
 		"echo $(((a)+=b))",
 		langErr("1:12: `+=` must follow a name"),
-		flipConfirm(LangMirBSDKorn),
+		flipConfirm(dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo $((1=2))",
@@ -1459,8 +1460,8 @@ var errorCases = []errorCase{
 	// ),
 	errCase(
 		"<<EOF\n$(()a",
-		langErr("2:1: `$((` must be followed by an expression", LangPOSIX),
-		langErr("2:1: reached EOF without matching `$(` with `)`", langBashLike|LangMirBSDKorn|LangZsh),
+		langErr("2:1: `$((` must be followed by an expression", dialect.LangPOSIX),
+		langErr("2:1: reached EOF without matching `$(` with `)`", dialect.LangBashLike|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"<<EOF\n`))",
@@ -1473,12 +1474,12 @@ var errorCases = []errorCase{
 	errCase(
 		"echo ${à}",
 		langErr("1:8: invalid parameter name"),
-		langErr("1:8: not a valid parameter expansion operator: `à`", LangZsh), // not great, but seems like an edge case
+		langErr("1:8: not a valid parameter expansion operator: `à`", dialect.LangZsh), // not great, but seems like an edge case
 		langErr("", langLazyParamExp),
 	),
 	errCase(
 		"echo ${1a}",
-		langErr("1:8: invalid parameter name", LangZsh),
+		langErr("1:8: invalid parameter name", dialect.LangZsh),
 	),
 	errCase(
 		"echo ${foo-bar",
@@ -1495,33 +1496,33 @@ var errorCases = []errorCase{
 	errCase(
 		"echo ${%",
 		langErr("1:6: `${%foo}` is a mksh feature; tried parsing as LANG"),
-		langErr("1:9: invalid parameter name", LangMirBSDKorn),
-		langErr("1:6: reached EOF without matching `${` with `}`", langBashLike|LangPOSIX),
+		langErr("1:9: invalid parameter name", dialect.LangMirBSDKorn),
+		langErr("1:6: reached EOF without matching `${` with `}`", dialect.LangBashLike|dialect.LangPOSIX),
 	),
 	errCase(
 		"echo ${+",
 		langErr("1:6: `${+foo}` is a zsh feature; tried parsing as LANG"),
-		langErr("1:6: reached EOF without matching `${` with `}`", LangZsh|langLazyParamExp),
+		langErr("1:6: reached EOF without matching `${` with `}`", dialect.LangZsh|langLazyParamExp),
 	),
 	errCase(
 		"echo ${#${",
 		langErr("1:9: nested parameter expansions are a zsh feature; tried parsing as LANG"),
-		langErr("1:9: reached EOF without matching `${` with `}`", LangZsh),
+		langErr("1:9: reached EOF without matching `${` with `}`", dialect.LangZsh),
 	),
 	errCase(
 		"echo ${#$(",
 		langErr("1:9: nested parameter expansions are a zsh feature; tried parsing as LANG"),
-		langErr("1:9: reached EOF without matching `$(` with `)`", LangZsh),
+		langErr("1:9: reached EOF without matching `$(` with `)`", dialect.LangZsh),
 	),
 	errCase(
 		"echo ${(",
 		langErr("1:6: parameter expansion flags are a zsh feature; tried parsing as LANG"),
-		langErr("1:8: reached EOF without matching `(` with `)`", LangZsh),
+		langErr("1:8: reached EOF without matching `(` with `)`", dialect.LangZsh),
 		langErr("1:6: reached EOF without matching `${` with `}`", langLazyParamExp),
 	),
 	errCase(
 		"echo $$(foo)",
-		langErr("1:8: a command can only contain words and redirects; encountered `(`", LangPOSIX|LangBash|LangMirBSDKorn|LangBats),
+		langErr("1:8: a command can only contain words and redirects; encountered `(`", dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangBats),
 	),
 	errCase(
 		"echo ${##",
@@ -1529,12 +1530,12 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo ${#<}",
-		langErr("1:9: not a valid parameter expansion operator: `<`", LangZsh),
+		langErr("1:9: not a valid parameter expansion operator: `<`", dialect.LangZsh),
 	),
 	errCase(
 		"echo ${@foo}",
-		langErr("1:9: `@` cannot be followed by a word", LangZsh),
-		langErr("", LangKsh93|langLazyParamExp),
+		langErr("1:9: `@` cannot be followed by a word", dialect.LangZsh),
+		langErr("", dialect.LangKsh93|langLazyParamExp),
 	),
 	errCase(
 		"echo ${$needbraces}",
@@ -1557,40 +1558,40 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		`echo ${"bad"}`,
-		langErr("1:6: invalid nested parameter expansion", LangZsh),
+		langErr("1:6: invalid nested parameter expansion", dialect.LangZsh),
 	),
 	errCase(
 		`echo ${"$needbraces"}`,
-		langErr("1:10: `$` cannot be followed by a word", LangZsh),
+		langErr("1:10: `$` cannot be followed by a word", dialect.LangZsh),
 	),
 	errCase(
 		`echo ${"${foo}}`,
-		langErr("1:8: reached `}` without closing quote `\"`", LangZsh),
+		langErr("1:8: reached `}` without closing quote `\"`", dialect.LangZsh),
 	),
 	errCase(
 		`echo ${"${foo}bad"}`,
-		langErr("1:6: invalid nested parameter expansion", LangZsh),
+		langErr("1:6: invalid nested parameter expansion", dialect.LangZsh),
 	),
 	errCase(
 		"echo ${${nested}foo}",
-		langErr("1:17: nested parameter expansion cannot be followed by a word", LangZsh),
+		langErr("1:17: nested parameter expansion cannot be followed by a word", dialect.LangZsh),
 	),
 	errCase(
 		"echo ${${nested}[@]",
-		langErr("1:6: reached EOF without matching `${` with `}`", LangZsh),
+		langErr("1:6: reached EOF without matching `${` with `}`", dialect.LangZsh),
 	),
 	errCase(
 		"echo ${#foo:-bar}",
-		langErr("1:12: cannot combine multiple parameter expansion operators", LangBash|LangMirBSDKorn),
+		langErr("1:12: cannot combine multiple parameter expansion operators", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo ${%foo:1:3}",
-		langErr("1:12: cannot combine multiple parameter expansion operators", LangMirBSDKorn),
-		langErr("1:6: `${%foo}` is a mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:12: cannot combine multiple parameter expansion operators", dialect.LangMirBSDKorn),
+		langErr("1:6: `${%foo}` is a mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ${#foo%x}",
-		langErr("1:12: cannot combine multiple parameter expansion operators", LangMirBSDKorn),
+		langErr("1:12: cannot combine multiple parameter expansion operators", dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo foo\n;",
@@ -1598,7 +1599,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"<<$ <<0\n$(<<$<<",
-		langErr("2:6: `<<` must be followed by a word", LangBash|LangMirBSDKorn),
+		langErr("2:6: `<<` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"(foo) bar",
@@ -1643,12 +1644,12 @@ var errorCases = []errorCase{
 	errCase(
 		"case i {",
 		langErr("1:1: `case i {` is a mksh/zsh feature; tried parsing as LANG"),
-		langErr("1:1: `case` statement must end with `}`", LangMirBSDKorn|LangZsh),
+		langErr("1:1: `case` statement must end with `}`", dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"case i { x) y ;;",
-		langErr("1:1: `case` statement must end with `}`", LangMirBSDKorn|LangZsh),
-		langErr("1:1: `case i {` is a mksh/zsh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:1: `case` statement must end with `}`", dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr("1:1: `case i {` is a mksh/zsh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		"\"`\"",
@@ -1669,7 +1670,7 @@ var errorCases = []errorCase{
 	errCase(
 		"echo \"`)`\"",
 		langErr("1:8: `)` can only be used to close a subshell"),
-		flipConfirm(LangPOSIX), // dash bug?
+		flipConfirm(dialect.LangPOSIX), // dash bug?
 	),
 	errCase(
 		"<<$bar\n$bar",
@@ -1683,7 +1684,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"<<$(bar)\n$(bar)",
-		langErr("1:3: expansions not allowed in heredoc words", LangBash),
+		langErr("1:3: expansions not allowed in heredoc words", dialect.LangBash),
 		flipConfirmAll, // we are stricter
 	),
 
@@ -1709,314 +1710,314 @@ var errorCases = []errorCase{
 	errCase(
 		`""()`,
 		langErr("1:1: invalid func name"),
-		flipConfirm(LangMirBSDKorn), // TODO: support non-literal func names, even empty ones?
+		flipConfirm(dialect.LangMirBSDKorn), // TODO: support non-literal func names, even empty ones?
 	),
 	errCase(
 		"]] )",
 		langErr("1:1: `]]` can only be used to close a test"),
-		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	errCase(
 		"((foo",
-		langErr("1:1: reached EOF without matching `((` with `))`", LangBash|LangMirBSDKorn|LangZsh),
-		langErr("1:2: reached EOF without matching `(` with `)`", LangPOSIX),
+		langErr("1:1: reached EOF without matching `((` with `))`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr("1:2: reached EOF without matching `(` with `)`", dialect.LangPOSIX),
 	),
 	errCase(
 		"(())",
-		langErr("1:1: `((` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `((` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"echo ((foo",
-		langErr("1:6: `((` can only be used to open an arithmetic cmd", LangBash|LangMirBSDKorn),
-		langErr("1:6: reached EOF without matching `(` with `)`", LangZsh),
-		langErr("1:1: `foo(` must be followed by `)`", LangPOSIX),
+		langErr("1:6: `((` can only be used to open an arithmetic cmd", dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr("1:6: reached EOF without matching `(` with `)`", dialect.LangZsh),
+		langErr("1:1: `foo(` must be followed by `)`", dialect.LangPOSIX),
 	),
 	errCase(
 		"echo |&",
-		langErr("1:6: `|&` must be followed by a statement", LangBash|LangZsh),
-		langErr("1:6: `|` must be followed by a statement", LangPOSIX),
+		langErr("1:6: `|&` must be followed by a statement", dialect.LangBash|dialect.LangZsh),
+		langErr("1:6: `|` must be followed by a statement", dialect.LangPOSIX),
 	),
 	errCase(
 		"|& a",
-		langErr("1:1: `|&` is not a valid start for a statement", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `|&` is not a valid start for a statement", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"foo |& bar",
-		langErr("1:5: `|` must be followed by a statement", LangPOSIX),
+		langErr("1:5: `|` must be followed by a statement", dialect.LangPOSIX),
 	),
 	errCase(
 		"let",
-		langErr("1:1: `let` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `let` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"let a+ b",
-		langErr("1:6: `+` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: `+` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"let + a",
-		langErr("1:5: `+` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:5: `+` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"let a ++",
-		langErr("1:7: `++` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:7: `++` must be followed by a literal", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"let (a)++",
-		langErr("1:8: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:8: `++` must follow a name", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"let 1++",
-		langErr("1:6: `++` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: `++` must follow a name", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"let --(a)",
-		langErr("1:5: `--` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:5: `--` must be followed by a literal", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"let --$a",
-		langErr("1:5: `--` must be followed by a literal", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:5: `--` must be followed by a literal", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"let a+\n",
-		langErr("1:6: `+` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: `+` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"let ))",
-		langErr("1:1: `let` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `let` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"`let !`",
-		langErr("1:6: `!` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: `!` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"let a:b",
-		langErr("1:6: ternary operator missing `?` before `:`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: ternary operator missing `?` before `:`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"let a+b=c",
-		langErr("1:8: `=` must follow a name", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:8: `=` must follow a name", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"`let` { foo; }",
-		langErr("1:2: `let` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:2: `let` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"$(let)",
-		langErr("1:3: `let` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:3: `let` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[",
-		langErr("1:1: `[[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `[[` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ ]]",
-		langErr("1:1: `[[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `[[` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a",
-		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: reached EOF without matching `[[` with `]]`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a ||",
-		langErr("1:6: `||` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: `||` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a && &&",
-		langErr("1:6: `&&` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: `&&` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a && ]]",
-		langErr("1:6: `&&` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: `&&` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a ==",
-		langErr("1:6: `==` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: `==` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a =~",
-		langErr("1:6: `=~` must be followed by a word", LangBash|LangZsh),
-		langErr("1:6: regex tests are a bash/zsh/ksh93 feature; tried parsing as LANG", LangMirBSDKorn),
-		langErr("1:6: `=~` must be followed by a word", LangKsh93),
+		langErr("1:6: `=~` must be followed by a word", dialect.LangBash|dialect.LangZsh),
+		langErr("1:6: regex tests are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn),
+		langErr("1:6: `=~` must be followed by a word", dialect.LangKsh93),
 	),
 	errCase(
 		"[[ -f a",
-		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: reached EOF without matching `[[` with `]]`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ -n\na ]]",
-		langErr("1:4: `-n` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:4: `-n` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a -ef\nb ]]",
-		langErr("1:6: `-ef` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: `-ef` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a ==\nb ]]",
-		langErr("1:6: `==` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: `==` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a -nt b",
-		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: reached EOF without matching `[[` with `]]`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a =~ b",
-		langErr("1:1: reached EOF without matching `[[` with `]]`", LangBash|LangZsh),
+		langErr("1:1: reached EOF without matching `[[` with `]]`", dialect.LangBash|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a b c ]]",
-		langErr("1:6: not a valid test operator: `b`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: not a valid test operator: `b`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a b$x c ]]",
-		langErr("1:6: test operator words must consist of a single literal", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: test operator words must consist of a single literal", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a & b ]]",
-		langErr("1:6: not a valid test operator: `&`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: not a valid test operator: `&`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ true && () ]]",
-		langErr("1:12: `(` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:12: `(` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ true && (&& ]]",
-		langErr("1:12: `(` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:12: `(` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a == ! b ]]",
-		langErr("1:11: not a valid test operator: `b`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:11: not a valid test operator: `b`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ (! ) ]]",
-		langErr("1:5: `!` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:5: `!` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ ! && ]]",
-		langErr("1:4: `!` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:4: `!` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ (-e ) ]]",
-		langErr("1:5: `-e` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:5: `-e` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"[[ (a) == b ]]",
-		langErr("1:8: expected `&&`, `||` or `]]` after complex expr", LangBash|LangMirBSDKorn|LangZsh),
-		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:8: expected `&&`, `||` or `]]` after complex expr", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr("1:1: `[[ ]]` tests are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	errCase(
 		"[[ a =~ ; ]]",
-		langErr("1:6: `=~` must be followed by a word", LangBash|LangZsh),
+		langErr("1:6: `=~` must be followed by a word", dialect.LangBash|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a =~ )",
-		langErr("1:6: `=~` must be followed by a word", LangBash|LangZsh),
+		langErr("1:6: `=~` must be followed by a word", dialect.LangBash|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a =~ ())",
-		langErr("1:1: reached `)` without matching `[[` with `]]`", LangBash|LangZsh),
+		langErr("1:1: reached `)` without matching `[[` with `]]`", dialect.LangBash|dialect.LangZsh),
 	),
 	errCase(
 		"[[ >",
-		langErr("1:1: `[[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `[[` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"local (",
-		langErr("1:7: `local` must be followed by names or assignments", LangBash),
-		langErr("1:7: reached EOF without matching `(` with `)`", LangZsh),
+		langErr("1:7: `local` must be followed by names or assignments", dialect.LangBash),
+		langErr("1:7: reached EOF without matching `(` with `)`", dialect.LangZsh),
 	),
 	errCase(
 		"declare 0=${o}",
-		langErr("", LangBash|LangZsh), // rejected only when running, and linted as SL2003
+		langErr("", dialect.LangBash|dialect.LangZsh), // rejected only when running, and linted as SL2003
 	),
 	errCase(
 		"declare ab=${o})",
-		langErr("1:16: statements must be separated by &, ; or a newline", LangBash|LangZsh),
+		langErr("1:16: statements must be separated by &, ; or a newline", dialect.LangBash|dialect.LangZsh),
 	),
 	errCase(
 		"export ab=$0(",
-		langErr("1:13: `export` must be followed by names or assignments", LangBash),
-		langErr("1:13: reached EOF without matching `(` with `)`", LangZsh),
+		langErr("1:13: `export` must be followed by names or assignments", dialect.LangBash),
+		langErr("1:13: reached EOF without matching `(` with `)`", dialect.LangZsh),
 	),
 	errCase(
 		"declare {x,y}=(1 2)",
-		langErr("1:15: `declare` must be followed by names or assignments", LangBash),
+		langErr("1:15: `declare` must be followed by names or assignments", dialect.LangBash),
 	),
 	errCase(
 		"a=(<)",
-		langErr("1:4: array element values must be words", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:4: array element values must be words", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"a=([)",
-		langErr("1:4: `[` must be followed by an expression", LangBash),
-		langErr("1:4: reached EOF without matching `[` with `]`", LangZsh),
+		langErr("1:4: `[` must be followed by an expression", dialect.LangBash),
+		langErr("1:4: reached EOF without matching `[` with `]`", dialect.LangZsh),
 	),
 	errCase(
 		"a=([i)",
-		langErr("1:4: reached `)` without matching `[` with `]`", LangBash),
-		langErr("1:4: reached EOF without matching `[` with `]`", LangZsh),
+		langErr("1:4: reached `)` without matching `[` with `]`", dialect.LangBash),
+		langErr("1:4: reached EOF without matching `[` with `]`", dialect.LangZsh),
 	),
 	errCase(
 		"a=([i]+=x)",
-		langErr("1:4: `[x]` must be followed by `=`", LangZsh),
+		langErr("1:4: `[x]` must be followed by `=`", dialect.LangZsh),
 	),
 	errCase(
 		"a=([i])",
-		langErr("1:4: `[x]` must be followed by `=`", LangBash|LangZsh),
+		langErr("1:4: `[x]` must be followed by `=`", dialect.LangBash|dialect.LangZsh),
 		flipConfirmAll, // TODO: why is this valid?
 	),
 	errCase(
 		"a[i]=(y)",
-		langErr("1:5: arrays cannot be nested", LangBash),
+		langErr("1:5: arrays cannot be nested", dialect.LangBash),
 	),
 	errCase(
 		"a=([i]=(y))",
-		langErr("1:7: arrays cannot be nested", LangBash|LangZsh),
+		langErr("1:7: arrays cannot be nested", dialect.LangBash|dialect.LangZsh),
 	),
 	errCase(
 		"o=([0]=#",
-		langErr("1:8: array element values must be words", LangBash|LangZsh),
+		langErr("1:8: array element values must be words", dialect.LangBash|dialect.LangZsh),
 	),
 	errCase(
 		"a=(x y) foo",
-		langErr("1:1: inline variables cannot be arrays", LangBash),
+		langErr("1:1: inline variables cannot be arrays", dialect.LangBash),
 		flipConfirmAll, // stringifies
 	),
 	errCase(
 		"a[2]=x foo",
-		langErr("1:1: inline variables cannot be arrays", LangBash),
+		langErr("1:1: inline variables cannot be arrays", dialect.LangBash),
 		flipConfirmAll, // stringifies
 	),
 	errCase(
 		"a=(x y) local foo",
-		langErr("1:1: inline variables cannot be arrays", LangBash),
+		langErr("1:1: inline variables cannot be arrays", dialect.LangBash),
 		flipConfirmAll, // stringifies
 	),
 	errCase(
 		"function",
-		langErr("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
-		langErr("1:1: `foo()` must be followed by a statement", LangZsh),
+		langErr("1:1: `function` must be followed by a name", dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr("1:1: `foo()` must be followed by a statement", dialect.LangZsh),
 	),
 	errCase(
 		"function foo(",
-		langErr("1:1: `function foo(` must be followed by `)`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `function foo(` must be followed by `)`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"function `function",
-		langErr("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
-		langErr("1:11: `foo()` must be followed by a statement", LangZsh),
+		langErr("1:1: `function` must be followed by a name", dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr("1:11: `foo()` must be followed by a statement", dialect.LangZsh),
 	),
 	errCase(
 		`function "foo"(){}`,
-		langErr("1:1: `function` must be followed by a name", LangBash|LangMirBSDKorn),
-		langErr("1:10: invalid func name", LangZsh),
+		langErr("1:1: `function` must be followed by a name", dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr("1:10: invalid func name", dialect.LangZsh),
 	),
 	errCase(
 		"function foo()",
-		langErr("1:1: `foo()` must be followed by a statement", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:1: `foo()` must be followed by a statement", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		">f function foo { a; }",
-		langErr("1:22: `}` can only be used to close a block", LangPOSIX),
+		langErr("1:22: `}` can only be used to close a block", dialect.LangPOSIX),
 	),
 	errCase(
 		"@test ",
@@ -2044,235 +2045,235 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo <<<",
-		langErr("1:6: `<<<` must be followed by a word", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: `<<<` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"a[",
-		langErr("1:2: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
-		langErr("1:2: reached EOF without matching `[` with `]`", LangZsh),
+		langErr("1:2: `[` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr("1:2: reached EOF without matching `[` with `]`", dialect.LangZsh),
 	),
 	errCase(
 		"a[b",
-		langErr("1:2: reached EOF without matching `[` with `]`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:2: reached EOF without matching `[` with `]`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"a[[",
-		langErr("1:3: `[` must follow a name like a[i]", LangBash|LangMirBSDKorn),
-		langErr("1:2: reached EOF without matching `[` with `]`", LangZsh),
+		langErr("1:3: `[` must follow a name like a[i]", dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr("1:2: reached EOF without matching `[` with `]`", dialect.LangZsh),
 	),
 	errCase(
 		"echo $((a[))",
-		langErr("1:10: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
-		langErr("1:10: reached EOF without matching `[` with `]`", LangZsh),
+		langErr("1:10: `[` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr("1:10: reached EOF without matching `[` with `]`", dialect.LangZsh),
 	),
 	errCase(
 		"echo $((a[b))",
-		langErr("1:10: reached `)` without matching `[` with `]`", LangBash|LangMirBSDKorn),
-		langErr("1:10: reached EOF without matching `[` with `]`", LangZsh),
+		langErr("1:10: reached `)` without matching `[` with `]`", dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr("1:10: reached EOF without matching `[` with `]`", dialect.LangZsh),
 	),
 	errCase(
 		"echo $((a[]))",
-		langErr("1:10: `[` must be followed by an expression", LangZsh),
+		langErr("1:10: `[` must be followed by an expression", dialect.LangZsh),
 	),
 	errCase(
 		"echo $((x$t[",
-		langErr("1:12: `[` must follow a name like a[i]", LangBash|LangMirBSDKorn),
-		langErr("1:12: reached EOF without matching `[` with `]`", LangZsh),
+		langErr("1:12: `[` must follow a name like a[i]", dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr("1:12: reached EOF without matching `[` with `]`", dialect.LangZsh),
 	),
 	errCase(
 		"echo $[foo",
-		langErr("1:6: reached EOF without matching `$[` with `]`", LangBash),
+		langErr("1:6: reached EOF without matching `$[` with `]`", dialect.LangBash),
 	),
 	errCase(
 		"echo $'",
-		langErr("1:6: reached EOF without closing quote `'`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: reached EOF without closing quote `'`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		`echo $"`,
-		langErr("1:6: reached EOF without closing quote `\"`", LangBash|LangMirBSDKorn),
+		langErr("1:6: reached EOF without closing quote `\"`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo @(",
-		langErr("1:6: reached EOF without matching `@(` with `)`", LangBash|LangMirBSDKorn),
+		langErr("1:6: reached EOF without matching `@(` with `)`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo @(a",
-		langErr("1:6: reached EOF without matching `@(` with `)`", LangBash|LangMirBSDKorn),
+		langErr("1:6: reached EOF without matching `@(` with `)`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo @([abc)])",
-		langErr("1:14: a command can only contain words and redirects; encountered `)`", LangBash|LangMirBSDKorn),
+		langErr("1:14: a command can only contain words and redirects; encountered `)`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"((@(",
-		langErr("1:4: not a valid arithmetic operator: `(`", LangBash|LangMirBSDKorn),
+		langErr("1:4: not a valid arithmetic operator: `(`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"time { foo;",
-		langErr("1:6: reached EOF without matching `{` with `}`", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:6: reached EOF without matching `{` with `}`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"time ! foo",
-		langErr("1:6: `!` can only be used in full statements", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangBash), // TODO: why is this valid?
+		langErr("1:6: `!` can only be used in full statements", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		flipConfirm(dialect.LangBash), // TODO: why is this valid?
 	),
 	errCase(
 		"coproc",
-		langErr("1:1: coproc clause requires a command", LangBash),
+		langErr("1:1: coproc clause requires a command", dialect.LangBash),
 	),
 	errCase(
 		"coproc\n$",
-		langErr("1:1: coproc clause requires a command", LangBash),
+		langErr("1:1: coproc clause requires a command", dialect.LangBash),
 	),
 	errCase(
 		"coproc declare (",
-		langErr("1:16: `declare` must be followed by names or assignments", LangBash),
+		langErr("1:16: `declare` must be followed by names or assignments", dialect.LangBash),
 	),
 	errCase(
 		"echo ${foo[1.5]}",
-		langErr("1:13: floating point arithmetic is a zsh/ksh93 feature; tried parsing as LANG", LangBash|LangMirBSDKorn),
+		langErr("1:13: floating point arithmetic is a zsh/ksh93 feature; tried parsing as LANG", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo ${foo[}",
-		langErr("1:11: `[` must be followed by an expression", LangBash|LangMirBSDKorn),
-		langErr("1:11: reached EOF without matching `[` with `]`", LangZsh),
+		langErr("1:11: `[` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr("1:11: reached EOF without matching `[` with `]`", dialect.LangZsh),
 	),
 	errCase(
 		"echo ${foo[a[b]}",
-		langErr("1:11: reached EOF without matching `[` with `]`", LangZsh),
+		langErr("1:11: reached EOF without matching `[` with `]`", dialect.LangZsh),
 	),
 	errCase(
 		"echo ${foo]}",
-		langErr("1:11: not a valid parameter expansion operator: `]`", LangZsh),
+		langErr("1:11: not a valid parameter expansion operator: `]`", dialect.LangZsh),
 	),
 	errCase(
 		"echo ${foo[]}",
-		langErr("1:11: `[` must be followed by an expression", LangBash|LangMirBSDKorn|LangZsh),
-		flipConfirm(LangMirBSDKorn), // TODO: why is this valid?
+		langErr("1:11: `[` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		flipConfirm(dialect.LangMirBSDKorn), // TODO: why is this valid?
 	),
 	errCase(
 		"echo ${a/\n",
-		langErr("1:6: reached EOF without matching `${` with `}`", LangBash|LangMirBSDKorn),
+		langErr("1:6: reached EOF without matching `${` with `}`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo ${a/''",
-		langErr("1:6: reached EOF without matching `${` with `}`", LangBash|LangMirBSDKorn),
+		langErr("1:6: reached EOF without matching `${` with `}`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo ${a-\n",
-		langErr("1:6: reached EOF without matching `${` with `}`", LangBash|LangMirBSDKorn),
+		langErr("1:6: reached EOF without matching `${` with `}`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo ${foo:",
-		langErr("1:11: `:` must be followed by an expression", LangBash|LangMirBSDKorn),
+		langErr("1:11: `:` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"foo=force_expansion; echo ${foo:1 2}",
-		langErr("1:35: not a valid arithmetic operator: `2`", LangBash|LangMirBSDKorn),
+		langErr("1:35: not a valid arithmetic operator: `2`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo ${foo:1",
-		langErr("1:6: reached EOF without matching `${` with `}`", LangBash|LangMirBSDKorn),
+		langErr("1:6: reached EOF without matching `${` with `}`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo ${foo:1:",
-		langErr("1:13: `:` must be followed by an expression", LangBash|LangMirBSDKorn),
+		langErr("1:13: `:` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"echo ${foo:1:2",
-		langErr("1:6: reached EOF without matching `${` with `}`", LangBash|LangMirBSDKorn),
+		langErr("1:6: reached EOF without matching `${` with `}`", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		// A slice is always arithmetic, unlike a subscript such as ${foo[1,#]}.
 		"echo ${foo:1:#2}",
-		langErr("1:13: `:` must be followed by an expression", LangBash|LangMirBSDKorn), // zsh reads #2 as a character code
+		langErr("1:13: `:` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn), // zsh reads #2 as a character code
 		flipConfirmAll, // the shells only fail at expansion time
 	),
 	errCase(
 		"echo ${foo:h",
-		langErr("1:6: reached EOF without matching `${` with `}`", LangZsh),
+		langErr("1:6: reached EOF without matching `${` with `}`", dialect.LangZsh),
 	),
 	errCase(
 		"echo ${foo,",
-		langErr("1:6: reached EOF without matching `${` with `}`", LangBash),
+		langErr("1:6: reached EOF without matching `${` with `}`", dialect.LangBash),
 	),
 	errCase(
 		"echo ${foo@",
-		langErr("1:11: @ expansion operator requires a literal", LangBash),
+		langErr("1:11: @ expansion operator requires a literal", dialect.LangBash),
 	),
 	errCase(
 		"foo=force_expansion; echo ${foo@}",
-		langErr("1:33: @ expansion operator requires a literal", LangBash),
+		langErr("1:33: @ expansion operator requires a literal", dialect.LangBash),
 	),
 	errCase(
 		"echo ${foo@Q",
-		langErr("1:6: reached EOF without matching `${` with `}`", LangBash),
+		langErr("1:6: reached EOF without matching `${` with `}`", dialect.LangBash),
 	),
 	errCase(
 		"foo=force_expansion; echo ${foo@bar}",
-		langErr("", LangBash), // unknown to the shell when it runs; linted as SL2002
+		langErr("", dialect.LangBash), // unknown to the shell when it runs; linted as SL2002
 	),
 	errCase(
 		"foo=force_expansion; echo ${foo@'Q'}",
-		langErr("1:33: @ expansion operator requires a literal", LangBash),
+		langErr("1:33: @ expansion operator requires a literal", dialect.LangBash),
 	),
 	errCase(
 		"for ((;;",
-		langErr("1:5: reached EOF without matching `((` with `))`", LangBash),
+		langErr("1:5: reached EOF without matching `((` with `))`", dialect.LangBash),
 	),
 	errCase(
 		"for ((;;0000000",
-		langErr("1:5: reached EOF without matching `((` with `))`", LangBash),
+		langErr("1:5: reached EOF without matching `((` with `))`", dialect.LangBash),
 	),
 	errCase(
 		"echo <(",
-		langErr("1:6: `<` must be followed by a word", LangPOSIX|LangMirBSDKorn),
-		langErr("1:6: reached EOF without matching `<(` with `)`", LangKsh93),
+		langErr("1:6: `<` must be followed by a word", dialect.LangPOSIX|dialect.LangMirBSDKorn),
+		langErr("1:6: reached EOF without matching `<(` with `)`", dialect.LangKsh93),
 	),
 	errCase(
 		"echo >(",
-		langErr("1:6: `>` must be followed by a word", LangPOSIX|LangMirBSDKorn),
-		langErr("1:6: reached EOF without matching `>(` with `)`", LangKsh93),
+		langErr("1:6: `>` must be followed by a word", dialect.LangPOSIX|dialect.LangMirBSDKorn),
+		langErr("1:6: reached EOF without matching `>(` with `)`", dialect.LangKsh93),
 	),
 	errCase(
 		"echo {var}>foo",
-		langErr("1:6: `{varname}` redirects are a bash/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX|LangMirBSDKorn),
+		langErr("1:6: `{varname}` redirects are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangMirBSDKorn),
 		// shells treat {var} as an argument, but we are a bit stricter
 		// so that users won't think this will work like they expect in POSIX shell.
 		flipConfirmAll,
-		langErr("", LangKsh93),
+		langErr("", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ;&",
-		langErr("1:7: `&` can only immediately follow a statement", LangPOSIX),
-		langErr("1:6: `;&` can only be used in a case clause", LangBash|LangMirBSDKorn|LangZsh),
+		langErr("1:7: `&` can only immediately follow a statement", dialect.LangPOSIX),
+		langErr("1:6: `;&` can only be used in a case clause", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
 		"echo ;;&",
-		langErr("1:6: `;;` can only be used in a case clause", LangPOSIX),
-		langErr("1:6: `;;&` can only be used in a case clause", LangMirBSDKorn|LangKsh93),
+		langErr("1:6: `;;` can only be used in a case clause", dialect.LangPOSIX),
+		langErr("1:6: `;;&` can only be used in a case clause", dialect.LangMirBSDKorn|dialect.LangKsh93),
 	),
 	errCase(
 		"echo ;|",
-		langErr("1:7: `|` can only immediately follow a statement", LangPOSIX|LangBash),
-		langErr("1:6: `;|` can only be used in a case clause", LangMirBSDKorn|LangZsh),
-		langErr("1:7: `|` can only immediately follow a statement", LangKsh93),
+		langErr("1:7: `|` can only immediately follow a statement", dialect.LangPOSIX|dialect.LangBash),
+		langErr("1:6: `;|` can only be used in a case clause", dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr("1:7: `|` can only immediately follow a statement", dialect.LangKsh93),
 	),
 	errCase(
 		"for i in 1 2 3; { echo; }",
-		langErr("1:17: for loops with braces are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:17: for loops with braces are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	errCase(
 		"echo !(a)",
-		langErr("1:6: extended globs are a bash/mksh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:6: extended globs are a bash/mksh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	errCase(
 		"echo $a@(b)",
-		langErr("1:8: extended globs are a bash/mksh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:8: extended globs are a bash/mksh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	errCase(
 		"foo=(1 2)",
-		langErr("1:5: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:5: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	errCase(
 		"a=$c\n'",
@@ -2280,77 +2281,77 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo ${!foo[@]}",
-		langErr("1:6: `${!foo}` is a bash/mksh/ksh93 feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:6: `${!foo}` is a bash/mksh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	errCase(
 		"foo << < bar",
-		langErr("1:5: `<<` must be followed by a word", LangPOSIX),
+		langErr("1:5: `<<` must be followed by a word", dialect.LangPOSIX),
 	),
 	errCase(
 		"echo ${foo,bar}",
-		langErr("1:11: this expansion operator is a bash/ksh93 feature; tried parsing as LANG", LangPOSIX|LangMirBSDKorn),
-		langErr("", LangKsh93),
+		langErr("1:11: this expansion operator is a bash/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangMirBSDKorn),
+		langErr("", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ${!a.}",
-		langErr("1:9: invalid parameter name", LangKsh93),
+		langErr("1:9: invalid parameter name", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ${a.*}",
-		langErr("1:8: invalid parameter name", LangKsh93),
+		langErr("1:8: invalid parameter name", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ${foo@Q}",
-		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangPOSIX),
+		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", dialect.LangPOSIX),
 	),
 	errCase(
 		"echo ${foo@a}",
-		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
-		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", dialect.LangMirBSDKorn),
+		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ${foo@u}",
-		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
-		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", dialect.LangMirBSDKorn),
+		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ${foo@A}",
-		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
-		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", dialect.LangMirBSDKorn),
+		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ${foo@E}",
-		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
-		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", dialect.LangMirBSDKorn),
+		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ${foo@K}",
-		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
-		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", dialect.LangMirBSDKorn),
+		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ${foo@k}",
-		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
-		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", dialect.LangMirBSDKorn),
+		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ${foo@L}",
-		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
-		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", dialect.LangMirBSDKorn),
+		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ${foo@P}",
-		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
-		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", dialect.LangMirBSDKorn),
+		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		"echo ${foo@U}",
-		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", LangMirBSDKorn),
-		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", LangKsh93),
+		langErr("1:12: this expansion operator is a bash feature; tried parsing as LANG", dialect.LangMirBSDKorn),
+		langErr("1:11: this expansion operator is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93),
 	),
 	errCase(
 		"foo=force_expansion; echo ${foo@#}",
-		langErr("1:33: this expansion operator is a mksh feature; tried parsing as LANG", LangBash),
+		langErr("1:33: this expansion operator is a mksh feature; tried parsing as LANG", dialect.LangBash),
 	),
 	errCase(
 		"`\"`\\",
@@ -2697,7 +2698,7 @@ func TestPosEdgeCases(t *testing.T) {
 	qt.Check(t, qt.Equals(f.Stmts[1].End().String(), "2:9"))
 
 	// Each zsh modifier starts after its colon.
-	p = NewParser(Variant(LangZsh))
+	p = NewParser(Variant(dialect.LangZsh))
 	f, err = p.Parse(strings.NewReader("${a:h:t}"), "")
 	qt.Assert(t, qt.IsNil(err))
 	pe := f.Stmts[0].Cmd.(*CallExpr).Args[0].Parts[0].(*ParamExp)
@@ -2710,30 +2711,30 @@ func TestLitEndEscapedNewline(t *testing.T) {
 	// A literal does not include trailing escaped newlines,
 	// but it does include those followed by more of the literal.
 	tests := []struct {
-		lang     LangVariant
+		lang     dialect.Language
 		in, lit  string
 		want     string
 		wantOffs uint
 	}{
-		{LangBash, "foo \\\n\tbar", "foo", "1:4", 3},
-		{LangBash, "fo\\\no bar", "foo", "2:2", 5},
-		{LangZsh, "a\\\n[(i)b]=x", "i", "2:4", 6},
-		{LangBash, "cat <<'EOF'\nfoo\\\nEOF", "foo\\\n", "3:4", 20},
-		{LangBash, "cat <<EOF\n\\\n$foo\nEOF", "", "3:1", 12},
-		{LangBash, "foo\\\n\tbar", "foo", "1:4", 3},
-		{LangBash, "foo\\\r\n\tbar", "foo", "1:4", 3},
-		{LangBash, "foo\\\n\\\n\tbar", "foo", "1:4", 3},
-		{LangBash, "foo\\\n", "foo", "1:4", 3},
-		{LangBash, "foo\\\n$bar", "foo", "1:4", 3},
-		{LangBash, "foo\\\n\"bar\"", "foo", "1:4", 3},
-		{LangBash, "echo $foo\\\n\tbar", "foo", "1:10", 9},
-		{LangBash, "a=b\\\n\tc", "b", "1:4", 3},
-		{LangBash, "echo \"foo\\\nbar\"", "foo", "1:10", 9},
-		{LangBash, "`echo foo\\\\\n bar`", "foo", "1:10", 9},
-		{LangZsh, "{ foo\\\n}", "foo", "1:6", 5},
-		{LangZsh, "a=b}\\\n\techo", "b}", "1:5", 4},
-		{LangZsh, "{ let x=1\\\n}", "1", "1:10", 9},
-		{LangZsh, "${(\\\n)a}", "", "1:4", 4},
+		{dialect.LangBash, "foo \\\n\tbar", "foo", "1:4", 3},
+		{dialect.LangBash, "fo\\\no bar", "foo", "2:2", 5},
+		{dialect.LangZsh, "a\\\n[(i)b]=x", "i", "2:4", 6},
+		{dialect.LangBash, "cat <<'EOF'\nfoo\\\nEOF", "foo\\\n", "3:4", 20},
+		{dialect.LangBash, "cat <<EOF\n\\\n$foo\nEOF", "", "3:1", 12},
+		{dialect.LangBash, "foo\\\n\tbar", "foo", "1:4", 3},
+		{dialect.LangBash, "foo\\\r\n\tbar", "foo", "1:4", 3},
+		{dialect.LangBash, "foo\\\n\\\n\tbar", "foo", "1:4", 3},
+		{dialect.LangBash, "foo\\\n", "foo", "1:4", 3},
+		{dialect.LangBash, "foo\\\n$bar", "foo", "1:4", 3},
+		{dialect.LangBash, "foo\\\n\"bar\"", "foo", "1:4", 3},
+		{dialect.LangBash, "echo $foo\\\n\tbar", "foo", "1:10", 9},
+		{dialect.LangBash, "a=b\\\n\tc", "b", "1:4", 3},
+		{dialect.LangBash, "echo \"foo\\\nbar\"", "foo", "1:10", 9},
+		{dialect.LangBash, "`echo foo\\\\\n bar`", "foo", "1:10", 9},
+		{dialect.LangZsh, "{ foo\\\n}", "foo", "1:6", 5},
+		{dialect.LangZsh, "a=b}\\\n\techo", "b}", "1:5", 4},
+		{dialect.LangZsh, "{ let x=1\\\n}", "1", "1:10", 9},
+		{dialect.LangZsh, "${(\\\n)a}", "", "1:4", 4},
 	}
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
@@ -2887,7 +2888,7 @@ func TestNodeEndPos(t *testing.T) {
 
 	// The mksh brace forms of for and case clauses end after the "}",
 	// not four bytes as if it were "done" or "esac".
-	p = NewParser(Variant(LangMirBSDKorn))
+	p = NewParser(Variant(dialect.LangMirBSDKorn))
 	f, err = p.Parse(strings.NewReader("for i in a; { b; }"), "")
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*ForClause).End().Offset(), uint(18)))
@@ -2897,7 +2898,7 @@ func TestNodeEndPos(t *testing.T) {
 	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*CaseClause).End().Offset(), uint(18)))
 
 	// The short forms of zsh repeat loops end with their body, if any.
-	p = NewParser(Variant(LangZsh), RecoverErrors(1))
+	p = NewParser(Variant(dialect.LangZsh), RecoverErrors(1))
 	f, err = p.Parse(strings.NewReader("repeat 3 foo"), "")
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*RepeatClause).End().Offset(), uint(12)))
@@ -2946,7 +2947,7 @@ func TestParseRecoverErrors(t *testing.T) {
 
 	tests := []struct {
 		src  string
-		lang LangVariant
+		lang dialect.Language
 
 		wantErr     bool
 		wantMissing int
@@ -3003,22 +3004,22 @@ func TestParseRecoverErrors(t *testing.T) {
 		},
 		{
 			src:         "repeat",
-			lang:        LangZsh,
+			lang:        dialect.LangZsh,
 			wantMissing: 1,
 		},
 		{
 			src:         "repeat 3; do foo",
-			lang:        LangZsh,
+			lang:        dialect.LangZsh,
 			wantMissing: 1,
 		},
 		{
 			src:         "foreach i (a b) foo",
-			lang:        LangZsh,
+			lang:        dialect.LangZsh,
 			wantMissing: 1,
 		},
 		{
 			src:         "for i (a b",
-			lang:        LangZsh,
+			lang:        dialect.LangZsh,
 			wantMissing: 1,
 		},
 		{
@@ -3039,7 +3040,7 @@ func TestParseRecoverErrors(t *testing.T) {
 		},
 		{
 			src:         "${incomp:/foo",
-			lang:        LangZsh,
+			lang:        dialect.LangZsh,
 			wantMissing: 1,
 		},
 		{
@@ -3089,7 +3090,7 @@ func TestParseRecoverErrors(t *testing.T) {
 			t.Logf("input: %s", tc.src)
 			lang := tc.lang
 			if lang == 0 {
-				lang = LangBash
+				lang = dialect.LangBash
 			}
 			parser := NewParser(RecoverErrors(3), Variant(lang))
 			r := strings.NewReader(tc.src)

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/dialect"
 )
 
 type QuoteError struct {
@@ -32,7 +33,7 @@ func (e QuoteError) Error() string {
 //
 // A [*QuoteError] is returned when s cannot be quoted in lang,
 // such as null bytes in any variant, or non-printable characters in POSIX.
-func Quote(s string, lang LangVariant) (string, error) {
+func Quote(s string, lang dialect.Language) (string, error) {
 	if s == textNone {
 		// Special case; an empty string must always be quoted,
 		// as otherwise it expands to zero fields.
@@ -65,7 +66,7 @@ func Quote(s string, lang LangVariant) (string, error) {
 			return textNone, &QuoteError{ByteOffset: offs, Message: quoteErrNull}
 		}
 		if r == utf8.RuneError || !unicode.IsPrint(r) {
-			if lang.in(LangPOSIX) {
+			if lang.In(dialect.LangPOSIX) {
 				return textNone, &QuoteError{ByteOffset: offs, Message: quoteErrPOSIX}
 			}
 			nonPrintable = true
@@ -119,13 +120,13 @@ func Quote(s string, lang LangVariant) (string, error) {
 				fmt.Fprintf(&b, escapeByte, rem[0])
 				// Unfortunately, mksh and ksh93 allow \x to consume more hex
 				// characters. Ensure that we don't allow it to read more than two.
-				if lang.in(langKshLike) {
+				if lang.In(dialect.LangKshLike) {
 					nextRequoteIfHex = true
 				}
 			case r > utf8.MaxRune:
 				// Not a valid Unicode code point?
 				return textNone, &QuoteError{ByteOffset: offs, Message: quoteErrRange}
-			case lang.in(LangMirBSDKorn) && r > 0xFFFD:
+			case lang.In(dialect.LangMirBSDKorn) && r > 0xFFFD:
 				// From the CAVEATS section in R59's man page:
 				//
 				// mksh currently uses OPTU-16 internally, which is the same as
