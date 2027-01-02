@@ -58,7 +58,7 @@ func TestDockerChecksAgreeWithBuildKit(t *testing.T) {
 	cases := hosttest.Sections(t, path)
 	analyze := findingsAlone(t, "Dockerfile")
 	if *update {
-		hosttest.RequireTool(t, "dockerfile-oracle", hosttest.DockerfileVersion)
+		hosttest.RequireDockerfileOracle(t)
 		var sb strings.Builder
 		for _, c := range cases {
 			v, checks := buildkitVerdict(t, c.Text)
