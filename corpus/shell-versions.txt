@@ -196,6 +196,12 @@ posix-extension dash shell-rejects a=(1 2 3)
 posix-extension busybox shell-rejects a=(1 2 3)
 posix-extension dash shell-rejects a=(1 2)
 posix-extension busybox shell-rejects a=(1 2)
+posix-extension dash shell-rejects a=(1 2) >f b
+posix-extension busybox shell-rejects a=(1 2) >f b
+posix-extension dash shell-rejects a=(1 2) b
+posix-extension busybox shell-rejects a=(1 2) b
+posix-extension dash shell-rejects a=(1 2) export b=1
+posix-extension busybox shell-rejects a=(1 2) export b=1
 older-release bash@3.00.22..5.1.16 parser-rejects a=(;b)
 posix-extension dash shell-rejects a=(= b)
 posix-extension busybox shell-rejects a=(= b)
@@ -224,11 +230,6 @@ posix-extension dash shell-rejects a@b() { :; }
 older-release busybox@1.31.1..1.36.1 shell-rejects a@b() { :; }
 runtime-check zsh parser-rejects a["x]"]=b
 lenient mksh shell-rejects a["x]"]=b
-stricter-by-design bash parser-rejects a[$i]= b
-stricter-by-design dash parser-rejects a[$i]= b
-stricter-by-design ksh parser-rejects a[$i]= b
-stricter-by-design mksh parser-rejects a[$i]= b
-stricter-by-design busybox parser-rejects a[$i]= b
 runtime-check bash parser-rejects a[$i]b() { c; }
 runtime-check busybox@1.37.0..1.38.0 parser-rejects a[$i]b() { c; }
 runtime-check zsh parser-rejects a['x]']=b
@@ -339,6 +340,7 @@ runtime-check bash parser-rejects f"x y"() { :; }
 runtime-check busybox@1.37.0..1.38.0 parser-rejects f"x y"() { :; }
 runtime-check bash parser-rejects f$(x)() { :; }
 runtime-check busybox@1.37.0..1.38.0 parser-rejects f$(x)() { :; }
+older-release dash@0.5.8 parser-rejects f() coproc { a; }
 runtime-check bash parser-rejects foo$x() { :; }
 runtime-check busybox@1.37.0..1.38.0 parser-rejects foo$x() { :; }
 runtime-check bash parser-rejects for $x in a; do :; done
@@ -440,6 +442,7 @@ posix-extension dash shell-rejects local a=(b)
 posix-extension busybox shell-rejects local a=(b)
 posix-extension dash shell-rejects local_=1; readonly items=(a b)
 posix-extension busybox shell-rejects local_=1; readonly items=(a b)
+older-release bash@3.00.22 parser-rejects nameref a=(1 2)
 older-release dash@0.5.8 parser-rejects namespace a { b=1; }
 posix-extension dash shell-rejects p=( "${(@)${(@M)o#${(l.3..?.)~:-}[^x]#}##*[x]}" )
 other-dialect ksh parser-rejects p=( "${(@)${(@M)o#${(l.3..?.)~:-}[^x]#}##*[x]}" )
