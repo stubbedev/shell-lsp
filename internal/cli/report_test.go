@@ -11,6 +11,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/testkit/scalingtest"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
@@ -172,5 +173,48 @@ func TestCaretWidth(t *testing.T) {
 	}
 	if visualWidth("\tab\t") != 16 || visualWidth("é") != 1 {
 		t.Errorf("visualWidth expands tabs to the next multiple of %d and counts runes", tabStop)
+	}
+}
+
+func reportSharingAFix(findings, fixBytes int) fileReport {
+	text := strings.Repeat("a ", max(findings, fixBytes/2))
+	fix := finding.SafeFix("Rewrite", textedit.Edit{Start: 0, End: len(text), NewText: text[:fixBytes]})
+	r := fileReport{name: "a.sh", doc: docstore.NewDocument("", "", 0, text)}
+	for i := range findings {
+		r.findings = append(r.findings, finding.Finding{Code: 2166, Severity: finding.SeverityWarning, Span: textspan.Span{Start: 2 * i, End: 2*i + 1}, Message: "-o", Fixes: []finding.Fix{fix}})
+	}
+	return r
+}
+
+func TestALongFixThatFindingsShareIsWrittenOnce(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []struct {
+		name  string
+		write func(*bytes.Buffer, []fileReport, reportOptions)
+		fix   string
+	}{{"json1", writeJSON1, `"replacement":`}, {"sarif", writeSARIF, `"insertedContent":`}} {
+		for _, size := range []struct{ bytes, perFile int }{{100, 3}, {repeatableFixBytes, 1}} {
+			r := reportSharingAFix(3, size.bytes)
+			var out bytes.Buffer
+			format.write(&out, []fileReport{r, r}, reportOptions{workers: 1})
+			if got := strings.Count(out.String(), format.fix); got != 2*size.perFile {
+				t.Errorf("%s writes a shared fix of %d bytes %d times for two files, want %d", format.name, size.bytes, got, 2*size.perFile)
+			}
+		}
+	}
+}
+
+func TestReportingASharedFixTakesTimeLinearInTheFindings(t *testing.T) {
+	for name, write := range map[string]func(*bytes.Buffer, []fileReport, reportOptions){"json1": writeJSON1, "sarif": writeSARIF} {
+		t.Run(name, func(t *testing.T) {
+			scalingtest.Linear(t, "writing "+name, 2*repeatableFixBytes, func(n int) func() {
+				reports := []fileReport{reportSharingAFix(n/8, n)}
+				return func() {
+					var out bytes.Buffer
+					write(&out, reports, reportOptions{workers: 1})
+				}
+			})
+		})
 	}
 }

@@ -151,14 +151,43 @@ type jsonComment struct {
 
 const fixPrecedence = 1
 
-func jsonCommentOf(r fileReport, f finding.Finding) jsonComment {
+const (
+	repeatableFixBytes = 4 << 10
+	editBytes          = 64
+)
+
+// writtenFixes drops the repeats of a long fix within a file. Every finding in
+// one huge test carries the same rewrite of the whole test, so writing each of
+// them would make the report grow with the square of the script.
+type writtenFixes map[textspan.Span]finding.Fix
+
+func (w writtenFixes) repeats(fix finding.Fix) bool {
+	size, region := 0, textspan.Span{}
+	for i, e := range fix.Edits {
+		size += editBytes + len(e.NewText)
+		if i == 0 {
+			region.Start = e.Start
+		}
+		region.End = e.End
+	}
+	if size < repeatableFixBytes {
+		return false
+	}
+	if written, seen := w[region]; seen && written.Title == fix.Title && slices.Equal(written.Edits, fix.Edits) {
+		return true
+	}
+	w[region] = fix
+	return false
+}
+
+func jsonCommentOf(r fileReport, f finding.Finding, written writtenFixes) jsonComment {
 	start, end := placeOf(r.doc, f.Span.Start), placeOf(r.doc, f.Span.End)
 	c := jsonComment{
 		File: r.name, Line: start.line, EndLine: end.line, Column: start.column, EndColumn: end.column,
 		Level: f.Severity.String(), Code: int(f.Code), Message: f.Message,
 	}
 	fix, ok := finding.AutoFix(f.Fixes)
-	if !ok {
+	if !ok || written.repeats(fix) {
 		return c
 	}
 	c.Fix = &jsonFix{Replacements: make([]jsonReplacement, len(fix.Edits))}
@@ -179,11 +208,12 @@ func jsonCommentOf(r fileReport, f finding.Finding) jsonComment {
 func writeJSONComments(out *bytes.Buffer, reports []fileReport, workers int) {
 	out.WriteByte(char.LeftBracket)
 	writeEach(out, eachFile(reports, workers, func(out *bytes.Buffer, r fileReport) {
+		written := writtenFixes{}
 		for i, f := range r.findings {
 			if i > 0 {
 				out.WriteByte(char.Comma)
 			}
-			encodeJSON(out, jsonCommentOf(r, f))
+			encodeJSON(out, jsonCommentOf(r, f, written))
 			out.Truncate(out.Len() - len("\n"))
 		}
 	}), ",")
@@ -481,6 +511,7 @@ func writeSARIF(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
 			from, to := placeOf(r.doc, start), placeOf(r.doc, end)
 			return sarifRegion{StartLine: from.line, StartColumn: from.column, EndLine: to.line, EndColumn: to.column}
 		}
+		written := writtenFixes{}
 		for _, f := range r.findings {
 			index, _ := slices.BinarySearch(codes, f.Code)
 			result := sarifResult{
@@ -488,6 +519,9 @@ func writeSARIF(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
 				Locations: []sarifLocation{{PhysicalLocation: sarifPhysicalLocation{ArtifactLocation: artifact, Region: region(f.Span.Start, f.Span.End)}}},
 			}
 			for _, fix := range f.Fixes {
+				if written.repeats(fix) {
+					continue
+				}
 				change := sarifArtifactChange{ArtifactLocation: artifact, Replacements: make([]sarifReplacement, len(fix.Edits))}
 				for i, e := range fix.Edits {
 					change.Replacements[i] = sarifReplacement{DeletedRegion: region(e.Start, e.End), InsertedContent: sarifMessage{Text: e.NewText}}

@@ -226,6 +226,9 @@ layout, so tools that parse ShellCheck's output read these too:
   Codes are numbers as in ShellCheck; shell-lsp's own `SL` codes appear as
   10000 plus their number, so SL1001 is `11001` and never collides with an
   `SC` code.
+- In `json`, `json1` and `sarif`, a fix of more than 4 KiB that several
+  findings of a file share, such as the rewrite of one huge `[ a -o b ]`
+  test, is written with the first of them only.
 - `diff` prints a unified diff of every safe fix, the same edits the
   editor's "Apply all automatic fixes" action makes; pipe it to `git apply`
   or `patch -p1`. Fixes that change what a script does, such as quoting
