@@ -59,13 +59,20 @@ const (
 	// Its string representation is "ksh93".
 	LangKsh93
 
-	LangAll = LangBash | LangPOSIX | LangMirBSDKorn | LangBats | LangZsh | LangKsh93
+	// LangBashPOSIX is the grammar of [LangBash] read with the rules of POSIX,
+	// as sh, dash and BusyBox ash do where the two conflict. Unlike
+	// [LangPOSIX], it still has a tree for what those shells lack.
+	//
+	// Its string representation is "sh".
+	LangBashPOSIX
+
+	LangAll = LangBash | LangPOSIX | LangMirBSDKorn | LangBats | LangZsh | LangKsh93 | LangBashPOSIX
 
 	// LangKshLike contains the Korn shell variants.
 	LangKshLike = LangMirBSDKorn | LangKsh93
 
 	// LangBashLike contains Bash plus all variants which are extensions of it.
-	LangBashLike = LangBash | LangBats
+	LangBashLike = LangBash | LangBats | LangBashPOSIX
 )
 
 func (l Language) String() string {
@@ -81,7 +88,7 @@ func (l Language) In(l2 Language) bool {
 
 func (l Language) Members() iter.Seq[Language] {
 	return func(yield func(Language) bool) {
-		for n := Language(1); n < LangAll; n <<= 1 {
+		for n := Language(1); n <= LangAll; n <<= 1 {
 			if l&n == 0 {
 				continue
 			}
@@ -99,6 +106,7 @@ const (
 	langNameBats  = "bats"
 	langNameZsh   = "zsh"
 	langNameKsh93 = "ksh93"
+	langNameSh    = "sh"
 )
 
 const msgUnknownLanguage = "unknown shell language"
@@ -110,4 +118,5 @@ var languageNames = map[Language]string{
 	LangBats:       langNameBats,
 	LangZsh:        langNameZsh,
 	LangKsh93:      langNameKsh93,
+	LangBashPOSIX:  langNameSh,
 }

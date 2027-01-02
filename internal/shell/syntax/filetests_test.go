@@ -167,8 +167,9 @@ func (c *fileTestCase) setForLangs(val any, langSets ...dialect.Language) {
 		}
 		return
 	case 1:
-		c.langsSet |= langSets[0]
-		for lang := range langSets[0].Members() {
+		langs := withPOSIXReading(langSets[0])
+		c.langsSet |= langs
+		for lang := range langs.Members() {
 			c.byLangIndex[langIndex(lang)] = val
 		}
 	default:
@@ -6871,7 +6872,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"[[ a <#c\nb ]]"},
 		printsAs("[[ a < b ]] #c"),
-		langErr2("1:7: a line break before an operand in `[[ ]]` is a zsh feature; tried parsing as bash", dialect.LangBash),
+		langErr2("1:7: a line break before an operand in `[[ ]]` is a zsh feature; tried parsing as LANG", dialect.LangBash),
 		langErr2("1:7: a line break before an operand in `[[ ]]` is a zsh feature; tried parsing as mksh", dialect.LangMirBSDKorn),
 		langFile(&TestClause{X: &BinaryTest{Op: TsBefore, X: litWord("a"), Y: litWord("b")}}, dialect.LangZsh),
 	),
@@ -8839,7 +8840,11 @@ var fileTests = []fileTestCase{
 		langFile(dblQuoted(&ParamExp{
 			Param: lit("x"),
 			Exp:   &Expansion{Op: DefaultUnsetOrNull, Word: litWord("it's")},
-		}), dialect.LangPOSIX|dialect.LangMirBSDKorn|dialect.LangZsh),
+		}), dialect.LangPOSIX|dialect.LangBashPOSIX|dialect.LangMirBSDKorn|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"f() a b"},
+		langFile(&FuncDecl{Parens: true, Name: lit("f"), Body: stmt(litCall("a", "b"))}, dialect.LangPOSIX|dialect.LangBashPOSIX),
 	),
 	fileTest(
 		[]string{`"${x#'a'}"`},

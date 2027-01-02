@@ -519,8 +519,9 @@ func langErr(want string, langSets ...dialect.Language) func(*errorCase) {
 		default:
 			panic("use a LangVariant bitset")
 		}
-		c.langsSet |= langSets[0]
-		for lang := range langSets[0].Members() {
+		langs := withPOSIXReading(langSets[0])
+		c.langsSet |= langs
+		for lang := range langs.Members() {
 			c.byLangIndex[langIndex(lang)] = want
 		}
 	}
@@ -2167,15 +2168,15 @@ var errorCases = []errorCase{
 		"function foo()",
 		langErr("1:1: `foo()` must be followed by a statement", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
-	errCase("f() a", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike)),
-	errCase("f() >a", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike|dialect.LangKsh93)),
-	errCase("f() x=1", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike)),
-	errCase("f() g() { :; }", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike)),
+	errCase("f() a", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike), langErr(textNone, dialect.LangBashPOSIX)),
+	errCase("f() >a", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike|dialect.LangKsh93), langErr(textNone, dialect.LangBashPOSIX)),
+	errCase("f() x=1", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike), langErr(textNone, dialect.LangBashPOSIX)),
+	errCase("f() g() { :; }", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike), langErr(textNone, dialect.LangBashPOSIX)),
 	errCase("f() ! { :; }", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike|dialect.LangKsh93|dialect.LangZsh)),
-	errCase("f() time { a; }", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike|dialect.LangKsh93)),
+	errCase("f() time { a; }", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike|dialect.LangKsh93), langErr(textNone, dialect.LangBashPOSIX)),
 	errCase("f() coproc a", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike|dialect.LangZsh)),
 	errCase("function f ((1))", langErr("1:12: "+msgKeywordFuncBody, dialect.LangKshLike)),
-	errCase("function f\na b", langErr("2:1: "+msgKeywordFuncBody, dialect.LangKshLike), langErr("2:1: "+MsgFunctionBody, dialect.LangBashLike)),
+	errCase("function f\na b", langErr("2:1: "+msgKeywordFuncBody, dialect.LangKshLike), langErr("2:1: "+MsgFunctionBody, dialect.LangBashLike), langErr(textNone, dialect.LangBashPOSIX)),
 	errCase("function f &", langErr("1:1: `foo()` must be followed by a statement", dialect.LangBashLike|dialect.LangKshLike|dialect.LangZsh)),
 	errCase("f() &", langErr("1:1: `foo()` must be followed by a statement", dialect.LangAll&^dialect.LangMirBSDKorn)),
 	errCase("a#b() { :; }", langErr("1:1: invalid func name", dialect.LangMirBSDKorn)),
@@ -2371,7 +2372,7 @@ var errorCases = []errorCase{
 	errCase(
 		// A slice is always arithmetic, unlike a subscript such as ${foo[1,#]}.
 		"echo ${foo:1:#2}",
-		langErr("1:14: unsigned expressions are a mksh feature; tried parsing as bash", dialect.LangBash),
+		langErr("1:14: unsigned expressions are a mksh feature; tried parsing as LANG", dialect.LangBash),
 		flipConfirmAll, // the shells only fail at expansion time
 	),
 	errCase(

@@ -258,7 +258,7 @@ func TestEveryDialectIsDescribedOnce(t *testing.T) {
 		}
 	}
 	languages := map[Dialect]Language{
-		Bash: LangBash, Posix: LangBash, Dash: LangBash, Busybox: LangBash,
+		Bash: LangBash, Posix: LangBashPOSIX, Dash: LangBashPOSIX, Busybox: LangBashPOSIX,
 		Zsh: LangZsh, Ksh: LangKsh93,
 	}
 	for d, want := range languages {
@@ -372,7 +372,7 @@ func TestShellLanguage(t *testing.T) {
 	}{
 		{ShellOf(Bash, bats), LangBats},
 		{ShellOf(Zsh, bats), LangZsh},
-		{ShellOf(Posix, bats), LangBash},
+		{ShellOf(Posix, bats), LangBashPOSIX},
 		{ShellOf(Ksh, Input{Text: "#!/bin/mksh\n"}), LangMirBSDKorn},
 		{ShellOf(Bash, Input{Text: "#!/bin/mksh\n"}), LangBash},
 		{FlavorBats.Shell(), LangBats},

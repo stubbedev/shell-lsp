@@ -67,13 +67,13 @@ var specs = [...]spec{
 		},
 	},
 	Posix: {
-		name: "sh", aliases: []string{langNamePOSIX, "posixsh"},
-		family: posixFamily, width: 0, language: LangBash,
+		name: langNameSh, aliases: []string{langNamePOSIX, "posixsh"},
+		family: posixFamily, width: 0, language: LangBashPOSIX,
 		features: Features{SplitsUnquoted: true, GlobsUnquoted: true, QuotedRegexLiteral: true},
 	},
 	Dash: {
 		name: "dash", interpreters: []string{"ash"},
-		family: posixFamily, width: 1, language: LangBash,
+		family: posixFamily, width: 1, language: LangBashPOSIX,
 		features: Features{Local: true, SplitsUnquoted: true, GlobsUnquoted: true, DeclarationAssigns: true, QuotedRegexLiteral: true},
 	},
 	Ksh: {
@@ -86,7 +86,7 @@ var specs = [...]spec{
 	},
 	Busybox: {
 		name: "busybox", aliases: []string{"busybox sh", "busybox ash"},
-		family: posixFamily, width: 2, language: LangBash,
+		family: posixFamily, width: 2, language: LangBashPOSIX,
 		features: Features{
 			DoubleBracket: true, Local: true, SplitsUnquoted: true, GlobsUnquoted: true, DeclarationAssigns: true,
 			ClearsErrexitInSubstitutions: true, WrapsReturnStatus: true,

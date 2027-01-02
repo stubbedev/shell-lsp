@@ -28,7 +28,7 @@ func KeepComments(enabled bool) ParserOption {
 // this package.
 func Variant(l dialect.Language) ParserOption {
 	switch l {
-	case dialect.LangBash, dialect.LangPOSIX, dialect.LangMirBSDKorn, dialect.LangBats, dialect.LangZsh, dialect.LangKsh93:
+	case dialect.LangBash, dialect.LangPOSIX, dialect.LangMirBSDKorn, dialect.LangBats, dialect.LangZsh, dialect.LangKsh93, dialect.LangBashPOSIX:
 	default:
 		panic(fmt.Sprintf(errUnknownVariant, l))
 	}
