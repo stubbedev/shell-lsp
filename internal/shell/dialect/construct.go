@@ -70,7 +70,7 @@ const (
 	NamesPrefix
 	Arrays
 	DeclaredArrays
-	ArrayBesideAssignment
+	ArrayBesideWords
 	MultipleSubscripts
 	SearchReplace
 	Slicing
@@ -171,7 +171,7 @@ var constructs = [...]constructSpec{
 	NamesPrefix:              {name: featureNamesPrefix, languages: LangBashLike | LangKsh93},
 	Arrays:                   {name: featureArrays, languages: LangBashLike | LangKshLike | LangZsh},
 	DeclaredArrays:           {name: featureDeclaredArrays, languages: LangBashLike | LangKsh93 | LangZsh},
-	ArrayBesideAssignment:    {name: featureArrayBeside, languages: LangBashLike | LangKsh93 | LangZsh},
+	ArrayBesideWords:         {name: featureArrayBeside, languages: LangBashLike | LangKsh93 | LangZsh},
 	MultipleSubscripts:       {name: featureSubscripts, languages: LangZsh},
 	SearchReplace:            {name: featureReplace, languages: LangBashLike | LangKshLike | LangZsh},
 	Slicing:                  {name: featureSlicing, languages: LangBashLike | LangKshLike | LangZsh},
@@ -221,7 +221,7 @@ const (
 	featureNamesPrefix     = "`${!foo%s}`"
 	featureArrays          = "arrays"
 	featureDeclaredArrays  = "arrays in declarations"
-	featureArrayBeside     = "arrays beside other assignments"
+	featureArrayBeside     = "arrays beside assignments or commands"
 	featureSubscripts      = "multiple subscripts"
 	featureReplace         = "search and replace"
 	featureSlicing         = "slicing"

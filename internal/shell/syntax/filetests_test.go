@@ -1777,6 +1777,20 @@ var fileTests = []fileTestCase{
 		}, dialect.LangZsh),
 	),
 	fileTest(
+		[]string{"a=(b c) d"},
+		langFile(&CallExpr{
+			Assigns: []*Assign{{Name: lit("a"), Array: arrValues(litWords("b", "c")...)}},
+			Args:    litWords("d"),
+		}, dialect.ArrayBesideWords.Languages()),
+	),
+	fileTest(
+		[]string{"a[1]=b d"},
+		langFile(&CallExpr{
+			Assigns: []*Assign{{Name: lit("a"), Index: litWord("1"), Value: litWord("b")}},
+			Args:    litWords("d"),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
+	),
+	fileTest(
 		[]string{"a= (b c)", "a=\t(b c)", "a=(b c)"},
 		printsAs("a=(b c)"),
 		langFile(&CallExpr{Assigns: []*Assign{{Name: lit("a"), Array: arrValues(litWords("b", "c")...)}}}, dialect.LangMirBSDKorn|dialect.LangKsh93),

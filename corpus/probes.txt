@@ -545,3 +545,7 @@ case a { (b) c;; d) e; }
 { a; } 12>f
 { a; } 2>f
 echo a 12>f
+a=(1 2) b
+a=(1 2) export b=1
+a=(1 2) >f b
+a[1]=2 b

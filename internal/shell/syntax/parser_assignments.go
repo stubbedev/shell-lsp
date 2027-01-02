@@ -256,15 +256,15 @@ func (p *Parser) kshCompoundStart() bool {
 	return false
 }
 
-// checkInlineAssigns rejects arrays and elements in the assignments before a
-// command, but for zsh, where they apply for the command's duration.
-func (p *Parser) checkInlineAssigns(assigns []*Assign) {
-	if p.lang.In(dialect.LangZsh) {
+// requireArraysBesideWords reports the arrays among assigns, which are not all
+// of their statement, where the shell wants them to be.
+func (p *Parser) requireArraysBesideWords(assigns []*Assign) {
+	if p.has(dialect.ArrayBesideWords) {
 		return
 	}
-	for _, asgn := range assigns {
-		if asgn.Index != nil || asgn.Array != nil {
-			p.posErr(asgn.Pos(), msgInlineArray)
+	for _, as := range assigns {
+		if as != nil && as.Array != nil {
+			p.require(as.Array.Pos(), dialect.ArrayBesideWords)
 		}
 	}
 }

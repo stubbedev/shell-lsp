@@ -64,7 +64,6 @@ const (
 	msgCoprocCommand       = "coproc clause requires a command"
 	msgCommandWords        = "a command can only contain words and redirects; encountered %#q"
 	msgOpensArithm         = "%#q can only be used to open an arithmetic cmd"
-	msgInlineArray         = "inline variables cannot be arrays"
 	msgAlwaysAfterFunc     = "`always` cannot follow a function body"
 	msgBraceDepth          = "brace expansion is deeper than %d levels"
 	msgBraceWords          = "brace expansion would exceed %d words"

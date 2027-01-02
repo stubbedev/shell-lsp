@@ -535,7 +535,7 @@ loop:
 				break
 			}
 			if len(ce.Args) == 0 && p.isDeclKeyword() {
-				p.checkInlineAssigns(ce.Assigns)
+				p.requireArraysBesideWords(ce.Assigns)
 				p.declClause(s, ce.Assigns)
 				return
 			}
@@ -598,15 +598,9 @@ loop:
 	}
 	if len(ce.Args) == 0 {
 		ce.Args = nil
-	} else {
-		p.checkInlineAssigns(ce.Assigns)
 	}
-	if len(ce.Assigns) > 1 && !p.has(dialect.ArrayBesideAssignment) {
-		for _, as := range ce.Assigns {
-			if as != nil && as.Array != nil {
-				p.require(as.Array.Pos(), dialect.ArrayBesideAssignment)
-			}
-		}
+	if len(ce.Assigns)+len(ce.Args) > 1 {
+		p.requireArraysBesideWords(ce.Assigns)
 	}
 	s.Cmd = ce
 }

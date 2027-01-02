@@ -2127,21 +2127,9 @@ var errorCases = []errorCase{
 		"o=([0]=#",
 		langErr("1:8: array element values must be words", dialect.LangBash|dialect.LangZsh),
 	),
-	errCase(
-		"a=(x y) foo",
-		langErr("1:1: inline variables cannot be arrays", dialect.LangBash),
-		flipConfirmAll, // stringifies
-	),
-	errCase(
-		"a[2]=x foo",
-		langErr("1:1: inline variables cannot be arrays", dialect.LangBash),
-		flipConfirmAll, // stringifies
-	),
-	errCase(
-		"a=(x y) local foo",
-		langErr("1:1: inline variables cannot be arrays", dialect.LangBash),
-		flipConfirmAll, // stringifies
-	),
+	errCase("a=(x y) foo", langErr("1:3: arrays beside assignments or commands are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
+	errCase("a=(x y) local foo", langErr("1:3: arrays beside assignments or commands are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
+	errCase("a=(x y) >f foo", langErr("1:3: arrays beside assignments or commands are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
 	errCase(
 		"function",
 		langErr("1:1: `function` must be followed by a name", dialect.LangBash|dialect.LangMirBSDKorn),
@@ -2197,8 +2185,8 @@ var errorCases = []errorCase{
 	errCase("select a-b in a; do b; done", langErr("1:8: "+msgLoopName, dialect.LangMirBSDKorn|dialect.LangZsh)),
 	errCase("typeset a=(x y)", langErr("1:11: arrays in declarations are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
 	errCase("local -a a=(1 2)", langErr("1:12: arrays in declarations are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
-	errCase("x=1 a=(1 2)", langErr("1:7: arrays beside other assignments are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
-	errCase("a=(1 2) b=1", langErr("1:3: arrays beside other assignments are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
+	errCase("x=1 a=(1 2)", langErr("1:7: arrays beside assignments or commands are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
+	errCase("a=(1 2) b=1", langErr("1:3: arrays beside assignments or commands are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
 	errCase("a= (b)", langErr("1:4: a command can only contain words and redirects; encountered `(`", dialect.LangBashLike|dialect.LangZsh)),
 	errCase(
 		">f function foo { a; }",
