@@ -7430,6 +7430,18 @@ var fileTests = []fileTestCase{
 		langFile(&CoprocClause{Name: litWord("nameref"), Stmt: stmt(block(litStmt("a")))}, dialect.LangBash),
 	),
 	fileTest(
+		[]string{`((++"a[1]"))`},
+		langFile(arithmCmd(&UnaryArithm{Op: Inc, X: word(dblQuoted(lit("a[1]")))}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`(("a[$i]"++))`},
+		langFile(arithmCmd(&UnaryArithm{Op: Inc, Post: true, X: word(dblQuoted(lit("a["), litParamExp("i"), lit("]")))}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`(("a[1]" = 2))`},
+		langFile(arithmCmd(&BinaryArithm{Op: Assgn, X: word(dblQuoted(lit("a[1]"))), Y: litWord("2")}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
+	),
+	fileTest(
 		[]string{"nameref bar="},
 		langFile(&DeclClause{
 			Variant: lit("nameref"),

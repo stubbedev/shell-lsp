@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
@@ -444,6 +445,9 @@ func (p *Parser) isArithName(left ArithmExpr) bool {
 	parts := w.Parts
 	if quoted, ok := parts[0].(*DblQuoted); ok && len(parts) == 1 && !quoted.Dollar {
 		parts = quoted.Parts
+		if p.elementText(parts) {
+			return true
+		}
 	}
 	if len(parts) == 1 {
 		switch wp := parts[0].(type) {
@@ -456,6 +460,24 @@ func (p *Parser) isArithName(left ArithmExpr) bool {
 		}
 	}
 	return runtimeName(parts)
+}
+
+// elementText reports whether parts, the text of a quoted word, spell an
+// element such as a[1] or a[$i].
+func (p *Parser) elementText(parts []WordPart) bool {
+	if len(parts) == 0 {
+		return false
+	}
+	first, ok := parts[0].(*Lit)
+	if !ok {
+		return false
+	}
+	last, ok := parts[len(parts)-1].(*Lit)
+	if !ok || last.Value[len(last.Value)-1] != char.RightBracket {
+		return false
+	}
+	open := strings.IndexByte(first.Value, char.LeftBracket)
+	return open > 0 && p.validVarName(first.Value[:open])
 }
 
 // runtimeName reports whether parts hold an expansion and may expand to a name,

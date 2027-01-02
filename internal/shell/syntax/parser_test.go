@@ -2128,6 +2128,7 @@ var errorCases = []errorCase{
 		langErr("1:8: array element values must be words", dialect.LangBash|dialect.LangZsh),
 	),
 	errCase("nameref a=(1 2)", langErr("1:11: a command can only contain words and redirects; encountered `(`", dialect.LangBash)),
+	errCase(`let ++"1[1]"`, langErr("1:5: `++` must be followed by a literal", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh|dialect.LangKsh93), flipConfirmAll),
 	errCase("a=(x y) foo", langErr("1:3: arrays beside assignments or commands are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
 	errCase("a=(x y) local foo", langErr("1:3: arrays beside assignments or commands are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
 	errCase("a=(x y) >f foo", langErr("1:3: arrays beside assignments or commands are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),

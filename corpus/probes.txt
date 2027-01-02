@@ -555,3 +555,6 @@ nameref() { a; }
 f() coproc a
 f() coproc a | b
 f() coproc { a; }
+(( ++"a[1]" ))
+(( "a[$i]"++ ))
+(( "a[1]" = 2 ))
