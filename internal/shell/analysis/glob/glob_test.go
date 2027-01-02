@@ -2,10 +2,12 @@ package glob
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/testkit/scalingtest"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
@@ -61,6 +63,10 @@ func TestWholeMatches(t *testing.T) {
 		{dialect.Bash, "a|b", []string{"a|b"}, []string{"a", "b"}},
 		{dialect.Bash, "(a)", []string{"(a)"}, []string{"a"}},
 		{dialect.Bash, "[a", []string{"[a"}, []string{"a"}},
+		{dialect.Bash, "[[", []string{"[["}, []string{"["}},
+		{dialect.Bash, "[a[b", []string{"[a[b"}, []string{"a[b"}},
+		{dialect.Bash, "[[:alpha:]", []string{"[a", "[:"}, []string{"a", "[["}},
+		{dialect.Posix, "[[:alpha:][[:x]", []string{"a", "[", ":"}, []string{"1"}},
 		{dialect.Bash, "é?", []string{"éa", "éé"}, []string{"é"}},
 		{dialect.Posix, "@(a)", []string{"@(a)"}, []string{"a"}},
 		{dialect.Ksh, "{2}(ab)c", []string{"ababc"}, []string{"abc"}},
@@ -142,6 +148,41 @@ func TestStepBudget(t *testing.T) {
 	_, ok, err := m.Whole(strings.Repeat("a", 60))
 	if ok || !errors.Is(err, ErrTooComplex) {
 		t.Fatalf("got %v, %v; want ErrTooComplex", ok, err)
+	}
+}
+
+func TestBrackets(t *testing.T) {
+	tests := []struct {
+		text string
+		want []string
+	}{
+		{"abc", nil},
+		{"[", nil},
+		{"[[[a]", []string{"[[[a]"}},
+		{"[[:x:]", []string{"[:x:]"}},
+		{"[]a]x[!]b]", []string{"[]a]", "[!]b]"}},
+		{`\[a][b\]c]`, []string{`[b\]c]`}},
+		{"['a'][[:alpha:]-]", []string{"['a']", "[[:alpha:]-]"}},
+	}
+	for _, tt := range tests {
+		var got []string
+		for _, at := range Brackets(tt.text) {
+			got = append(got, tt.text[at.Start:at.End])
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("Brackets(%q) = %q, want %q", tt.text, got, tt.want)
+		}
+	}
+}
+
+func TestParseTimeGrowsLinearlyWithUnclosedBrackets(t *testing.T) {
+	for _, opening := range []string{"[", "[!", "[a-", "[:", "[[.", "[[:x:]"} {
+		t.Run(opening, func(t *testing.T) {
+			scalingtest.Linear(t, "parsing unclosed "+opening, 500, func(n int) func() {
+				text := strings.Repeat(opening, n)
+				return func() { pattern(t, dialect.Ksh, text) }
+			})
+		})
 	}
 }
 

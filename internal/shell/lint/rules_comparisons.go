@@ -368,6 +368,7 @@ func literalRuns(value string) []textspan.Span {
 		}
 		start = to
 	}
+	brackets := bracketsOf(value)
 	for i := 0; i < len(value); i++ {
 		switch value[i] {
 		case char.Backslash:
@@ -375,9 +376,9 @@ func literalRuns(value string) []textspan.Span {
 		case char.Asterisk, char.Question:
 			cut(i, i+1)
 		case char.LeftBracket:
-			if end := bracketEnd(value, i); end > 0 {
-				cut(i, end+1)
-				i = end
+			if end, ok := brackets.endAt(i); ok {
+				cut(i, end)
+				i = end - 1
 			}
 		case char.LeftBrace:
 			if end := braceEnd(value, i); end > 0 {

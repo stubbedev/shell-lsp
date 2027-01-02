@@ -171,6 +171,7 @@ func (p *pass) reportExpandedOnce(w *syntax.Word) {
 
 func globTokens(value string) []textspan.Span {
 	var out []textspan.Span
+	brackets := bracketsOf(value)
 	for i := 0; i < len(value); i++ {
 		switch value[i] {
 		case char.Backslash:
@@ -184,9 +185,9 @@ func globTokens(value string) []textspan.Span {
 			}
 			out = append(out, textspan.Span{Start: start, End: i + 1})
 		case char.LeftBracket:
-			if end := bracketEnd(value, i); end > 0 {
-				out = append(out, textspan.Span{Start: i, End: end + 1})
-				i = end
+			if end, ok := brackets.endAt(i); ok {
+				out = append(out, textspan.Span{Start: i, End: end})
+				i = end - 1
 			}
 		}
 	}

@@ -42,9 +42,14 @@ type item struct {
 	at      textspan.Span
 	active  bool
 	escaped bool
-	unknown *Segment
-	quals   *Segment
+	// unclosed marks a member of a bracket expression which no `]` closes, so
+	// that a later `[` before the same text does not look for its end again.
+	unclosed bool
+	unknown  *Segment
+	quals    *Segment
 }
+
+func (it item) opaque() bool { return it.unknown != nil || it.quals != nil }
 
 type parse struct {
 	items   []item
@@ -53,6 +58,8 @@ type parse struct {
 	out     *Pattern
 	cs      Case
 	capture bool
+
+	classEnds [len(classMarks)]classEnd
 }
 
 func Parse(segments []Segment, syn Syntax) Pattern {
@@ -698,73 +705,169 @@ func parseBound(text string) (uint64, bool) {
 }
 
 func (p *parse) bracket() (Node, bool) {
-	i := 1
-	negated := false
+	first, negated := p.bracketStart()
+	end, ok := p.bracketEnd(first)
+	if !ok {
+		return nil, false
+	}
+	var items []BracketItem
+	for i := first; i < end; {
+		if p.syn.Regex != NotRegex && p.items[p.pos+i].escaped {
+			items = append(items, BracketItem{Lo: char.Backslash, Hi: char.Backslash})
+		}
+		m := p.bracketMember(i)
+		items = append(items, p.bracketItem(i, m))
+		i += m.width
+	}
+	start := p.pos
+	p.pos += end + 1
+	return &Bracket{At: p.span(start), Negated: negated, Items: items, Case: p.cs}, true
+}
+
+// Brackets returns the spans of the bracket expressions in text, in order. A
+// backslash quotes the byte after it, and quotes are text.
+func Brackets(text string) []textspan.Span {
+	if strings.IndexByte(text, char.LeftBracket) < 0 {
+		return nil
+	}
+	p := &parse{items: lex([]Segment{{Span: textspan.Span{End: len(text)}, Kind: SegmentText, Text: text}})}
+	var out []textspan.Span
+	for p.pos < len(p.items) {
+		start := p.pos
+		p.pos++
+		if it := p.items[start]; !it.active || it.c != char.LeftBracket {
+			continue
+		}
+		p.pos = start
+		first, _ := p.bracketStart()
+		end, ok := p.bracketEnd(first)
+		if !ok {
+			p.pos++
+			continue
+		}
+		p.pos += end + 1
+		out = append(out, p.span(start))
+	}
+	return out
+}
+
+// bracketStart returns the offset of the first member of the bracket
+// expression at the current item, and whether it is negated.
+func (p *parse) bracketStart() (first int, negated bool) {
 	negators := "!^"
 	if p.syn.Regex != NotRegex {
 		negators = "^"
 	}
-	if it, ok := p.peek(i); ok && it.active && strings.IndexByte(negators, it.c) >= 0 {
-		negated = true
-		i++
+	if it, ok := p.peek(1); ok && it.active && strings.IndexByte(negators, it.c) >= 0 {
+		return 2, true
 	}
-	var items []BracketItem
-	first := true
-	for {
-		it, ok := p.peek(i)
-		if !ok || it.unknown != nil || it.quals != nil {
-			return nil, false
-		}
-		if it.c == char.RightBracket && it.active && !first {
-			break
-		}
-		first = false
-		if it.escaped && p.syn.Regex != NotRegex {
-			items = append(items, BracketItem{Lo: char.Backslash, Hi: char.Backslash})
-		}
-		if it.active && it.c == char.LeftBracket {
-			if class, width, ok := p.bracketClass(i); ok {
-				items = append(items, class)
-				i += width
-				continue
-			}
-		}
-		lo, width := p.runeAt(i)
-		i += width
-		hi := lo
-		if p.activeAt(i, char.Minus) {
-			if next, ok := p.peek(i + 1); ok && (!next.active || next.c != char.RightBracket) && next.unknown == nil && next.quals == nil {
-				hi, width = p.runeAt(i + 1)
-				i += 1 + width
-			}
-		}
-		items = append(items, BracketItem{Lo: lo, Hi: hi})
-	}
-	start := p.pos
-	p.pos += i + 1
-	return &Bracket{At: p.span(start), Negated: negated, Items: items, Case: p.cs}, true
+	return 1, false
 }
 
-func (p *parse) bracketClass(at int) (BracketItem, int, bool) {
-	open, ok := p.peek(at + 1)
-	if !ok || !open.active || (open.c != char.Colon && open.c != char.Equals && open.c != char.Dot) {
-		return BracketItem{}, 0, false
-	}
-	var name strings.Builder
-	for i := at + 2; ; i++ {
+// bracketEnd returns the offset of the `]` which closes the bracket expression
+// whose members start at first, where a `]` is a member itself.
+func (p *parse) bracketEnd(first int) (int, bool) {
+	for i := first; ; i += p.bracketMember(i).width {
 		it, ok := p.peek(i)
-		if !ok || it.unknown != nil || it.quals != nil {
-			return BracketItem{}, 0, false
+		if !ok || it.opaque() || it.unclosed {
+			p.markUnclosed(first, i)
+			return 0, false
 		}
-		if it.c == open.c && p.activeAt(i+1, char.RightBracket) {
-			width := i + 2 - at
-			if open.c == char.Colon {
-				return BracketItem{Class: name.String()}, width, true
-			}
-			r, _ := utf8.DecodeRuneInString(name.String())
-			return BracketItem{Lo: r, Hi: r}, width, true
+		if i > first && it.active && it.c == char.RightBracket {
+			return i, true
 		}
-		name.WriteByte(it.c)
+	}
+}
+
+func (p *parse) markUnclosed(first, end int) {
+	if first >= end {
+		return
+	}
+	for i := first + p.bracketMember(first).width; i < end; i += p.bracketMember(i).width {
+		p.items[p.pos+i].unclosed = true
+	}
+}
+
+// bracketMember is one member of a bracket expression: a class, or the runes
+// from lo to hi.
+type bracketMember struct {
+	class  bool
+	lo, hi rune
+	width  int
+}
+
+func (p *parse) bracketMember(at int) bracketMember {
+	if width, ok := p.classWidth(at); ok {
+		return bracketMember{class: true, width: width}
+	}
+	lo, width := p.runeAt(at)
+	m := bracketMember{lo: lo, hi: lo, width: width}
+	if p.activeAt(at+width, char.Minus) {
+		if next, ok := p.peek(at + width + 1); ok && (!next.active || next.c != char.RightBracket) && !next.opaque() {
+			m.hi, width = p.runeAt(at + width + 1)
+			m.width += 1 + width
+		}
+	}
+	return m
+}
+
+func (p *parse) bracketItem(at int, m bracketMember) BracketItem {
+	if !m.class {
+		return BracketItem{Lo: m.lo, Hi: m.hi}
+	}
+	name := make([]byte, 0, m.width-2*classMarkWidth)
+	for i := at + classMarkWidth; i < at+m.width-classMarkWidth; i++ {
+		name = append(name, p.items[p.pos+i].c)
+	}
+	if p.items[p.pos+at+1].c == char.Colon {
+		return BracketItem{Class: string(name)}
+	}
+	r, _ := utf8.DecodeRune(name)
+	return BracketItem{Lo: r, Hi: r}
+}
+
+// classMarks are what stands inside the brackets of [:alpha:], [=a=] and [.a.].
+const classMarks = ":=."
+
+const classMarkWidth = len("[:")
+
+// classEnd is where the first end of a class from one index on is, be it the
+// end of a class with one mark or what no class can hold.
+type classEnd struct {
+	from, to int
+	closed   bool
+}
+
+func (p *parse) classWidth(at int) (int, bool) {
+	if !p.activeAt(at, char.LeftBracket) {
+		return 0, false
+	}
+	open, ok := p.peek(at + 1)
+	if !ok || !open.active {
+		return 0, false
+	}
+	mark := strings.IndexByte(classMarks, open.c)
+	if mark < 0 {
+		return 0, false
+	}
+	from := p.pos + at + classMarkWidth
+	end := &p.classEnds[mark]
+	if from < end.from || from > end.to {
+		*end = p.findClassEnd(from, open.c)
+	}
+	return end.to + classMarkWidth - p.pos - at, end.closed
+}
+
+func (p *parse) findClassEnd(from int, mark byte) classEnd {
+	for i := from; ; i++ {
+		offset := i - p.pos
+		it, ok := p.peek(offset)
+		if !ok || it.opaque() {
+			return classEnd{from: from, to: i}
+		}
+		if it.c == mark && p.activeAt(offset+1, char.RightBracket) {
+			return classEnd{from: from, to: i, closed: true}
+		}
 	}
 }
 

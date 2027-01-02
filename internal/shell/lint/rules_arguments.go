@@ -8,6 +8,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/check/rule"
+	"github.com/stubbedev/shell-lsp/internal/shell/analysis/glob"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
@@ -85,8 +86,8 @@ func checkBracketGlobs(p *pass, w *syntax.Word) {
 			continue
 		}
 		start := parser.Offset(lit.Pos())
-		for _, b := range bracketExpressions(lit.Value) {
-			p.checkBracketExpression(lit.Value[b.start+1:b.end], textspan.Span{Start: start + b.start, End: start + b.end + 1})
+		for _, b := range glob.Brackets(lit.Value) {
+			p.checkBracketExpression(lit.Value[b.Start+1:b.End-1], textspan.Span{Start: start + b.Start, End: start + b.End})
 		}
 	}
 }
@@ -126,47 +127,21 @@ func unescapeGlob(s string) string {
 	return sb.String()
 }
 
-type bracketRange struct{ start, end int }
+// bracketCursor looks up the bracket expressions of a text by where they start,
+// for offsets which only grow.
+type bracketCursor struct{ rest []textspan.Span }
 
-func bracketExpressions(s string) []bracketRange {
-	var out []bracketRange
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case char.Backslash:
-			i++
-		case char.LeftBracket:
-			if end := bracketEnd(s, i); end > 0 {
-				out = append(out, bracketRange{start: i, end: end})
-				i = end
-			}
-		}
-	}
-	return out
-}
+func bracketsOf(text string) bracketCursor { return bracketCursor{rest: glob.Brackets(text)} }
 
-func bracketEnd(s string, open int) int {
-	i := open + 1
-	if i < len(s) && (s[i] == char.Bang || s[i] == char.Caret) {
-		i++
+// endAt returns the end of the bracket expression which starts at offset.
+func (c *bracketCursor) endAt(offset int) (int, bool) {
+	for len(c.rest) > 0 && c.rest[0].Start < offset {
+		c.rest = c.rest[1:]
 	}
-	if i < len(s) && s[i] == char.RightBracket {
-		i++
+	if len(c.rest) == 0 || c.rest[0].Start > offset {
+		return 0, false
 	}
-	for ; i < len(s); i++ {
-		switch s[i] {
-		case char.Backslash:
-			i++
-		case char.LeftBracket:
-			if i+1 < len(s) && (s[i+1] == char.Colon || s[i+1] == char.Dot || s[i+1] == char.Equals) {
-				if close := strings.Index(s[i+2:], string(s[i+1])+"]"); close >= 0 {
-					i += close + 3
-				}
-			}
-		case char.RightBracket:
-			return i
-		}
-	}
-	return -1
+	return c.rest[0].End, true
 }
 
 func (sc *script) expandsGlobs(w *syntax.Word) bool {

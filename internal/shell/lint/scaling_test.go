@@ -72,6 +72,9 @@ func TestCheckTimeGrowsLinearlyWithInputSize(t *testing.T) {
 		{"many literal case patterns", 12_500, func(n int) string {
 			return casePatterns(n, func(i int) string { return "p" + strconv.Itoa(i) })
 		}},
+		{"unclosed brackets in a case pattern", 2_500, func(n int) string {
+			return casePatterns(1, func(int) string { return strings.Repeat("[", n) })
+		}},
 		{"many glob case patterns", 2_500, func(n int) string {
 			return casePatterns(n, func(i int) string { return "p" + strconv.Itoa(i) + "*" })
 		}},

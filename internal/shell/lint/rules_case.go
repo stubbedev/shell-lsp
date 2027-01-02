@@ -168,6 +168,10 @@ func (sc *script) globOf(w *syntax.Word) globPattern {
 }
 
 func appendGlobLiteral(out globPattern, s string, active bool) globPattern {
+	var brackets bracketCursor
+	if active {
+		brackets = bracketsOf(s)
+	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		switch {
@@ -182,9 +186,9 @@ func appendGlobLiteral(out globPattern, s string, active bool) globPattern {
 			out = append(out, globToken{kind: globOne})
 			continue
 		case c == char.LeftBracket:
-			if end := bracketEnd(s, i); end > 0 {
+			if end, ok := brackets.endAt(i); ok {
 				out = append(out, globToken{kind: globOne})
-				i = end
+				i = end - 1
 				continue
 			}
 		}
