@@ -252,13 +252,9 @@ func (c *checker) resolve(path string, in dialect.Input) dialect.Detection {
 		c.remember(path, &configError{err})
 		return dialect.Resolve(nil, in)
 	}
-	r, err := project.Resolve(c.editor, path, s.lint.Forced(), in)
-	if err != nil {
-		c.remember(path, &configError{err})
-		return r.Detection
-	}
-	c.remember(path, nil)
-	return r.Detection
+	detection, err := project.Detect(c.editor, path, s.lint.Forced(), in)
+	c.remember(path, err)
+	return detection
 }
 
 func (c *checker) remember(path string, err error) {
@@ -499,13 +495,13 @@ func (c *checker) parse(t target, s fileSettings) (*workspace.File, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading standard input: %w", err)
 		}
-		doc, resolved, err := openText("", string(raw), func(in dialect.Input) (project.Resolution, error) {
-			return project.Resolve(c.editor, "", s.lint.Forced(), in)
+		doc, detection, err := openText("", string(raw), func(in dialect.Input) (dialect.Detection, error) {
+			return project.Detect(c.editor, "", s.lint.Forced(), in)
 		})
 		if err != nil {
-			return nil, &configError{err}
+			return nil, err
 		}
-		return &workspace.File{Doc: doc, Tree: parser.ParseEdit(nil, doc.Text(), resolved.Shell), Detection: resolved.Detection}, nil
+		return &workspace.File{Doc: doc, Tree: parser.ParseEdit(nil, doc.Text(), detection.Shell), Detection: detection}, nil
 	}
 	if t.path == c.namedPath {
 		if _, err := c.stdin(); err != nil {

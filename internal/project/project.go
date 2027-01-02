@@ -14,7 +14,6 @@ const shellVariant = "shell_variant"
 
 type Settings struct {
 	Style  format.Style
-	Shell  *dialect.Shell
 	Ignore bool
 }
 
@@ -23,24 +22,50 @@ type Resolution struct {
 	Settings Settings
 }
 
+// Detect resolves only the shell of a script, so that a formatting setting
+// which makes no sense keeps nobody from reading it.
+func Detect(resolver *editorconfig.Resolver, path string, forced *dialect.Detection, in dialect.Input) (dialect.Detection, error) {
+	detection, _, err := detect(resolver, path, forced, in)
+	return detection, err
+}
+
 func Resolve(resolver *editorconfig.Resolver, path string, forced *dialect.Detection, in dialect.Input) (Resolution, error) {
-	r := Resolution{Detection: dialect.Resolve(forced, in)}
-	if path == "" {
-		return r, nil
-	}
-	props, err := resolver.Properties(path, []string{"shell", r.Dialect.String()})
+	detection, props, err := detect(resolver, path, forced, in)
+	r := Resolution{Detection: detection}
 	if err != nil {
 		return r, err
 	}
-	settings, err := FromEditorConfig(props)
-	if err != nil {
-		return r, fmt.Errorf("%s settings for %s: %w", editorconfig.FileName, path, err)
-	}
-	r.Settings = settings
-	if forced == nil && settings.Shell != nil {
-		r.Detection = dialect.Resolve(&dialect.Detection{Shell: *settings.Shell, Source: dialect.SourceEditorConfig, Evidence: props[shellVariant]}, in)
+	if r.Settings, err = FromEditorConfig(props); err != nil {
+		return r, invalid(path, err)
 	}
 	return r, nil
+}
+
+func detect(resolver *editorconfig.Resolver, path string, forced *dialect.Detection, in dialect.Input) (dialect.Detection, editorconfig.Properties, error) {
+	detection := dialect.Resolve(forced, in)
+	if path == "" {
+		return detection, nil, nil
+	}
+	props, err := resolver.Properties(path, []string{"shell", detection.Dialect.String()})
+	if err != nil {
+		return detection, nil, err
+	}
+	name, ok := props[shellVariant]
+	if !ok {
+		return detection, props, nil
+	}
+	shell, known := dialect.ShellFromName(name)
+	if !known {
+		return detection, nil, invalid(path, fmt.Errorf("%s = %s: want one of %s", shellVariant, name, strings.Join(dialect.ShellNames(), ", ")))
+	}
+	if forced == nil {
+		detection = dialect.Resolve(&dialect.Detection{Shell: shell, Source: dialect.SourceEditorConfig, Evidence: name}, in)
+	}
+	return detection, props, nil
+}
+
+func invalid(path string, err error) error {
+	return fmt.Errorf("%s settings for %s: %w", editorconfig.FileName, path, err)
 }
 
 func FromEditorConfig(props editorconfig.Properties) (Settings, error) {
@@ -79,13 +104,6 @@ func FromEditorConfig(props editorconfig.Properties) (Settings, error) {
 		return Settings{}, err
 	}
 	s.Style.Indent = indent
-	if value, ok := props[shellVariant]; ok {
-		sh, known := dialect.ShellFromName(value)
-		if !known {
-			return Settings{}, fmt.Errorf("%s = %s: want one of %s", shellVariant, value, strings.Join(dialect.ShellNames(), ", "))
-		}
-		s.Shell = &sh
-	}
 	return s, nil
 }
 

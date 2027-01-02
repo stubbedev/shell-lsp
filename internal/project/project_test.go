@@ -17,14 +17,14 @@ func TestFromEditorConfig(t *testing.T) {
 
 	p, err := FromEditorConfig(editorconfig.Properties{
 		"indent_style": "space", "indent_size": "4", "binary_next_line": "TRUE",
-		"switch_case_indent": "false", "keep_padding": "true", "shell_variant": "posix", "ignore": "true",
+		"switch_case_indent": "false", "keep_padding": "true", "ignore": "true",
 		"end_of_line": "lf",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if *p.Style.Indent != 4 || !*p.Style.BinaryNextLine || *p.Style.SwitchCaseIndent || !*p.Style.KeepPadding ||
-		p.Style.Minify != nil || *p.Shell != dialect.Posix.Shell() || !p.Ignore {
+		p.Style.Minify != nil || !p.Ignore {
 		t.Errorf("project settings = %+v", p)
 	}
 	for props, want := range map[string]uint{"tab|4": 0, "space|tab": 0, "|8": 8} {
@@ -38,7 +38,7 @@ func TestFromEditorConfig(t *testing.T) {
 		t.Errorf("space without a size = %v, %v; want the editor's size", p.Style.Indent, err)
 	}
 	for _, bad := range []editorconfig.Properties{
-		{"indent_size": "lots"}, {"indent_style": "wavy"}, {"simplify": "yes"}, {"shell_variant": "fish"}, {"ignore": "1"},
+		{"indent_size": "lots"}, {"indent_style": "wavy"}, {"simplify": "yes"}, {"ignore": "1"},
 	} {
 		if _, err := FromEditorConfig(bad); err == nil {
 			t.Errorf("%v was accepted", bad)
@@ -65,6 +65,34 @@ func TestShellVariantRanksBelowTheForcedDialect(t *testing.T) {
 	}
 	if r, _ := Resolve(resolver, script, dialect.Forced(dialect.Ksh.Shell(), dialect.SourceOverride), in); r.Dialect != dialect.Ksh {
 		t.Errorf("dialect = %v; the forced dialect must win", r.Dialect)
+	}
+}
+
+func TestOnlyAnUnknownShellKeepsAScriptFromBeingRead(t *testing.T) {
+	t.Parallel()
+
+	resolver := editorconfig.NewResolver(os.ReadFile, time.Now, time.Second)
+	for _, tc := range []struct {
+		settings          string
+		want              dialect.Dialect
+		detects, resolves bool
+	}{
+		{"shell_variant = zsh\nsimplify = true\n", dialect.Zsh, true, true},
+		{"shell_variant = zsh\nsimplify = yes\n", dialect.Zsh, true, false},
+		{"shell_variant = fish\n", dialect.Bash, false, false},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, editorconfig.FileName), []byte("root = true\n[*]\n"+tc.settings), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		script := filepath.Join(dir, "a.sh")
+		in := dialect.Input{URI: fileuri.FromPath(script), Text: "#!/bin/bash\n"}
+		if d, err := Detect(resolver, script, nil, in); d.Dialect != tc.want || (err == nil) != tc.detects {
+			t.Errorf("%q: Detect = %v, %v; want %v", tc.settings, d.Dialect, err, tc.want)
+		}
+		if r, err := Resolve(resolver, script, nil, in); r.Dialect != tc.want || (err == nil) != tc.resolves {
+			t.Errorf("%q: Resolve = %v, %v; want %v", tc.settings, r.Dialect, err, tc.want)
+		}
 	}
 }
 

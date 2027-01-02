@@ -36,12 +36,12 @@ func Parse(data []byte, dir string) (File, error) {
 	var f File
 	var current *section
 	for number, raw := range strings.Split(strings.TrimPrefix(string(data), byteOrderMark), "\n") {
-		line := strings.TrimSpace(raw)
+		content := strings.TrimSpace(lexLine(raw).content)
 		switch {
-		case line == "", line[0] == char.Hash, line[0] == char.Semicolon:
+		case content == "":
 			continue
-		case line[0] == char.LeftBracket && line[len(line)-1] == char.RightBracket:
-			s, err := newSection(line[1:len(line)-1], dir)
+		case content[0] == char.LeftBracket && content[len(content)-1] == char.RightBracket:
+			s, err := newSection(content[1:len(content)-1], dir)
 			if err != nil {
 				return File{}, fmt.Errorf("line %d: %w", number+1, err)
 			}
@@ -49,9 +49,9 @@ func Parse(data []byte, dir string) (File, error) {
 			current = &f.sections[len(f.sections)-1]
 			continue
 		}
-		key, value, ok := strings.Cut(line, "=")
+		key, value, ok := strings.Cut(content, "=")
 		if !ok {
-			return File{}, fmt.Errorf("line %d: %q is neither a section, a property nor a comment", number+1, line)
+			return File{}, fmt.Errorf("line %d: %q is neither a section, a property nor a comment", number+1, content)
 		}
 		key, value = strings.ToLower(strings.TrimSpace(key)), strings.TrimSpace(value)
 		if current == nil {
@@ -63,6 +63,29 @@ func Parse(data []byte, dir string) (File, error) {
 		current.values = append(current.values, [2]string{key, value})
 	}
 	return f, nil
+}
+
+// A line is its content and the comment after it, which together are the line as
+// written. As in shfmt, a comment starts at a `#` or `;` at the start of the
+// line or after a space.
+type line struct{ content, comment string }
+
+func lexLine(raw string) line {
+	space := true
+	for i := range len(raw) {
+		switch raw[i] {
+		case char.Hash, char.Semicolon:
+			if space {
+				return line{content: raw[:i], comment: raw[i:]}
+			}
+			space = false
+		case char.Space, char.Tab:
+			space = true
+		default:
+			space = false
+		}
+	}
+	return line{content: raw}
 }
 
 func newSection(header, dir string) (section, error) {

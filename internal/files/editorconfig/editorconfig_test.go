@@ -192,3 +192,43 @@ func TestResolverReportsUnreadableFiles(t *testing.T) {
 		t.Errorf("error = %v, want the permission failure", err)
 	}
 }
+
+func TestLexLineKeepsEveryByte(t *testing.T) {
+	t.Parallel()
+
+	for _, want := range []line{
+		{},
+		{content: "  "},
+		{comment: "# all"},
+		{content: "\t", comment: "; all"},
+		{content: "[*.sh]  ", comment: "# scripts ; too"},
+		{content: "key = a#b;c ", comment: "#\r"},
+		{content: "key = value\r"},
+	} {
+		if got := lexLine(want.content + want.comment); got != want {
+			t.Errorf("lexLine(%q) = %q, want %q", want.content+want.comment, got, want)
+		}
+	}
+}
+
+func TestCommentsAfterValuesAndSections(t *testing.T) {
+	t.Parallel()
+
+	for written, want := range map[string]string{
+		"true # like -bn": "true",
+		"true #like -bn":  "true",
+		"true\t; like":    "true",
+		"true#no comment": "true#no comment",
+		"true;no comment": "true;no comment",
+	} {
+		f, err := Parse([]byte("[*.sh] # scripts\nbinary_next_line = "+written+"\n"), "/p")
+		if err != nil {
+			t.Fatalf("%q: %v", written, err)
+		}
+		props := Properties{}
+		f.apply(props, "/p/a.sh", nil)
+		if got := props["binary_next_line"]; got != want {
+			t.Errorf("%q = %q, want %q", written, got, want)
+		}
+	}
+}

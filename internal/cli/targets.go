@@ -13,7 +13,6 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/files/git/gitrepo"
 	"github.com/stubbedev/shell-lsp/internal/files/platform"
 	"github.com/stubbedev/shell-lsp/internal/process/parallel"
-	"github.com/stubbedev/shell-lsp/internal/project"
 	"github.com/stubbedev/shell-lsp/internal/project/workspace"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 )
@@ -134,7 +133,7 @@ func walkTargets(operand, dir string, git gitrepo.Environment, keeps func(path s
 	return out, failures
 }
 
-func openText(path, raw string, resolve func(dialect.Input) (project.Resolution, error)) (*docstore.Document, project.Resolution, error) {
+func openText[T any](path, raw string, resolve func(dialect.Input) (T, error)) (*docstore.Document, T, error) {
 	uri := ""
 	if path != "" {
 		uri = fileuri.FromPath(path)
@@ -142,7 +141,7 @@ func openText(path, raw string, resolve func(dialect.Input) (project.Resolution,
 	doc := docstore.NewDocument(uri, "", 0, raw)
 	resolved, err := resolve(dialect.Input{URI: uri, Text: doc.Text()})
 	if err != nil {
-		return nil, project.Resolution{}, err
+		return nil, resolved, err
 	}
 	return doc, resolved, nil
 }
