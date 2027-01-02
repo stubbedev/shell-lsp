@@ -206,13 +206,22 @@ func checkExecNotLast(p *pass, n syntax.Node) {
 		if !ok || len(call.Args) < 2 || p.honoursExecfail(call) {
 			continue
 		}
-		if name, _ := parser.CallName(call); name != "exec" {
+		if name, _ := parser.CallName(call); name != "exec" || opensLongDescriptor(stmt, call) {
 			continue
 		}
 		if span, ok := p.span(call); ok {
 			p.report(2093, span, "exec replaces the shell, so the commands after it only run if exec fails; remove exec, or handle that failure explicitly.")
 		}
 	}
+}
+
+// opensLongDescriptor reports whether the command exec is given is the number of
+// a descriptor, as in `exec 20>f`, which a shell without longer ones runs.
+func opensLongDescriptor(stmt *syntax.Stmt, call *syntax.CallExpr) bool {
+	return len(call.Args) == 2 && slices.ContainsFunc(stmt.Redirs, func(r *syntax.Redirect) bool {
+		_, ok := numberBefore(stmt, r)
+		return ok
+	})
 }
 
 func isCleanupStmt(stmt *syntax.Stmt) bool {

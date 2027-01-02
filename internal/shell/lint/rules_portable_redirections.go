@@ -38,7 +38,7 @@ func checkPortableRedirection(p *pass, r *syntax.Redirect) {
 	}
 	if r.N != nil {
 		checkDescriptorPrefix(p, r.N, span)
-	} else if n, ok := numberBefore(p, r); ok {
+	} else if n, ok := numberBefore(p.parent(), r); ok {
 		p.reportLongDescriptor(n.Value, textspan.Span{Start: parser.Offset(n.Pos()), End: span.End})
 	}
 	switch r.Op {
@@ -83,9 +83,10 @@ func (p *pass) reportLongDescriptor(number string, span textspan.Span) {
 
 // numberBefore returns the number which touches the operator of r, and which a
 // shell without longer descriptors reads as an argument, as in `echo a 12>f`.
-func numberBefore(p *pass, r *syntax.Redirect) (*syntax.Lit, bool) {
-	stmt, ok := p.parent().(*syntax.Stmt)
-	if !ok {
+// No shell reads a descriptor before &>.
+func numberBefore(parent syntax.Node, r *syntax.Redirect) (*syntax.Lit, bool) {
+	stmt, ok := parent.(*syntax.Stmt)
+	if !ok || strings.HasPrefix(r.Op.String(), "&") {
 		return nil, false
 	}
 	call, ok := stmt.Cmd.(*syntax.CallExpr)

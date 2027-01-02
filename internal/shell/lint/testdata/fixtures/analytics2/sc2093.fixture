@@ -95,3 +95,15 @@ exit 1
 "exec" /usr/sbin/nginx -g 'daemon off;'
 true
 >>> SC2093 1:1
+
+### exec opening a two-digit descriptor in dash
+#!/bin/dash
+exec 20> /dev/null
+true
+>>> SC3023 2:6
+
+### exec opening a two-digit descriptor in ksh
+#!/bin/ksh
+exec 20> /dev/null
+true
+>>> none

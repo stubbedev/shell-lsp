@@ -7,3 +7,8 @@ echo hush 42> /dev/null
 #!/bin/sh
 echo hush 42> /dev/null
 >>> SC3023 2:11
+
+### a number before both streams is an argument, not a descriptor
+#!/bin/dash
+echo hush 2&> /dev/null
+>>> SC3020 2:12
