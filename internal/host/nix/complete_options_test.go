@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/nixeval"
+	"github.com/stubbedev/shell-lsp/internal/host/nix/nixeval"
 )
 
 type fakeEvaluated struct {

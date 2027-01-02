@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/corpus"
 	"github.com/stubbedev/shell-lsp/internal/host"
+	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
 )
 
 func writeRecipeCorpus(t *testing.T) []corpus.HostFile {

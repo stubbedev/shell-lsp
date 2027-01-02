@@ -42,8 +42,20 @@ which `nix develop .#fuzz` provides beside your own Go toolchain.
 | `just spdx` | Rewrite the license identifiers the Dockerfile label checks accept from the pinned SPDX list |
 | `just release LEVEL` | Bump the pre-commit rev, sync `vendorHash`, run the gates, push, wait for CI and tag; `just release-preview` shows the versions it would cut |
 
-Characters come from `internal/char`, and the shell's words and operators from
-`internal/syntax`. In the packages that `internal/literals` lists, a string or
+The packages are grouped by what they are about:
+
+| Directory | Holds |
+| --- | --- |
+| `internal/shell` | The shell languages: dialects, syntax tree, parser, lint, formatting, editor features, and the programs found inside scripts |
+| `internal/embedded` | The languages of those programs: awk, jq, sed and their regular expressions |
+| `internal/host` | The languages that hold shell code: Dockerfile, HCL, just, make and Nix, each with its own tools below it |
+| `internal/check` | What a check reports and how a script turns it off, for every language |
+| `internal/text`, `internal/files`, `internal/process` | Text, file system and process building blocks that know no language |
+| `internal/editor` | The language server, its protocol and its settings |
+| `internal/testkit` | Support for tests only |
+
+Characters come from `internal/text/char`, and the shell's words and operators from
+`internal/shell/syntax`. In the packages that `internal/testkit/literals` lists, a string or
 character literal may only stand in a `const` declaration, which its test
 enforces; add a package to the list once it holds to that.
 

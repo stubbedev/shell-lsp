@@ -40,7 +40,7 @@ from it must keep its MIT notice.
 
 The parser and formatter are not covered: they started as a copy of
 [mvdan.cc/sh](https://github.com/mvdan/sh), reused under its BSD licence in
-[internal/syntax](internal/syntax), where what differs is listed.
+[internal/shell/syntax](internal/shell/syntax), where what differs is listed.
 
 ## What may be used
 

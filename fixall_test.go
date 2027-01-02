@@ -10,13 +10,13 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/cli"
-	"github.com/stubbedev/shell-lsp/internal/docstore"
-	"github.com/stubbedev/shell-lsp/internal/fileuri"
-	"github.com/stubbedev/shell-lsp/internal/format"
-	"github.com/stubbedev/shell-lsp/internal/jsonrpc"
-	"github.com/stubbedev/shell-lsp/internal/lsp"
-	"github.com/stubbedev/shell-lsp/internal/server"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
+	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
+	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/editor/server"
+	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/shell/format"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
 var fixAllScripts = map[string]struct{ text, fixed string }{

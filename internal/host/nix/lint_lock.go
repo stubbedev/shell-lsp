@@ -6,11 +6,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/diskwatch"
-	"github.com/stubbedev/shell-lsp/internal/filecache"
-	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/files/watch/diskwatch"
+	"github.com/stubbedev/shell-lsp/internal/files/watch/filecache"
+	"github.com/stubbedev/shell-lsp/internal/host/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/hostcheck"
 )
 
 type LockFiles struct {

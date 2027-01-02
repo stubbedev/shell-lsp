@@ -6,15 +6,15 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/check/directive"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/highlight"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/projection"
-	"github.com/stubbedev/shell-lsp/internal/semantic"
+	"github.com/stubbedev/shell-lsp/internal/host/projection"
+	"github.com/stubbedev/shell-lsp/internal/shell/analysis/semantic"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 var (

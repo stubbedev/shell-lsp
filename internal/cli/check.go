@@ -14,27 +14,27 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/directive"
-	"github.com/stubbedev/shell-lsp/internal/docstore"
-	"github.com/stubbedev/shell-lsp/internal/editorconfig"
-	"github.com/stubbedev/shell-lsp/internal/filelint"
-	"github.com/stubbedev/shell-lsp/internal/fileuri"
-	"github.com/stubbedev/shell-lsp/internal/finding"
-	"github.com/stubbedev/shell-lsp/internal/hadolint"
+	"github.com/stubbedev/shell-lsp/internal/check/directive"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/rule"
+	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/files/editorconfig"
+	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/files/platform"
+	"github.com/stubbedev/shell-lsp/internal/files/regularfile"
+	"github.com/stubbedev/shell-lsp/internal/files/workspace"
 	"github.com/stubbedev/shell-lsp/internal/host"
+	"github.com/stubbedev/shell-lsp/internal/host/dockerfile/hadolint"
+	"github.com/stubbedev/shell-lsp/internal/host/hostnav"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
-	"github.com/stubbedev/shell-lsp/internal/hostnav"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/navigation"
-	"github.com/stubbedev/shell-lsp/internal/parallel"
-	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/platform"
-	"github.com/stubbedev/shell-lsp/internal/project"
-	"github.com/stubbedev/shell-lsp/internal/regularfile"
-	"github.com/stubbedev/shell-lsp/internal/rule"
-	"github.com/stubbedev/shell-lsp/internal/statixconfig"
-	"github.com/stubbedev/shell-lsp/internal/workspace"
+	"github.com/stubbedev/shell-lsp/internal/host/nix/statix"
+	"github.com/stubbedev/shell-lsp/internal/process/parallel"
+	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/shell/lint"
+	"github.com/stubbedev/shell-lsp/internal/shell/lint/filelint"
+	"github.com/stubbedev/shell-lsp/internal/shell/project"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 const (
@@ -122,7 +122,7 @@ type checker struct {
 	editor    *editorconfig.Resolver
 	rcs       *rcFinder
 	hadolint  *hadolint.Resolver
-	statix    *statixconfig.Resolver
+	statix    *statix.Resolver
 	locks     *nix.LockFiles
 	ws        *workspace.Workspace
 	projects  *hostnav.Projects
@@ -147,7 +147,7 @@ func newChecker(env Env, opts checkOptions) *checker {
 		editor:   editorconfig.NewResolver(regularfile.ReadConfig, time.Now, time.Hour),
 		rcs:      newRCFinder(opts.rc, regularfile.ReadConfig, env.dirs()),
 		hadolint: hadolint.NewResolver(regularfile.ReadConfig, time.Now, time.Duration(math.MaxInt64), hadolint.ConfigFallback(env.dirs()), env.git()),
-		statix:   statixconfig.NewResolver(regularfile.ReadConfig, time.Now, time.Duration(math.MaxInt64)),
+		statix:   statix.NewResolver(regularfile.ReadConfig, time.Now, time.Duration(math.MaxInt64)),
 		locks:    nix.NewLockFiles(regularfile.ReadConfig, time.Now, time.Duration(math.MaxInt64)),
 		stdin:    sync.OnceValues(func() ([]byte, error) { return io.ReadAll(env.Stdin) }),
 		resolved: map[string]error{},
@@ -532,7 +532,7 @@ func sourceFindings(doc *docstore.Document, findings []finding.Finding) []findin
 	}
 	out := make([]finding.Finding, len(findings))
 	for i, f := range findings {
-		f.Span = parser.Span{Start: doc.SourceOffset(f.Span.Start), End: doc.SourceOffset(f.Span.End)}
+		f.Span = textspan.Span{Start: doc.SourceOffset(f.Span.Start), End: doc.SourceOffset(f.Span.End)}
 		f.Fixes = nil
 		for _, fix := range findings[i].Fixes {
 			edits, ok := doc.SourceEdits(fix.Edits)

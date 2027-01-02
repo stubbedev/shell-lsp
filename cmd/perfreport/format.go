@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/corpus"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/format"
-	"github.com/stubbedev/shell-lsp/internal/parallel"
+	"github.com/stubbedev/shell-lsp/internal/process/parallel"
+	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
 )
 
 const (

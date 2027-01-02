@@ -4,13 +4,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/projection"
-	"github.com/stubbedev/shell-lsp/internal/scan"
-	"github.com/stubbedev/shell-lsp/internal/shelloptions"
-	"github.com/stubbedev/shell-lsp/internal/textline"
+	"github.com/stubbedev/shell-lsp/internal/host/projection"
+	"github.com/stubbedev/shell-lsp/internal/shell/builtin/shelloptions"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/scan"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
 const (

@@ -6,12 +6,12 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/docstore"
-	"github.com/stubbedev/shell-lsp/internal/filelint"
-	"github.com/stubbedev/shell-lsp/internal/fileuri"
-	"github.com/stubbedev/shell-lsp/internal/finding"
-	"github.com/stubbedev/shell-lsp/internal/navigation"
-	"github.com/stubbedev/shell-lsp/internal/workspace"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/files/workspace"
+	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
+	"github.com/stubbedev/shell-lsp/internal/shell/lint/filelint"
 )
 
 type noFiles struct{}

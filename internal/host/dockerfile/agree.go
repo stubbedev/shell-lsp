@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
 )
 
 type BuildKitCheck struct {

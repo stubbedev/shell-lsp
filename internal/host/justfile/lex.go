@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/hostcheck"
+	"github.com/stubbedev/shell-lsp/internal/host/hostcheck"
 )
 
 type lexer struct {

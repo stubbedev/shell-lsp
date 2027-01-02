@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/hcl/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 const indentWidth = 2

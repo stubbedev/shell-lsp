@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 const (

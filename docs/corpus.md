@@ -223,7 +223,7 @@ Every entry carries one of these categories:
 
 What the parser reads differently from the library it started from, much of it
 found by this check, is listed in
-[internal/syntax/README.md](../internal/syntax/README.md).
+[internal/shell/syntax/README.md](../internal/shell/syntax/README.md).
 
 ## Justfiles, Makefiles and Dockerfiles
 
@@ -475,7 +475,7 @@ other baselines. CI does not run this check.
 The figures of the README's [Performance](../README.md#performance) section
 come from `cmd/perfreport`, which writes one JSON report of:
 
-- the median time of each case of `BenchmarkKeystroke` in `internal/server`;
+- the median time of each case of `BenchmarkKeystroke` in `internal/editor/server`;
 - the wall and CPU time of `shell-lsp check` over every `*.sh` and `*.bash` file
   of the nixpkgs that [corpus/nix/repos.txt](../corpus/nix/repos.txt) pins,
   against one `shellcheck` process over the same files, as medians of the runs

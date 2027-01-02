@@ -8,12 +8,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 const (
 	keystrokeBenchmark = "BenchmarkKeystroke"
-	keystrokePackage   = "./internal/server"
+	keystrokePackage   = "./internal/editor/server"
 )
 
 func measureKeystrokes(ctx context.Context, repeats int) ([]keystroke, error) {

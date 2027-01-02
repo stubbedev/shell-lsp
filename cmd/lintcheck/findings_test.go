@@ -4,10 +4,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/corpus"
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/filelint"
-	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/shell/lint/filelint"
+	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
 )
 
 const returnsOutOfRange = "f() { return 300; }\nf\n"

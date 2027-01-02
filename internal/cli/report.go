@@ -12,13 +12,13 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/docstore"
-	"github.com/stubbedev/shell-lsp/internal/finding"
-	"github.com/stubbedev/shell-lsp/internal/format"
-	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
-	"github.com/stubbedev/shell-lsp/internal/textline"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/shell/format"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 type level struct {
@@ -275,7 +275,7 @@ func visualWidth(s string) int {
 	return width
 }
 
-func caret(text string, span parser.Span) string {
+func caret(text string, span textspan.Span) string {
 	if strings.Contains(text[span.Start:span.End], "\n") {
 		return "^--"
 	}

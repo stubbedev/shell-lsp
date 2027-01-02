@@ -5,15 +5,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/directive"
-	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/directive"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/rule"
+	"github.com/stubbedev/shell-lsp/internal/host/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/hostcheck"
-	"github.com/stubbedev/shell-lsp/internal/rule"
-	"github.com/stubbedev/shell-lsp/internal/shellcheckrc"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
-	"github.com/stubbedev/shell-lsp/internal/textline"
+	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
 func UnusedDirectivesCheck() string {
@@ -165,7 +165,7 @@ func optedIn(tree *syntax.File) bool {
 		}
 		for _, value := range parsed.Values(directive.Enable) {
 			for name := range strings.SplitSeq(value, ",") {
-				if name == check || name == directive.All {
+				if name == check || name == finding.All {
 					return true
 				}
 			}

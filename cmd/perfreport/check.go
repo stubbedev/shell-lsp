@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/stubbedev/shell-lsp/internal/corpus"
+	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
 )
 
 const findingsExit = 1

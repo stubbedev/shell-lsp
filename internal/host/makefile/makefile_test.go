@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
-	"github.com/stubbedev/shell-lsp/internal/host/oracle"
-	"github.com/stubbedev/shell-lsp/internal/projection"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
+	"github.com/stubbedev/shell-lsp/internal/host/projection"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/hosttest"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/oracle"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
 func TestProjectText(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 func closesArchive(f namedFile) bool { return strings.HasSuffix(f.name, ")") }

@@ -10,7 +10,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/semantic"
+	"github.com/stubbedev/shell-lsp/internal/shell/analysis/semantic"
 )
 
 const corpusRoot = "../../../../corpus/nix"

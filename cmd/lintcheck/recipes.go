@@ -10,11 +10,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/corpus"
-	"github.com/stubbedev/shell-lsp/internal/filelint"
-	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/host"
-	"github.com/stubbedev/shell-lsp/internal/navigation"
+	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
+	"github.com/stubbedev/shell-lsp/internal/shell/lint/filelint"
+	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
 )
 
 const recipesBaselineFile = "corpus/recipes.md"

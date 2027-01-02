@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/referencetest"
+	"github.com/stubbedev/shell-lsp/internal/testkit/referencetest"
 )
 
 const (

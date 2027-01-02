@@ -4,8 +4,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 func (f *File) Enclosing(offset int) []Span {

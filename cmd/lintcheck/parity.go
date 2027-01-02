@@ -11,12 +11,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/atomicfile"
-	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/corpus"
-	"github.com/stubbedev/shell-lsp/internal/finding"
-	"github.com/stubbedev/shell-lsp/internal/scan"
-	"github.com/stubbedev/shell-lsp/internal/shellcheckoracle"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/files/atomicfile"
+	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckoracle"
+	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/scan"
 )
 
 const (

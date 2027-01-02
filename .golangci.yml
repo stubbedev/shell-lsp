@@ -31,16 +31,16 @@ linters:
         - fmt.Fprintf
         - fmt.Fprintln
         # The printer's writers keep their first error, which Flush returns.
-        - (github.com/stubbedev/shell-lsp/internal/syntax.bufWriter).Write
-        - (github.com/stubbedev/shell-lsp/internal/syntax.bufWriter).WriteByte
-        - (github.com/stubbedev/shell-lsp/internal/syntax.bufWriter).WriteString
-        - (*github.com/stubbedev/shell-lsp/internal/syntax.extraIndenter).WriteByte
+        - (github.com/stubbedev/shell-lsp/internal/shell/syntax.bufWriter).Write
+        - (github.com/stubbedev/shell-lsp/internal/shell/syntax.bufWriter).WriteByte
+        - (github.com/stubbedev/shell-lsp/internal/shell/syntax.bufWriter).WriteString
+        - (*github.com/stubbedev/shell-lsp/internal/shell/syntax.extraIndenter).WriteByte
         - (*strings.Replacer).WriteString
     exhaustive:
       default-signifies-exhaustive: true
       # The lexer and parser pick out the few tokens that matter where they are.
       ignore-types:
-        - ^github\.com/stubbedev/shell-lsp/internal/syntax\.
+        - ^github\.com/stubbedev/shell-lsp/internal/shell/syntax\.
     perfsprint:
       strconcat: true
       sprintf1: true
@@ -57,11 +57,11 @@ linters:
           - errcheck
           - gosec
           - unparam
-      - path: internal/syntax/testenv/
+      - path: internal/shell/syntax/testenv/
         linters:
           - errcheck
           - gosec
-      - path: internal/syntax/
+      - path: internal/shell/syntax/
         linters:
           - gosec
         text: G104|G115

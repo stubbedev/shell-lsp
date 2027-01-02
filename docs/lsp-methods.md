@@ -1,6 +1,6 @@
 # LSP method coverage
 
-Generated from `internal/server/methods.go` by `go test ./internal/server -run TestMethodDocs -update`.
+Generated from `internal/editor/server/methods.go` by `go test ./internal/editor/server -run TestMethodDocs -update`.
 The conformance tests in `methods_test.go` check that every implemented method has a handler and an
 advertised capability, and that nothing else is handled or advertised.
 

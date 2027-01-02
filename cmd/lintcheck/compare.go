@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/stubbedev/shell-lsp/internal/corpus"
-	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
 )
 
 func runCompare(ctx context.Context, args []string) error {

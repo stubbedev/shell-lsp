@@ -6,14 +6,14 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/rule"
+	"github.com/stubbedev/shell-lsp/internal/host/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/hostcheck"
-	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/projection"
-	"github.com/stubbedev/shell-lsp/internal/rule"
+	"github.com/stubbedev/shell-lsp/internal/host/projection"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 const maxSafeHops = 8
@@ -73,7 +73,7 @@ func (f *file) followedByPath(hole *syntax.Interpolation) bool {
 	return end < len(f.src) && f.src[end] == char.Slash
 }
 
-func inWord(words []parser.Span, at int) bool {
+func inWord(words []textspan.Span, at int) bool {
 	i := sort.Search(len(words), func(i int) bool { return words[i].End > at })
 	return i < len(words) && words[i].Start <= at
 }

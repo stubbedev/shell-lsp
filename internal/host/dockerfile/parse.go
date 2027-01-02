@@ -7,9 +7,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/scan"
-	"github.com/stubbedev/shell-lsp/internal/textline"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/scan"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
 const defaultEscape = char.Backslash

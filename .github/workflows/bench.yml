@@ -41,7 +41,7 @@ jobs:
           {
             echo "### Benchmarks, base $BASE against $GITHUB_REF_NAME"
             echo
-            echo "Shared runners are noisy; the budget tests of internal/perf are the gate."
+            echo "Shared runners are noisy; the budget tests of internal/testkit/perf are the gate."
             echo
             echo '```'
             cat "$RUNNER_TEMP/benchstat.txt"

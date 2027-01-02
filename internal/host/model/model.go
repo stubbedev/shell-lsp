@@ -11,12 +11,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/stubbedev/shell-lsp/internal/finding"
-	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/semantic"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/shell/analysis/semantic"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
-type Span = parser.Span
+type Span = textspan.Span
 
 type Kind uint8
 

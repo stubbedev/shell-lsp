@@ -3,8 +3,8 @@ package dockerfile
 import (
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 func (f *File) scopeAt(offset int) model.Scope {

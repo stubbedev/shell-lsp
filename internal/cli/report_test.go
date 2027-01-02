@@ -9,21 +9,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/docstore"
-	"github.com/stubbedev/shell-lsp/internal/finding"
-	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden report files")
 
-func spanOf(t *testing.T, text, needle string) parser.Span {
+func spanOf(t *testing.T, text, needle string) textspan.Span {
 	t.Helper()
 	i := strings.Index(text, needle)
 	if i < 0 {
 		t.Fatalf("%q is not in %q", needle, text)
 	}
-	return parser.Span{Start: i, End: i + len(needle)}
+	return textspan.Span{Start: i, End: i + len(needle)}
 }
 
 func sampleReports(t *testing.T) []fileReport {
@@ -162,7 +162,7 @@ func TestCaretWidth(t *testing.T) {
 	t.Parallel()
 
 	text := "ab\ncdef é\n"
-	for span, want := range map[parser.Span]string{
+	for span, want := range map[textspan.Span]string{
 		{Start: 0, End: 1}: "^--", {Start: 0, End: 2}: "^--", {Start: 3, End: 6}: "^-^",
 		{Start: 3, End: len(text) - 1}: "^----^", {Start: 0, End: 5}: "^--",
 	} {

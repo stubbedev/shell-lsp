@@ -6,7 +6,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
 func TestAStandInBodyEditEscapesForItsString(t *testing.T) {

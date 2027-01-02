@@ -3,11 +3,11 @@ package makefile
 import (
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
-type Span = parser.Span
+type Span = textspan.Span
 
 type Word struct {
 	Text string

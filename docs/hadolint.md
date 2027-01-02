@@ -10,7 +10,7 @@ The rules were written from what Hadolint does, never from how it does it:
 Hadolint 2.14.0 was run as a black box on more than 500 Dockerfiles written
 for the purpose, recording only codes and positions, as
 [CLEAN_ROOM.md](../CLEAN_ROOM.md) requires. The cases live in
-`internal/hostnav/testdata/hadolint`, and `go test ./internal/hostnav` checks
+`internal/host/hostnav/testdata/hadolint`, and `go test ./internal/host/hostnav` checks
 each of them against both shell-lsp and the live Hadolint. Wherever the two
 disagree, the case says why, in a line such as
 `>>+ DL3008 2 -- /usr/bin/apt-get is apt-get, called by its path`.

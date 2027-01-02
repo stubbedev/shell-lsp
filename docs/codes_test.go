@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/docs"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/shell/lint"
 )
 
 func TestEveryCheckLinksToItsOwnDocs(t *testing.T) {

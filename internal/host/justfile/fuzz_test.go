@@ -10,8 +10,8 @@ import (
 
 	gocmp "github.com/google/go-cmp/cmp"
 
-	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/hosttest"
 )
 
 func seeds(f *testing.F) {
@@ -27,7 +27,7 @@ func seeds(f *testing.F) {
 		}
 		f.Add(string(raw))
 	}
-	for _, c := range hosttest.Sections(f, filepath.Join("..", "..", "hostnav", "testdata", "check", "just.txt")) {
+	for _, c := range hosttest.Sections(f, filepath.Join("..", "hostnav", "testdata", "check", "just.txt")) {
 		f.Add(c.Text)
 	}
 }

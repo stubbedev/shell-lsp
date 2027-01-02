@@ -54,8 +54,8 @@ crosscheck:
 
 # Label new lint fixtures with shellcheck's findings, then check every fixture against it.
 fixtures:
-    go test ./internal/lint -run Shellcheck -update
-    go test ./internal/lint
+    go test ./internal/shell/lint -run Shellcheck -update
+    go test ./internal/shell/lint
 
 # Fetch the pinned SPDX License List and rewrite the license and exception identifiers the Dockerfile label checks accept.
 spdx version="3.27.0":
@@ -64,7 +64,7 @@ spdx version="3.27.0":
     dir="$(mktemp -d)"
     trap 'rm -rf "$dir"' EXIT
     base="https://raw.githubusercontent.com/spdx/license-list-data/v{{ version }}/json"
-    out=internal/hadolint/spdx
+    out=internal/host/dockerfile/hadolint/spdx
     for list in licenses exceptions; do
         curl -fsSL --max-time 60 -o "$dir/$list.json" "$base/$list.json"
     done
@@ -177,7 +177,7 @@ fuzz-targets:
     set -euo pipefail
     go test -list '^Fuzz' ./... | awk '/^Fuzz/ { names[++n] = $1; next } /^ok/ { for (i = 1; i <= n; i++) print $2, names[i]; n = 0 }'
 
-# Fuzz one target of a package for a while, as in `just fuzz ./internal/parser FuzzParse 5m`; failing inputs land in the package's testdata/fuzz.
+# Fuzz one target of a package for a while, as in `just fuzz ./internal/shell/parser FuzzParse 5m`; failing inputs land in the package's testdata/fuzz.
 fuzz package target time="1m":
     go test -run '^$' -fuzz '^{{ target }}$' -fuzztime '{{ time }}' '{{ package }}'
 

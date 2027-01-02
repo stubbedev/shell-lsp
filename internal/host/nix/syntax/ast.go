@@ -4,11 +4,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/shell/parser"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 type (
-	Span  = parser.Span
+	Span  = textspan.Span
 	Error = parser.Error
 )
 

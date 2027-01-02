@@ -1,6 +1,6 @@
 package syntax
 
-import "github.com/stubbedev/shell-lsp/internal/char"
+import "github.com/stubbedev/shell-lsp/internal/text/char"
 
 const (
 	minChunk = 4

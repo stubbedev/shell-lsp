@@ -8,7 +8,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/stubbedev/shell-lsp/internal/corpus"
+	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
 )
 
 const usage = `usage:

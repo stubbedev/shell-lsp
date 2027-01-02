@@ -1,0 +1,24 @@
+package actions
+
+import (
+	"slices"
+
+	"github.com/stubbedev/shell-lsp/internal/shell/lint"
+	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
+)
+
+func doubleBrackets(s *site) (Change, bool) {
+	if !s.Tree.Features().DoubleBracket {
+		return Change{}, false
+	}
+	for _, located := range slices.Backward(s.pathAt()) {
+		stmt, ok := located.Node.(*syntax.Stmt)
+		if !ok {
+			continue
+		}
+		if edits, ok := lint.DoubleBrackets(s.Tree.Text(), stmt); ok {
+			return Change{Title: "Convert to [[ ]]", Edits: edits}, true
+		}
+	}
+	return Change{}, false
+}

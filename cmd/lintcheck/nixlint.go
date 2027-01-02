@@ -21,16 +21,16 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/stubbedev/shell-lsp/internal/char"
-	"github.com/stubbedev/shell-lsp/internal/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/files/regularfile"
+	"github.com/stubbedev/shell-lsp/internal/host/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
+	"github.com/stubbedev/shell-lsp/internal/host/nix/statix"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/hostcheck"
-	"github.com/stubbedev/shell-lsp/internal/parallel"
-	"github.com/stubbedev/shell-lsp/internal/regularfile"
-	"github.com/stubbedev/shell-lsp/internal/statixconfig"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
+	"github.com/stubbedev/shell-lsp/internal/process/parallel"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
 const (
@@ -216,7 +216,7 @@ type nixFileComparison struct {
 }
 
 func compareNixLint(ctx context.Context, files []nixLintFile) (nixLintResult, error) {
-	configs := statixconfig.NewResolver(regularfile.ReadConfig, time.Now, time.Hour)
+	configs := statix.NewResolver(regularfile.ReadConfig, time.Now, time.Hour)
 	results := make([]nixFileComparison, len(files))
 	parallel.For(referenceWorkers(), len(files), func(i int) {
 		results[i] = compareNixFile(ctx, configs, files[i])
@@ -274,7 +274,7 @@ func (r *nixLintResult) add(path string, c nixFileComparison) {
 	}
 }
 
-func compareNixFile(ctx context.Context, configs *statixconfig.Resolver, f nixLintFile) nixFileComparison {
+func compareNixFile(ctx context.Context, configs *statix.Resolver, f nixLintFile) nixFileComparison {
 	raw, err := os.ReadFile(f.path)
 	if err != nil {
 		return nixFileComparison{err: err}
