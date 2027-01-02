@@ -13,10 +13,14 @@ function shout echo HELLO
 ### negated body
 greet() ! { echo hello; }
 >>> SC1064 1:9
+>>> SC1072 1:9
+>>> SC1073 1:1
 
 ### loop body in a list
 greet() while read -r x; do echo "$x"; done && echo defined
->>> none
+>>- SC1064 1:9 -- bash takes any compound command as a function body, a loop included
+>>> SC1072 1:9
+>>> SC1073 1:1
 
 ### brace body
 greet() { echo hello; }

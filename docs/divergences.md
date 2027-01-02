@@ -202,6 +202,7 @@ the finding in the case's script. The differences of the command line are in
 ## SC1064
 
 - mvdan reads function with two words as a zsh multi-name function and reports a syntax error for bash. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [function keyword followed by a plain command](../internal/shell/lint/testdata/fixtures/parser/sc1064.fixture#L7) (1:16)
+- bash takes any compound command as a function body, a loop included. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [loop body in a list](../internal/shell/lint/testdata/fixtures/parser/sc1064.fixture#L19) (1:9)
 
 ## SC1065
 
