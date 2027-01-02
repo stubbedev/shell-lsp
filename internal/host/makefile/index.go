@@ -58,6 +58,7 @@ type indexer struct {
 	dynamic      bool
 	arguments    []int
 	called       map[string]bool
+	bound        map[string]int
 	redefined    []string
 	overridden   map[*Rule]bool
 	usedPatterns map[*Rule]bool
@@ -150,7 +151,7 @@ func (f *File) Index(shells map[*Rule]bool) *model.Index {
 	ix.Members = map[model.Scope][]model.Scope{}
 	ix.SharesValue = map[int]int{}
 	replacements := f.replacements()
-	in := &indexer{evaluator: f.evaluator(), overridden: f.overridden(replacements), usedPatterns: f.usedPatterns(), f: f, source: f.Text, owners: map[*Assignment]int{}, ix: ix, scopes: map[string]model.Scope{}, exports: f.exportState(), called: map[string]bool{}}
+	in := &indexer{evaluator: f.evaluator(), overridden: f.overridden(replacements), usedPatterns: f.usedPatterns(), f: f, source: f.Text, owners: map[*Assignment]int{}, ix: ix, scopes: map[string]model.Scope{}, exports: f.exportState(), called: map[string]bool{}, bound: map[string]int{}}
 	for _, a := range f.Assignments {
 		in.assignment(a)
 	}
@@ -168,7 +169,7 @@ func (f *File) Index(shells map[*Rule]bool) *model.Index {
 		in.conditional(c)
 	}
 	for _, e := range f.Expressions {
-		in.walk(e, model.Global, model.NoSymbol, false, nil)
+		in.walk(e, model.Global, model.NoSymbol, false)
 	}
 	for _, c := range f.Comments {
 		in.token(c, semantic.TypeComment, 0)
@@ -325,7 +326,7 @@ func (in *indexer) joined() {
 		}
 		firstRef, firstToken := len(in.ix.Refs), len(in.ix.Tokens)
 		in.source, in.covers = r.Text, r.expands
-		in.walk(r.Value, model.Global, model.NoSymbol, true, nil)
+		in.walk(r.Value, model.Global, model.NoSymbol, true)
 		in.source, in.covers, in.redefined = in.f.Text, nil, nil
 		refs := in.ix.Refs[firstRef:]
 		for i := range refs {
@@ -436,7 +437,7 @@ func (in *indexer) assignment(a *Assignment) {
 					}
 				}
 			}
-			in.walk(t.word.Expr, model.Global, model.NoSymbol, false, nil)
+			in.walk(t.word.Expr, model.Global, model.NoSymbol, false)
 			if t.literal() {
 				in.targetRef(t, model.Ref{Owner: model.NoSymbol, Soft: true, Declares: true})
 				in.token(t.word.Span, semantic.TypeFunction, 0)
@@ -464,7 +465,7 @@ func (in *indexer) assignment(a *Assignment) {
 	}
 	in.token(a.Name.Span, semantic.TypeVariable, semantic.ModDeclaration)
 	edge := a.Deferred
-	in.walk(a.Name.Expr, model.Global, owner, false, nil)
+	in.walk(a.Name.Expr, model.Global, owner, false)
 	if a.Op == "+=" && len(a.Targets) > 0 && owner != model.NoSymbol {
 		in.ix.Refs = append(in.ix.Refs, model.Ref{Name: a.Name.Text, Kind: model.KindVariable, Span: a.Name.Span, Scope: model.Global, Args: model.NoArgs, Owner: model.Narrow(owner), Edge: true, Soft: true, Base: true})
 	}
@@ -475,7 +476,7 @@ func (in *indexer) assignment(a *Assignment) {
 			in.covers = func(at int) bool { return !r.expands(r.offset(a, at)) }
 		}
 	}
-	in.walk(a.Value, in.eachOf(scopes), owner, edge, nil)
+	in.walk(a.Value, in.eachOf(scopes), owner, edge)
 	in.covers = nil
 	if a.Deferred {
 		for i := first; i < len(in.ix.Refs); i++ {
@@ -500,16 +501,16 @@ func (in *indexer) assignment(a *Assignment) {
 
 var namingFunctions = []string{"call", "value", "origin", "flavor"}
 
-func (in *indexer) walk(e Expr, scope model.Scope, owner int, edge bool, bound []string) {
+func (in *indexer) walk(e Expr, scope model.Scope, owner int, edge bool) {
 	for _, n := range e.Nodes {
 		switch n.Kind {
 		case NodeText:
 		case NodeCall:
-			in.call(n, scope, owner, edge, bound)
+			in.call(n, scope, owner, edge)
 		case NodeReference, NodeSubstitution:
-			in.reference(n, scope, owner, edge, bound)
+			in.reference(n, scope, owner, edge)
 			for _, a := range n.Args {
-				in.walk(a, scope, owner, edge, bound)
+				in.walk(a, scope, owner, edge)
 			}
 		}
 	}
@@ -520,15 +521,15 @@ func (in *indexer) nameSpan(e Expr, name string) Span {
 	return Span{Start: at, End: at + len(name)}
 }
 
-func (in *indexer) reference(n Node, scope model.Scope, owner int, edge bool, bound []string) {
+func (in *indexer) reference(n Node, scope model.Scope, owner int, edge bool) {
 	raw, literal := n.Name.Literal(in.source)
 	name := strings.TrimSpace(raw)
 	in.dynamic = in.dynamic || (n.Unbalanced || !literal) && in.covered(n.Span.Start)
 	switch {
 	case n.Unbalanced && n.Kind == NodeReference:
 	case !literal:
-		in.walk(n.Name, scope, owner, edge, bound)
-	case name == "" || slices.Contains(bound, name):
+		in.walk(n.Name, scope, owner, edge)
+	case name == "" || in.bound[name] > 0:
 	case name != raw && !strings.ContainsAny(name, " \t"):
 		in.refer(model.Ref{Name: raw, Kind: model.KindVariable, Span: in.nameSpan(n.Name, name), Scope: scope, Args: model.NoArgs, Owner: model.Narrow(owner)})
 	case strings.ContainsAny(name, " \t"):
@@ -549,7 +550,7 @@ func (in *indexer) reference(n Node, scope model.Scope, owner int, edge bool, bo
 	}
 }
 
-func (in *indexer) call(n Node, scope model.Scope, owner int, edge bool, bound []string) {
+func (in *indexer) call(n Node, scope model.Scope, owner int, edge bool) {
 	name, _ := n.Name.Literal(in.source)
 	call := model.Ref{Name: name, Kind: model.KindFunction, Span: n.Name.Span, Scope: scope, Args: model.Narrow(len(n.Args)), Owner: model.Narrow(owner), Edge: edge}
 	for _, a := range n.Args {
@@ -580,17 +581,23 @@ func (in *indexer) call(n Node, scope model.Scope, owner int, edge bool, bound [
 	case (name == "foreach" || name == "let") && len(args) >= 3:
 		names, _ := args[0].Literal(in.source)
 		for _, a := range args[0:1] {
-			in.walk(a, scope, owner, edge, bound)
+			in.walk(a, scope, owner, edge)
 		}
-		in.walk(args[1], scope, owner, edge, bound)
-		inner := slices.Concat(bound, strings.Fields(names))
+		in.walk(args[1], scope, owner, edge)
+		bound := strings.Fields(names)
+		for _, name := range bound {
+			in.bound[name]++
+		}
 		for _, a := range args[2:] {
-			in.walk(a, scope, owner, edge, inner)
+			in.walk(a, scope, owner, edge)
+		}
+		for _, name := range bound {
+			in.bound[name]--
 		}
 		return
 	}
 	for _, a := range args {
-		in.walk(a, scope, owner, edge, bound)
+		in.walk(a, scope, owner, edge)
 	}
 }
 
@@ -638,7 +645,7 @@ func (in *indexer) rule(r *Rule, shell bool) {
 	phony, declaring := false, false
 	header := detail(in.text(r.Header))
 	for _, t := range writtenFiles(r.Targets) {
-		in.walk(t.word.Expr, model.Global, model.NoSymbol, false, nil)
+		in.walk(t.word.Expr, model.Global, model.NoSymbol, false)
 		if !t.literal() {
 			continue
 		}
@@ -657,11 +664,11 @@ func (in *indexer) rule(r *Rule, shell bool) {
 		in.ix.Runnables = append(in.ix.Runnables, model.Runnable{Name: t.name, Span: t.word.Span})
 	}
 	for _, w := range r.Patterns {
-		in.walk(w.Expr, model.Global, owner, false, nil)
+		in.walk(w.Expr, model.Global, owner, false)
 	}
 	for _, prereqs := range [][]Word{r.Prereqs, r.OrderOnly} {
 		for _, t := range writtenFiles(prereqs) {
-			in.walk(t.word.Expr, model.Global, owner, false, nil)
+			in.walk(t.word.Expr, model.Global, owner, false)
 			if !t.literal() {
 				continue
 			}
@@ -694,7 +701,7 @@ func (in *indexer) rule(r *Rule, shell bool) {
 		flags := len(text) - len(strings.TrimLeft(text, recipeFlags))
 		in.token(Span{Start: l.Span.Start, End: l.Span.Start + len(strings.TrimRight(text[:flags], " \t"))}, semantic.TypeOperator, 0)
 		first := len(in.ix.Refs)
-		in.walk(l.Expr, scope, owner, false, nil)
+		in.walk(l.Expr, scope, owner, false)
 		for j := first; j < len(in.ix.Refs); j++ {
 			in.ix.Refs[j].Late = true
 			in.ix.Refs[j].Edge = r.Pattern() && !in.usedPatterns[r] || r.MayBeUpToDate
@@ -706,7 +713,7 @@ func (in *indexer) rule(r *Rule, shell bool) {
 func (in *indexer) include(inc *Include) {
 	in.token(inc.Keyword.Span, semantic.TypeKeyword, 0)
 	for _, w := range inc.Files {
-		in.walk(w.Expr, model.Global, model.NoSymbol, false, nil)
+		in.walk(w.Expr, model.Global, model.NoSymbol, false)
 		path, dynamic := in.expand(w.Expr)
 		in.ix.Includes = append(in.ix.Includes, model.Include{Span: w.Span, Path: path, Candidates: []string{path}, Optional: inc.Kind == IncludeOptional, Dynamic: dynamic})
 	}
@@ -756,7 +763,7 @@ func (in *indexer) directive(d *Directive) {
 		}
 	}
 	if len(d.Names) == 0 {
-		in.walk(d.Args, model.Global, model.NoSymbol, false, nil)
+		in.walk(d.Args, model.Global, model.NoSymbol, false)
 		return
 	}
 	for _, n := range d.Names {
@@ -765,7 +772,7 @@ func (in *indexer) directive(d *Directive) {
 			in.token(n.Span, semantic.TypeVariable, 0)
 			continue
 		}
-		in.walk(n.Expr, model.Global, model.NoSymbol, false, nil)
+		in.walk(n.Expr, model.Global, model.NoSymbol, false)
 	}
 }
 
@@ -785,9 +792,9 @@ func (in *indexer) conditional(c *Conditional) {
 			continue
 		}
 		for _, n := range d.Names {
-			in.walk(n.Expr, model.Global, model.NoSymbol, false, nil)
+			in.walk(n.Expr, model.Global, model.NoSymbol, false)
 		}
-		in.walk(d.Args, model.Global, model.NoSymbol, false, nil)
+		in.walk(d.Args, model.Global, model.NoSymbol, false)
 	}
 	if c.End != nil {
 		in.token(c.End.Keyword.Span, semantic.TypeKeyword, 0)

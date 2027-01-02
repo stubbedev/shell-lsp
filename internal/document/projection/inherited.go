@@ -8,6 +8,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/builtin/shelldocs"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/namemap"
 )
 
 const continuation = "\\\n"
@@ -17,7 +18,7 @@ const continuation = "\\\n"
 // by itself, as all of them in each script grow with the square of the file.
 type Inherited struct {
 	parent   *Inherited
-	names    map[string]bool
+	known    namemap.Map[struct{}]
 	order    []string
 	implicit []string
 }
@@ -55,11 +56,11 @@ func (m *Map) InheritedNames(offset ProjOffset) []string {
 		return nil
 	}
 	at := m.inherits[i-1]
-	names := slices.Clone(at.scope.order[:at.own])
+	passed := slices.Clone(at.scope.order[:at.own])
 	for outer := at.scope.parent; outer != nil; outer = outer.parent {
-		names = append(names, outer.order...)
+		passed = append(passed, outer.order...)
 	}
-	return names
+	return passed
 }
 
 func Inherit(names []string) *Inherited {
@@ -71,12 +72,12 @@ func Inherit(names []string) *Inherited {
 }
 
 func (i *Inherited) Child() *Inherited {
-	if i != nil && len(i.names) == 0 {
+	if i != nil && len(i.order) == 0 {
 		return i.parent.Child()
 	}
 	child := &Inherited{parent: i}
 	if i != nil {
-		child.implicit = slices.Clip(i.implicit)
+		child.known, child.implicit = i.known, slices.Clip(i.implicit)
 	}
 	return child
 }
@@ -85,10 +86,7 @@ func (i *Inherited) Add(name string) {
 	if i.has(name) {
 		return
 	}
-	if i.names == nil {
-		i.names = map[string]bool{}
-	}
-	i.names[name] = true
+	i.known = i.known.Set(name, struct{}{})
 	i.order = append(i.order, name)
 	if implicit(name) {
 		i.implicit = append(i.implicit, name)
@@ -96,12 +94,8 @@ func (i *Inherited) Add(name string) {
 }
 
 func (i *Inherited) has(name string) bool {
-	for at := i; at != nil; at = at.parent {
-		if at.names[name] {
-			return true
-		}
-	}
-	return false
+	_, known := i.known.Get(name)
+	return known
 }
 
 func implicit(name string) bool {
@@ -111,7 +105,7 @@ func implicit(name string) bool {
 }
 
 func (i *Inherited) assignments(script, value string) string {
-	if len(i.names) == 0 && i.parent == nil {
+	if i.known.Empty() {
 		return ""
 	}
 	read := slices.Clone(i.implicit)

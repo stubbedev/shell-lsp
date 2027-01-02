@@ -193,13 +193,16 @@ func (p *printer) elements() ([]element, error) {
 		if it.Kind == ItemRecipe {
 			header = it.Recipe.Header.End
 		}
-		for j, c := range comments {
+		first, _ := slices.BinarySearchFunc(comments, el.start, func(c Comment, start int) int { return cmp.Compare(c.Span.Start, start) })
+		end := p.logicalLineEnd(header)
+		for j := first; j < len(comments) && comments[j].Span.Start <= end; j++ {
+			c := comments[j]
 			switch {
-			case c.Span.Start >= el.start && c.Span.Start < header:
+			case c.Span.Start < header:
 				return nil, fmt.Errorf("%w: `just --fmt` would drop the comment on line %d; move it to a line of its own above", ErrUnformattable, p.f.line(c.Span.Start))
-			case it.Kind == ItemRecipe && len(it.Recipe.Body) > 0 && c.Span.Start >= header && c.Span.Start <= p.logicalLineEnd(header):
+			case it.Kind == ItemRecipe && len(it.Recipe.Body) > 0:
 				return nil, fmt.Errorf("%w: `just --fmt` would drop the comment after the recipe header on line %d; move it to a line of its own above the recipe", ErrUnformattable, p.f.line(c.Span.Start))
-			case c.Span.Start >= header && c.Span.Start <= p.logicalLineEnd(header):
+			default:
 				el.trailing, used[j] = &comments[j], true
 				el.end = c.Span.End
 			}
@@ -244,12 +247,14 @@ func (p *printer) compareFormattedKeys(a, b Attribute, key string) int {
 }
 
 func (p *printer) formattedKeyColumn(a Attribute, key string) (int, bool) {
-	before := "[" + a.Name.Text + "("
+	before := &printer{f: p.f, indent: p.indent}
+	before.write("[", a.Name.Text, "(")
 	for _, arg := range canonicalArgs(a) {
 		if arg.Key.Text == key {
-			return len(before), true
+			return before.sb.Len(), true
 		}
-		before += p.attributeArg(a, arg) + ", "
+		before.attributeArg(a, arg)
+		before.write(", ")
 	}
 	return 0, false
 }
@@ -265,14 +270,17 @@ func (p *printer) compareSourceKeys(a, b Attribute, key string) int {
 
 func (p *printer) item(it Item) {
 	for _, a := range p.sortedAttributes(it) {
-		p.sb.WriteString("[" + p.attribute(a) + "]\n")
+		p.write("[")
+		p.attribute(a)
+		p.write("]\n")
 	}
 	switch it.Kind {
 	case ItemSetting:
 		s := it.Setting
 		p.sb.WriteString("set " + s.Name.Text)
 		if s.Value != nil && (s.Value.Kind != ExprVariable || s.Value.Name.Text != "true") {
-			p.sb.WriteString(" := " + p.expr(s.Value))
+			p.write(" := ")
+			p.expr(s.Value)
 		}
 	case ItemAssignment:
 		a := it.Assignment
@@ -282,18 +290,21 @@ func (p *printer) item(it Item) {
 		case a.Eager:
 			p.sb.WriteString("eager ")
 		}
-		p.sb.WriteString(a.Name.Text + " := " + p.expr(a.Value))
+		p.write(a.Name.Text, " := ")
+		p.expr(a.Value)
 	case ItemUnexport:
 		p.sb.WriteString("unexport " + it.Unexport.Name.Text)
 	case ItemAlias:
 		p.sb.WriteString("alias " + it.Alias.Name.Text + " := " + it.Alias.Target.String())
 	case ItemImport:
-		p.sb.WriteString("import" + optional(it.Import.Optional) + " " + p.expr(it.Import.Path))
+		p.write("import", optional(it.Import.Optional), " ")
+		p.expr(it.Import.Path)
 	case ItemModule:
 		m := it.Module
 		p.sb.WriteString("mod" + optional(m.Optional) + " " + m.Name.Text)
 		if m.Path != nil {
-			p.sb.WriteString(" " + p.expr(m.Path))
+			p.write(" ")
+			p.expr(m.Path)
 		}
 	case ItemFunction:
 		fn := it.Function
@@ -301,7 +312,8 @@ func (p *printer) item(it Item) {
 		for i, n := range fn.Params {
 			names[i] = n.Text
 		}
-		p.sb.WriteString(fn.Name.Text + "(" + strings.Join(names, ", ") + ") := " + p.expr(fn.Body))
+		p.sb.WriteString(fn.Name.Text + "(" + strings.Join(names, ", ") + ") := ")
+		p.expr(fn.Body)
 	case ItemRecipe:
 		p.recipe(it.Recipe)
 	}
@@ -401,16 +413,19 @@ func optional(yes bool) string {
 	return ""
 }
 
-func (p *printer) attribute(a Attribute) string {
+func (p *printer) attribute(a Attribute) {
+	p.write(a.Name.Text)
 	if len(a.Args) == 0 {
-		return a.Name.Text
+		return
 	}
-	canonical := canonicalArgs(a)
-	args := make([]string, len(canonical))
-	for i, arg := range canonical {
-		args[i] = p.attributeArg(a, arg)
+	p.write("(")
+	for i, arg := range canonicalArgs(a) {
+		if i > 0 {
+			p.write(", ")
+		}
+		p.attributeArg(a, arg)
 	}
-	return a.Name.Text + "(" + strings.Join(args, ", ") + ")"
+	p.write(")")
 }
 
 func canonicalArgs(a Attribute) []AttributeArg {
@@ -427,18 +442,19 @@ func canonicalArgs(a Attribute) []AttributeArg {
 	return args
 }
 
-func (p *printer) attributeArg(a Attribute, arg AttributeArg) string {
+func (p *printer) attributeArg(a Attribute, arg AttributeArg) {
 	switch {
 	case a.Name.Text == "continue":
-		return `"` + literal(arg.Value) + `"`
+		p.write(`"`, literal(arg.Value), `"`)
 	case a.Name.Text == "arg" && slices.Contains(countKeys, arg.Key.Text):
-		return arg.Key.Text + "='" + literal(arg.Value) + "'"
+		p.write(arg.Key.Text, "='", literal(arg.Value), "'")
 	case arg.Key.Text != "" && arg.Value != nil:
-		return arg.Key.Text + "=" + p.expr(arg.Value)
+		p.write(arg.Key.Text, "=")
+		p.expr(arg.Value)
 	case arg.Key.Text != "":
-		return arg.Key.Text
+		p.write(arg.Key.Text)
 	default:
-		return p.expr(arg.Value)
+		p.expr(arg.Value)
 	}
 }
 
@@ -461,7 +477,8 @@ func (p *printer) recipe(r *Recipe) {
 		}
 		p.sb.WriteString(param.Name.Text)
 		if param.Default != nil {
-			p.sb.WriteString("=" + p.expr(param.Default))
+			p.write("=")
+			p.expr(param.Default)
 		}
 	}
 	p.sb.WriteString(":")
@@ -486,7 +503,7 @@ func (p *printer) fragments(l Line, r *Recipe) {
 		case FragmentText, FragmentEscape:
 			p.sb.WriteString(strings.ReplaceAll(p.text(frag.Span), "\n"+r.Indent, "\n"+p.indent))
 		case FragmentInterpolation:
-			p.sb.WriteString("{{ " + p.expr(frag.Interp) + " }}")
+			p.interpolation(frag.Interp)
 		}
 	}
 }
@@ -503,76 +520,107 @@ func (p *printer) dependencies(deps []Dependency) {
 		}
 		p.sb.WriteString("(" + d.Target.String())
 		for _, a := range d.Args {
-			p.sb.WriteString(" " + p.expr(a))
+			p.write(" ")
+			p.expr(a)
 		}
 		p.sb.WriteString(")")
 	}
 }
 
-func (p *printer) expr(e *Expr) string {
-	var out string
-	switch e.Kind {
-	case ExprString:
-		out = p.stringLit(e)
-	case ExprBacktick:
-		out = p.text(e.Span)
-	case ExprVariable:
-		out = e.Name.Text
-	case ExprCall:
-		args := make([]string, len(e.Args))
-		for i, a := range e.Args {
-			args[i] = p.expr(a)
-		}
-		out = e.Name.Text + "(" + strings.Join(args, ", ") + ")"
-	case ExprBinary:
-		out = p.expr(e.Args[0]) + " " + e.Op + " " + p.expr(e.Args[1])
-	case ExprNot:
-		out = "!" + p.expr(e.Args[0])
-	case ExprRoot:
-		out = "/ " + p.expr(e.Args[0])
-	case ExprIf:
-		out = "if " + p.expr(e.Args[0]) + " " + p.block(e.Args[1])
-		if len(e.Args) > 2 {
-			out += " else "
-			if e.Args[2].Kind == ExprIf {
-				out += p.expr(e.Args[2])
-			} else {
-				out += p.block(e.Args[2])
-			}
-		}
-	case ExprList:
-		items := make([]string, len(e.Args))
-		for i, a := range e.Args {
-			items[i] = p.expr(a)
-		}
-		out = "[" + strings.Join(items, ", ") + "]"
-	case ExprGroup:
-		out = "(" + p.expr(e.Args[0]) + ")"
-	case ExprBad:
-		out = p.text(e.Span)
+func (p *printer) write(parts ...string) {
+	for _, part := range parts {
+		p.sb.WriteString(part)
 	}
-	if e.Starred {
-		return "*" + out
-	}
-	return out
 }
 
-func (p *printer) block(e *Expr) string { return "{ " + p.expr(e.Args[0]) + " }" }
+func (p *printer) exprs(list []*Expr) {
+	for i, e := range list {
+		if i > 0 {
+			p.write(", ")
+		}
+		p.expr(e)
+	}
+}
 
-func (p *printer) stringLit(e *Expr) string {
+func (p *printer) expr(e *Expr) {
+	if e.Starred {
+		p.write("*")
+	}
+	switch e.Kind {
+	case ExprString:
+		p.stringLit(e)
+	case ExprBacktick, ExprBad:
+		p.write(p.text(e.Span))
+	case ExprVariable:
+		p.write(e.Name.Text)
+	case ExprCall:
+		p.write(e.Name.Text, "(")
+		p.exprs(e.Args)
+		p.write(")")
+	case ExprBinary:
+		p.expr(e.Args[0])
+		p.write(" ", e.Op, " ")
+		p.expr(e.Args[1])
+	case ExprNot:
+		p.write("!")
+		p.expr(e.Args[0])
+	case ExprRoot:
+		p.write("/ ")
+		p.expr(e.Args[0])
+	case ExprIf:
+		p.conditional(e)
+	case ExprList:
+		p.write("[")
+		p.exprs(e.Args)
+		p.write("]")
+	case ExprGroup:
+		p.write("(")
+		p.expr(e.Args[0])
+		p.write(")")
+	}
+}
+
+func (p *printer) conditional(e *Expr) {
+	p.write("if ")
+	p.expr(e.Args[0])
+	p.write(" ")
+	p.block(e.Args[1])
+	if len(e.Args) < 3 {
+		return
+	}
+	p.write(" else ")
+	if e.Args[2].Kind == ExprIf {
+		p.expr(e.Args[2])
+		return
+	}
+	p.block(e.Args[2])
+}
+
+func (p *printer) block(e *Expr) {
+	p.write("{ ")
+	p.expr(e.Args[0])
+	p.write(" }")
+}
+
+func (p *printer) interpolation(e *Expr) {
+	p.write("{{ ")
+	p.expr(e)
+	p.write(" }}")
+}
+
+func (p *printer) stringLit(e *Expr) {
 	lit := e.Str
 	if lit.Prefix != 'f' {
-		return p.text(e.Span)
+		p.write(p.text(e.Span))
+		return
 	}
-	var sb strings.Builder
-	sb.WriteString(p.f.Text[e.Span.Start:lit.Inner.Start])
+	p.write(p.f.Text[e.Span.Start:lit.Inner.Start])
 	for _, seg := range lit.Segments {
 		if seg.Kind == FragmentInterpolation {
-			sb.WriteString("{{ " + p.expr(seg.Interp) + " }}")
+			p.interpolation(seg.Interp)
 			continue
 		}
-		sb.WriteString(p.text(seg.Span))
+		p.write(p.text(seg.Span))
 	}
-	sb.WriteString(p.f.Text[lit.Inner.End:e.Span.End])
-	return sb.String()
+	p.write(p.f.Text[lit.Inner.End:e.Span.End])
 }

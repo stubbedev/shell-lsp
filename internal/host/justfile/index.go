@@ -43,11 +43,12 @@ type indexer struct {
 	ix     *model.Index
 	scopes map[int]model.Scope
 	shells map[*Recipe]bool
+	quoted map[*string]string
 }
 
 func (f *File) Index(shells []*Recipe) *model.Index {
 	ix := &model.Index{Exports: f.exported(), ExportAll: f.Enabled("export"), Broken: len(f.Errors) > 0}
-	in := &indexer{f: f, ix: ix, scopes: f.itemScopes(), shells: map[*Recipe]bool{}}
+	in := &indexer{f: f, ix: ix, scopes: f.itemScopes(), shells: map[*Recipe]bool{}, quoted: map[*string]string{}}
 	for _, r := range shells {
 		in.shells[r] = true
 	}
@@ -150,12 +151,23 @@ func (in *indexer) assignment(a *Assignment) {
 		Systems: systems(a.Attributes),
 	})
 	if values, ok := in.f.Constant(a.Value); ok && len(values) == 1 {
-		in.ix.Symbols[i].Value, in.ix.Symbols[i].Constant = strconv.Quote(values[0]), true
+		in.ix.Symbols[i].Value, in.ix.Symbols[i].Constant = in.quote(&values[0]), true
 	}
 	in.attributes(a.Attributes, i)
 	in.token(a.Name.Span, semantic.TypeVariable, semantic.ModDeclaration)
 	in.expr(a.Value, model.Global, i, true)
 	in.multiline(a.Span)
+}
+
+// quote goes by where a value is held: variables which are set to one another
+// share it, and comparing the text costs as much as quoting it.
+func (in *indexer) quote(value *string) string {
+	quoted, done := in.quoted[value]
+	if !done {
+		quoted = strconv.Quote(*value)
+		in.quoted[value] = quoted
+	}
+	return quoted
 }
 
 func (in *indexer) multiline(span Span) {
@@ -177,11 +189,11 @@ func (in *indexer) alias(a *Alias) {
 }
 
 func (in *indexer) path(p Path, owner, args int, edge bool) {
-	qualifier := make([]string, 0, len(p)-1)
-	for _, part := range p[:len(p)-1] {
-		in.ix.Refs = append(in.ix.Refs, model.Ref{Name: part.Text, Kind: model.KindModule, Span: part.Span, Call: model.Qualified(slices.Clone(qualifier)), Args: model.NoArgs, Owner: model.Narrow(owner)})
+	qualifier := make([]string, len(p)-1)
+	for i, part := range p[:len(p)-1] {
+		in.ix.Refs = append(in.ix.Refs, model.Ref{Name: part.Text, Kind: model.KindModule, Span: part.Span, Call: model.Qualified(qualifier[:i:i]), Args: model.NoArgs, Owner: model.Narrow(owner)})
 		in.token(part.Span, semantic.TypeNamespace, 0)
-		qualifier = append(qualifier, part.Text)
+		qualifier[i] = part.Text
 	}
 	last := p[len(p)-1]
 	in.ix.Refs = append(in.ix.Refs, model.Ref{Name: last.Text, Kind: model.KindRecipe, Span: last.Span, Call: model.Qualified(qualifier), Args: model.Narrow(args), Owner: model.Narrow(owner), Edge: edge})
