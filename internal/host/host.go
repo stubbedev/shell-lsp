@@ -10,7 +10,8 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/document/projection"
 	"github.com/stubbedev/shell-lsp/internal/files/regularfile"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
 	"github.com/stubbedev/shell-lsp/internal/host/hcl"
@@ -21,7 +22,6 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
 	nixformat "github.com/stubbedev/shell-lsp/internal/host/nix/format"
-	"github.com/stubbedev/shell-lsp/internal/host/projection"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/text/char"

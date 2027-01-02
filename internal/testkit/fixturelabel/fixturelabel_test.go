@@ -157,7 +157,7 @@ func TestFixtureSuitesRoundTrip(t *testing.T) {
 		canonical bool
 	}{
 		{filepath.Join("..", "..", "shell", "lint", "testdata", "fixtures", "*", "*.fixture"), ShellCheck, false},
-		{filepath.Join("..", "..", "host", "hostnav", "testdata", "hadolint", "*.fixture"), Hadolint, true},
+		{filepath.Join("..", "..", "project", "hostnav", "testdata", "hadolint", "*.fixture"), Hadolint, true},
 	} {
 		paths, err := filepath.Glob(suite.glob)
 		if err != nil || len(paths) == 0 {

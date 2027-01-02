@@ -10,13 +10,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
 	"github.com/stubbedev/shell-lsp/internal/files/regularfile"
-	"github.com/stubbedev/shell-lsp/internal/files/workspace"
 	"github.com/stubbedev/shell-lsp/internal/host"
-	"github.com/stubbedev/shell-lsp/internal/host/hostnav"
-	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
+	"github.com/stubbedev/shell-lsp/internal/project/hostnav"
+	"github.com/stubbedev/shell-lsp/internal/project/navigation"
+	"github.com/stubbedev/shell-lsp/internal/project/workspace"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 const projectLinkPatience = 100 * time.Millisecond

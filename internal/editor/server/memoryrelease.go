@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/host/hostnav"
+	"github.com/stubbedev/shell-lsp/internal/project/hostnav"
 )
 
 const (

@@ -14,13 +14,13 @@ import (
 	"time"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
-	"github.com/stubbedev/shell-lsp/internal/files/workspace"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
 	"github.com/stubbedev/shell-lsp/internal/process/parallel"
-	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
+	"github.com/stubbedev/shell-lsp/internal/project/filelint"
+	"github.com/stubbedev/shell-lsp/internal/project/navigation"
+	"github.com/stubbedev/shell-lsp/internal/project/workspace"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/lint"
-	"github.com/stubbedev/shell-lsp/internal/shell/lint/filelint"
 )
 
 const shellcheckTimeout = 5 * time.Minute
@@ -93,7 +93,7 @@ type checkResult struct {
 }
 
 func implementedCodes() []finding.Code {
-	codes := append(slices.DeleteFunc(lint.Codes(), func(c finding.Code) bool { return !c.ShellCheck() }), filelint.ParseFailure)
+	codes := append(slices.DeleteFunc(lint.Codes(), func(c finding.Code) bool { return !c.ShellCheck() }), finding.ParseFailure)
 	slices.Sort(codes)
 	return codes
 }
@@ -183,7 +183,7 @@ func check(ctx context.Context, u unit) checkResult {
 
 func parseOutcome(theirs []observation) (outcome, position) {
 	ranChecks := slices.ContainsFunc(theirs, func(f observation) bool { return !f.code.Parser() })
-	if !ranChecks && slices.ContainsFunc(theirs, func(f observation) bool { return f.code == filelint.ParseFailure }) {
+	if !ranChecks && slices.ContainsFunc(theirs, func(f observation) bool { return f.code == finding.ParseFailure }) {
 		return unparsed, endOfScript
 	}
 	stop := endOfScript

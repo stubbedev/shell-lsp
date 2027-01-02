@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
 )
 
 func tokenTexts(text string) []string {

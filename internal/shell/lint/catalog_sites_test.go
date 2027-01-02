@@ -34,7 +34,7 @@ func TestEveryCodeInTheSourceIsInTheCatalog(t *testing.T) {
 	var files []*ast.File
 	for _, source := range []struct{ path, dir string }{
 		{findingPath, "../../check/finding"},
-		{"github.com/stubbedev/shell-lsp/internal/host/hostcheck", "../../host/hostcheck"},
+		{"github.com/stubbedev/shell-lsp/internal/check/hostcheck", "../../check/hostcheck"},
 		{"github.com/stubbedev/shell-lsp/internal/shell/lint", "."},
 	} {
 		parsed := sourceFiles(t, fset, source.dir)

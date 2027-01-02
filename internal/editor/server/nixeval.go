@@ -9,13 +9,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
 	"github.com/stubbedev/shell-lsp/internal/editor/config"
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/files/regularfile"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/nixeval"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 const (

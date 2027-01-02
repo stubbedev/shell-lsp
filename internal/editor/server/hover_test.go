@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 func TestHoverRequest(t *testing.T) {

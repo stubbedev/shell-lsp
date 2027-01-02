@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
 	"github.com/stubbedev/shell-lsp/internal/files/git/gitrepo"
 	"github.com/stubbedev/shell-lsp/internal/files/platform"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
 )
 
 const clientTimeout = 10 * time.Second

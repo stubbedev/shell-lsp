@@ -6,11 +6,11 @@ import (
 	"sync"
 	"weak"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/files/regularfile"
-	"github.com/stubbedev/shell-lsp/internal/files/workspace"
-	"github.com/stubbedev/shell-lsp/internal/host/hostnav"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
+	"github.com/stubbedev/shell-lsp/internal/project/hostnav"
+	"github.com/stubbedev/shell-lsp/internal/project/workspace"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 const (

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/host/projection"
+	"github.com/stubbedev/shell-lsp/internal/document/projection"
 	"github.com/stubbedev/shell-lsp/internal/host/testkit/hosttest"
 	"github.com/stubbedev/shell-lsp/internal/host/testkit/oracle"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"

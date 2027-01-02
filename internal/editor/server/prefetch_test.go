@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
 	"github.com/stubbedev/shell-lsp/internal/shell/builtin/manpage"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"

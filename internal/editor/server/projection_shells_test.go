@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/shell/analysis/semantic"
 )
 

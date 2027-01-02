@@ -6,10 +6,10 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/check/directive"
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/document/projection"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/host/projection"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 )
 

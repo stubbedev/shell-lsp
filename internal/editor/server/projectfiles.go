@@ -10,11 +10,11 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/files/platform"
 	"github.com/stubbedev/shell-lsp/internal/files/regularfile"
 	"github.com/stubbedev/shell-lsp/internal/files/watch/diskwatch"
-	"github.com/stubbedev/shell-lsp/internal/files/workspace"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile/hadolint"
 	"github.com/stubbedev/shell-lsp/internal/host/hcl/bake"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/statix"
+	"github.com/stubbedev/shell-lsp/internal/project/workspace"
 	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
 )
 

@@ -7,9 +7,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
-	"github.com/stubbedev/shell-lsp/internal/host/nix"
 	"github.com/stubbedev/shell-lsp/internal/shell/format"
-	"github.com/stubbedev/shell-lsp/internal/shell/lint/filelint"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
@@ -76,7 +74,6 @@ type Action struct {
 	Refactor    *Refactor
 	FixAllCode  *finding.Code
 	Settings    *SettingsEdit
-	CreateNix   *nix.NewFile
 }
 
 type SettingsFile struct {
@@ -231,7 +228,7 @@ func quickFixes(in Input, d Diagnostic) []Action {
 }
 
 func directiveIgnores(tree *parser.Tree, d Diagnostic) []Action {
-	if d.Code == filelint.ParseFailure {
+	if d.Code == finding.ParseFailure {
 		return nil
 	}
 	var out []Action

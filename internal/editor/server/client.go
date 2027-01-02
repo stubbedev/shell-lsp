@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"sync/atomic"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 type clientLink struct {

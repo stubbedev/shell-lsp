@@ -10,7 +10,7 @@ import (
 	"testing"
 	"unicode/utf16"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/shell/analysis/semantic"
 )
 

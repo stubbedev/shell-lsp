@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
-	"github.com/stubbedev/shell-lsp/internal/host/hostnav"
-	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/project/hostnav"
+	"github.com/stubbedev/shell-lsp/internal/project/navigation"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 

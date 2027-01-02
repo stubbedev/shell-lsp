@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 func TestJudge(t *testing.T) {

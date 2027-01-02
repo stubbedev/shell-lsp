@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 var dockerProject = map[string]string{

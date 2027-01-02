@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/clienttext"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/protocol/clienttext"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 func TestDiagnosticsPointAtClientTextWithEveryLineEnding(t *testing.T) {

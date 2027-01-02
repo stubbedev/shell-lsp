@@ -3,7 +3,7 @@ package server
 import (
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
+	"github.com/stubbedev/shell-lsp/internal/project/navigation"
 	"github.com/stubbedev/shell-lsp/internal/shell/ide/actions"
 )
 

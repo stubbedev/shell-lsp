@@ -12,8 +12,8 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/host"
-	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
-	"github.com/stubbedev/shell-lsp/internal/shell/lint/filelint"
+	"github.com/stubbedev/shell-lsp/internal/project/filelint"
+	"github.com/stubbedev/shell-lsp/internal/project/navigation"
 	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
 )
 

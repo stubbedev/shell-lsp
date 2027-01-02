@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/check/rule"
-	"github.com/stubbedev/shell-lsp/internal/host/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 )

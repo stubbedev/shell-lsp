@@ -3,8 +3,8 @@ package server
 import (
 	"fmt"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 func nativeKind(kind model.Kind) lsp.SymbolKind {

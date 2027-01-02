@@ -38,6 +38,8 @@ func (c Code) Reference() string {
 
 type Code uint16
 
+const ParseFailure Code = 1072
+
 type codeFamily struct {
 	prefix string
 	base   int

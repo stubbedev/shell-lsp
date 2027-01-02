@@ -4,9 +4,9 @@ import (
 	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
 	"github.com/stubbedev/shell-lsp/internal/host/hcl/bake"
-	"github.com/stubbedev/shell-lsp/internal/host/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 

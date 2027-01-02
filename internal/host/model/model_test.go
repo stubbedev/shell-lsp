@@ -9,7 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
-	"github.com/stubbedev/shell-lsp/internal/host/hostcheck"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 )
 
 var testChecks = Checks{

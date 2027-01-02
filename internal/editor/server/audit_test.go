@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 func TestLogTrace(t *testing.T) {

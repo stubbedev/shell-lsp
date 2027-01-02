@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
 )
 
 type sessionStep struct {

@@ -4,9 +4,9 @@ import (
 	"maps"
 	"sync"
 
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
 	"github.com/stubbedev/shell-lsp/internal/editor/config"
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
-	"github.com/stubbedev/shell-lsp/internal/files/workspace"
+	"github.com/stubbedev/shell-lsp/internal/project/workspace"
 )
 
 type settingsStore struct {

@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
 	"github.com/stubbedev/shell-lsp/internal/process/proctree"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
 )
 
 const (

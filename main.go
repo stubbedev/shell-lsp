@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/cli"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
 	"github.com/stubbedev/shell-lsp/internal/editor/server"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
 )
 
 var version = ""

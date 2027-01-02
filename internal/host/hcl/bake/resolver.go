@@ -13,9 +13,9 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/files/git/gitignore"
 	"github.com/stubbedev/shell-lsp/internal/files/git/gitrepo"
 	"github.com/stubbedev/shell-lsp/internal/files/platform"
+	"github.com/stubbedev/shell-lsp/internal/files/treescan"
 	"github.com/stubbedev/shell-lsp/internal/files/watch/diskwatch"
 	"github.com/stubbedev/shell-lsp/internal/files/watch/filecache"
-	"github.com/stubbedev/shell-lsp/internal/files/workspace"
 )
 
 const maxTreeDirs = 20000
@@ -237,7 +237,7 @@ func (r *Resolver) tree(repo gitrepo.Repository) (tree, error) {
 		}
 		names = names[:0]
 		for _, sub := range l.dirs {
-			if rel := workspace.JoinRel(at.rel, sub); !ignores.Ignored(rel, true) {
+			if rel := treescan.JoinRel(at.rel, sub); !ignores.Ignored(rel, true) {
 				names = append(names, sub)
 				pending = append(pending, pendingDir{path: filepath.Join(at.path, sub), rel: rel, ignores: ignores})
 			}
@@ -272,7 +272,7 @@ func (r *Resolver) listing(dir string) (listing, error) {
 		name := e.Name()
 		switch {
 		case e.IsDir():
-			if !workspace.SkipsDir(name) {
+			if !treescan.SkipsDir(name) {
 				fresh.dirs = append(fresh.dirs, name)
 			}
 		case name == gitrepo.IgnoreFile:

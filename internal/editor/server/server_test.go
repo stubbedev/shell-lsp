@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
 )
 
 func send(t *testing.T, input io.Writer, msgs ...*jsonrpc.Message) {

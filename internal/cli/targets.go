@@ -8,14 +8,14 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
 	"github.com/stubbedev/shell-lsp/internal/files/git/gitrepo"
 	"github.com/stubbedev/shell-lsp/internal/files/platform"
-	"github.com/stubbedev/shell-lsp/internal/files/workspace"
 	"github.com/stubbedev/shell-lsp/internal/process/parallel"
+	"github.com/stubbedev/shell-lsp/internal/project"
+	"github.com/stubbedev/shell-lsp/internal/project/workspace"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
-	"github.com/stubbedev/shell-lsp/internal/shell/project"
 )
 
 type target struct {

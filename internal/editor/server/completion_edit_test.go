@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 func TestCompletionReplacesTheWholeWord(t *testing.T) {

@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/format"
 	"github.com/stubbedev/shell-lsp/internal/shell/lint"
-	"github.com/stubbedev/shell-lsp/internal/shell/lint/filelint"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
@@ -337,7 +337,7 @@ func TestParseFailuresOfferOnlyTheWorkspaceIgnore(t *testing.T) {
 
 	text := "#!/bin/bash\nif true; then\n"
 	tree := parser.Parse(text, dialect.Bash)
-	d := Diagnostic{Code: filelint.ParseFailure, Span: tree.Errors[0].Span, Message: tree.Errors[0].Message}
+	d := Diagnostic{Code: finding.ParseFailure, Span: tree.Errors[0].Span, Message: tree.Errors[0].Message}
 	settings := func() (SettingsFile, bool) { return SettingsFile{URI: "file:///w/.shellcheckrc"}, true }
 	var titles []string
 	for _, a := range Actions(Input{Tree: tree, Diagnostics: []Diagnostic{d}, AllDiagnostics: []Diagnostic{d}, Settings: settings}) {
@@ -345,7 +345,7 @@ func TestParseFailuresOfferOnlyTheWorkspaceIgnore(t *testing.T) {
 			titles = append(titles, a.Title)
 		}
 	}
-	if want := []string{WorkspaceDisableTitle(filelint.ParseFailure)}; !slices.Equal(titles, want) {
+	if want := []string{WorkspaceDisableTitle(finding.ParseFailure)}; !slices.Equal(titles, want) {
 		t.Errorf("actions for a parse failure = %v, want %v: a directive cannot silence a script that does not parse", titles, want)
 	}
 }

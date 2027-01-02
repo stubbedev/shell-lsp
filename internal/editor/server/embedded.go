@@ -3,9 +3,9 @@ package server
 import (
 	"fmt"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
-	"github.com/stubbedev/shell-lsp/internal/files/workspace"
-	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
+	"github.com/stubbedev/shell-lsp/internal/project/navigation"
+	"github.com/stubbedev/shell-lsp/internal/project/workspace"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/shell/embedded"
 )
 

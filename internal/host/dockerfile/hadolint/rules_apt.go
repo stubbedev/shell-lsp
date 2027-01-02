@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
-	"github.com/stubbedev/shell-lsp/internal/host/hostcheck"
 )
 
 const aptLists = "/var/lib/apt/lists"

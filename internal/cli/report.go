@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
 	"github.com/stubbedev/shell-lsp/internal/process/parallel"
 	"github.com/stubbedev/shell-lsp/internal/shell/format"
 	"github.com/stubbedev/shell-lsp/internal/text/char"

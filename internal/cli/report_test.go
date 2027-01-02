@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )

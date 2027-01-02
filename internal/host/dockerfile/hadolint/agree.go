@@ -9,8 +9,8 @@ import (
 	"sync"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
-	"github.com/stubbedev/shell-lsp/internal/host/hostcheck"
 )
 
 type Reported struct {

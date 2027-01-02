@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
 	"github.com/stubbedev/shell-lsp/internal/host"
-	"github.com/stubbedev/shell-lsp/internal/host/hostnav"
+	"github.com/stubbedev/shell-lsp/internal/project/hostnav"
 )
 
 type nixStrings struct {

@@ -46,13 +46,21 @@ The packages are grouped by what they are about:
 
 | Directory | Holds |
 | --- | --- |
-| `internal/shell` | The shell languages: dialects, syntax tree, parser, lint, formatting, editor features, and the programs found inside scripts |
-| `internal/embedded` | The languages of those programs: awk, jq, sed and their regular expressions |
-| `internal/host` | The languages that hold shell code: Dockerfile, HCL, just, make and Nix, each with its own tools below it |
+| `internal/text`, `internal/process` | Text and process building blocks that know no language |
+| `internal/files` | Paths, configuration files, git and disk events |
+| `internal/protocol` | JSON-RPC and the language server protocol's types |
+| `internal/embedded` | The languages of the programs inside scripts: awk, jq, sed and their regular expressions |
 | `internal/check` | What a check reports and how a script turns it off, for every language |
-| `internal/text`, `internal/files`, `internal/process` | Text, file system and process building blocks that know no language |
-| `internal/editor` | The language server, its protocol and its settings |
+| `internal/shell` | The shell languages: dialects, syntax tree, parser, lint, formatting, and editor features for one script |
+| `internal/document` | Open documents, and the projection of the shell code inside other files |
+| `internal/host` | The languages that hold shell code: Dockerfile, HCL, just, make and Nix, each with its own tools below it |
+| `internal/project` | What spans files and languages: the workspace, navigation between files, and the checks of a whole file |
+| `internal/editor`, `internal/cli` | The language server with its settings, and the command line |
 | `internal/testkit` | Support for tests only |
+
+Each group imports only groups above it in this table, which `depguard` in
+`.golangci.yml` enforces. The one exception is `internal/check/rule`, which
+names the shell dialects a check applies to.
 
 Characters come from `internal/text/char`, and the shell's words and operators from
 `internal/shell/syntax`. In the packages that `internal/testkit/literals` lists, a string or

@@ -14,9 +14,9 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 type nativeProject struct {

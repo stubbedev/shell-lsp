@@ -15,10 +15,10 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/files/regularfile"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/process/parallel"
+	"github.com/stubbedev/shell-lsp/internal/project"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/format"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
-	"github.com/stubbedev/shell-lsp/internal/shell/project"
 )
 
 var fmtUsage = fmt.Sprintf(`usage: shell-lsp fmt [flags] [path ...]

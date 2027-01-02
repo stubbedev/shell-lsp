@@ -7,11 +7,11 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
-	"github.com/stubbedev/shell-lsp/internal/files/workspace"
-	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
-	"github.com/stubbedev/shell-lsp/internal/shell/lint/filelint"
+	"github.com/stubbedev/shell-lsp/internal/project/filelint"
+	"github.com/stubbedev/shell-lsp/internal/project/navigation"
+	"github.com/stubbedev/shell-lsp/internal/project/workspace"
 )
 
 type noFiles struct{}

@@ -6,8 +6,8 @@ import (
 	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/editor/config"
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 type configurationItem struct {

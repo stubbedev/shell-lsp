@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
 )
 
 var updateDocs = flag.Bool("update", false, "rewrite docs/lsp-methods.md from the method table")

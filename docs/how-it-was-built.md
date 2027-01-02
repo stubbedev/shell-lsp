@@ -33,7 +33,7 @@ used:
   both servers over the same corpus and records their diagnostics and
   completion recall in [crosscheck.md](crosscheck.md).
 - Hadolint is only a test oracle too: the Dockerfiles under
-  `internal/host/hostnav/testdata/hadolint` were written for the purpose, their
+  `internal/project/hostnav/testdata/hadolint` were written for the purpose, their
   expected findings recorded by running it, with deliberate differences
   explained in place ([hadolint.md](hadolint.md)).
 
