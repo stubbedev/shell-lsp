@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
@@ -133,7 +134,7 @@ func (p *pass) classifyPattern(w *syntax.Word) (patternKind, string) {
 		return patternWildcard, ""
 	}
 	if len(w.Parts) == 1 {
-		if lit, ok := w.Parts[0].(*syntax.Lit); ok && len(lit.Value) == 3 && lit.Value[0] == '[' && lit.Value[2] == ']' {
+		if lit, ok := w.Parts[0].(*syntax.Lit); ok && len(lit.Value) == 3 && lit.Value[0] == char.LeftBracket && lit.Value[2] == char.RightBracket {
 			return patternLiteral, lit.Value[1:2]
 		}
 	}

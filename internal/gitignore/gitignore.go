@@ -4,6 +4,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 type Rules []rule
@@ -28,11 +30,11 @@ func Parse(text string) Rules {
 func parseLine(line string) (rule, bool) {
 	line = strings.TrimRight(line, "\r\n")
 	line = trimUnescapedSpaces(line)
-	if line == "" || line[0] == '#' {
+	if line == "" || line[0] == char.Hash {
 		return rule{}, false
 	}
 	var r rule
-	if line[0] == '!' {
+	if line[0] == char.Bang {
 		r.negate = true
 		line = line[1:]
 	}
@@ -61,8 +63,8 @@ func parseLine(line string) (rule, bool) {
 
 func trimUnescapedSpaces(line string) string {
 	end := len(line)
-	for end > 0 && line[end-1] == ' ' {
-		if end > 1 && line[end-2] == '\\' {
+	for end > 0 && line[end-1] == char.Space {
+		if end > 1 && line[end-2] == char.Backslash {
 			break
 		}
 		end--
@@ -80,19 +82,19 @@ func fnmatchToGo(segment string) string {
 		c := segment[i]
 		out.WriteByte(c)
 		switch {
-		case c == '\\' && i+1 < len(segment):
+		case c == char.Backslash && i+1 < len(segment):
 			i++
 			out.WriteByte(segment[i])
-		case c == '[' && i+1 < len(segment) && segment[i+1] == '!':
+		case c == char.LeftBracket && i+1 < len(segment) && segment[i+1] == char.Bang:
 			i++
-			out.WriteByte('^')
+			out.WriteByte(char.Caret)
 		}
 	}
 	return out.String()
 }
 
 func (rules Rules) decide(rel string, isDir bool) (ignored, decided bool) {
-	name := rel[strings.LastIndexByte(rel, '/')+1:]
+	name := rel[strings.LastIndexByte(rel, char.Slash)+1:]
 	for _, r := range slices.Backward(rules) {
 		if r.dirOnly && !isDir {
 			continue

@@ -3,9 +3,9 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
@@ -76,23 +76,23 @@ func (p *pass) checkBracedOnLine(start, end int) {
 	single, double := false, false
 	for i := start; i < end; i++ {
 		switch c := p.text[i]; {
-		case c == '\\':
+		case c == char.Backslash:
 			i++
-		case c == '\'' && !double:
+		case c == char.SingleQuote && !double:
 			single = !single
 		case single:
-		case c == '"':
+		case c == char.DoubleQuote:
 			double = !double
-		case c == '#' && !double && (i == start || scan.Blank(p.text[i-1])):
+		case c == char.Hash && !double && (i == start || char.Blank(p.text[i-1])):
 			return
-		case c == '$' && i+1 < end && p.text[i+1] == '{':
+		case c == char.Dollar && i+1 < end && p.text[i+1] == char.LeftBrace:
 			i = p.checkBracedAt(i) - 1
 		}
 	}
 }
 
 func (p *pass) startsParameter(c byte) bool {
-	return scan.NameChar(c) || strings.IndexByte(specialParameterChars, c) >= 0 || c == '.' && p.tree.Lang() == syntax.LangKsh93
+	return char.NameChar(c) || strings.IndexByte(specialParameterChars, c) >= 0 || c == char.Dot && p.tree.Lang() == syntax.LangKsh93
 }
 
 func (p *pass) braces() *braceScanner {
@@ -157,7 +157,7 @@ func (p *pass) reportBraced(dollar int) (int, bool) {
 
 func isQuotableName(s string) bool {
 	if len(s) == 1 {
-		return scan.NameChar(s[0]) || strings.IndexByte(specialParameterChars, s[0]) >= 0
+		return char.NameChar(s[0]) || strings.IndexByte(specialParameterChars, s[0]) >= 0
 	}
 	return parser.IsName(s)
 }
@@ -191,7 +191,7 @@ func checkUnbracedVariable(p *pass, pe *syntax.ParamExp) {
 	if pe.Index != nil {
 		end := pe.Index.End()
 		closing := parser.Offset(end)
-		if !end.IsValid() || closing >= len(p.text) || p.text[closing] != ']' {
+		if !end.IsValid() || closing >= len(p.text) || p.text[closing] != char.RightBracket {
 			return
 		}
 		text += p.text[parser.Offset(pe.Param.Pos())+len(pe.Param.Value) : closing+len("]")]
@@ -247,7 +247,7 @@ func (s *braceScanner) braced(dollar int) ([]bracePart, int, bool) {
 		}
 	}
 	for i := dollar + 2; i < len(s.text); {
-		if s.text[i] == '}' {
+		if s.text[i] == char.RightBrace {
 			flush(i)
 			return parts, i + 1, true
 		}
@@ -296,41 +296,41 @@ func (s *braceScanner) scanPart(i int) (bracePart, bool) {
 		next = text[i+1]
 	}
 	switch {
-	case c == '\\':
+	case c == char.Backslash:
 		return bracePart{kind: braceLiteral, start: i, end: min(i+2, len(text))}, true
-	case c == '\'':
+	case c == char.SingleQuote:
 		return closeAt(braceSingle, text, i, i+1, "'")
-	case c == '"':
+	case c == char.DoubleQuote:
 		return s.doubleQuoted(i, i+1)
-	case c == '`':
+	case c == char.Backtick:
 		return closeAt(braceCommand, text, i, i+1, "`")
-	case strings.IndexByte("@!*+?", c) >= 0 && next == '(':
+	case strings.IndexByte("@!*+?", c) >= 0 && next == char.LeftParen:
 		return s.closeParens(braceExtGlob, i, i+2, 1)
-	case c != '$':
+	case c != char.Dollar:
 		return bracePart{kind: braceLiteral, start: i, end: i + 1}, true
 	}
 	switch {
-	case next == '{':
+	case next == char.LeftBrace:
 		body, end, ok := s.braced(i)
 		if !ok {
 			return bracePart{}, false
 		}
 		return bracePart{kind: braceNested, start: i, end: end, plain: isPlainBody(text, body)}, true
-	case next == '(' && i+2 < len(text) && text[i+2] == '(':
+	case next == char.LeftParen && i+2 < len(text) && text[i+2] == char.LeftParen:
 		return s.closeParens(braceArithmetic, i, i+3, 2)
-	case next == '(':
+	case next == char.LeftParen:
 		return s.closeParens(braceCommand, i, i+2, 1)
-	case next == '[':
+	case next == char.LeftBracket:
 		return closeAt(braceArithmetic, text, i, i+2, "]")
-	case next == '\'':
+	case next == char.SingleQuote:
 		return closeAt(braceSingle, text, i, i+2, "'")
-	case next == '"':
+	case next == char.DoubleQuote:
 		return s.doubleQuoted(i, i+2)
-	case next != 0 && strings.IndexByte(specialParameterChars, next) >= 0, next >= '0' && next <= '9':
+	case next != 0 && strings.IndexByte(specialParameterChars, next) >= 0, char.Digit(next):
 		return bracePart{kind: braceVariable, start: i, end: i + 2}, true
-	case next != 0 && scan.NameChar(next):
+	case next != 0 && char.NameChar(next):
 		end := i + 1
-		for end < len(text) && scan.NameChar(text[end]) {
+		for end < len(text) && char.NameChar(text[end]) {
 			end++
 		}
 		return bracePart{kind: braceVariable, start: i, end: end}, true
@@ -349,7 +349,7 @@ func isPlainBody(text string, body []bracePart) bool {
 func closeAt(kind bracePartKind, text string, start, from int, closer string) (bracePart, bool) {
 	for i := from; i < len(text); i++ {
 		switch {
-		case text[i] == '\\' && kind != braceSingle:
+		case text[i] == char.Backslash && kind != braceSingle:
 			i++
 		case strings.HasPrefix(text[i:], closer):
 			return bracePart{kind: kind, start: start, end: i + len(closer)}, true
@@ -361,12 +361,12 @@ func closeAt(kind bracePartKind, text string, start, from int, closer string) (b
 func (s *braceScanner) doubleQuoted(start, from int) (bracePart, bool) {
 	for i := from; i < len(s.text); {
 		switch s.text[i] {
-		case '\\':
+		case char.Backslash:
 			i += 2
 			continue
-		case '"':
+		case char.DoubleQuote:
 			return bracePart{kind: braceDouble, start: start, end: i + 1}, true
-		case '$', '`':
+		case char.Dollar, char.Backtick:
 			part, ok := s.part(i)
 			if !ok {
 				return bracePart{}, false
@@ -382,19 +382,19 @@ func (s *braceScanner) doubleQuoted(start, from int) (bracePart, bool) {
 func (s *braceScanner) closeParens(kind bracePartKind, start, from, depth int) (bracePart, bool) {
 	for i := from; i < len(s.text); {
 		switch s.text[i] {
-		case '\\':
+		case char.Backslash:
 			i += 2
 			continue
-		case '\'', '"', '`', '$':
+		case char.SingleQuote, char.DoubleQuote, char.Backtick, char.Dollar:
 			part, ok := s.part(i)
 			if !ok {
 				return bracePart{}, false
 			}
 			i = part.end
 			continue
-		case '(':
+		case char.LeftParen:
 			depth++
-		case ')':
+		case char.RightParen:
 			depth--
 			if depth == 0 {
 				return bracePart{kind: kind, start: start, end: i + 1}, true

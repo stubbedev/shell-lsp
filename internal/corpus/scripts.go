@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
 )
@@ -84,7 +85,7 @@ func walk(root, prefix string, out *Listing) error {
 		if !ok {
 			return nil
 		}
-		if !utf8.Valid(raw) || bytes.ContainsRune(raw, '\r') {
+		if !utf8.Valid(raw) || bytes.ContainsRune(raw, char.CarriageReturn) {
 			out.Skipped++
 			return nil
 		}

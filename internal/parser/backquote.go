@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -18,19 +19,19 @@ func DollarSubstitution(text string, cs *syntax.CmdSubst, ancestors []syntax.Nod
 	dq := inDoubleQuotes(ancestors)
 	var sb strings.Builder
 	sb.WriteString("$(")
-	if text[left+1] == '(' {
-		sb.WriteByte(' ')
+	if text[left+1] == char.LeftParen {
+		sb.WriteByte(char.Space)
 	}
 	unescape(&sb, text[left+1:right], func(c byte) bool {
-		return c == '$' || c == '`' || c == '\\' || (dq && c == '"')
+		return c == char.Dollar || c == char.Backtick || c == char.Backslash || (dq && c == char.DoubleQuote)
 	})
-	sb.WriteByte(')')
+	sb.WriteByte(char.RightParen)
 	return sb.String(), true
 }
 
 func escapedAt(text string, at int) bool {
 	n := 0
-	for at-n > 0 && text[at-n-1] == '\\' {
+	for at-n > 0 && text[at-n-1] == char.Backslash {
 		n++
 	}
 	return n%2 == 1

@@ -3,6 +3,7 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -317,8 +318,8 @@ func (p *pass) reportEqualsGeneric(e equalsName) {
 }
 
 var suspiciousEndings = map[byte]string{
-	'\\': `'\'`, '.': `'.'`, ',': `','`, '(': `'('`, ')': `')'`, '[': `'['`, ']': `']'`, '{': `'{'`, '}': `'}'`,
-	'<': `'<'`, '>': `'>'`, '#': `'#'`, '"': "doublequote", '\'': "apostrophe", '%': `'%'`, ' ': "space",
+	char.Backslash: `'\'`, char.Dot: `'.'`, char.Comma: `','`, char.LeftParen: `'('`, char.RightParen: `')'`, char.LeftBracket: `'['`, char.RightBracket: `']'`, char.LeftBrace: `'{'`, char.RightBrace: `'}'`,
+	char.LessThan: `'<'`, char.GreaterThan: `'>'`, char.Hash: `'#'`, char.DoubleQuote: "doublequote", char.SingleQuote: "apostrophe", char.Percent: `'%'`, char.Space: "space",
 }
 
 func (p *pass) checkNameShape(name *syntax.Word) {
@@ -329,7 +330,7 @@ func (p *pass) checkNameShape(name *syntax.Word) {
 	}
 	last := shape[len(shape)-1]
 	switch {
-	case last == '/':
+	case last == char.Slash:
 		if shape != "//" {
 			p.reportNode(2287, name, "The command name "+p.nodeText(name)+" ends in a slash, so it names a directory rather than a program.")
 		}
@@ -339,9 +340,9 @@ func (p *pass) checkNameShape(name *syntax.Word) {
 			p.reportNode(2288, name, "The command name "+p.nodeText(name)+" ends in "+suspiciousEndings[last]+"; check for a stray character or a missing space.")
 		}
 		return
-	case strings.ContainsRune(shape, '\t'):
+	case strings.ContainsRune(shape, char.Tab):
 		p.reportNode(2289, name, "The command name contains a tab; check the quoting around it.")
-	case strings.ContainsRune(shape, '\n'):
+	case strings.ContainsRune(shape, char.Newline):
 		p.reportNode(2289, name, "The command name contains a line break; check the quoting around it.")
 	}
 }
@@ -376,13 +377,13 @@ func (p *pass) literalShape(w *syntax.Word) string {
 func unquotedShape(sb *strings.Builder, s string) {
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
-		case c == '\\' && i+1 < len(s):
+		case c == char.Backslash && i+1 < len(s):
 			i++
 			sb.WriteByte(s[i])
-		case c == '*' || c == '?':
+		case c == char.Asterisk || c == char.Question:
 			sb.WriteByte('x')
-		case c == '[' && strings.IndexByte(s[i+1:], ']') >= 0:
-			i += 1 + strings.IndexByte(s[i+1:], ']')
+		case c == char.LeftBracket && strings.IndexByte(s[i+1:], char.RightBracket) >= 0:
+			i += 1 + strings.IndexByte(s[i+1:], char.RightBracket)
 			sb.WriteByte('x')
 		default:
 			sb.WriteByte(c)

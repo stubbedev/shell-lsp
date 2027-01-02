@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 var (
@@ -345,37 +347,39 @@ func (r *run) match(n Node, i int, k func(int) bool) bool {
 	panic(fmt.Sprintf("glob: cannot match %T", n))
 }
 
-func isWordRune(c rune) bool { return c == '_' || unicode.IsLetter(c) || unicode.IsDigit(c) }
+func isWordRune(c rune) bool {
+	return c == char.Underscore || unicode.IsLetter(c) || unicode.IsDigit(c)
+}
 
 func (r *run) wordAt(i int) bool { return i >= 0 && i < len(r.text) && isWordRune(r.text[i]) }
 
 func (r *run) escape(kind byte, i int, k func(int) bool) bool {
-	char := func(test func(rune) bool) bool { return i < len(r.text) && test(r.text[i]) && k(i+1) }
+	one := func(test func(rune) bool) bool { return i < len(r.text) && test(r.text[i]) && k(i+1) }
 	before, after := r.wordAt(i-1), r.wordAt(i)
 	switch kind {
 	case 'w':
-		return char(isWordRune)
+		return one(isWordRune)
 	case 'W':
-		return char(func(c rune) bool { return !isWordRune(c) })
+		return one(func(c rune) bool { return !isWordRune(c) })
 	case 'd':
-		return char(func(c rune) bool { return c >= '0' && c <= '9' })
+		return one(char.Digit[rune])
 	case 'D':
-		return char(func(c rune) bool { return c < '0' || c > '9' })
+		return one(func(c rune) bool { return !char.Digit(c) })
 	case 's':
-		return char(unicode.IsSpace)
+		return one(unicode.IsSpace)
 	case 'S':
-		return char(func(c rune) bool { return !unicode.IsSpace(c) })
+		return one(func(c rune) bool { return !unicode.IsSpace(c) })
 	case 'b':
 		return before != after && k(i)
 	case 'B':
 		return before == after && k(i)
-	case '<':
+	case char.LessThan:
 		return !before && after && k(i)
-	case '>':
+	case char.GreaterThan:
 		return before && !after && k(i)
-	case '`':
+	case char.Backtick:
 		return i == 0 && k(i)
-	case '\'':
+	case char.SingleQuote:
 		return i == len(r.text) && k(i)
 	}
 	panic(fmt.Sprintf("glob: unknown escape \\%c", kind))
@@ -472,7 +476,7 @@ func (r *run) not(x Node, i int, k func(int) bool) bool {
 
 func (r *run) numRange(n *NumRange, i int, k func(int) bool) bool {
 	end := i
-	for end < len(r.text) && r.text[end] >= '0' && r.text[end] <= '9' {
+	for end < len(r.text) && char.Digit(r.text[end]) {
 		end++
 	}
 	for j := end; j > i; j-- {
@@ -545,19 +549,19 @@ func bracketHas(items []BracketItem, c rune) bool {
 
 var classes = map[string]func(rune) bool{
 	"alpha":    unicode.IsLetter,
-	"digit":    func(c rune) bool { return c >= '0' && c <= '9' },
+	"digit":    char.Digit[rune],
 	"alnum":    func(c rune) bool { return unicode.IsLetter(c) || unicode.IsDigit(c) },
 	"upper":    unicode.IsUpper,
 	"lower":    unicode.IsLower,
 	"space":    unicode.IsSpace,
-	"blank":    func(c rune) bool { return c == ' ' || c == '\t' },
+	"blank":    func(c rune) bool { return c == char.Space || c == char.Tab },
 	"punct":    func(c rune) bool { return unicode.IsPunct(c) || unicode.IsSymbol(c) },
 	"print":    unicode.IsPrint,
 	"graph":    func(c rune) bool { return unicode.IsGraphic(c) && !unicode.IsSpace(c) },
 	"cntrl":    unicode.IsControl,
 	"xdigit":   func(c rune) bool { return strings.ContainsRune("0123456789abcdefABCDEF", c) },
-	"word":     func(c rune) bool { return c == '_' || unicode.IsLetter(c) || unicode.IsDigit(c) },
-	"IDENT":    func(c rune) bool { return c == '_' || unicode.IsLetter(c) || unicode.IsDigit(c) },
+	"word":     func(c rune) bool { return c == char.Underscore || unicode.IsLetter(c) || unicode.IsDigit(c) },
+	"IDENT":    func(c rune) bool { return c == char.Underscore || unicode.IsLetter(c) || unicode.IsDigit(c) },
 	"IFS":      func(c rune) bool { return strings.ContainsRune(" \t\n\x00", c) },
 	"IFSSPACE": func(c rune) bool { return strings.ContainsRune(" \t\n", c) },
 }

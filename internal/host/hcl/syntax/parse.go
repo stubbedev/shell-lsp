@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 const (
@@ -114,7 +116,7 @@ func (p *reader) closing(open Token, kind Kind) int {
 func (p *reader) where(offset int) string {
 	before := p.src[:offset]
 	line := strings.Count(before, "\n") + 1
-	column := utf8.RuneCountInString(before[strings.LastIndexByte(before, '\n')+1:]) + 1
+	column := utf8.RuneCountInString(before[strings.LastIndexByte(before, char.Newline)+1:]) + 1
 	return fmt.Sprintf("line %d, column %d", line, column)
 }
 
@@ -811,7 +813,7 @@ func (p *reader) decode(span Span, quoted bool) string {
 		case strings.HasPrefix(rest, "$${"), strings.HasPrefix(rest, "%%{"):
 			sb.WriteString(rest[1:3])
 			i += 3
-		case quoted && rest[0] == '\\':
+		case quoted && rest[0] == char.Backslash:
 			text, n := p.escape(span.Start+i, rest)
 			sb.WriteString(text)
 			i += n
@@ -824,7 +826,7 @@ func (p *reader) decode(span Span, quoted bool) string {
 }
 
 func Escape(rest string) (string, int, bool) {
-	if len(rest) < 2 || rest[0] != '\\' {
+	if len(rest) < 2 || rest[0] != char.Backslash {
 		return "", 0, false
 	}
 	switch c := rest[1]; c {
@@ -834,7 +836,7 @@ func Escape(rest string) (string, int, bool) {
 		return "\r", 2, true
 	case 't':
 		return "\t", 2, true
-	case '"', '\\':
+	case char.DoubleQuote, char.Backslash:
 		return string(c), 2, true
 	case 'u':
 		return codePoint(rest, hexQuad)

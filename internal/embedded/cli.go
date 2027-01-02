@@ -3,6 +3,7 @@ package embedded
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
@@ -89,7 +90,7 @@ func (c *cli) scan(args []*syntax.Word) (invocation, bool) {
 				s.operand = args[s.at+1]
 			}
 			return s.finish()
-		case len(text) > 1 && text[0] == '-' && (s.operand == nil || c.permute):
+		case len(text) > 1 && text[0] == char.Minus && (s.operand == nil || c.permute):
 			if !s.option(text, complete) {
 				return invocation{}, false
 			}

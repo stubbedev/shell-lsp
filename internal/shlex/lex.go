@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 )
 
 const maxDepth = 1000
@@ -91,9 +91,9 @@ func (l *lexer) leave() {
 func (l *lexer) skipBlanks() {
 	for l.more() {
 		switch {
-		case l.src[l.pos] == ' ' || l.src[l.pos] == '\t':
+		case l.src[l.pos] == char.Space || l.src[l.pos] == char.Tab:
 			l.pos++
-		case l.src[l.pos] == '\\' && l.at(1) == '\n':
+		case l.src[l.pos] == char.Backslash && l.at(1) == char.Newline:
 			l.pos += 2
 		default:
 			return
@@ -107,14 +107,14 @@ func (l *lexer) single(kind Kind) Token {
 }
 
 func (l *lexer) lineEnd() int {
-	if i := strings.IndexByte(l.src[l.pos:l.limit], '\n'); i >= 0 {
+	if i := strings.IndexByte(l.src[l.pos:l.limit], char.Newline); i >= 0 {
 		return l.pos + i
 	}
 	return l.limit
 }
 
 func (l *lexer) atProcessSubstitution() bool {
-	return (l.src[l.pos] == '<' || l.src[l.pos] == '>') && l.at(1) == '('
+	return (l.src[l.pos] == char.LessThan || l.src[l.pos] == char.GreaterThan) && l.at(1) == char.LeftParen
 }
 
 func isOperator(c byte) bool {
@@ -133,20 +133,20 @@ func (l *lexer) list(kind frameKind) []Token {
 	for l.skipBlanks(); l.more(); l.skipBlanks() {
 		c := l.src[l.pos]
 		switch {
-		case c == '\n':
+		case c == char.Newline:
 			f.tokens = append(f.tokens, l.single(Newline))
 			f.newline()
 			l.readHeredocs(&f)
-		case c == '#':
+		case c == char.Hash:
 			end := l.lineEnd()
 			f.tokens = append(f.tokens, Token{Kind: Comment, Start: l.pos, End: end})
 			l.pos = end
-		case c == ')' && kind != frameOpen && len(f.open) == 0:
+		case c == char.RightParen && kind != frameOpen && len(f.open) == 0:
 			return f.tokens
 		case f.regex && strings.IndexByte(";&<>)", c) < 0:
 			f.regex = false
 			l.wordToken(&f, modeRegex)
-		case f.cond && (c == '<' || c == '>') && !l.atProcessSubstitution():
+		case f.cond && (c == char.LessThan || c == char.GreaterThan) && !l.atProcessSubstitution():
 			t := l.single(Word)
 			t.Parts = []Part{{Kind: Literal, Start: t.Start, End: t.End}}
 			f.tokens = append(f.tokens, t)
@@ -182,7 +182,7 @@ func (l *lexer) operator(f *frame) {
 }
 
 func (l *lexer) operatorKind(f *frame) Kind {
-	if l.src[l.pos] == '(' && l.at(1) == '(' && f.opensArithmetic() {
+	if l.src[l.pos] == char.LeftParen && l.at(1) == char.LeftParen && f.opensArithmetic() {
 		return DLParen
 	}
 	rest := l.src[l.pos:l.limit]
@@ -219,21 +219,21 @@ func (l *lexer) arithmetic(tokens []Token) ([]Token, closing) {
 	for l.skipBlanks(); l.more(); l.skipBlanks() {
 		var t Token
 		switch c := l.src[l.pos]; {
-		case c == ')' && depth == 0 && l.at(1) == ')':
+		case c == char.RightParen && depth == 0 && l.at(1) == char.RightParen:
 			l.pos += 2
 			return tokens, closedDouble
-		case c == ')' && depth < 0:
+		case c == char.RightParen && depth < 0:
 			l.pos++
 			return tokens, closedSingle
-		case c == ')':
+		case c == char.RightParen:
 			depth--
 			t = l.single(RParen)
-		case c == '(':
+		case c == char.LeftParen:
 			depth++
 			t = l.single(LParen)
-		case c == ';':
+		case c == char.Semicolon:
 			t = l.single(Semi)
-		case c == '\n':
+		case c == char.Newline:
 			t = l.single(Newline)
 		default:
 			t = l.word(modeArithmetic, false)
@@ -274,7 +274,7 @@ func endsWord(mode wordMode, c byte, depth int) bool {
 	case modeArithmetic:
 		return strings.IndexByte(" \t\n;()", c) >= 0
 	case modeRegex:
-		return c == '\n' || depth == 0 && strings.IndexByte(" \t;&<>)", c) >= 0
+		return c == char.Newline || depth == 0 && strings.IndexByte(" \t;&<>)", c) >= 0
 	case modeCommand:
 	}
 	return strings.IndexByte(" \t\n;&|()<>", c) >= 0
@@ -287,28 +287,28 @@ func (l *lexer) word(mode wordMode, arrays bool) Token {
 	for l.more() {
 		c := l.src[l.pos]
 		switch {
-		case c == '\\':
+		case c == char.Backslash:
 			parts = append(parts, l.escape())
-		case c == '\'':
+		case c == char.SingleQuote:
 			parts = append(parts, l.singleQuoted())
-		case c == '"':
+		case c == char.DoubleQuote:
 			parts = append(parts, l.doubleQuoted(DoubleQuoted, 1))
-		case c == '$':
+		case c == char.Dollar:
 			parts = l.dollar(parts, false)
-		case c == '`':
+		case c == char.Backtick:
 			parts = append(parts, l.backquote())
 		case mode == modeCommand && l.atProcessSubstitution():
 			parts = append(parts, l.substitution(ProcessSubst, 2))
-		case mode == modeCommand && c == '(' && arrays && l.assignedSoFar(start):
+		case mode == modeCommand && c == char.LeftParen && arrays && l.assignedSoFar(start):
 			parts = append(parts, l.array())
 		case mode == modeCommand && l.atExtGlob():
 			parts = append(parts, l.extGlob())
 		case mode == modeCommand && l.pos > start && l.atGlobGroup():
 			parts = append(parts, l.globGroup())
-		case mode == modeRegex && c == '(':
+		case mode == modeRegex && c == char.LeftParen:
 			depth++
 			parts = l.literal(parts)
-		case mode == modeRegex && c == ')' && depth > 0:
+		case mode == modeRegex && c == char.RightParen && depth > 0:
 			depth--
 			parts = l.literal(parts)
 		case endsWord(mode, c, depth):
@@ -323,8 +323,8 @@ func (l *lexer) word(mode wordMode, arrays bool) Token {
 const (
 	extGlobOperators   = "?*+@!"
 	kshGroupPrefixes   = "}~%-"
-	groupOpen          = '('
-	groupClose         = ')'
+	groupOpen          = char.LeftParen
+	groupClose         = char.RightParen
 	extGlobOpenerWidth = 2
 )
 
@@ -376,12 +376,12 @@ func (l *lexer) globGroup() Part {
 		case quote != 0:
 			if c == quote {
 				quote = 0
-			} else if c == '\\' && quote == '"' {
+			} else if c == char.Backslash && quote == char.DoubleQuote {
 				l.skipEscaped()
 			}
-		case c == '\\':
+		case c == char.Backslash:
 			l.skipEscaped()
-		case c == '\'' || c == '"':
+		case c == char.SingleQuote || c == char.DoubleQuote:
 			quote = c
 		case c == groupOpen:
 			depth++
@@ -453,7 +453,7 @@ func (l *lexer) escape() Part {
 	case l.pos+1 >= l.limit:
 		l.pos++
 		return Part{Kind: Escaped, Unterminated: true, Start: start, End: l.pos}
-	case l.src[l.pos+1] == '\n':
+	case l.src[l.pos+1] == char.Newline:
 		l.pos += 2
 		return Part{Kind: Continuation, Start: start, End: l.pos}
 	}
@@ -464,7 +464,7 @@ func (l *lexer) escape() Part {
 
 func (l *lexer) singleQuoted() Part {
 	start := l.pos
-	end := strings.IndexByte(l.src[start+1:l.limit], '\'')
+	end := strings.IndexByte(l.src[start+1:l.limit], char.SingleQuote)
 	if end < 0 {
 		l.pos = l.limit
 		return Part{Kind: SingleQuoted, Unterminated: true, Start: start, End: l.pos}
@@ -477,9 +477,9 @@ func (l *lexer) dollarSingleQuoted() Part {
 	start := l.pos
 	for l.pos += 2; l.more(); {
 		switch l.src[l.pos] {
-		case '\\':
+		case char.Backslash:
 			l.pos = min(l.pos+2, l.limit)
-		case '\'':
+		case char.SingleQuote:
 			l.pos++
 			return Part{Kind: DollarSingleQuoted, Start: start, End: l.pos}
 		default:
@@ -499,14 +499,14 @@ func (l *lexer) doubleQuoted(kind PartKind, opener int) Part {
 	defer l.leave()
 	for l.more() && p.Unterminated {
 		switch l.src[l.pos] {
-		case '"':
+		case char.DoubleQuote:
 			l.pos++
 			p.Unterminated = false
-		case '\\':
+		case char.Backslash:
 			p.Parts = append(p.Parts, l.escape())
-		case '$':
+		case char.Dollar:
 			p.Parts = l.dollar(p.Parts, true)
-		case '`':
+		case char.Backtick:
 			p.Parts = append(p.Parts, l.backquote())
 		default:
 			p.Parts = l.literal(p.Parts)
@@ -527,24 +527,24 @@ func (l *lexer) braced() Part {
 	depth := 0
 	for l.more() && p.Unterminated {
 		switch c := l.src[l.pos]; {
-		case c == '}' && depth == 0:
+		case c == char.RightBrace && depth == 0:
 			l.pos++
 			p.Unterminated = false
-		case c == '{':
+		case c == char.LeftBrace:
 			depth++
 			p.Parts = l.literal(p.Parts)
-		case c == '}':
+		case c == char.RightBrace:
 			depth--
 			p.Parts = l.literal(p.Parts)
-		case c == '\\':
+		case c == char.Backslash:
 			p.Parts = append(p.Parts, l.escape())
-		case c == '\'':
+		case c == char.SingleQuote:
 			p.Parts = append(p.Parts, l.singleQuoted())
-		case c == '"':
+		case c == char.DoubleQuote:
 			p.Parts = append(p.Parts, l.doubleQuoted(DoubleQuoted, 1))
-		case c == '$':
+		case c == char.Dollar:
 			p.Parts = l.dollar(p.Parts, false)
-		case c == '`':
+		case c == char.Backtick:
 			p.Parts = append(p.Parts, l.backquote())
 		default:
 			p.Parts = l.literal(p.Parts)
@@ -557,24 +557,24 @@ func (l *lexer) braced() Part {
 func (l *lexer) dollar(parts []Part, quoted bool) []Part {
 	start := l.pos
 	switch next := l.at(1); {
-	case next == '(' && l.at(2) == '(':
+	case next == char.LeftParen && l.at(2) == char.LeftParen:
 		l.pos += 3
 		tokens, closed := l.arithmetic(nil)
 		return append(parts, Part{Kind: ArithmeticExpansion, Unterminated: closed != closedDouble, Start: start, End: l.pos, Tokens: tokens})
-	case next == '(':
+	case next == char.LeftParen:
 		return append(parts, l.substitution(CommandSubst, 2))
-	case next == '{':
+	case next == char.LeftBrace:
 		return append(parts, l.braced())
-	case next == '\'' && !quoted:
+	case next == char.SingleQuote && !quoted:
 		return append(parts, l.dollarSingleQuoted())
-	case next == '"' && !quoted:
+	case next == char.DoubleQuote && !quoted:
 		return append(parts, l.doubleQuoted(DollarDoubleQuoted, 2))
-	case next == '_' || 'a' <= next && next <= 'z' || 'A' <= next && next <= 'Z':
-		for l.pos += 2; l.more() && scan.NameChar(l.src[l.pos]); {
+	case next == char.Underscore || char.Letter(next):
+		for l.pos += 2; l.more() && char.NameChar(l.src[l.pos]); {
 			l.pos++
 		}
 		return append(parts, Part{Kind: Param, Start: start, End: l.pos})
-	case scan.Digit(next) || strings.IndexByte("@*#?$!-", next) >= 0:
+	case char.Digit(next) || strings.IndexByte("@*#?$!-", next) >= 0:
 		l.pos += 2
 		return append(parts, Part{Kind: Param, Start: start, End: l.pos})
 	}
@@ -584,8 +584,8 @@ func (l *lexer) dollar(parts []Part, quoted bool) []Part {
 func (l *lexer) backquote() Part {
 	start := l.pos
 	end := start + 1
-	for end < l.limit && l.src[end] != '`' {
-		if l.src[end] == '\\' {
+	for end < l.limit && l.src[end] != char.Backtick {
+		if l.src[end] == char.Backslash {
 			end++
 		}
 		end++

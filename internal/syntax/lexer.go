@@ -7,20 +7,14 @@ import (
 	"bytes"
 	"io"
 	"unicode/utf8"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
-
-func asciiLetter[T rune | byte](r T) bool {
-	return ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z')
-}
-
-func asciiDigit[T rune | byte](r T) bool {
-	return r >= '0' && r <= '9'
-}
 
 // bytes that form or start a token
 func regOps(r rune) bool {
 	switch r {
-	case ';', '"', '\'', '(', ')', '$', '|', '&', '>', '<', '`':
+	case char.Semicolon, char.DoubleQuote, char.SingleQuote, char.LeftParen, char.RightParen, char.Dollar, char.VerticalBar, char.Ampersand, char.GreaterThan, char.LessThan, char.Backtick:
 		return true
 	}
 	return false
@@ -29,8 +23,8 @@ func regOps(r rune) bool {
 // tokenize these inside parameter expansions
 func paramOps(r rune) bool {
 	switch r {
-	case '}', '#', '!', ':', '-', '+', '=', '?', '%', '[', ']', '/', '^',
-		',', '@', '*':
+	case char.RightBrace, char.Hash, char.Bang, char.Colon, char.Minus, char.Plus, char.Equals, char.Question, char.Percent, char.LeftBracket, char.RightBracket, char.Slash, char.Caret,
+		char.Comma, char.At, char.Asterisk:
 		return true
 	}
 	return false
@@ -39,8 +33,8 @@ func paramOps(r rune) bool {
 // tokenize these inside arithmetic expansions
 func arithmOps(r rune) bool {
 	switch r {
-	case '+', '-', '!', '~', '*', '/', '%', '(', ')', '^', '<', '>', ':', '=',
-		',', '?', '|', '&', '[', ']', '#', '.':
+	case char.Plus, char.Minus, char.Bang, char.Tilde, char.Asterisk, char.Slash, char.Percent, char.LeftParen, char.RightParen, char.Caret, char.LessThan, char.GreaterThan, char.Colon, char.Equals,
+		char.Comma, char.Question, char.VerticalBar, char.Ampersand, char.LeftBracket, char.RightBracket, char.Hash, char.Dot:
 		return true
 	}
 	return false
@@ -50,7 +44,7 @@ func arithmOps(r rune) bool {
 // rather than being an arithmetic operator, as let arguments are regular words.
 func letMetaRune(r rune) bool {
 	switch r {
-	case '|', '&', '<', '>':
+	case char.VerticalBar, char.Ampersand, char.LessThan, char.GreaterThan:
 		return true
 	}
 	return false
@@ -64,15 +58,15 @@ func (p *Parser) comment() {
 runeLoop:
 	for {
 		switch r {
-		case '\n', runeEOF:
+		case char.Newline, runeEOF:
 			break runeLoop
 		case escNewl:
 			// A backslash has no meaning in a comment, so treat the
 			// escaped newline as a backslash and a plain newline.
-			p.litBs = append(p.litBs, '\\', '\n')
-			p.r, p.w = '\n', 1
+			p.litBs = append(p.litBs, char.Backslash, char.Newline)
+			p.r, p.w = char.Newline, 1
 			break runeLoop
-		case '`':
+		case char.Backtick:
 			if p.backquoteEnd() {
 				break runeLoop
 			}
@@ -96,7 +90,7 @@ runeLoop:
 
 func bquoteEscaped(b byte) bool {
 	switch b {
-	case '$', '`', '\\':
+	case char.Dollar, char.Backtick, char.Backslash:
 		return true
 	}
 	return false
@@ -104,7 +98,7 @@ func bquoteEscaped(b byte) bool {
 
 func dquoteEscaped(b byte) bool {
 	switch b {
-	case '$', '`', '"', '\\':
+	case char.Dollar, char.Backtick, char.DoubleQuote, char.Backslash:
 		return true
 	}
 	return false
@@ -118,7 +112,7 @@ const (
 )
 
 func (p *Parser) rune() rune {
-	if p.r == '\n' || p.r == escNewl {
+	if p.r == char.Newline || p.r == escNewl {
 		// p.r instead of b so that newline
 		// character positions don't have col 0.
 		p.line++
@@ -141,20 +135,20 @@ retry:
 	if b := p.bs[p.bsp]; b < utf8.RuneSelf {
 		p.bsp++
 		switch b {
-		case '\x00':
+		case char.Nul:
 			// Ignore null bytes while parsing, like bash.
 			p.col++
 			goto retry
-		case '\r':
-			if p.peek() == '\n' { // \r\n turns into \n
+		case char.CarriageReturn:
+			if p.peek() == char.Newline { // \r\n turns into \n
 				p.col++
 				goto retry
 			}
-		case '\\':
-			if p.r == '\\' {
-			} else if p.peek() == '\n' {
+		case char.Backslash:
+			if p.r == char.Backslash {
+			} else if p.peek() == char.Newline {
 				return p.escapedNewline(1, bquotes)
-			} else if p1, p2 := p.peekTwo(); p1 == '\r' && p2 == '\n' { // \\\r\n turns into \\\n
+			} else if p1, p2 := p.peekTwo(); p1 == char.CarriageReturn && p2 == char.Newline { // \\\r\n turns into \\\n
 				return p.escapedNewline(2, bquotes)
 			}
 			// TODO: why is this necessary to ensure correct position info?
@@ -162,7 +156,7 @@ retry:
 			if p.openBquotes > 0 && p.bsp < uint(len(p.bs)) &&
 				((bquotes < p.openBquotes && bquoteEscaped(p.bs[p.bsp])) ||
 					// Backquotes within double quotes also escape double quotes.
-					(bquotes < p.openBquoteDbls && p.bs[p.bsp] == '"')) {
+					(bquotes < p.openBquoteDbls && p.bs[p.bsp] == char.DoubleQuote)) {
 				// We turn backquote command substitutions into $(),
 				// so we remove the extra backslashes needed by the backquotes.
 				bquotes++
@@ -170,7 +164,7 @@ retry:
 				goto retry
 			}
 		}
-		if b == '`' {
+		if b == char.Backtick {
 			p.lastBquoteEsc = bquotes
 		}
 		if p.litBs != nil {
@@ -193,7 +187,7 @@ decodeRune:
 	}
 	p.bsp += uint(w)
 	if p.r == utf8.RuneError && w == 1 {
-		p.posErr(p.nextPos(), "invalid UTF-8 encoding")
+		p.posErr(p.nextPos(), msgInvalidUTF8)
 	}
 	p.w = w
 	return p.r
@@ -284,16 +278,16 @@ func (p *Parser) nextKeepSpaces() {
 		p.tok = illegalTok
 	case dblQuotes:
 		switch r {
-		case '`', '"', '$':
+		case char.Backtick, char.DoubleQuote, char.Dollar:
 			p.tok = p.dqToken(r)
 		default:
 			p.advanceLitDquote(r)
 		}
 	case zshSubscript:
 		switch {
-		case r == '`', r == '$':
+		case r == char.Backtick, r == char.Dollar:
 			p.tok = p.dqToken(r)
-		case r == ']' && p.zshSubDepth == 0:
+		case r == char.RightBracket && p.zshSubDepth == 0:
 			p.rune()
 			p.tok = rightBrack
 		default:
@@ -301,9 +295,9 @@ func (p *Parser) nextKeepSpaces() {
 		}
 	case extGlobPattern:
 		switch {
-		case r == '`', r == '"', r == '$', r == '\'':
+		case r == char.Backtick, r == char.DoubleQuote, r == char.Dollar, r == char.SingleQuote:
 			p.tok = p.regToken(r)
-		case r == ')' && p.extGlobDepth == 0:
+		case r == char.RightParen && p.extGlobDepth == 0:
 			p.rune()
 			p.tok = rightParen
 		default:
@@ -311,22 +305,22 @@ func (p *Parser) nextKeepSpaces() {
 		}
 	case hdocBody, hdocBodyTabs, hdocBodyBlanks:
 		switch r {
-		case '`', '$':
+		case char.Backtick, char.Dollar:
 			p.tok = p.dqToken(r)
 		default:
 			p.advanceLitHdoc(r)
 		}
 	case paramExpKey:
 		switch r {
-		case ']':
+		case char.RightBracket:
 			p.tok = p.arithmToken(r)
-		case '`', '"', '$', '\'':
+		case char.Backtick, char.DoubleQuote, char.Dollar, char.SingleQuote:
 			p.tok = p.regToken(r)
 		default:
 			p.advanceLitOther(r)
 		}
 	case paramExpRepl:
-		if r == '/' {
+		if r == char.Slash {
 			p.rune()
 			p.tok = slash
 			break
@@ -334,9 +328,9 @@ func (p *Parser) nextKeepSpaces() {
 		fallthrough
 	case paramExpExp:
 		switch r {
-		case '}':
+		case char.RightBrace:
 			p.tok = p.paramToken(r)
-		case '`', '"', '$', '\'':
+		case char.Backtick, char.DoubleQuote, char.Dollar, char.SingleQuote:
 			p.tok = p.regToken(r)
 		default:
 			p.advanceLitOther(r)
@@ -354,7 +348,7 @@ func (p *Parser) next() {
 		p.zshSplit, p.zshKeptRbrace = false, Pos{}
 	}
 	if p.zshRbrace.IsValid() {
-		p.tok, p.val, p.pos = _LitWord, "}", p.zshRbrace
+		p.tok, p.val, p.pos = _LitWord, TextRightBrace, p.zshRbrace
 		p.spaced, p.eqlOffs, p.zshSplit = true, -1, true
 		p.zshRbrace = Pos{}
 		return
@@ -372,7 +366,7 @@ func (p *Parser) next() {
 	for r == escNewl {
 		r = p.rune()
 	}
-	if p.quote == testExprRegexp && p.rxOpenParens > 0 && (r == ' ' || r == '\t') {
+	if p.quote == testExprRegexp && p.rxOpenParens > 0 && (r == char.Space || r == char.Tab) {
 		// Blanks within the parentheses of a regex are part of it, even
 		// right after an expansion, like in `[[ $x =~ (^$y ) ]]`.
 		p.pos = p.nextPos()
@@ -387,10 +381,10 @@ skipSpace:
 			return
 		case escNewl:
 			r = p.rune()
-		case ' ', '\t', '\r':
+		case char.Space, char.Tab, char.CarriageReturn:
 			p.spaced = true
 			r = p.rune()
-		case '\n':
+		case char.Newline:
 			if p.tok == _Newl {
 				// merge consecutive newline tokens
 				r = p.rune()
@@ -413,13 +407,13 @@ skipSpace:
 	switch {
 	case p.quote&allRegTokens != 0:
 		switch r {
-		case ';', '"', '\'', '(', ')', '$', '|', '&', '>', '<', '`':
-			if r == '<' && p.lang.in(LangZsh) && p.zshNumRange() {
+		case char.Semicolon, char.DoubleQuote, char.SingleQuote, char.LeftParen, char.RightParen, char.Dollar, char.VerticalBar, char.Ampersand, char.GreaterThan, char.LessThan, char.Backtick:
+			if r == char.LessThan && p.lang.in(LangZsh) && p.zshNumRange() {
 				p.advanceLitNone(r)
 				return
 			}
 			p.tok = p.regToken(r)
-		case '#':
+		case char.Hash:
 			// If we're parsing $foo#bar, ${foo}#bar, 'foo'#bar, or "foo"#bar,
 			// #bar is a continuation of the same word, not a comment.
 			if !p.spaced && p.wordCont {
@@ -427,7 +421,7 @@ skipSpace:
 				return
 			}
 			p.comment()
-		case '[':
+		case char.LeftBracket:
 			// `[` only starts an `[idx]=val` element when it begins a new word;
 			// otherwise it continues a glob like `foo[0-9]`.
 			if p.quote == arrayElems && (p.spaced || p.tok == leftParen || p.tok == _Newl) {
@@ -436,8 +430,8 @@ skipSpace:
 			} else {
 				p.advanceLitNone(r)
 			}
-		case '=':
-			if p.peek() == '(' {
+		case char.Equals:
+			if p.peek() == char.LeftParen {
 				p.rune()
 				p.rune()
 				p.tok = assgnParen
@@ -447,18 +441,18 @@ skipSpace:
 			} else {
 				p.advanceLitNone(r)
 			}
-		case '?', '*', '+', '@', '!':
+		case char.Question, char.Asterisk, char.Plus, char.At, char.Bang:
 			if p.extendedGlob() {
 				switch r {
-				case '?':
+				case char.Question:
 					p.tok = globQuest
-				case '*':
+				case char.Asterisk:
 					p.tok = globStar
-				case '+':
+				case char.Plus:
 					p.tok = globPlus
-				case '@':
+				case char.At:
 					p.tok = globAt
-				case '!':
+				case char.Bang:
 					p.tok = globExcl
 				}
 				p.rune()
@@ -469,26 +463,26 @@ skipSpace:
 		default:
 			p.advanceLitNone(r)
 		}
-	case p.quote&allArithmExpr != 0 && r == '#' && !p.spaced && p.wordCont && (p.tok == rightBrace || p.tok == dollar):
+	case p.quote&allArithmExpr != 0 && r == char.Hash && !p.spaced && p.wordCont && (p.tok == rightBrace || p.tok == dollar):
 		// Directly after an expansion, as in $(( ${base}#ff )), '#' continues
 		// a number in that base rather than being an operator.
 		p.advanceLitOther(r)
-	case p.quote == paramExpArithm && r == '#':
+	case p.quote == paramExpArithm && r == char.Hash:
 		// '#' is mksh's unsigned prefix, which only [ArithmExp] and [ArithmCmd]
 		// can represent, so in a subscript it starts a literal instead;
 		// it can be part of an associative array key, like in ${args[cmd,#]}.
 		p.advanceLitOther(r)
-	case p.quote == arithmExprLet && r == '#' && p.spaced:
+	case p.quote == arithmExprLet && r == char.Hash && p.spaced:
 		// Like in any other command, a '#' after a blank starts a comment.
 		p.comment()
 	case p.quote == arithmExprLet && letMetaRune(r):
 		// Like a blank, a shell metacharacter ends a let argument.
 		p.spaced = true
 		p.tok = p.regToken(r)
-	case p.quote&allArithmExpr != 0 && r == '.' && p.lang.in(LangKsh93) && paramNameStartRune(p.peek()):
+	case p.quote&allArithmExpr != 0 && r == char.Dot && p.lang.in(LangKsh93) && paramNameStartRune(p.peek()):
 		// A ksh93 vname like .sh.value, or a float like .5.
 		p.advanceLitOther(r)
-	case p.quote&allArithmExpr != 0 && r == '.' && p.lang.in(LangZsh) && asciiDigit(p.peek()):
+	case p.quote&allArithmExpr != 0 && r == char.Dot && p.lang.in(LangZsh) && char.Digit(p.peek()):
 		// A zsh float like .5.
 		p.advanceLitOther(r)
 	case p.quote&allArithmExpr != 0 && arithmOps(r):
@@ -501,9 +495,9 @@ skipSpace:
 			goto skipSpace
 		}
 		switch r {
-		case ';', '"', '\'', '$', '&', '>', '<', '`':
+		case char.Semicolon, char.DoubleQuote, char.SingleQuote, char.Dollar, char.Ampersand, char.GreaterThan, char.LessThan, char.Backtick:
 			p.tok = p.regToken(r)
-		case ')':
+		case char.RightParen:
 			if p.rxOpenParens > 0 {
 				// continuation of open paren
 				p.advanceLitRe(r)
@@ -535,11 +529,11 @@ func (p *Parser) extendedGlob() bool {
 		// Just like glob qualifiers, parse extended globs as literals in Zsh.
 		return false
 	}
-	if p.val == "function" {
+	if p.val == TextFunction {
 		// We don't support e.g. `function @() { ... }` at the moment, but we could.
 		return false
 	}
-	return p.peek() == '('
+	return p.peek() == char.LeftParen
 }
 
 // anonFuncAhead reports whether the current '(' rune, following another '(',
@@ -551,7 +545,7 @@ func (p *Parser) anonFuncAhead() bool {
 		return false
 	}
 	next, after := p.peekTwo()
-	return next == ')' && after != ')'
+	return next == char.RightParen && after != char.RightParen
 }
 
 // dblParenArithm reports whether the "((" or "$((" being lexed, whose second
@@ -577,7 +571,7 @@ func (p *Parser) dblParenArithm(left token) bool {
 	if !closed {
 		return true
 	}
-	if p.byteAhead(n+1) != ')' {
+	if p.byteAhead(n+1) != char.RightParen {
 		return false
 	}
 	if p.probing || p.lang.in(LangZsh) {
@@ -594,7 +588,7 @@ func (p *Parser) dblParenArithm(left token) bool {
 // It returns the offset of that ')' from the byte after the current rune,
 // and false if the input ends first.
 func (p *Parser) closingParenAhead() (int, bool) {
-	return closingAhead(')', p.byteAhead)
+	return closingAhead(char.RightParen, p.byteAhead)
 }
 
 // textAhead returns the text which starts at the current rune, after an
@@ -634,39 +628,39 @@ func closingAhead(closer byte, byteAt func(int) int) (int, bool) {
 			continue
 		}
 		switch top {
-		case '\'':
+		case char.SingleQuote:
 			continue
-		case '`':
-			if b == '\\' {
+		case char.Backtick:
+			if b == char.Backslash {
 				i++
 			}
 			continue
 		}
 		switch b {
-		case '\\':
+		case char.Backslash:
 			i++
-		case '`', '"':
+		case char.Backtick, char.DoubleQuote:
 			closers = append(closers, byte(b))
-		case '\'':
-			if top != '"' {
-				closers = append(closers, '\'')
+		case char.SingleQuote:
+			if top != char.DoubleQuote {
+				closers = append(closers, char.SingleQuote)
 			}
-		case '$':
+		case char.Dollar:
 			switch byteAt(i + 1) {
-			case '(':
-				closers = append(closers, ')')
+			case char.LeftParen:
+				closers = append(closers, char.RightParen)
 				i++
-			case '{':
-				closers = append(closers, '}')
+			case char.LeftBrace:
+				closers = append(closers, char.RightBrace)
 				i++
 			}
-		case '(':
-			if top == ')' {
-				closers = append(closers, ')')
+		case char.LeftParen:
+			if top == char.RightParen {
+				closers = append(closers, char.RightParen)
 			}
-		case '[':
-			if top == ']' {
-				closers = append(closers, ']')
+		case char.LeftBracket:
+			if top == char.RightBracket {
+				closers = append(closers, char.RightBracket)
 			}
 		}
 	}
@@ -714,37 +708,37 @@ func (p *Parser) peekTwo() (byte, byte) {
 
 func (p *Parser) regToken(r rune) token {
 	switch r {
-	case '\'':
+	case char.SingleQuote:
 		p.rune()
 		return sglQuote
-	case '"':
+	case char.DoubleQuote:
 		p.rune()
 		return dblQuote
-	case '`':
+	case char.Backtick:
 		// Don't call p.rune, as we need to work out p.openBquotes to
 		// properly handle backslashes in the lexer.
 		return bckQuote
-	case '&':
+	case char.Ampersand:
 		switch p.rune() {
-		case '&':
+		case char.Ampersand:
 			p.rune()
 			return andAnd
-		case '>':
+		case char.GreaterThan:
 			switch p.rune() {
-			case '|':
+			case char.VerticalBar:
 				p.rune()
 				return rdrAllClob
-			case '!':
+			case char.Bang:
 				if p.lang.in(LangZsh) {
 					p.rune()
 					return rdrAllClob
 				}
-			case '>':
+			case char.GreaterThan:
 				switch p.rune() {
-				case '|':
+				case char.VerticalBar:
 					p.rune()
 					return appAllClob
-				case '!':
+				case char.Bang:
 					if p.lang.in(LangZsh) {
 						p.rune()
 						return appAllClob
@@ -753,24 +747,24 @@ func (p *Parser) regToken(r rune) token {
 				return appAll
 			}
 			return rdrAll
-		case '|':
+		case char.VerticalBar:
 			if p.lang.in(LangZsh) {
 				p.rune()
 				return andPipe
 			}
-		case '!':
+		case char.Bang:
 			if p.lang.in(LangZsh) {
 				p.rune()
 				return andBang
 			}
 		}
 		return and
-	case '|':
+	case char.VerticalBar:
 		switch p.rune() {
-		case '|':
+		case char.VerticalBar:
 			p.rune()
 			return orOr
-		case '&':
+		case char.Ampersand:
 			if !p.lang.in(langBashLike | langKshLike | LangZsh) {
 				break
 			}
@@ -778,62 +772,62 @@ func (p *Parser) regToken(r rune) token {
 			return orAnd
 		}
 		return or
-	case '$':
+	case char.Dollar:
 		switch p.rune() {
-		case '\'':
+		case char.SingleQuote:
 			if !p.lang.in(langBashLike | langKshLike | LangZsh) {
 				break
 			}
 			p.rune()
 			return dollSglQuote
-		case '"':
+		case char.DoubleQuote:
 			if !p.lang.in(langBashLike | langKshLike) {
 				break
 			}
 			p.rune()
 			return dollDblQuote
-		case '{':
+		case char.LeftBrace:
 			p.rune()
 			return dollBrace
-		case '[':
+		case char.LeftBracket:
 			if !p.lang.in(langBashLike) {
 				// latter to not tokenise ${$[@]} as $[
 				break
 			}
 			p.rune()
 			return dollBrack
-		case '(':
-			if p.rune() == '(' && !p.anonFuncAhead() && p.dblParenArithm(dollDblParen) {
+		case char.LeftParen:
+			if p.rune() == char.LeftParen && !p.anonFuncAhead() && p.dblParenArithm(dollDblParen) {
 				p.rune()
 				return dollDblParen
 			}
 			return dollParen
 		}
 		return dollar
-	case '(':
-		if p.rune() == '(' && p.lang.in(langBashLike|langKshLike|LangZsh) && p.quote != testExpr && !p.anonFuncAhead() && p.dblParenArithm(dblLeftParen) {
+	case char.LeftParen:
+		if p.rune() == char.LeftParen && p.lang.in(langBashLike|langKshLike|LangZsh) && p.quote != testExpr && !p.anonFuncAhead() && p.dblParenArithm(dblLeftParen) {
 			p.rune()
 			return dblLeftParen
 		}
 		return leftParen
-	case ')':
+	case char.RightParen:
 		p.rune()
 		return rightParen
-	case ';':
+	case char.Semicolon:
 		switch p.rune() {
-		case ';':
-			if p.rune() == '&' && p.lang.in(langBashLike|langKshLike) {
+		case char.Semicolon:
+			if p.rune() == char.Ampersand && p.lang.in(langBashLike|langKshLike) {
 				p.rune()
 				return dblSemiAnd
 			}
 			return dblSemicolon
-		case '&':
+		case char.Ampersand:
 			if !p.lang.in(langBashLike | langKshLike | LangZsh) {
 				break
 			}
 			p.rune()
 			return semiAnd
-		case '|':
+		case char.VerticalBar:
 			if !p.lang.in(LangMirBSDKorn | LangZsh) {
 				break
 			}
@@ -841,42 +835,42 @@ func (p *Parser) regToken(r rune) token {
 			return semiOr
 		}
 		return semicolon
-	case '<':
+	case char.LessThan:
 		switch p.rune() {
-		case '<':
+		case char.LessThan:
 			switch p.rune() {
-			case '-':
+			case char.Minus:
 				p.rune()
 				return dashHdoc
-			case '<':
+			case char.LessThan:
 				p.rune()
 				return wordHdoc
-			case '#':
+			case char.Hash:
 				if p.lang.in(LangKsh93) {
 					p.rune()
 					return hashHdoc
 				}
 			}
 			return hdoc
-		case '>':
-			if p.rune() == ';' && p.lang.in(LangKsh93) {
+		case char.GreaterThan:
+			if p.rune() == char.Semicolon && p.lang.in(LangKsh93) {
 				p.rune()
 				return rdrInOutTr
 			}
 			return rdrInOut
-		case '#':
+		case char.Hash:
 			if !p.lang.in(LangKsh93) {
 				break
 			}
-			if p.rune() == '#' {
+			if p.rune() == char.Hash {
 				p.rune()
 				return seekInCopy
 			}
 			return seekIn
-		case '&':
+		case char.Ampersand:
 			p.rune()
 			return dplIn
-		case '(':
+		case char.LeftParen:
 			if !p.lang.in(langBashLike | LangZsh | LangKsh93) {
 				break
 			}
@@ -884,65 +878,65 @@ func (p *Parser) regToken(r rune) token {
 			return cmdIn
 		}
 		return rdrIn
-	case '>':
+	case char.GreaterThan:
 		switch p.rune() {
-		case '>':
+		case char.GreaterThan:
 			switch p.rune() {
-			case '|':
+			case char.VerticalBar:
 				p.rune()
 				return appClob
-			case '!':
+			case char.Bang:
 				if p.lang.in(LangZsh) {
 					p.rune()
 					return appClob
 				}
-			case '&':
+			case char.Ampersand:
 				if !p.lang.in(LangZsh) {
 					break
 				}
 				switch p.rune() {
-				case '|':
+				case char.VerticalBar:
 					p.rune()
 					return appAllClob // >>&| is an alias for &>>|
-				case '!':
+				case char.Bang:
 					p.rune()
 					return appAllClob // >>&! is an alias for &>>|
 				}
 				return appAll // >>& is an alias for &>>
 			}
 			return appOut
-		case '&':
+		case char.Ampersand:
 			r = p.rune()
 			if p.lang.in(LangZsh) {
 				switch r {
-				case '|':
+				case char.VerticalBar:
 					p.rune()
 					return rdrAllClob // >&| is an alias for &>|
-				case '!':
+				case char.Bang:
 					p.rune()
 					return rdrAllClob // >&! is an alias for &>|
 				}
 			}
 			return dplOut
-		case '|':
+		case char.VerticalBar:
 			p.rune()
 			return rdrClob
-		case '!':
+		case char.Bang:
 			if p.lang.in(LangZsh) {
 				p.rune()
 				return rdrClob
 			}
-		case ';':
+		case char.Semicolon:
 			if p.lang.in(LangKsh93) {
 				p.rune()
 				return rdrOutRepl
 			}
-		case '#':
+		case char.Hash:
 			if p.lang.in(LangKsh93) {
 				p.rune()
 				return seekOut
 			}
-		case '(':
+		case char.LeftParen:
 			if !p.lang.in(langBashLike | LangZsh | LangKsh93) {
 				break
 			}
@@ -951,31 +945,31 @@ func (p *Parser) regToken(r rune) token {
 		}
 		return rdrOut
 	}
-	panic("unreachable")
+	panic(msgUnreachable)
 }
 
 func (p *Parser) dqToken(r rune) token {
 	switch r {
-	case '"':
+	case char.DoubleQuote:
 		p.rune()
 		return dblQuote
-	case '`':
+	case char.Backtick:
 		// Don't call p.rune, as we need to work out p.openBquotes to
 		// properly handle backslashes in the lexer.
 		return bckQuote
-	case '$':
+	case char.Dollar:
 		switch p.rune() {
-		case '{':
+		case char.LeftBrace:
 			p.rune()
 			return dollBrace
-		case '[':
+		case char.LeftBracket:
 			if !p.lang.in(langBashLike) {
 				break
 			}
 			p.rune()
 			return dollBrack
-		case '(':
-			if p.rune() == '(' && !p.anonFuncAhead() && p.dblParenArithm(dollDblParen) {
+		case char.LeftParen:
+			if p.rune() == char.LeftParen && !p.anonFuncAhead() && p.dblParenArithm(dollDblParen) {
 				p.rune()
 				return dollDblParen
 			}
@@ -983,106 +977,106 @@ func (p *Parser) dqToken(r rune) token {
 		}
 		return dollar
 	}
-	panic("unreachable")
+	panic(msgUnreachable)
 }
 
 func (p *Parser) paramToken(r rune) token {
 	switch r {
-	case '}':
+	case char.RightBrace:
 		p.rune()
 		return rightBrace
-	case ':':
+	case char.Colon:
 		switch p.rune() {
-		case '+':
+		case char.Plus:
 			p.rune()
 			return colPlus
-		case '-':
+		case char.Minus:
 			p.rune()
 			return colMinus
-		case '?':
+		case char.Question:
 			p.rune()
 			return colQuest
-		case '=':
+		case char.Equals:
 			p.rune()
 			return colAssgn
-		case '#':
+		case char.Hash:
 			p.rune()
 			return colHash
-		case '|':
+		case char.VerticalBar:
 			p.rune()
 			return colPipe
-		case '*':
+		case char.Asterisk:
 			p.rune()
 			return colStar
-		case '^':
+		case char.Caret:
 			if !p.lang.in(LangZsh) {
 				break
 			}
-			if p.rune() == '^' {
+			if p.rune() == char.Caret {
 				p.rune()
 				return colDblCaret
 			}
 			return colCaret
-		case ':':
-			if p.lang.in(LangZsh) && p.peek() == '=' {
+		case char.Colon:
+			if p.lang.in(LangZsh) && p.peek() == char.Equals {
 				p.rune()
 				p.rune()
 				return colColAssgn
 			}
 		}
 		return colon
-	case '+':
+	case char.Plus:
 		p.rune()
 		return plus
-	case '-':
+	case char.Minus:
 		p.rune()
 		return minus
-	case '?':
+	case char.Question:
 		p.rune()
 		return quest
-	case '=':
+	case char.Equals:
 		p.rune()
 		return assgn
-	case '%':
-		if p.rune() == '%' {
+	case char.Percent:
+		if p.rune() == char.Percent {
 			p.rune()
 			return dblPerc
 		}
 		return perc
-	case '#':
-		if p.rune() == '#' {
+	case char.Hash:
+		if p.rune() == char.Hash {
 			p.rune()
 			return dblHash
 		}
 		return hash
-	case '!':
+	case char.Bang:
 		p.rune()
 		return exclMark
-	case ']':
+	case char.RightBracket:
 		p.rune()
 		return rightBrack
-	case '/':
-		if p.rune() == '/' {
+	case char.Slash:
+		if p.rune() == char.Slash {
 			p.rune()
 			return dblSlash
 		}
 		return slash
-	case '^':
-		if p.rune() == '^' {
+	case char.Caret:
+		if p.rune() == char.Caret {
 			p.rune()
 			return dblCaret
 		}
 		return caret
-	case ',':
-		if p.rune() == ',' {
+	case char.Comma:
+		if p.rune() == char.Comma {
 			p.rune()
 			return dblComma
 		}
 		return comma
-	case '@':
+	case char.At:
 		p.rune()
 		return at
-	case '*':
+	case char.Asterisk:
 		p.rune()
 		return star
 
@@ -1097,164 +1091,164 @@ func (p *Parser) paramToken(r rune) token {
 
 func (p *Parser) arithmToken(r rune) token {
 	switch r {
-	case '!':
-		if p.rune() == '=' {
+	case char.Bang:
+		if p.rune() == char.Equals {
 			p.rune()
 			return nequal
 		}
 		return exclMark
-	case '=':
-		if p.rune() == '=' {
+	case char.Equals:
+		if p.rune() == char.Equals {
 			p.rune()
 			return equal
 		}
 		return assgn
-	case '~':
+	case char.Tilde:
 		p.rune()
 		return tilde
-	case '(':
+	case char.LeftParen:
 		p.rune()
 		return leftParen
-	case ')':
+	case char.RightParen:
 		p.rune()
 		return rightParen
-	case '&':
+	case char.Ampersand:
 		switch p.rune() {
-		case '&':
-			if p.rune() == '=' && p.lang.in(LangZsh) {
+		case char.Ampersand:
+			if p.rune() == char.Equals && p.lang.in(LangZsh) {
 				p.rune()
 				return andBoolAssgn
 			}
 			return andAnd
-		case '=':
+		case char.Equals:
 			p.rune()
 			return andAssgn
 		}
 		return and
-	case '|':
+	case char.VerticalBar:
 		switch p.rune() {
-		case '|':
-			if p.rune() == '=' && p.lang.in(LangZsh) {
+		case char.VerticalBar:
+			if p.rune() == char.Equals && p.lang.in(LangZsh) {
 				p.rune()
 				return orBoolAssgn
 			}
 			return orOr
-		case '=':
+		case char.Equals:
 			p.rune()
 			return orAssgn
 		}
 		return or
-	case '<':
+	case char.LessThan:
 		switch p.rune() {
-		case '<':
-			if p.rune() == '=' {
+		case char.LessThan:
+			if p.rune() == char.Equals {
 				p.rune()
 				return shlAssgn
 			}
 			return hdoc
-		case '=':
+		case char.Equals:
 			p.rune()
 			return lequal
 		}
 		return rdrIn
-	case '>':
+	case char.GreaterThan:
 		switch p.rune() {
-		case '>':
-			if p.rune() == '=' {
+		case char.GreaterThan:
+			if p.rune() == char.Equals {
 				p.rune()
 				return shrAssgn
 			}
 			return appOut
-		case '=':
+		case char.Equals:
 			p.rune()
 			return gequal
 		}
 		return rdrOut
-	case '+':
+	case char.Plus:
 		switch p.rune() {
-		case '+':
+		case char.Plus:
 			p.rune()
 			return addAdd
-		case '=':
+		case char.Equals:
 			p.rune()
 			return addAssgn
 		}
 		return plus
-	case '-':
+	case char.Minus:
 		switch p.rune() {
-		case '-':
+		case char.Minus:
 			p.rune()
 			return subSub
-		case '=':
+		case char.Equals:
 			p.rune()
 			return subAssgn
 		}
 		return minus
-	case '%':
-		if p.rune() == '=' {
+	case char.Percent:
+		if p.rune() == char.Equals {
 			p.rune()
 			return remAssgn
 		}
 		return perc
-	case '*':
+	case char.Asterisk:
 		switch p.rune() {
-		case '*':
-			if p.rune() == '=' && p.lang.in(LangZsh) {
+		case char.Asterisk:
+			if p.rune() == char.Equals && p.lang.in(LangZsh) {
 				p.rune()
 				return powAssgn
 			}
 			return power
-		case '=':
+		case char.Equals:
 			p.rune()
 			return mulAssgn
 		}
 		return star
-	case '/':
-		if p.rune() == '=' {
+	case char.Slash:
+		if p.rune() == char.Equals {
 			p.rune()
 			return quoAssgn
 		}
 		return slash
-	case '^':
+	case char.Caret:
 		switch p.rune() {
-		case '^':
-			if p.rune() == '=' && p.lang.in(LangZsh) {
+		case char.Caret:
+			if p.rune() == char.Equals && p.lang.in(LangZsh) {
 				p.rune()
 				return xorBoolAssgn
 			}
 			return dblCaret
-		case '=':
+		case char.Equals:
 			p.rune()
 			return xorAssgn
 		}
 		return caret
-	case '[':
+	case char.LeftBracket:
 		p.rune()
 		return leftBrack
-	case ']':
+	case char.RightBracket:
 		p.rune()
 		return rightBrack
-	case ',':
+	case char.Comma:
 		p.rune()
 		return comma
-	case '?':
+	case char.Question:
 		p.rune()
 		return quest
-	case ':':
+	case char.Colon:
 		p.rune()
 		return colon
-	case '#':
-		if p.lang.in(LangZsh) && p.peek() == '#' {
+	case char.Hash:
+		if p.lang.in(LangZsh) && p.peek() == char.Hash {
 			p.val = p.arithmCharCode()
 			return _LitWord
 		}
 		p.rune()
 		return hash
-	case '.':
+	case char.Dot:
 		p.rune()
 		return period
 	}
-	panic("unreachable")
+	panic(msgUnreachable)
 }
 
 // arithmCharCode lexes a zsh character code constant in an arithmetic
@@ -1265,8 +1259,8 @@ func (p *Parser) arithmCharCode() string {
 	p.newLit(p.r)
 	p.rune() // the second '#'
 	r := p.rune()
-	for r == '\\' {
-		if n1, n2 := p.peekTwo(); (n1 != 'M' && n1 != 'C') || n2 != '-' {
+	for r == char.Backslash {
+		if n1, n2 := p.peekTwo(); (n1 != zshMetaEscape && n1 != zshControlEscape) || n2 != char.Minus {
 			p.rune() // the escaped character
 			break
 		}
@@ -1274,7 +1268,7 @@ func (p *Parser) arithmCharCode() string {
 		p.rune()
 		r = p.rune()
 	}
-	if r == '^' {
+	if r == char.Caret {
 		p.rune()
 	}
 	p.rune()
@@ -1307,11 +1301,11 @@ func (p *Parser) endLit() (s string) {
 
 func (p *Parser) isLitRedir() bool {
 	lit := p.litBs[:len(p.litBs)-1]
-	if lit[0] == '{' && lit[len(lit)-1] == '}' {
+	if lit[0] == char.LeftBrace && lit[len(lit)-1] == char.RightBrace {
 		name := lit[1 : len(lit)-1]
 		// Bash also allows an array element such as {name[idx]}.
-		if p.lang.in(langBashLike) && len(name) > 0 && name[len(name)-1] == ']' {
-			if i := bytes.IndexByte(name, '['); i > 0 && i < len(name)-2 {
+		if p.lang.in(langBashLike) && len(name) > 0 && name[len(name)-1] == char.RightBracket {
+			if i := bytes.IndexByte(name, char.LeftBracket); i > 0 && i < len(name)-2 {
 				name = name[:i]
 			}
 		}
@@ -1322,14 +1316,14 @@ func (p *Parser) isLitRedir() bool {
 
 func singleRuneParam[T rune | byte](r T) bool {
 	switch r {
-	case '@', '*', '#', '$', '?', '!', '-':
+	case char.At, char.Asterisk, char.Hash, char.Dollar, char.Question, char.Bang, char.Minus:
 		return true
 	}
-	return asciiDigit(r)
+	return char.Digit(r)
 }
 
 func paramNameRune[T rune | byte](r T) bool {
-	return asciiLetter(r) || asciiDigit(r) || r == '_'
+	return char.Alnum(r) || r == char.Underscore
 }
 
 // paramNameStartRune reports whether a parameter name can begin with r,
@@ -1344,33 +1338,33 @@ func (p *Parser) advanceLitOther(r rune) {
 loop:
 	for p.newLit(r); r != runeEOF; r = p.rune() {
 		switch r {
-		case '\\': // escaped byte follows
+		case char.Backslash: // escaped byte follows
 			p.rune()
-		case '\'', '"', '`', '$':
+		case char.SingleQuote, char.DoubleQuote, char.Backtick, char.Dollar:
 			tok = _Lit
 			break loop
-		case '}':
+		case char.RightBrace:
 			if p.quote&allParamExp != 0 {
 				break loop
 			}
 			if p.quote == arithmExprLet {
 				rbraceEnd, rbrace = len(p.litBs), p.nextPos()
 			}
-		case '/':
+		case char.Slash:
 			if p.quote != paramExpExp && p.quote != paramExpKey {
 				break loop
 			}
-		case ':', '=', '%', '^', ',', '?', '!', '~', '*':
+		case char.Colon, char.Equals, char.Percent, char.Caret, char.Comma, char.Question, char.Bang, char.Tilde, char.Asterisk:
 			if p.quote&allArithmExpr != 0 {
 				break loop
 			}
-		case '.':
+		case char.Dot:
 			if !p.lang.in(LangZsh|LangKsh93) && p.quote&allArithmExpr != 0 {
 				break loop
 			}
-		case '[', ']':
+		case char.LeftBracket, char.RightBracket:
 			if p.quote == paramExpKey {
-				if r == ']' {
+				if r == char.RightBracket {
 					break loop
 				}
 				continue
@@ -1379,7 +1373,7 @@ loop:
 				break loop
 			}
 			fallthrough
-		case '+', '-', ' ', '\t', ';', '&', '>', '<', '|', '(', ')', '\n', '\r':
+		case char.Plus, char.Minus, char.Space, char.Tab, char.Semicolon, char.Ampersand, char.GreaterThan, char.LessThan, char.VerticalBar, char.LeftParen, char.RightParen, char.Newline, char.CarriageReturn:
 			if p.quote&allKeepSpaces == 0 {
 				break loop
 			}
@@ -1403,17 +1397,17 @@ func (p *Parser) zshNumRange() bool {
 		p.fill()
 	}
 	rest := p.bs[p.bsp:]
-	for len(rest) > 0 && asciiDigit(rest[0]) {
+	for len(rest) > 0 && char.Digit(rest[0]) {
 		rest = rest[1:]
 	}
-	if len(rest) == 0 || rest[0] != '-' {
+	if len(rest) == 0 || rest[0] != char.Minus {
 		return false
 	}
 	rest = rest[1:]
-	for len(rest) > 0 && asciiDigit(rest[0]) {
+	for len(rest) > 0 && char.Digit(rest[0]) {
 		rest = rest[1:]
 	}
-	return len(rest) > 0 && rest[0] == '>'
+	return len(rest) > 0 && rest[0] == char.GreaterThan
 }
 
 // zshBraces reports whether we are lexing unquoted zsh words,
@@ -1427,9 +1421,9 @@ func (p *Parser) zshBraces() bool {
 // zshWordEnd reports whether r, which follows a `}`, ends an unquoted zsh word.
 func (p *Parser) zshWordEnd(r rune) bool {
 	switch r {
-	case ' ', '\t', '\r', '\n', ';', '&', '|', ')', '<', '>', runeEOF:
+	case char.Space, char.Tab, char.CarriageReturn, char.Newline, char.Semicolon, char.Ampersand, char.VerticalBar, char.RightParen, char.LessThan, char.GreaterThan, runeEOF:
 		return true
-	case '`':
+	case char.Backtick:
 		return p.quote == subCmdBckquo
 	}
 	return false
@@ -1472,47 +1466,47 @@ func (p *Parser) advanceLitNone(r rune) {
 loop:
 	for p.newLit(r); r != runeEOF; r = p.rune() {
 		switch r {
-		case ' ', '\t', '\n', '\r', '&', '|', ';', ')':
+		case char.Space, char.Tab, char.Newline, char.CarriageReturn, char.Ampersand, char.VerticalBar, char.Semicolon, char.RightParen:
 			break loop
-		case '(':
+		case char.LeftParen:
 			break loop
-		case '\\': // escaped byte follows
+		case char.Backslash: // escaped byte follows
 			p.rune()
-		case '>', '<':
-			if r == '<' && p.lang.in(LangZsh) && p.zshNumRange() {
+		case char.GreaterThan, char.LessThan:
+			if r == char.LessThan && p.lang.in(LangZsh) && p.zshNumRange() {
 				// Zsh numeric range glob like <-> or <1-100>; consume until '>'.
 				for {
-					if r = p.rune(); r == '>' || r == runeEOF {
+					if r = p.rune(); r == char.GreaterThan || r == runeEOF {
 						break
 					}
 				}
 				continue
 			}
-			if p.peek() == '(' {
+			if p.peek() == char.LeftParen {
 				tok = _Lit
 			} else if p.isLitRedir() {
 				tok = _LitRedir
 			}
 			break loop
-		case '`':
+		case char.Backtick:
 			// A closing backquote ends the word, also in `[[ x ]]`.
 			if p.quote != subCmdBckquo && (p.quote != testExpr || !p.backquoteEnd()) {
 				tok = _Lit
 			}
 			break loop
-		case '"', '\'', '$':
+		case char.DoubleQuote, char.SingleQuote, char.Dollar:
 			tok = _Lit
 			break loop
-		case '?', '*', '+', '@', '!':
+		case char.Question, char.Asterisk, char.Plus, char.At, char.Bang:
 			if p.extendedGlob() {
 				tok = _Lit
 				break loop
 			}
-		case '=':
+		case char.Equals:
 			if p.eqlOffs < 0 {
 				p.eqlOffs = len(p.litBs) - 1
 			}
-		case '}':
+		case char.RightBrace:
 			if p.quote == subCmdBraces && len(p.litBs) == 1 {
 				// A word-initial `}` closes the substitution even if
 				// more characters follow, as in `${ foo;}bar`.
@@ -1530,11 +1524,11 @@ loop:
 			default:
 				prevEnd, rbraceEnd, rbrace = rbraceEnd, len(p.litBs), p.nextPos()
 			}
-		case '{':
+		case char.LeftBrace:
 			if p.zshBraces() {
 				p.zshBraceDepth++
 			}
-		case '[':
+		case char.LeftBracket:
 			// Split `a[` off so that the parser can read an assignment index
 			// as arithmetic, unless the word cannot be an assignment.
 			// Words like `{a[i]}` are kept whole to prefix a redirect operator.
@@ -1550,7 +1544,7 @@ loop:
 	}
 	val := p.endLit()
 	// The word ends here, unless a glob qualifier like `a}(N)` follows.
-	if tok == _LitWord && rbraceEnd == len(val) && p.r != '(' {
+	if tok == _LitWord && rbraceEnd == len(val) && p.r != char.LeftParen {
 		val = p.zshSplitRbrace(val, rbrace, prevEnd)
 	}
 	p.tok, p.val = tok, val
@@ -1578,9 +1572,9 @@ func (p *Parser) indexAssign() bool {
 	}
 	i := 0
 	for {
-		for b := byteAt(i); b != ']'; b = byteAt(i) {
+		for b := byteAt(i); b != char.RightBracket; b = byteAt(i) {
 			switch b {
-			case peekEOF, peekFull, ' ', '\t', '\r', '\n', '\\', '[', '{', '}':
+			case peekEOF, peekFull, char.Space, char.Tab, char.CarriageReturn, char.Newline, char.Backslash, char.LeftBracket, char.LeftBrace, char.RightBrace:
 				return true
 			}
 			if regOps(rune(b)) {
@@ -1589,7 +1583,7 @@ func (p *Parser) indexAssign() bool {
 			i++
 		}
 		// Skip any further subscript, such as the [2] in a[1][2]=x.
-		if byteAt(i+1) != '[' {
+		if byteAt(i+1) != char.LeftBracket {
 			break
 		}
 		i += 2
@@ -1597,28 +1591,28 @@ func (p *Parser) indexAssign() bool {
 	// next returns the following byte, skipping line continuations like bash.
 	next := func() int {
 		i++
-		for byteAt(i) == '\\' {
+		for byteAt(i) == char.Backslash {
 			n := byteAt(i + 1)
-			if n == '\r' {
+			if n == char.CarriageReturn {
 				n = byteAt(i + 2)
 				i++
 			}
 			switch n {
-			case '\n':
+			case char.Newline:
 				i += 2
 			case peekFull:
 				return peekFull
 			default:
-				return '\\'
+				return char.Backslash
 			}
 		}
 		return byteAt(i)
 	}
 	b := next()
-	if b == '+' {
+	if b == char.Plus {
 		b = next()
 	}
-	return b == '=' || b == peekFull
+	return b == char.Equals || b == peekFull
 }
 
 func (p *Parser) advanceLitDquote(r rune) {
@@ -1626,11 +1620,11 @@ func (p *Parser) advanceLitDquote(r rune) {
 loop:
 	for p.newLit(r); r != runeEOF; r = p.rune() {
 		switch r {
-		case '"':
+		case char.DoubleQuote:
 			break loop
-		case '\\': // escaped byte follows
+		case char.Backslash: // escaped byte follows
 			p.rune()
-		case escNewl, '`', '$':
+		case escNewl, char.Backtick, char.Dollar:
 			tok = _Lit
 			break loop
 		}
@@ -1646,16 +1640,16 @@ func (p *Parser) advanceLitZshSubscript(r rune) {
 loop:
 	for p.newLit(r); r != runeEOF; r = p.rune() {
 		switch r {
-		case '\\': // escaped byte follows
+		case char.Backslash: // escaped byte follows
 			p.rune()
-		case '[':
+		case char.LeftBracket:
 			p.zshSubDepth++
-		case ']':
+		case char.RightBracket:
 			if p.zshSubDepth == 0 {
 				break loop
 			}
 			p.zshSubDepth--
-		case escNewl, '`', '$':
+		case escNewl, char.Backtick, char.Dollar:
 			tok = _Lit
 			break loop
 		}
@@ -1668,16 +1662,16 @@ func (p *Parser) advanceLitExtGlob(r rune) {
 loop:
 	for p.newLit(r); r != runeEOF; r = p.rune() {
 		switch r {
-		case '\\': // escaped byte follows
+		case char.Backslash: // escaped byte follows
 			p.rune()
-		case '(':
+		case char.LeftParen:
 			p.extGlobDepth++
-		case ')':
+		case char.RightParen:
 			if p.extGlobDepth == 0 {
 				break loop
 			}
 			p.extGlobDepth--
-		case escNewl, '`', '"', '$', '\'':
+		case escNewl, char.Backtick, char.DoubleQuote, char.Dollar, char.SingleQuote:
 			tok = _Lit
 			break loop
 		}
@@ -1690,9 +1684,9 @@ loop:
 func (p *Parser) hdocIndent(r rune) bool {
 	switch p.quote {
 	case hdocBodyTabs:
-		return r == '\t'
+		return r == char.Tab
 	case hdocBodyBlanks:
-		return r == '\t' || r == ' '
+		return r == char.Tab || r == char.Space
 	}
 	return false
 }
@@ -1723,23 +1717,23 @@ func (p *Parser) advanceLitHdoc(r rune) {
 			atLineStart = false
 		}
 		switch r {
-		case escNewl, '$':
+		case escNewl, char.Dollar:
 			p.val = p.endLit()
 			return
-		case '\\': // escaped byte follows
+		case char.Backslash: // escaped byte follows
 			p.rune()
-		case ')':
+		case char.RightParen:
 			if p.hdocParenEnds && lStart >= 0 && (lStart != 0 || lastTok != _Lit) && bytes.Equal(p.litBs[lStart:len(p.litBs)-1], stop) {
 				p.closeHdoc(lStart, lPos)
 				return
 			}
-		case '`':
+		case char.Backtick:
 			if !p.backquoteEnd() {
 				p.val = p.endLit()
 				return
 			}
 			fallthrough
-		case '\n', runeEOF:
+		case char.Newline, runeEOF:
 			if lStart == 0 && lastTok == _Lit {
 				// This line starts right after an escaped
 				// newline, so it should never end the heredoc.
@@ -1756,10 +1750,10 @@ func (p *Parser) advanceLitHdoc(r rune) {
 					return
 				}
 			}
-			if r != '\n' {
+			if r != char.Newline {
 				// Like other shells, end an unclosed heredoc
 				// at EOF or at a closing backquote.
-				if p.val = p.endLit(); p.val == "" {
+				if p.val = p.endLit(); p.val == textNone {
 					p.next()
 				}
 				return
@@ -1781,7 +1775,7 @@ func (p *Parser) closeHdoc(lStart int, lPos Pos) {
 	stop := p.hdocStops[len(p.hdocStops)-1]
 	p.tok = _LitWord
 	p.val = p.endLit()[:lStart]
-	if p.val == "" {
+	if p.val == textNone {
 		p.tok = _Newl
 	}
 	if stop != nil {
@@ -1806,18 +1800,18 @@ func (p *Parser) quotedHdocWord() *Word {
 	runeLoop:
 		for {
 			switch r {
-			case runeEOF, '\n':
+			case runeEOF, char.Newline:
 				break runeLoop
-			case '`':
+			case char.Backtick:
 				if p.backquoteEnd() {
 					break runeLoop
 				}
-			case ')':
+			case char.RightParen:
 				if p.hdocParenEnds && lStart >= 0 && bytes.Equal(p.litBs[lStart:len(p.litBs)-1], stop) {
 					break runeLoop
 				}
 			case escNewl:
-				p.litBs = append(p.litBs, '\\', '\n')
+				p.litBs = append(p.litBs, char.Backslash, char.Newline)
 				p.escNewlEnd = -1 // part of the literal, not removed
 				break runeLoop
 			}
@@ -1835,18 +1829,18 @@ func (p *Parser) quotedHdocWord() *Word {
 			p.hdocClosePos = lPos
 			p.hdocStops[len(p.hdocStops)-1] = nil
 			val := p.endLit()[:lStart]
-			if val == "" {
+			if val == textNone {
 				return nil
 			}
 			return p.wordOne(p.lit(pos, val))
 		}
-		if r == '`' {
+		if r == char.Backtick {
 			break // closing backquote
 		}
 	}
 	// Like other shells, end an unclosed heredoc
 	// at EOF or at a closing backquote.
-	if val := p.endLit(); val != "" {
+	if val := p.endLit(); val != textNone {
 		return p.wordOne(p.lit(pos, val))
 	}
 	return nil
@@ -1855,23 +1849,23 @@ func (p *Parser) quotedHdocWord() *Word {
 func (p *Parser) advanceLitRe(r rune) {
 	for p.newLit(r); ; r = p.rune() {
 		switch r {
-		case '\\':
+		case char.Backslash:
 			p.rune()
-		case '(':
+		case char.LeftParen:
 			p.rxOpenParens++
-		case ')':
+		case char.RightParen:
 			if p.rxOpenParens--; p.rxOpenParens < 0 {
 				p.tok, p.val = _LitWord, p.endLit()
 				p.quote = testExpr
 				return
 			}
-		case ' ', '\t', '\r', '\n', ';', '&', '>', '<':
+		case char.Space, char.Tab, char.CarriageReturn, char.Newline, char.Semicolon, char.Ampersand, char.GreaterThan, char.LessThan:
 			if p.rxOpenParens <= 0 {
 				p.tok, p.val = _LitWord, p.endLit()
 				p.quote = testExpr
 				return
 			}
-		case '"', '\'', '$', '`':
+		case char.DoubleQuote, char.SingleQuote, char.Dollar, char.Backtick:
 			p.tok, p.val = _Lit, p.endLit()
 			return
 		case runeEOF:
@@ -1882,92 +1876,28 @@ func (p *Parser) advanceLitRe(r rune) {
 	}
 }
 
-func testUnaryOp(val string) UnTestOperator {
-	switch val {
-	case "!":
-		return TsNot
-	case "-e", "-a":
-		return TsExists
-	case "-f":
-		return TsRegFile
-	case "-d":
-		return TsDirect
-	case "-c":
-		return TsCharSp
-	case "-b":
-		return TsBlckSp
-	case "-p":
-		return TsNmPipe
-	case "-S":
-		return TsSocket
-	case "-L", "-h":
-		return TsSmbLink
-	case "-k":
-		return TsSticky
-	case "-g":
-		return TsGIDSet
-	case "-u":
-		return TsUIDSet
-	case "-G":
-		return TsGrpOwn
-	case "-O":
-		return TsUsrOwn
-	case "-N":
-		return TsModif
-	case "-r":
-		return TsRead
-	case "-w":
-		return TsWrite
-	case "-x":
-		return TsExec
-	case "-s":
-		return TsNoEmpty
-	case "-t":
-		return TsFdTerm
-	case "-z":
-		return TsEmpStr
-	case "-n":
-		return TsNempStr
-	case "-o":
-		return TsOptSet
-	case "-v":
-		return TsVarSet
-	case "-R":
-		return TsRefVar
-	default:
-		return 0
+var (
+	unaryTestOps  = unaryTestOperators()
+	binaryTestOps = binaryTestOperators()
+)
+
+// unaryTestOperators maps what [UnTestOperator] prints, and the other
+// spellings some operators have, to the operator.
+func unaryTestOperators() map[string]UnTestOperator {
+	ops := map[string]UnTestOperator{TextBang: TsNot, textTestExistsAlias: TsExists, textTestSymlinkAlias: TsSmbLink}
+	for op := tsExists; op <= tsRefVar; op++ {
+		ops[op.String()] = UnTestOperator(op)
 	}
+	return ops
 }
 
-func testBinaryOp(val string) BinTestOperator {
-	switch val {
-	case "=":
-		return TsMatchShort
-	case "==":
-		return TsMatch
-	case "!=":
-		return TsNoMatch
-	case "=~":
-		return TsReMatch
-	case "-nt":
-		return TsNewer
-	case "-ot":
-		return TsOlder
-	case "-ef":
-		return TsDevIno
-	case "-eq":
-		return TsEql
-	case "-ne":
-		return TsNeq
-	case "-le":
-		return TsLeq
-	case "-ge":
-		return TsGeq
-	case "-lt":
-		return TsLss
-	case "-gt":
-		return TsGtr
-	default:
-		return 0
+func binaryTestOperators() map[string]BinTestOperator {
+	ops := map[string]BinTestOperator{}
+	for _, op := range []BinTestOperator{TsMatchShort, TsMatch, TsNoMatch} {
+		ops[op.String()] = op
 	}
+	for op := tsReMatch; op <= tsGtr; op++ {
+		ops[op.String()] = BinTestOperator(op)
+	}
+	return ops
 }

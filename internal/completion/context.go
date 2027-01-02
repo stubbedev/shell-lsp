@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -598,7 +599,7 @@ func heredocAt(tree *parser.Tree, offset int) (parser.Heredoc, bool) {
 
 func logicalLineStart(text string, offset int) int {
 	start := textline.Start(text, offset)
-	for start >= 2 && text[start-2] == '\\' {
+	for start >= 2 && text[start-2] == char.Backslash {
 		start = textline.Start(text, start-1)
 	}
 	return start

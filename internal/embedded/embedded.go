@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/embedded/lang"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -140,10 +141,10 @@ func heredocProgram(tree *parser.Tree, stmt *syntax.Stmt, standIn string) (strin
 	d.text.Grow(len(text))
 	lineStart := true
 	for i := 0; i < len(text); i++ {
-		if strip && lineStart && text[i] == '\t' {
+		if strip && lineStart && text[i] == char.Tab {
 			continue
 		}
-		lineStart = text[i] == '\n'
+		lineStart = text[i] == char.Newline
 		if strings.HasPrefix(text[i:], dynamicText) && !nameByteAt(text, i+len(dynamicText)) && tree.StandIn(body.Start+i) {
 			d.hole()
 			i++
@@ -164,7 +165,7 @@ func decode(scripts []script, standIn string) (string, []piece, []hole, bool) {
 	d.text.Grow(decodedSize(scripts))
 	for i, s := range scripts {
 		if i > 0 {
-			d.text.WriteByte('\n')
+			d.text.WriteByte(char.Newline)
 		}
 		d.drop = s.skip
 		if !d.word(s.word) {
@@ -286,9 +287,9 @@ func (d *decoder) word(w *syntax.Word) bool {
 
 func (d *decoder) unescape(value string, source int, escapable func(byte) bool) {
 	for i := 0; i < len(value); i++ {
-		if value[i] == '\\' && i+1 < len(value) && escapable(value[i+1]) {
+		if value[i] == char.Backslash && i+1 < len(value) && escapable(value[i+1]) {
 			i++
-			if value[i] == '\n' {
+			if value[i] == char.Newline {
 				continue
 			}
 		}
@@ -302,9 +303,9 @@ func expands(lit string, leading bool) bool {
 	}
 	for i := 0; i < len(lit); i++ {
 		switch lit[i] {
-		case '\\':
+		case char.Backslash:
 			i++
-		case '*', '?', '[', '{':
+		case char.Asterisk, char.Question, char.LeftBracket, char.LeftBrace:
 			return true
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/directive"
 	"github.com/stubbedev/shell-lsp/internal/embedded"
 	"github.com/stubbedev/shell-lsp/internal/embedded/lang"
@@ -109,7 +110,7 @@ func (g *generator) add(span parser.Span, t Type, mods Modifier) {
 	}
 	for start := span.Start; start < span.End; {
 		end := span.End
-		if i := strings.IndexByte(g.text[start:span.End], '\n'); i >= 0 {
+		if i := strings.IndexByte(g.text[start:span.End], char.Newline); i >= 0 {
 			end = start + i
 		}
 		if end > start {
@@ -534,18 +535,18 @@ func orderByStart(tokens []Token, maxStart int) []uint64 {
 }
 
 func isNumber(s string) bool {
-	if s == "" || s[0] < '0' || s[0] > '9' {
+	if s == "" || !char.Digit(s[0]) {
 		return false
 	}
 	s = strings.TrimPrefix(strings.TrimPrefix(s, "0x"), "0X")
-	if hashAt := strings.IndexByte(s, '#'); hashAt > 0 && parser.IsDigits(s[:hashAt]) {
+	if hashAt := strings.IndexByte(s, char.Hash); hashAt > 0 && parser.IsDigits(s[:hashAt]) {
 		s = s[hashAt+1:]
 	}
 	if s == "" {
 		return false
 	}
 	for _, r := range s {
-		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+		if !char.Digit(r) && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
 			return false
 		}
 	}

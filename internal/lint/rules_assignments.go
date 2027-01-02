@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -243,11 +244,11 @@ func (p *pass) uncountedPairElement(elem *syntax.ArrayElem) bool {
 
 func (p *pass) checkIndexedElement(elem *syntax.ArrayElem) {
 	closing := parser.Offset(elem.Index.End())
-	if closing >= len(p.text) || p.text[closing] != ']' {
+	if closing >= len(p.text) || p.text[closing] != char.RightBracket {
 		return
 	}
 	equals := closing + 1 + len(p.text[closing+1:]) - len(strings.TrimLeft(p.text[closing+1:], " \t"))
-	if equals >= len(p.text) || p.text[equals] != '=' {
+	if equals >= len(p.text) || p.text[equals] != char.Equals {
 		return
 	}
 	at := parser.Span{Start: equals, End: equals + 1}

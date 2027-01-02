@@ -3,19 +3,22 @@ package hadolint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
 
 func lineAfter(text string, offset int) int {
-	end := strings.IndexByte(text[offset:], '\n')
+	end := strings.IndexByte(text[offset:], char.Newline)
 	if end < 0 {
 		return len(text)
 	}
 	return offset + end + 1
 }
 
-func lineStart(text string, offset int) int { return strings.LastIndexByte(text[:offset], '\n') + 1 }
+func lineStart(text string, offset int) int {
+	return strings.LastIndexByte(text[:offset], char.Newline) + 1
+}
 
 func (c *checker) pragmas() {
 	if !c.enabled(lint.DL1001) {

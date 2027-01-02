@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
@@ -16,12 +17,12 @@ var (
 )
 
 func isNameByte(c byte) bool {
-	return c == '_' || c == '-' || c == '.' || c == '/' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+	return c == char.Underscore || c == char.Minus || c == char.Dot || c == char.Slash || char.Alnum(c)
 }
 
 func (f *File) wordAt(offset int) Span {
 	start := offset
-	for start > 0 && isNameByte(f.Text[start-1]) && f.Text[start-1] != '/' {
+	for start > 0 && isNameByte(f.Text[start-1]) && f.Text[start-1] != char.Slash {
 		start--
 	}
 	end := offset

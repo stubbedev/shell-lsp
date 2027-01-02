@@ -3,6 +3,8 @@ package regex
 import (
 	"strconv"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 type Flavor uint8
@@ -82,9 +84,9 @@ func Check(pattern string, flavor Flavor) (Pattern, *Error) {
 	for s.pos < len(s.src) {
 		var next outcome
 		switch c := s.src[s.pos]; c {
-		case '\\':
+		case char.Backslash:
 			next = s.escape()
-		case '[':
+		case char.LeftBracket:
 			next = s.bracket()
 		default:
 			next = s.operator(c)
@@ -202,16 +204,16 @@ func (s *scanner) escape() outcome {
 	s.pos += 2
 	s.repeatable = true
 	switch {
-	case s.flavor == Basic && c == '(':
+	case s.flavor == Basic && c == char.LeftParen:
 		return s.open(at)
-	case s.flavor == Basic && c == ')':
+	case s.flavor == Basic && c == char.RightParen:
 		return s.close(at, 2)
-	case s.flavor == Basic && c == '|':
+	case s.flavor == Basic && c == char.VerticalBar:
 		s.alternate()
-	case s.flavor == Basic && c == '{':
+	case s.flavor == Basic && c == char.LeftBrace:
 		return s.basicInterval(at)
-	case (s.flavor == Basic || s.flavor == Extended) && c >= '1' && c <= '9':
-		s.refer(at, int(c-'0'))
+	case (s.flavor == Basic || s.flavor == Extended) && char.NonZeroDigit(c):
+		s.refer(at, int(c-char.DigitZero))
 	case s.flavor == Extended && strings.IndexByte("bB<>`'", c) >= 0:
 		s.repeatable = false
 	case s.flavor == Oniguruma && c == 'Q':
@@ -234,7 +236,7 @@ func (s *scanner) extendedInterval(at int) outcome {
 	if !s.repeatable {
 		return s.fail(at, at+1, "`{` has nothing to repeat")
 	}
-	end := strings.IndexByte(s.src[s.pos:], '}')
+	end := strings.IndexByte(s.src[s.pos:], char.RightBrace)
 	if end < 0 {
 		return s.fail(at, at+1, "`{` is never closed in the regular expression")
 	}
@@ -255,7 +257,7 @@ func (s *scanner) interval(at int, body string) outcome {
 }
 
 func (s *scanner) onigurumaInterval(at int) outcome {
-	end := strings.IndexByte(s.src[s.pos:], '}')
+	end := strings.IndexByte(s.src[s.pos:], char.RightBrace)
 	if end < 0 {
 		s.repeatable = true
 		return proceed
@@ -283,7 +285,7 @@ func isDigits(text string) bool {
 func count(digits string) int {
 	n := 0
 	for i := range len(digits) {
-		n = min(n*10+int(digits[i]-'0'), maxRepeat+1)
+		n = min(n*10+int(digits[i]-char.DigitZero), maxRepeat+1)
 	}
 	return n
 }
@@ -293,7 +295,7 @@ func (s *scanner) operator(c byte) outcome {
 	s.pos++
 	extended := s.flavor != Basic
 	switch {
-	case extended && c == '(':
+	case extended && c == char.LeftParen:
 		if s.flavor != Oniguruma || !strings.HasPrefix(s.src[s.pos:], "?") {
 			return s.open(at)
 		}
@@ -302,23 +304,23 @@ func (s *scanner) operator(c byte) outcome {
 		}
 		s.pos++
 		return s.open(at)
-	case extended && c == ')':
+	case extended && c == char.RightParen:
 		return s.close(at, 1)
-	case extended && c == '|':
+	case extended && c == char.VerticalBar:
 		s.alternate()
-	case c == '*' || (extended && (c == '+' || c == '?')):
-		if s.repeatable || s.flavor == Basic || s.flavor == Awk || (s.flavor == Oniguruma && at > 0 && s.src[at-1] == '^') {
+	case c == char.Asterisk || (extended && (c == char.Plus || c == char.Question)):
+		if s.repeatable || s.flavor == Basic || s.flavor == Awk || (s.flavor == Oniguruma && at > 0 && s.src[at-1] == char.Caret) {
 			s.repeatable = true
 			return proceed
 		}
 		return s.fail(at, at+1, "`"+string(c)+"` has nothing to repeat")
-	case c == '{' && s.flavor == Extended:
+	case c == char.LeftBrace && s.flavor == Extended:
 		return s.extendedInterval(at)
-	case c == '{' && s.flavor == Oniguruma:
+	case c == char.LeftBrace && s.flavor == Oniguruma:
 		return s.onigurumaInterval(at)
-	case s.flavor == Extended && (c == '^' || c == '$'):
+	case s.flavor == Extended && (c == char.Caret || c == char.Dollar):
 		s.repeatable = false
-	case c != '^':
+	case c != char.Caret:
 		s.repeatable = true
 	}
 	return proceed
@@ -336,7 +338,7 @@ func (s *scanner) bracket() outcome {
 		case !closed && !escapedClosed:
 		case closed != escapedClosed || end != escapedEnd:
 			return unknown
-		case strings.IndexByte(s.src[at:end], '\\') >= 0:
+		case strings.IndexByte(s.src[at:end], char.Backslash) >= 0:
 			s.pos, s.repeatable = end, true
 			return proceed
 		}
@@ -355,12 +357,12 @@ func bracketEnd(src string, at int, escapes bool) (int, bool) {
 	i := skipBracketStart(src, at+1, len(src))
 	for i < len(src) {
 		switch c := src[i]; {
-		case c == ']':
+		case c == char.RightBracket:
 			return i + 1, true
-		case escapes && c == '\\':
+		case escapes && c == char.Backslash:
 			i += 2
 			continue
-		case c == '[' && i+1 < len(src):
+		case c == char.LeftBracket && i+1 < len(src):
 			kind := strings.IndexByte(BracketElements, src[i+1])
 			if kind < 0 || unterminated[kind] {
 				break
@@ -377,10 +379,10 @@ func bracketEnd(src string, at int, escapes bool) (int, bool) {
 }
 
 func skipBracketStart(src string, i, end int) int {
-	if i < end && src[i] == '^' {
+	if i < end && src[i] == char.Caret {
 		i++
 	}
-	if i < end && src[i] == ']' {
+	if i < end && src[i] == char.RightBracket {
 		i++
 	}
 	return i
@@ -390,22 +392,22 @@ func (s *scanner) bracketContents(at, end int, classes bool) outcome {
 	last := end - 1
 	for i := skipBracketStart(s.src, at+1, last); i < last; {
 		c := s.src[i]
-		if c == '[' && i+1 < last && strings.IndexByte(BracketElements, s.src[i+1]) >= 0 {
+		if c == char.LeftBracket && i+1 < last && strings.IndexByte(BracketElements, s.src[i+1]) >= 0 {
 			close := strings.Index(s.src[i+2:last], s.src[i+1:i+2]+"]")
 			if close < 0 {
 				return proceed
 			}
 			end := i + close + 4
-			if name := s.src[i+2 : i+2+close]; classes && s.src[i+1] == ':' && !classNames[name] {
+			if name := s.src[i+2 : i+2+close]; classes && s.src[i+1] == char.Colon && !classNames[name] {
 				return s.fail(i, end, "unknown character class `"+s.src[i:end]+"`")
 			}
-			if s.posix() && s.src[i+1] != '.' && end+1 < last && s.src[end] == '-' {
+			if s.posix() && s.src[i+1] != char.Dot && end+1 < last && s.src[end] == char.Minus {
 				return s.fail(i, end+2, "the range `"+s.src[i:end+2]+"` starts at a character class")
 			}
 			i = end
 			continue
 		}
-		if i+2 < last && s.src[i+1] == '-' {
+		if i+2 < last && s.src[i+1] == char.Minus {
 			if end, ok := s.classAt(i+2, last); ok {
 				return s.fail(i, end, "the range `"+s.src[i:end]+"` ends at a character class")
 			}
@@ -423,7 +425,7 @@ func (s *scanner) bracketContents(at, end int, classes bool) outcome {
 func (s *scanner) posix() bool { return s.flavor == Basic || s.flavor == Extended }
 
 func (s *scanner) classAt(i, last int) (int, bool) {
-	if !s.posix() || i+1 >= last || s.src[i] != '[' || (s.src[i+1] != ':' && s.src[i+1] != '=') {
+	if !s.posix() || i+1 >= last || s.src[i] != char.LeftBracket || (s.src[i+1] != char.Colon && s.src[i+1] != char.Equals) {
 		return 0, false
 	}
 	close := strings.Index(s.src[i+2:last], s.src[i+1:i+2]+"]")
@@ -435,12 +437,12 @@ func (s *scanner) classAt(i, last int) (int, bool) {
 
 func sameClass(a, b byte) bool {
 	switch {
-	case a >= 'a' && a <= 'z':
-		return b >= 'a' && b <= 'z'
-	case a >= 'A' && a <= 'Z':
-		return b >= 'A' && b <= 'Z'
-	case a >= '0' && a <= '9':
-		return b >= '0' && b <= '9'
+	case char.Lower(a):
+		return char.Lower(b)
+	case char.Upper(a):
+		return char.Upper(b)
+	case char.Digit(a):
+		return char.Digit(b)
 	}
 	return false
 }
@@ -450,18 +452,18 @@ func (s *scanner) onigurumaBracket(at int) outcome {
 	plain := true
 	for i := at; i < len(s.src); i++ {
 		switch c := s.src[i]; {
-		case c == '\\':
+		case c == char.Backslash:
 			plain = false
 			i++
-		case c == '[' && strings.HasPrefix(s.src[i+1:], ":") && strings.Contains(s.src[i+2:], ":]"):
+		case c == char.LeftBracket && strings.HasPrefix(s.src[i+1:], ":") && strings.Contains(s.src[i+2:], ":]"):
 			i += strings.Index(s.src[i+2:], ":]") + 3
-		case c == '[':
+		case c == char.LeftBracket:
 			if depth > 0 {
 				plain = false
 			}
 			depth++
 			i = skipBracketStart(s.src, i+1, len(s.src)) - 1
-		case c == ']':
+		case c == char.RightBracket:
 			if depth--; depth > 0 {
 				continue
 			}

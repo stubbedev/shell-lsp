@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/hover"
 	"github.com/stubbedev/shell-lsp/internal/manpage"
@@ -565,11 +566,11 @@ func (c completer) variables() []Item {
 func (c completer) paths(dirsOnly bool) (Result, error) {
 	raw := c.site.prefix
 	quote := ""
-	if raw != "" && (raw[0] == '"' || raw[0] == '\'') {
+	if raw != "" && (raw[0] == char.DoubleQuote || raw[0] == char.SingleQuote) {
 		quote, raw = raw[:1], raw[1:]
 	}
 	dirPart, base := "", raw
-	if i := strings.LastIndexByte(raw, '/'); i >= 0 {
+	if i := strings.LastIndexByte(raw, char.Slash); i >= 0 {
 		dirPart, base = raw[:i+1], raw[i+1:]
 	}
 	if strings.ContainsRune(raw, 0) {
@@ -677,7 +678,7 @@ func escapeName(name, quote string) string {
 	var sb strings.Builder
 	for _, r := range name {
 		if strings.ContainsRune(special, r) {
-			sb.WriteByte('\\')
+			sb.WriteByte(char.Backslash)
 		}
 		sb.WriteRune(r)
 	}

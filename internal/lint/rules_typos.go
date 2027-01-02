@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -33,7 +33,7 @@ var spelledKeywords = spelledKeywordsLongestFirst()
 func spelledKeywordsLongestFirst() []string {
 	var out []string
 	for word := range reservedWords {
-		if scan.Letter(word[0]) {
+		if char.Letter(word[0]) {
 			out = append(out, word)
 		}
 	}
@@ -41,7 +41,7 @@ func spelledKeywordsLongestFirst() []string {
 	return out
 }
 
-var gluedKeywordCodes = map[byte]Code{'#': 1099, '!': 1129, ':': 1130}
+var gluedKeywordCodes = map[byte]Code{char.Hash: 1099, char.Bang: 1129, char.Colon: 1130}
 
 func checkElseIf(p *pass, clause *syntax.IfClause) {
 	if clause.Else == nil || !parser.IsElse(clause.Else) || clause.Else.Braces || len(clause.Else.Then) == 0 {
@@ -86,7 +86,7 @@ func isMisspelledElif(name string) bool {
 
 func leadingLetters(s string) string {
 	end := 0
-	for end < len(s) && scan.Letter(s[end]) {
+	for end < len(s) && char.Letter(s[end]) {
 		end++
 	}
 	return s[:end]

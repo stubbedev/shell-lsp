@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 const (
@@ -70,7 +72,7 @@ func parseVersionNumbers(version string) ([versionSegments]int, bool) {
 	}
 	for i, segment := range segments {
 		digits := segment
-		if end := strings.IndexFunc(segment, func(r rune) bool { return r < '0' || r > '9' }); end >= 0 {
+		if end := strings.IndexFunc(segment, func(r rune) bool { return !char.Digit(r) }); end >= 0 {
 			digits = segment[:end]
 		}
 		number, err := strconv.Atoi(digits)

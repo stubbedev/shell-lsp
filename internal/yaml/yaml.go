@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/stubbedev/shell-lsp/internal/scan"
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 type Kind uint8
@@ -99,7 +99,7 @@ const (
 func Parse(text string) (*Node, error) {
 	p := &parser{text: strings.TrimPrefix(text, byteOrderMark), anchors: map[string]anchor{}}
 	for i := range len(p.text) {
-		if p.text[i] == '\n' {
+		if p.text[i] == char.Newline {
 			p.lineStarts = append(p.lineStarts, i+1)
 		}
 	}
@@ -160,7 +160,7 @@ func (m *mapping) done() (*Node, error) {
 
 func (p *parser) tag(pos int, flow bool) (effect, int, error) {
 	start := p.skipBlanks(pos)
-	if p.at(start) != '!' {
+	if p.at(start) != char.Bang {
 		return keep, pos, nil
 	}
 	name, end, err := p.name(start)
@@ -171,7 +171,7 @@ func (p *parser) tag(pos int, flow bool) (effect, int, error) {
 	if !ok {
 		return keep, 0, p.failAt(start, "the tag !%s is not supported; only the compose tags !reset and !override are", name)
 	}
-	if b := p.at(end); !scan.Blank(b) && !breakOrEnd(b) && (!flow || b != ',' && b != '}') {
+	if b := p.at(end); !char.Blank(b) && !breakOrEnd(b) && (!flow || b != char.Comma && b != char.RightBrace) {
 		return keep, 0, p.failAt(end, "the tag !%s must be followed by a space", name)
 	}
 	return e, end, nil
@@ -198,7 +198,7 @@ func (p *parser) failAt(pos int, format string, args ...any) error {
 }
 
 func (p *parser) column(pos int) int {
-	return pos - (strings.LastIndexByte(p.text[:pos], '\n') + 1)
+	return pos - (strings.LastIndexByte(p.text[:pos], char.Newline) + 1)
 }
 
 func (p *parser) at(pos int) byte {
@@ -209,16 +209,16 @@ func (p *parser) at(pos int) byte {
 }
 
 func (p *parser) lineEnd(pos int) int {
-	if i := strings.IndexByte(p.text[pos:], '\n'); i >= 0 {
+	if i := strings.IndexByte(p.text[pos:], char.Newline); i >= 0 {
 		return pos + i
 	}
 	return len(p.text)
 }
 
-func breakOrEnd(b byte) bool { return b == '\n' || b == '\r' || b == 0 }
+func breakOrEnd(b byte) bool { return b == char.Newline || b == char.CarriageReturn || b == 0 }
 
 func (p *parser) skipBlanks(pos int) int {
-	for scan.Blank(p.at(pos)) {
+	for char.Blank(p.at(pos)) {
 		pos++
 	}
 	return pos
@@ -226,18 +226,18 @@ func (p *parser) skipBlanks(pos int) int {
 
 func (p *parser) restIsEmpty(pos int) bool {
 	pos = p.skipBlanks(pos)
-	return breakOrEnd(p.at(pos)) || p.at(pos) == '#'
+	return breakOrEnd(p.at(pos)) || p.at(pos) == char.Hash
 }
 
 func (p *parser) nextContent(pos int) (int, error) {
 	for pos < len(p.text) {
 		start := pos
 		indent := start
-		for p.at(indent) == ' ' {
+		for p.at(indent) == char.Space {
 			indent++
 		}
 		content := p.skipBlanks(indent)
-		if breakOrEnd(p.at(content)) || p.at(content) == '#' {
+		if breakOrEnd(p.at(content)) || p.at(content) == char.Hash {
 			pos = p.lineEnd(start) + 1
 			continue
 		}
@@ -254,7 +254,7 @@ func (p *parser) document() (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	if p.at(pos) == '%' {
+	if p.at(pos) == char.Percent {
 		return nil, p.failAt(pos, "YAML directives are not supported")
 	}
 	if p.marker(pos, "---") {
@@ -295,16 +295,16 @@ func (p *parser) document() (*Node, error) {
 }
 
 func (p *parser) marker(pos int, m string) bool {
-	return p.column(pos) == 0 && strings.HasPrefix(p.text[pos:], m) && (scan.Blank(p.at(pos+3)) || breakOrEnd(p.at(pos+3)))
+	return p.column(pos) == 0 && strings.HasPrefix(p.text[pos:], m) && (char.Blank(p.at(pos+3)) || breakOrEnd(p.at(pos+3)))
 }
 
 func (p *parser) indicator(pos int) bool {
 	b := p.at(pos + 1)
-	return scan.Blank(b) || breakOrEnd(b)
+	return char.Blank(b) || breakOrEnd(b)
 }
 
 func (p *parser) block(pos, parent int) (*Node, int, error) {
-	if p.at(pos) == '&' {
+	if p.at(pos) == char.Ampersand {
 		name, end, err := p.name(pos)
 		if err != nil {
 			return nil, 0, err
@@ -314,14 +314,14 @@ func (p *parser) block(pos, parent int) (*Node, int, error) {
 		}
 	}
 	indent := p.column(pos)
-	if p.at(pos) == '-' && p.indicator(pos) {
+	if p.at(pos) == char.Minus && p.indicator(pos) {
 		return p.sequence(pos, indent)
 	}
 	key, end, err := p.inline(pos, false)
 	if err != nil {
 		return nil, 0, err
 	}
-	if p.at(end) == ':' && p.indicator(end) {
+	if p.at(end) == char.Colon && p.indicator(end) {
 		return p.blockMapping(pos, indent, key, end)
 	}
 	if err := p.lineDone(end); err != nil {
@@ -339,7 +339,7 @@ func (p *parser) block(pos, parent int) (*Node, int, error) {
 
 func (p *parser) lineDone(pos int) error {
 	pos = p.skipBlanks(pos)
-	if breakOrEnd(p.at(pos)) || p.at(pos) == '#' && scan.Blank(p.at(pos-1)) {
+	if breakOrEnd(p.at(pos)) || p.at(pos) == char.Hash && char.Blank(p.at(pos-1)) {
 		return nil
 	}
 	return p.failAt(pos, "unexpected %q after the value", p.at(pos))
@@ -363,7 +363,7 @@ func (p *parser) sequence(pos, indent int) (*Node, int, error) {
 			return seq, next, nil
 		case p.column(next) > indent:
 			return nil, 0, p.failAt(next, "this line is indented deeper than the sequence item before it")
-		case p.at(next) != '-' || !p.indicator(next):
+		case p.at(next) != char.Minus || !p.indicator(next):
 			return seq, next, nil
 		}
 		pos = next
@@ -394,14 +394,14 @@ func (p *parser) blockMapping(pos, indent int, key *Node, colon int) (*Node, int
 			return n, next, err
 		case p.column(next) > indent:
 			return nil, 0, p.failAt(next, "this line is indented deeper than the mapping key before it")
-		case p.at(next) == '-' && p.indicator(next):
+		case p.at(next) == char.Minus && p.indicator(next):
 			return nil, 0, p.failAt(next, "a sequence item appears where the mapping expects a key")
 		}
 		pos = next
 		if key, colon, err = p.inline(pos, false); err != nil {
 			return nil, 0, err
 		}
-		if p.at(colon) != ':' || !p.indicator(colon) {
+		if p.at(colon) != char.Colon || !p.indicator(colon) {
 			return nil, 0, p.failAt(colon, "expected `:` after the mapping key")
 		}
 	}
@@ -415,7 +415,7 @@ func (p *parser) empty(pos, indent int, item bool) (*Node, int, error) {
 	switch {
 	case next < len(p.text) && p.column(next) > indent && !p.marker(next, "..."):
 		return p.block(next, indent)
-	case !item && next < len(p.text) && p.column(next) == indent && p.at(next) == '-' && p.indicator(next):
+	case !item && next < len(p.text) && p.column(next) == indent && p.at(next) == char.Minus && p.indicator(next):
 		return p.sequence(next, indent)
 	}
 	return p.node(Scalar, pos), p.lineEnd(pos), nil
@@ -423,7 +423,7 @@ func (p *parser) empty(pos, indent int, item bool) (*Node, int, error) {
 
 func (p *parser) value(pos, indent int, item bool) (*Node, int, error) {
 	start := p.skipBlanks(pos)
-	if p.at(start) == '&' {
+	if p.at(start) == char.Ampersand {
 		name, end, err := p.name(start)
 		if err != nil {
 			return nil, 0, err
@@ -435,7 +435,7 @@ func (p *parser) value(pos, indent int, item bool) (*Node, int, error) {
 	if p.restIsEmpty(start) {
 		return p.empty(start, indent, item)
 	}
-	if !item && p.at(start) == '-' && p.indicator(start) {
+	if !item && p.at(start) == char.Minus && p.indicator(start) {
 		return nil, 0, p.failAt(start, "a block sequence cannot start on the line of its key; start it on the next line")
 	}
 	if item {
@@ -445,7 +445,7 @@ func (p *parser) value(pos, indent int, item bool) (*Node, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	if p.at(end) == ':' && p.indicator(end) {
+	if p.at(end) == char.Colon && p.indicator(end) {
 		return nil, 0, p.failAt(end, "a mapping cannot start on the line of its key; start it on the next line")
 	}
 	if err := p.lineDone(end); err != nil {
@@ -463,15 +463,15 @@ func (p *parser) value(pos, indent int, item bool) (*Node, int, error) {
 
 func (p *parser) unsupported(pos int) error {
 	switch p.at(pos) {
-	case '!':
+	case char.Bang:
 		return p.failAt(pos, "tags are only supported as !reset or !override on the value of a mapping key")
-	case '|', '>':
+	case char.VerticalBar, char.GreaterThan:
 		return p.failAt(pos, "block scalars are not supported; quote the value on one line")
-	case '?':
+	case char.Question:
 		if p.indicator(pos) {
 			return p.failAt(pos, "complex mapping keys are not supported")
 		}
-	case '@', '`':
+	case char.At, char.Backtick:
 		return p.failAt(pos, "a plain scalar cannot start with %q; quote it", p.at(pos))
 	}
 	return nil
@@ -482,17 +482,17 @@ func (p *parser) inline(pos int, flow bool) (*Node, int, error) {
 		return nil, 0, err
 	}
 	switch p.at(pos) {
-	case '&':
+	case char.Ampersand:
 		return p.inlineAnchored(pos, flow)
-	case '*':
+	case char.Asterisk:
 		return p.alias(pos)
-	case '[':
+	case char.LeftBracket:
 		return p.flowSequence(pos)
-	case '{':
+	case char.LeftBrace:
 		return p.flowMapping(pos)
-	case '\'', '"':
+	case char.SingleQuote, char.DoubleQuote:
 		return p.quoted(pos)
-	case ']', '}', ',':
+	case char.RightBracket, char.RightBrace, char.Comma:
 		if !flow {
 			return nil, 0, p.failAt(pos, "a plain scalar cannot start with %q; quote it", p.at(pos))
 		}
@@ -506,7 +506,7 @@ func (p *parser) inline(pos int, flow bool) (*Node, int, error) {
 
 func (p *parser) quoted(pos int) (*Node, int, error) {
 	read := p.doubleQuoted
-	if p.at(pos) == '\'' {
+	if p.at(pos) == char.SingleQuote {
 		read = p.singleQuoted
 	}
 	value, end, err := read(pos)
@@ -521,7 +521,7 @@ func (p *parser) quoted(pos int) (*Node, int, error) {
 
 func (p *parser) name(pos int) (string, int, error) {
 	end := pos + 1
-	for b := p.at(end); !scan.Blank(b) && !breakOrEnd(b) && !flowIndicator(b); b = p.at(end) {
+	for b := p.at(end); !char.Blank(b) && !breakOrEnd(b) && !flowIndicator(b); b = p.at(end) {
 		end++
 	}
 	if end == pos+1 {
@@ -553,11 +553,11 @@ func (p *parser) inlineAnchored(pos int, flow bool) (*Node, int, error) {
 		}
 	}
 	switch {
-	case p.at(next) == '&':
+	case p.at(next) == char.Ampersand:
 		return nil, 0, p.failAt(next, "a node carries at most one anchor, but &%s already names this one", name)
-	case p.at(next) == '*':
+	case p.at(next) == char.Asterisk:
 		return nil, 0, p.failAt(next, "an alias cannot carry an anchor; &%s names it", name)
-	case !flow && p.at(next) == '-' && p.indicator(next):
+	case !flow && p.at(next) == char.Minus && p.indicator(next):
 		return nil, 0, p.failAt(next, "a block sequence cannot start on the line of its anchor; start it on the next line")
 	}
 	return p.anchored(name, func() (*Node, int, error) { return p.inline(next, flow) })
@@ -644,16 +644,18 @@ func nodeError(n *Node, format string, args ...any) error {
 	return &Error{Line: n.Line, Column: n.Column, Message: fmt.Sprintf(format, args...)}
 }
 
-func flowIndicator(b byte) bool { return b == ',' || b == '[' || b == ']' || b == '{' || b == '}' }
+func flowIndicator(b byte) bool {
+	return b == char.Comma || b == char.LeftBracket || b == char.RightBracket || b == char.LeftBrace || b == char.RightBrace
+}
 
 func (p *parser) plainEnd(pos int, flow bool) int {
 	end := pos
 	for !breakOrEnd(p.at(end)) {
 		b := p.at(end)
 		switch {
-		case b == ':' && (scan.Blank(p.at(end+1)) || breakOrEnd(p.at(end+1)) || flow && flowIndicator(p.at(end+1))):
+		case b == char.Colon && (char.Blank(p.at(end+1)) || breakOrEnd(p.at(end+1)) || flow && flowIndicator(p.at(end+1))):
 			return end
-		case b == '#' && end > pos && scan.Blank(p.at(end-1)):
+		case b == char.Hash && end > pos && char.Blank(p.at(end-1)):
 			return end
 		case flow && flowIndicator(b):
 			return end
@@ -667,14 +669,14 @@ func (p *parser) singleQuoted(pos int) (string, int, error) {
 	var sb strings.Builder
 	for i := pos + 1; i < len(p.text); i++ {
 		switch p.text[i] {
-		case '\'':
-			if p.at(i+1) == '\'' {
-				sb.WriteByte('\'')
+		case char.SingleQuote:
+			if p.at(i+1) == char.SingleQuote {
+				sb.WriteByte(char.SingleQuote)
 				i++
 				continue
 			}
 			return sb.String(), i + 1, nil
-		case '\n':
+		case char.Newline:
 			return "", 0, p.failAt(pos, "a quoted scalar continues onto the next line; multi-line scalars are not supported")
 		}
 		sb.WriteByte(p.text[i])
@@ -683,8 +685,8 @@ func (p *parser) singleQuoted(pos int) (string, int, error) {
 }
 
 var escapes = map[byte]string{
-	'0': "\x00", 'a': "\a", 'b': "\b", 't': "\t", '\t': "\t", 'n': "\n", 'v': "\v", 'f': "\f", 'r': "\r", 'e': "\x1b",
-	' ': " ", '"': "\"", '/': "/", '\\': "\\", 'N': "\u0085", '_': " ", 'L': " ", 'P': " ",
+	char.DigitZero: "\x00", 'a': "\a", 'b': "\b", 't': "\t", char.Tab: "\t", 'n': "\n", 'v': "\v", 'f': "\f", 'r': "\r", 'e': "\x1b",
+	char.Space: " ", char.DoubleQuote: "\"", char.Slash: "/", char.Backslash: "\\", 'N': "\u0085", char.Underscore: " ", 'L': " ", 'P': " ",
 }
 
 var hexEscapes = map[byte]int{'x': 2, 'u': 4, 'U': 8}
@@ -693,11 +695,11 @@ func (p *parser) doubleQuoted(pos int) (string, int, error) {
 	var sb strings.Builder
 	for i := pos + 1; i < len(p.text); i++ {
 		switch b := p.text[i]; b {
-		case '"':
+		case char.DoubleQuote:
 			return sb.String(), i + 1, nil
-		case '\n':
+		case char.Newline:
 			return "", 0, p.failAt(pos, "a quoted scalar continues onto the next line; multi-line scalars are not supported")
-		case '\\':
+		case char.Backslash:
 			e := p.at(i + 1)
 			if s, ok := escapes[e]; ok {
 				sb.WriteString(s)
@@ -727,9 +729,9 @@ func (p *parser) doubleQuoted(pos int) (string, int, error) {
 func (p *parser) skipFlowSpace(pos int) (int, error) {
 	for pos < len(p.text) {
 		switch b := p.at(pos); {
-		case scan.Blank(b) || b == '\n' || b == '\r':
+		case char.Blank(b) || b == char.Newline || b == char.CarriageReturn:
 			pos++
-		case b == '#' && (pos == 0 || scan.Blank(p.at(pos-1)) || p.at(pos-1) == '\n'):
+		case b == char.Hash && (pos == 0 || char.Blank(p.at(pos-1)) || p.at(pos-1) == char.Newline):
 			pos = p.lineEnd(pos)
 		default:
 			return pos, nil
@@ -747,7 +749,7 @@ func (p *parser) flowSequence(pos int) (*Node, int, error) {
 		if pos, err = p.skipFlowSpace(pos); err != nil {
 			return nil, 0, err
 		}
-		if p.at(pos) == ']' {
+		if p.at(pos) == char.RightBracket {
 			return seq, pos + 1, nil
 		}
 		item, end, err := p.flowEntry(pos)
@@ -755,7 +757,7 @@ func (p *parser) flowSequence(pos int) (*Node, int, error) {
 			return nil, 0, err
 		}
 		seq.Items = append(seq.Items, item)
-		if pos, err = p.flowSeparator(end, ']'); err != nil {
+		if pos, err = p.flowSeparator(end, char.RightBracket); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -769,7 +771,7 @@ func (p *parser) flowMapping(pos int) (*Node, int, error) {
 		if pos, err = p.skipFlowSpace(pos); err != nil {
 			return nil, 0, err
 		}
-		if p.at(pos) == '}' {
+		if p.at(pos) == char.RightBrace {
 			n, err := m.done()
 			return n, pos + 1, err
 		}
@@ -782,7 +784,7 @@ func (p *parser) flowMapping(pos int) (*Node, int, error) {
 		}
 		value := p.node(Scalar, end)
 		e := keep
-		if p.at(end) == ':' {
+		if p.at(end) == char.Colon {
 			if end, err = p.skipFlowSpace(end + 1); err != nil {
 				return nil, 0, err
 			}
@@ -792,7 +794,7 @@ func (p *parser) flowMapping(pos int) (*Node, int, error) {
 			if end, err = p.skipFlowSpace(end); err != nil {
 				return nil, 0, err
 			}
-			if p.at(end) != ',' && p.at(end) != '}' {
+			if p.at(end) != char.Comma && p.at(end) != char.RightBrace {
 				if value, end, err = p.inline(end, true); err != nil {
 					return nil, 0, err
 				}
@@ -801,7 +803,7 @@ func (p *parser) flowMapping(pos int) (*Node, int, error) {
 		if err := p.add(m, pos, key, value, e); err != nil {
 			return nil, 0, err
 		}
-		if pos, err = p.flowSeparator(end, '}'); err != nil {
+		if pos, err = p.flowSeparator(end, char.RightBrace); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -816,7 +818,7 @@ func (p *parser) flowEntry(pos int) (*Node, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	if p.at(after) != ':' {
+	if p.at(after) != char.Colon {
 		return node, end, nil
 	}
 	value, end, err := p.inline(p.skipBlanks(after+1), true)
@@ -834,7 +836,7 @@ func (p *parser) flowSeparator(pos int, closer byte) (int, error) {
 		return 0, err
 	}
 	switch p.at(pos) {
-	case ',':
+	case char.Comma:
 		return pos + 1, nil
 	case closer:
 		return pos, nil

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/scan"
@@ -298,7 +299,7 @@ func (ix *Index) dropAssociativeKeys(keys []subscriptKey, d dialect.Dialect) {
 }
 
 func (ix *Index) Associative(name string, d dialect.Dialect) bool {
-	name = name[strings.LastIndexByte(name, '.')+1:]
+	name = name[strings.LastIndexByte(name, char.Dot)+1:]
 	if ix.AttrsAnywhere(name).Has(AttrAssoc) {
 		return true
 	}
@@ -1207,7 +1208,7 @@ func (b *builder) quotedLet(n *syntax.LetClause) {
 }
 
 func (b *builder) descriptorVariable(n *syntax.Redirect) {
-	if n.N == nil || len(n.N.Value) < 3 || n.N.Value[0] != '{' || n.N.Value[len(n.N.Value)-1] != '}' {
+	if n.N == nil || len(n.N.Value) < 3 || n.N.Value[0] != char.LeftBrace || n.N.Value[len(n.N.Value)-1] != char.RightBrace {
 		return
 	}
 	name := n.N.Value[1 : len(n.N.Value)-1]
@@ -1496,7 +1497,7 @@ func IsDigits(s string) bool {
 		return false
 	}
 	for i := range len(s) {
-		if s[i] < '0' || s[i] > '9' {
+		if !char.Digit(s[i]) {
 			return false
 		}
 	}
@@ -1504,7 +1505,7 @@ func IsDigits(s string) bool {
 }
 
 func IsName(s string) bool {
-	return s != "" && scan.NameStart(s[0]) && scan.All(s, scan.NameChar)
+	return s != "" && char.NameStart(s[0]) && scan.All(s, char.NameChar)
 }
 
 func docComment(text string, start int) string {

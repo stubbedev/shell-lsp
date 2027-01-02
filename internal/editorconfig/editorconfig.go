@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/diskwatch"
 	"github.com/stubbedev/shell-lsp/internal/filecache"
 )
@@ -37,9 +38,9 @@ func Parse(data []byte, dir string) (File, error) {
 	for number, raw := range strings.Split(strings.TrimPrefix(string(data), byteOrderMark), "\n") {
 		line := strings.TrimSpace(raw)
 		switch {
-		case line == "", line[0] == '#', line[0] == ';':
+		case line == "", line[0] == char.Hash, line[0] == char.Semicolon:
 			continue
-		case line[0] == '[' && line[len(line)-1] == ']':
+		case line[0] == char.LeftBracket && line[len(line)-1] == char.RightBracket:
 			s, err := newSection(line[1:len(line)-1], dir)
 			if err != nil {
 				return File{}, fmt.Errorf("line %d: %w", number+1, err)

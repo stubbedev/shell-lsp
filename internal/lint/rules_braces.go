@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -20,9 +21,9 @@ var bracesFamily = family{
 }
 
 const (
-	expansionMarker = '$'
-	opaqueMarker    = '-'
-	escapedMarker   = '_'
+	expansionMarker = char.Dollar
+	opaqueMarker    = char.Minus
+	escapedMarker   = char.Underscore
 )
 
 type braceGroup struct {
@@ -69,7 +70,7 @@ func (p *pass) reportBraceRangeVariable(g braceGroup) {
 func hasBraceCandidate(w *syntax.Word) bool {
 	return slices.ContainsFunc(w.Parts, func(part syntax.WordPart) bool {
 		lit, ok := part.(*syntax.Lit)
-		return ok && strings.IndexByte(lit.Value, '{') >= 0
+		return ok && strings.IndexByte(lit.Value, char.LeftBrace) >= 0
 	})
 }
 
@@ -86,7 +87,7 @@ func braceGroups(w *syntax.Word) []braceGroup {
 		start := parser.Offset(lit.ValuePos)
 		for i := 0; i < len(lit.Value); i++ {
 			c := lit.Value[i]
-			if c == '\\' && i+1 < len(lit.Value) {
+			if c == char.Backslash && i+1 < len(lit.Value) {
 				rendered = append(rendered, escapedMarker, escapedMarker)
 				offsets = append(offsets, start+i, start+i+1)
 				i++
@@ -104,12 +105,12 @@ func braceGroups(w *syntax.Word) []braceGroup {
 	var groups []braceGroup
 	for i, c := range rendered {
 		switch {
-		case c == '{':
+		case c == char.LeftBrace:
 			stack = append(stack, frame{open: i})
-		case c == ',' && len(stack) > 0:
+		case c == char.Comma && len(stack) > 0:
 			top := &stack[len(stack)-1]
 			top.commas = append(top.commas, i)
-		case c == '}' && len(stack) > 0:
+		case c == char.RightBrace && len(stack) > 0:
 			f := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
 			bounds := append(append([]int{f.open}, f.commas...), i)

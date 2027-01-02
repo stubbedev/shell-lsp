@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"iter"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 const (
@@ -153,7 +155,7 @@ func Parse(comment string) (Directive, bool) {
 
 func Header(comment string) (int, bool) {
 	i := skipBlanks(comment, 0)
-	if i == len(comment) || comment[i] != '#' {
+	if i == len(comment) || comment[i] != char.Hash {
 		return 0, false
 	}
 	i = skipBlanks(comment, i+1)
@@ -189,7 +191,7 @@ func CursorAt(comment string, offset int) (Cursor, bool) {
 	}
 	for {
 		start := skipBlanks(comment, i)
-		if offset < start || start == len(comment) || comment[start] == '#' {
+		if offset < start || start == len(comment) || comment[start] == char.Hash {
 			if offset > start {
 				return Cursor{}, false
 			}
@@ -202,7 +204,7 @@ func CursorAt(comment string, offset int) (Cursor, bool) {
 		if offset <= keyEnd {
 			return Cursor{Slot: SlotKey, Start: start, End: keyEnd}, true
 		}
-		if keyEnd == len(comment) || comment[keyEnd] != '=' {
+		if keyEnd == len(comment) || comment[keyEnd] != char.Equals {
 			return Cursor{}, false
 		}
 		valueStart := keyEnd + 1
@@ -226,9 +228,9 @@ func valueCursor(name, s string, start, end, offset int) (Cursor, bool) {
 	if !key.List() {
 		return Cursor{Slot: SlotValue, Key: key, Start: start, End: end}, true
 	}
-	itemStart := start + strings.LastIndexByte(s[start:offset], ',') + 1
+	itemStart := start + strings.LastIndexByte(s[start:offset], char.Comma) + 1
 	itemEnd := end
-	if i := strings.IndexByte(s[offset:end], ','); i >= 0 {
+	if i := strings.IndexByte(s[offset:end], char.Comma); i >= 0 {
 		itemEnd = offset + i
 	}
 	var others []string
@@ -267,7 +269,7 @@ func parsePairs(s string, i int) (Directive, bool) {
 	var d Directive
 	for {
 		i = skipBlanks(s, i)
-		if i == len(s) || s[i] == '#' {
+		if i == len(s) || s[i] == char.Hash {
 			return d, len(d.Pairs) > 0
 		}
 		pair, end, problem := scanPair(s, i)
@@ -300,7 +302,7 @@ func scanPair(s string, start int) (Pair, int, *Problem) {
 	if keyEnd == start {
 		return Pair{}, 0, &Problem{Kind: LeftoverText, Offset: start}
 	}
-	if keyEnd == len(s) || s[keyEnd] != '=' {
+	if keyEnd == len(s) || s[keyEnd] != char.Equals {
 		return Pair{}, 0, &Problem{Kind: MissingEquals, Offset: start}
 	}
 	valueStart := keyEnd + 1
@@ -313,7 +315,7 @@ func scanPair(s string, start int) (Pair, int, *Problem) {
 
 func scanValue(s string, start int) (string, int, bool) {
 	end := start
-	for end < len(s) && !isBlank(s[end]) && s[end] != '\'' && s[end] != '"' {
+	for end < len(s) && !isBlank(s[end]) && s[end] != char.SingleQuote && s[end] != char.DoubleQuote {
 		end++
 	}
 	if end == len(s) || isBlank(s[end]) {
@@ -323,7 +325,7 @@ func scanValue(s string, start int) (string, int, bool) {
 	value.WriteString(s[start:end])
 	for end < len(s) && !isBlank(s[end]) {
 		quote := s[end]
-		if quote != '\'' && quote != '"' {
+		if quote != char.SingleQuote && quote != char.DoubleQuote {
 			value.WriteByte(quote)
 			end++
 			continue
@@ -345,9 +347,11 @@ func skipBlanks(s string, i int) int {
 	return i
 }
 
-func isBlank(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+func isBlank(c byte) bool {
+	return c == char.Space || c == char.Tab || c == char.CarriageReturn || c == char.Newline
+}
 
-func isKeyChar(c byte) bool { return c == '-' || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') }
+func isKeyChar(c byte) bool { return c == char.Minus || char.Letter(c) }
 
 func (d Directive) Pair(key Key) (Pair, bool) {
 	for _, pair := range d.Pairs {

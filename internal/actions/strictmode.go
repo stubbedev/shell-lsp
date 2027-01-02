@@ -3,6 +3,7 @@ package actions
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/shelloptions"
@@ -39,7 +40,7 @@ func strictMode(s *site) (Change, bool) {
 	switch {
 	case at == len(text) && !strings.HasSuffix(text, "\n"):
 		insert = "\n" + insert
-	case at < len(text) && text[at] != '\n':
+	case at < len(text) && text[at] != char.Newline:
 		insert += "\n"
 	}
 	return Change{Title: "Add " + line, Edits: []textedit.Edit{{Start: at, End: at, NewText: insert}}}, true
@@ -97,7 +98,7 @@ func extendSet(tree *parser.Tree, c parser.Command, missing shelloptions.StrictM
 			return nil, false
 		case optionName:
 			optionName = false
-		case len(lit) > 1 && lit[0] == '-' && strings.Trim(lit[1:], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") == "":
+		case len(lit) > 1 && lit[0] == char.Minus && strings.Trim(lit[1:], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") == "":
 			switch o := strings.IndexByte(lit, 'o'); {
 			case o == len(lit)-1:
 				optionName = true

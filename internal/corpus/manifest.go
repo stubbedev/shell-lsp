@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/scan"
 )
 
@@ -48,13 +49,13 @@ const (
 )
 
 func repoName(name string) bool {
-	return name != "" && scan.LowerOrDigit(name[0]) && scan.All(name[1:], func(c byte) bool {
-		return scan.LowerOrDigit(c) || c == '.' || c == '_' || c == '-'
+	return name != "" && char.LowerOrDigit(name[0]) && scan.All(name[1:], func(c byte) bool {
+		return char.LowerOrDigit(c) || c == char.Dot || c == char.Underscore || c == char.Minus
 	})
 }
 
 func license(id string) bool {
-	return id != "" && scan.All(id, func(c byte) bool { return scan.Alnum(c) || c == '.' || c == '+' || c == '-' })
+	return id != "" && scan.All(id, func(c byte) bool { return char.Alnum(c) || c == char.Dot || c == char.Plus || c == char.Minus })
 }
 
 func repoURL(url string) bool {
@@ -64,11 +65,13 @@ func repoURL(url string) bool {
 }
 
 func githubName(name string) bool {
-	return name != "" && scan.All(name, func(c byte) bool { return scan.Alnum(c) || c == '_' || c == '.' || c == '-' })
+	return name != "" && scan.All(name, func(c byte) bool {
+		return char.Alnum(c) || c == char.Underscore || c == char.Dot || c == char.Minus
+	})
 }
 
 func commitHash(commit string) bool {
-	return len(commit) == commitDigits && scan.All(commit, scan.LowerHexDigit)
+	return len(commit) == commitDigits && scan.All(commit, char.LowerHexDigit)
 }
 
 func LoadManifest(file string) ([]Repo, error) {
@@ -149,5 +152,5 @@ func cacheEntry(name string) bool {
 		return true
 	}
 	repo, key, ok := strings.Cut(name, keySeparator)
-	return ok && repoName(repo) && len(key) == hex.EncodedLen(keyBytes) && scan.All(key, scan.LowerHexDigit)
+	return ok && repoName(repo) && len(key) == hex.EncodedLen(keyBytes) && scan.All(key, char.LowerHexDigit)
 }

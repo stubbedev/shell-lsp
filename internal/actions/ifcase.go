@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -145,7 +146,7 @@ func branchBody(tree *parser.Tree, after, next int, stmts []*syntax.Stmt) (parse
 
 func statementsEnd(text string, start, next int, last *syntax.Stmt) int {
 	end := start + len(strings.TrimRight(text[start:next], " \t"))
-	if last.Semicolon.IsValid() && parser.Offset(last.Semicolon) == end-1 && text[end-1] == ';' {
+	if last.Semicolon.IsValid() && parser.Offset(last.Semicolon) == end-1 && text[end-1] == char.Semicolon {
 		end = start + len(strings.TrimRight(text[start:end-1], " \t"))
 	}
 	return end

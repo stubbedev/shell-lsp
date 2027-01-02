@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textline"
@@ -307,8 +308,8 @@ func unclosedHeredocDelimiter(err error) (string, bool) {
 }
 
 func endAtEndOfFile(src []byte, delimiter string) []byte {
-	if len(src) > 0 && src[len(src)-1] != '\n' {
-		src = append(src, '\n')
+	if len(src) > 0 && src[len(src)-1] != char.Newline {
+		src = append(src, char.Newline)
 	}
 	return append(src, delimiter...)
 }
@@ -365,7 +366,7 @@ func dialectMessage(err syntax.LangError, shell dialect.Shell) string {
 	var names strings.Builder
 	for i, lang := range err.Langs {
 		if i > 0 {
-			names.WriteByte('/')
+			names.WriteByte(char.Slash)
 		}
 		names.WriteString(lang.String())
 	}
@@ -392,15 +393,15 @@ func blankLines(src []byte, from, at int) bool {
 	if at >= len(src) {
 		return false
 	}
-	start := bytes.LastIndexByte(src[:from], '\n') + 1
+	start := bytes.LastIndexByte(src[:from], char.Newline) + 1
 	end := len(src)
-	if i := bytes.IndexByte(src[at:], '\n'); i >= 0 {
+	if i := bytes.IndexByte(src[at:], char.Newline); i >= 0 {
 		end = at + i
 	}
 	changed := false
 	for i := start; i < end; i++ {
-		if src[i] != ' ' && src[i] != '\n' {
-			src[i] = ' '
+		if src[i] != char.Space && src[i] != char.Newline {
+			src[i] = char.Space
 			changed = true
 		}
 	}
@@ -423,7 +424,7 @@ func tokenSpan(text string, start int) Span {
 }
 
 func isBlank(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n'
+	return c == char.Space || c == char.Tab || c == char.Newline
 }
 
 func sortErrors(errs []Error) []Error {
@@ -444,7 +445,7 @@ func offset(p syntax.Pos) int {
 func lineStarts(text string) []int {
 	starts := make([]int, 1, strings.Count(text, "\n")+1)
 	for i := range len(text) {
-		if text[i] == '\n' {
+		if text[i] == char.Newline {
 			starts = append(starts, i+1)
 		}
 	}

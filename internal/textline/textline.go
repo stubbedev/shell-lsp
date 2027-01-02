@@ -3,14 +3,16 @@ package textline
 import (
 	"iter"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 func Start(text string, offset int) int {
-	return strings.LastIndexByte(text[:offset], '\n') + 1
+	return strings.LastIndexByte(text[:offset], char.Newline) + 1
 }
 
 func End(text string, offset int) int {
-	if i := strings.IndexByte(text[offset:], '\n'); i >= 0 {
+	if i := strings.IndexByte(text[offset:], char.Newline); i >= 0 {
 		return offset + i
 	}
 	return len(text)

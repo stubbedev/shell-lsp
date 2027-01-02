@@ -4,9 +4,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/embedded/lang"
 	"github.com/stubbedev/shell-lsp/internal/embedded/regex"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
 
@@ -168,19 +168,19 @@ func (p *parser) parseCommand() {
 	at := p.pos
 	c := p.src[at]
 	switch c {
-	case '{':
+	case char.LeftBrace:
 		p.blocks = append(p.blocks, at)
 		p.pos++
 		p.separated = true
 		return
-	case '}', '#', ':':
+	case char.RightBrace, char.Hash, char.Colon:
 		if addresses > 0 || negated {
 			p.fail(at, at+1, lang.Quote(p.src, at, at+1)+" doesn't take an address")
 		}
 	}
 	p.pos++
 	switch c {
-	case '}':
+	case char.RightBrace:
 		if len(p.blocks) > 0 {
 			p.blocks = p.blocks[:len(p.blocks)-1]
 		} else if p.structure {
@@ -188,14 +188,14 @@ func (p *parser) parseCommand() {
 		}
 		p.end("extra characters after command")
 		return
-	case '#':
+	case char.Hash:
 		p.pos = textline.End(p.src, at)
 		p.emit(at, lang.Comment)
 		return
 	}
 	p.res.Emit(at, p.pos, lang.Keyword, lang.Builtin)
 	switch c {
-	case ':':
+	case char.Colon:
 		name := p.label()
 		if name.name == "" {
 			p.fail(at, at+1, "`:` needs a label")
@@ -240,7 +240,7 @@ func (p *parser) parseCommand() {
 		p.number()
 	case 'l':
 		p.number()
-	case '=', 'd', 'D', 'g', 'G', 'h', 'H', 'n', 'N', 'p', 'P', 'x', 'z', 'F':
+	case char.Equals, 'd', 'D', 'g', 'G', 'h', 'H', 'n', 'N', 'p', 'P', 'x', 'z', 'F':
 	default:
 		end := lang.RuneEnd(p.src, at)
 		p.fail(at, end, "unknown command "+lang.Quote(p.src, at, end))
@@ -312,8 +312,8 @@ func (p *parser) text(command int) {
 		}
 	}
 	start := p.pos
-	for !p.eof() && p.src[p.pos] != '\n' {
-		if p.src[p.pos] == '\\' {
+	for !p.eof() && p.src[p.pos] != char.Newline {
+		if p.src[p.pos] == char.Backslash {
 			p.pos++
 		}
 		p.pos++
@@ -367,7 +367,7 @@ func (p *parser) address(second bool) address {
 	}
 	start := p.pos
 	switch c := p.src[p.pos]; {
-	case scan.Digit(c):
+	case char.Digit(c):
 		p.skip("0123456789")
 		p.emit(start, lang.Number)
 		if !second && p.peekIs("~") {
@@ -378,22 +378,22 @@ func (p *parser) address(second bool) address {
 			return zeroAddress
 		}
 		return lineAddress
-	case c == '$':
+	case c == char.Dollar:
 		p.pos++
 		p.emit(start, lang.Operator)
 		p.lastLines = append(p.lastLines, start)
 		return lastAddress
-	case c == '/':
-		p.regexpAddress(start, '/')
+	case c == char.Slash:
+		p.regexpAddress(start, char.Slash)
 		return regexpAddress
-	case c == '\\':
+	case c == char.Backslash:
 		p.pos++
 		if p.eof() || p.peekIs("\n\\") {
 			p.unterminated(start, p.pos, "unterminated address regex")
 		}
 		p.regexpAddress(start, p.src[p.pos])
 		return regexpAddress
-	case second && (c == '+' || c == '~'):
+	case second && (c == char.Plus || c == char.Tilde):
 		p.step()
 		return stepAddress
 	}
@@ -459,18 +459,18 @@ func (p *parser) scanTo(delimiter byte, brackets bool) ending {
 	lineEnd := -1
 	for !p.eof() {
 		switch c := p.src[p.pos]; {
-		case c == '\\':
+		case c == char.Backslash:
 			if p.pos+1 == len(p.src) && !inBracket {
 				p.pos++
 				return cutInEscape
 			}
 			p.pos += 2
 			continue
-		case c == '\n':
+		case c == char.Newline:
 			return lineBreak
 		case c == delimiter:
 			return closed
-		case brackets && c == '[' && !inBracket:
+		case brackets && c == char.LeftBracket && !inBracket:
 			if p.pos > lineEnd {
 				lineEnd = textline.End(p.src, p.pos)
 			}
@@ -533,14 +533,14 @@ func (p *parser) checkExpressions() {
 }
 
 func (p *parser) regex(e expression) regex.Pattern {
-	if e.start == e.end || scan.NameChar(e.delimiter) {
+	if e.start == e.end || char.NameChar(e.delimiter) {
 		return regex.Pattern{}
 	}
 	return p.res.CheckRegex(p.excerpt(e.start, e.end, e.delimiter), p.flavor)
 }
 
 func (p *parser) excerpt(start, end int, delimiter byte) lang.Excerpt {
-	escaped := string([]byte{'\\', delimiter})
+	escaped := string([]byte{char.Backslash, delimiter})
 	if !strings.Contains(p.src[start:end], escaped) {
 		return lang.Verbatim(p.src, start, end)
 	}
@@ -550,7 +550,7 @@ func (p *parser) excerpt(start, end int, delimiter byte) lang.Excerpt {
 		case strings.HasPrefix(p.src[i:end], escaped):
 			b.Add(escaped[1:], i, i+2)
 			i++
-		case p.src[i] == '\\' && i+1 < end:
+		case p.src[i] == char.Backslash && i+1 < end:
 			b.Add(p.src[i:i+1], i, i+1)
 			b.Add(p.src[i+1:i+2], i+1, i+2)
 			i++
@@ -563,15 +563,15 @@ func (p *parser) excerpt(start, end int, delimiter byte) lang.Excerpt {
 
 func (p *parser) references(e expression, pattern regex.Pattern) {
 	groups, known := pattern.Groups()
-	if !known || scan.Digit(e.delimiter) {
+	if !known || char.Digit(e.delimiter) {
 		return
 	}
 	for i := e.start; i+1 < e.end; i++ {
-		if p.src[i] != '\\' {
+		if p.src[i] != char.Backslash {
 			continue
 		}
 		i++
-		if c := p.src[i]; c >= '1' && c <= '9' && int(c-'0') > groups {
+		if c := p.src[i]; char.NonZeroDigit(c) && int(c-char.DigitZero) > groups {
 			p.res.Fail(i-1, i+1, "`"+p.src[i-1:i+1]+"` refers to group "+string(c)+", but the regular expression has "+regex.GroupCount(groups))
 		}
 	}
@@ -600,7 +600,7 @@ func (p *parser) substituteFlags() {
 			p.once(&seen, globalFlag, "multiple `g` options to `s`")
 		case c == 'p':
 			p.once(&seen, printFlag, "multiple `p` options to `s`")
-		case scan.Digit(c):
+		case char.Digit(c):
 			p.once(&seen, countFlag, "multiple number options to `s`")
 			digits := p.pos
 			p.skip("0123456789")
@@ -641,16 +641,16 @@ func (p *parser) transliteration(command int, delimiter byte) (int, bool) {
 	start := p.pos
 	length, exact := 0, true
 	for {
-		if p.eof() || p.src[p.pos] == '\n' {
+		if p.eof() || p.src[p.pos] == char.Newline {
 			p.unterminated(command, command+1, "unterminated `y` command")
 		}
 		c := p.src[p.pos]
 		if c == delimiter {
 			break
 		}
-		if c == '\\' && p.pos+1 < len(p.src) {
+		if c == char.Backslash && p.pos+1 < len(p.src) {
 			next := p.src[p.pos+1]
-			exact = exact && (next == '\\' || next == delimiter || next == 'n')
+			exact = exact && (next == char.Backslash || next == delimiter || next == 'n')
 			p.pos += 2
 			length++
 			continue

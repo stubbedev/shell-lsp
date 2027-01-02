@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/oracle"
 	"github.com/stubbedev/shell-lsp/internal/lint"
@@ -65,7 +66,7 @@ func Sections(t testing.TB, path string) []Case {
 
 func position(text string, offset int) (int, int) {
 	line := strings.Count(text[:offset], "\n") + 1
-	return line, offset - (strings.LastIndexByte(text[:offset], '\n') + 1) + 1
+	return line, offset - (strings.LastIndexByte(text[:offset], char.Newline) + 1) + 1
 }
 
 func Describe(text string, findings []lint.Finding) []string {

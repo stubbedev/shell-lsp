@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 type blockKind uint8
@@ -69,48 +71,48 @@ func (st *roffState) inline(s string) string {
 	out.Grow(len(s))
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c != '\\' || i+1 == len(s) {
+		if c != char.Backslash || i+1 == len(s) {
 			out.WriteByte(c)
 			continue
 		}
 		i++
 		switch e := s[i]; {
-		case e == '"':
+		case e == char.DoubleQuote:
 			return strings.TrimRight(out.String(), " \t")
-		case e == '-':
-			out.WriteByte('-')
-		case e == 'e', e == '\\':
-			out.WriteByte('\\')
-		case e == ' ', e == '~', e == '0':
-			out.WriteByte(' ')
+		case e == char.Minus:
+			out.WriteByte(char.Minus)
+		case e == 'e', e == char.Backslash:
+			out.WriteByte(char.Backslash)
+		case e == char.Space, e == char.Tilde, e == char.DigitZero:
+			out.WriteByte(char.Space)
 		case e == 't':
-			out.WriteByte(' ')
-		case e == '`':
-			out.WriteByte('`')
-		case e == '\'':
+			out.WriteByte(char.Space)
+		case e == char.Backtick:
+			out.WriteByte(char.Backtick)
+		case e == char.SingleQuote:
 			out.WriteString("´")
-		case e == '.':
-			out.WriteByte('.')
+		case e == char.Dot:
+			out.WriteByte(char.Dot)
 		case strings.IndexByte("&|^,/:%c{}a)!", e) >= 0:
 		case e == 'f':
 			name, next := escapeName(s, i)
 			out.WriteRune(fontNamed(name).marker())
 			i = next
-		case e == 'F' || e == 'n' || e == 'm' || e == 'M' || e == 'g' || e == 'k' || e == '$' || e == 's':
+		case e == 'F' || e == 'n' || e == 'm' || e == 'M' || e == 'g' || e == 'k' || e == char.Dollar || e == 's':
 			i = skipEscapeName(s, i, e == 's')
-		case e == '(':
+		case e == char.LeftParen:
 			if i+2 < len(s) {
 				out.WriteString(special(s[i+1 : i+3]))
 				i += 2
 			}
-		case e == '[':
-			end := strings.IndexByte(s[i:], ']')
+		case e == char.LeftBracket:
+			end := strings.IndexByte(s[i:], char.RightBracket)
 			if end < 0 {
 				return out.String()
 			}
 			out.WriteString(special(s[i+1 : i+end]))
 			i += end
-		case e == '*':
+		case e == char.Asterisk:
 			name, next := escapeName(s, i)
 			out.WriteString(st.lookupString(name))
 			i = next
@@ -155,13 +157,13 @@ func escapeName(s string, at int) (string, int) {
 		return "", at
 	}
 	switch s[at+1] {
-	case '(':
+	case char.LeftParen:
 		if at+3 < len(s) {
 			return s[at+2 : at+4], at + 3
 		}
 		return "", len(s) - 1
-	case '[':
-		end := strings.IndexByte(s[at+1:], ']')
+	case char.LeftBracket:
+		end := strings.IndexByte(s[at+1:], char.RightBracket)
 		if end < 0 {
 			return "", len(s) - 1
 		}
@@ -171,12 +173,12 @@ func escapeName(s string, at int) (string, int) {
 }
 
 func skipEscapeName(s string, at int, signed bool) int {
-	if signed && at+1 < len(s) && (s[at+1] == '+' || s[at+1] == '-') {
+	if signed && at+1 < len(s) && (s[at+1] == char.Plus || s[at+1] == char.Minus) {
 		at++
 	}
-	if signed && at+1 < len(s) && s[at+1] >= '0' && s[at+1] <= '9' {
+	if signed && at+1 < len(s) && char.Digit(s[at+1]) {
 		at++
-		if at+1 < len(s) && s[at+1] >= '0' && s[at+1] <= '9' && s[at] < '4' {
+		if at+1 < len(s) && char.Digit(s[at+1]) && s[at] < '4' {
 			at++
 		}
 		return at
@@ -200,19 +202,19 @@ func delimited(s string, at int) (string, int) {
 func requestArgs(line string) []string {
 	var args []string
 	for i := 0; i < len(line); {
-		for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+		for i < len(line) && (line[i] == char.Space || line[i] == char.Tab) {
 			i++
 		}
 		if i == len(line) {
 			break
 		}
-		if line[i] == '"' {
+		if line[i] == char.DoubleQuote {
 			var arg strings.Builder
 			i++
 			for i < len(line) {
-				if line[i] == '"' {
-					if i+1 < len(line) && line[i+1] == '"' {
-						arg.WriteByte('"')
+				if line[i] == char.DoubleQuote {
+					if i+1 < len(line) && line[i+1] == char.DoubleQuote {
+						arg.WriteByte(char.DoubleQuote)
 						i += 2
 						continue
 					}
@@ -226,8 +228,8 @@ func requestArgs(line string) []string {
 			continue
 		}
 		start := i
-		for i < len(line) && line[i] != ' ' && line[i] != '\t' {
-			if line[i] == '\\' && i+1 < len(line) {
+		for i < len(line) && line[i] != char.Space && line[i] != char.Tab {
+			if line[i] == char.Backslash && i+1 < len(line) {
 				i++
 			}
 			i++

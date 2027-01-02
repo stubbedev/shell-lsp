@@ -3,6 +3,7 @@ package parser
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -194,7 +195,7 @@ func parsedOptions(args []*syntax.Word) nameOperands {
 		if !ok {
 			continue
 		}
-		i := strings.LastIndexByte(lit.Value, '=')
+		i := strings.LastIndexByte(lit.Value, char.Equals)
 		if i < 0 {
 			continue
 		}

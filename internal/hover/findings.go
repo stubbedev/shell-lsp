@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
@@ -138,7 +139,7 @@ func lineDiff(before, after []string) string {
 func fenced(language, body string) string {
 	longest, run := 0, 0
 	for i := range len(body) {
-		if body[i] != '`' {
+		if body[i] != char.Backtick {
 			run = 0
 			continue
 		}

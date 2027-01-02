@@ -1,6 +1,10 @@
 package prose
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
+)
 
 func List(items []string, conjunction string) string {
 	if len(items) < 2 {
@@ -38,7 +42,7 @@ func Escape(text string) string {
 	sb.Grow(len(text) + len(text)/8)
 	for i, line := range strings.Split(text, "\n") {
 		if i > 0 {
-			sb.WriteByte('\n')
+			sb.WriteByte(char.Newline)
 		}
 		escapeLine(&sb, line)
 	}
@@ -50,15 +54,15 @@ func escapeLine(sb *strings.Builder, line string) {
 	sb.WriteString(line[:len(line)-len(body)])
 	switch digits := len(body) - len(strings.TrimLeft(body, "0123456789")); {
 	case body != "" && strings.IndexByte(blockMarkup, body[0]) >= 0:
-		sb.WriteByte('\\')
-	case digits > 0 && digits < len(body) && (body[digits] == '.' || body[digits] == ')'):
+		sb.WriteByte(char.Backslash)
+	case digits > 0 && digits < len(body) && (body[digits] == char.Dot || body[digits] == char.RightParen):
 		sb.WriteString(body[:digits])
-		sb.WriteByte('\\')
+		sb.WriteByte(char.Backslash)
 		body = body[digits:]
 	}
 	for i := range len(body) {
 		if strings.IndexByte(inlineMarkup, body[i]) >= 0 {
-			sb.WriteByte('\\')
+			sb.WriteByte(char.Backslash)
 		}
 		sb.WriteByte(body[i])
 	}

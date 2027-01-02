@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/atomicfile"
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/corpus"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/scan"
@@ -230,7 +231,7 @@ func parseSummary(line string) (int, int, bool) {
 }
 
 func cutCount(s string) (int, string, bool) {
-	end := scan.While(s, scan.Digit)
+	end := scan.While(s, char.Digit)
 	n, err := strconv.Atoi(s[:end])
 	return n, s[end:], err == nil && end > 0
 }

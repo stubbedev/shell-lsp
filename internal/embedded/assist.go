@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/embedded/lang"
 	"github.com/stubbedev/shell-lsp/internal/embedded/sed"
 	"github.com/stubbedev/shell-lsp/internal/parser"
@@ -118,13 +119,13 @@ func (p *Program) signature(at int) (Signature, bool) {
 			continue
 		}
 		switch p.Text[i] {
-		case ')':
+		case char.RightParen:
 			depth++
 		case separator[0]:
 			if depth == 0 {
 				active++
 			}
-		case '(':
+		case char.LeftParen:
 			if depth > 0 {
 				depth--
 				continue
@@ -159,7 +160,7 @@ func signatureOf(doc lang.Doc, separator string, active int) (Signature, bool) {
 	if i := strings.LastIndex(label, ", "); i >= 0 && !strings.Contains(label[:i], "(") {
 		label = label[i+2:]
 	}
-	open, end := strings.IndexByte(label, '('), strings.LastIndexByte(label, ')')
+	open, end := strings.IndexByte(label, char.LeftParen), strings.LastIndexByte(label, char.RightParen)
 	if open < 0 || end <= open+1 {
 		return Signature{}, false
 	}
@@ -168,9 +169,9 @@ func signatureOf(doc lang.Doc, separator string, active int) (Signature, bool) {
 	nested := 0
 	for i := open + 1; i <= end; i++ {
 		switch {
-		case i < end && label[i] == '[':
+		case i < end && label[i] == char.LeftBracket:
 			nested++
-		case i < end && label[i] == ']':
+		case i < end && label[i] == char.RightBracket:
 			nested--
 		case i == end || nested == 0 && label[i] == separator[0]:
 			params = append(params, trimmedParam(label, start, i))
@@ -181,7 +182,7 @@ func signatureOf(doc lang.Doc, separator string, active int) (Signature, bool) {
 }
 
 func trimmedParam(label string, start, end int) parser.Span {
-	for start < end && label[start] == ' ' {
+	for start < end && label[start] == char.Space {
 		start++
 	}
 	return parser.Span{Start: start, End: end}

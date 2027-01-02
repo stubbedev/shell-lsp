@@ -4,6 +4,8 @@ import (
 	"iter"
 	"slices"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 type Arity uint8
@@ -18,7 +20,7 @@ const (
 const EndOfOptions = "--"
 
 func IsOption(word string) bool {
-	return len(word) > 1 && word[0] == '-' && word != EndOfOptions
+	return len(word) > 1 && word[0] == char.Minus && word != EndOfOptions
 }
 
 func Words(option string, arity func(name string) Arity) (int, bool) {
@@ -73,14 +75,14 @@ type Grammar struct {
 }
 
 func (g Grammar) isOption(word string) bool {
-	return IsOption(word) || g.Plus && len(word) > 1 && word[0] == '+'
+	return IsOption(word) || g.Plus && len(word) > 1 && word[0] == char.Plus
 }
 
 func (g Grammar) Arity(option string) Arity {
 	if name, long := strings.CutPrefix(option, EndOfOptions); long {
 		return g.Long[name]
 	}
-	if len(option) != 2 || (option[0] != '-' && option[0] != '+') || option[1] == ':' {
+	if len(option) != 2 || (option[0] != char.Minus && option[0] != char.Plus) || option[1] == char.Colon {
 		return Unknown
 	}
 	at := strings.IndexByte(g.Short, option[1])

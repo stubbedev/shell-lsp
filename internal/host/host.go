@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/bake/files"
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
@@ -497,8 +498,8 @@ func (s Script) authored(scripts []parser.Span, shell dialect.Shell, errs []pars
 func (s Script) ownErrors(script parser.Span, shell dialect.Shell) []parser.Error {
 	text := []byte(s.Doc.Text())
 	for i := script.Start; i < script.End; i++ {
-		if text[i] != '\n' && s.Doc.Synthetic(i) {
-			text[i] = ' '
+		if text[i] != char.Newline && s.Doc.Synthetic(i) {
+			text[i] = char.Space
 		}
 	}
 	return parser.ParseScripts(nil, string(text), []parser.Span{script}, shell, s.Doc).Errors

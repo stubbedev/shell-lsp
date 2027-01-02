@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/shelloptions"
@@ -1151,8 +1152,8 @@ func (in *interpreter) jump(name string, call *syntax.CallExpr, s *state) *state
 	}
 	depth := 1
 	if len(call.Args) > 1 {
-		if lit, ok := parser.Literal(call.Args[1]); ok && len(lit) == 1 && lit[0] >= '1' && lit[0] <= '9' {
-			depth = int(lit[0] - '0')
+		if lit, ok := parser.Literal(call.Args[1]); ok && len(lit) == 1 && char.NonZeroDigit(lit[0]) {
+			depth = int(lit[0] - char.DigitZero)
 		}
 	}
 	frame := in.loops[max(len(in.loops)-depth, 0)]

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 type valueKind uint8
@@ -53,7 +55,7 @@ func parseTOML(text string) (map[string]value, error) {
 		if l.done() {
 			return out, nil
 		}
-		if l.text[l.at] == '[' {
+		if l.text[l.at] == char.LeftBracket {
 			if err := l.tableHeader(); err != nil {
 				return nil, err
 			}
@@ -65,7 +67,7 @@ func parseTOML(text string) (map[string]value, error) {
 			return nil, err
 		}
 		l.skipTrivia(false)
-		if l.done() || l.text[l.at] != '=' {
+		if l.done() || l.text[l.at] != char.Equals {
 			return nil, fmt.Errorf("line %d: expected `=` after the key %q", l.line, key)
 		}
 		l.at++
@@ -75,7 +77,7 @@ func parseTOML(text string) (map[string]value, error) {
 			return nil, err
 		}
 		l.skipTrivia(false)
-		if !l.done() && l.text[l.at] != '\n' {
+		if !l.done() && l.text[l.at] != char.Newline {
 			return nil, fmt.Errorf("line %d: unexpected %q after the value of %q", l.line, l.text[l.at], key)
 		}
 		if inTable {
@@ -93,13 +95,13 @@ func (l *lexer) done() bool { return l.at >= len(l.text) }
 func (l *lexer) skipTrivia(newlines bool) {
 	for !l.done() {
 		switch c := l.text[l.at]; {
-		case c == ' ' || c == '\t' || c == '\r':
+		case c == char.Space || c == char.Tab || c == char.CarriageReturn:
 			l.at++
-		case c == '\n' && newlines:
+		case c == char.Newline && newlines:
 			l.at++
 			l.line++
-		case c == '#':
-			for !l.done() && l.text[l.at] != '\n' {
+		case c == char.Hash:
+			for !l.done() && l.text[l.at] != char.Newline {
 				l.at++
 			}
 		default:
@@ -110,12 +112,12 @@ func (l *lexer) skipTrivia(newlines bool) {
 
 func (l *lexer) tableHeader() error {
 	start := l.line
-	end := strings.IndexByte(l.text[l.at:], '\n')
+	end := strings.IndexByte(l.text[l.at:], char.Newline)
 	if end < 0 {
 		end = len(l.text) - l.at
 	}
 	line := l.text[l.at : l.at+end]
-	if comment := strings.IndexByte(line, '#'); comment >= 0 {
+	if comment := strings.IndexByte(line, char.Hash); comment >= 0 {
 		line = line[:comment]
 	}
 	if !strings.HasSuffix(strings.TrimSpace(line), "]") {
@@ -126,7 +128,7 @@ func (l *lexer) tableHeader() error {
 }
 
 func isBareKey(c byte) bool {
-	return c == '_' || c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+	return c == char.Underscore || c == char.Minus || char.Digit(c) || char.Letter(c)
 }
 
 func (l *lexer) key() (string, int, error) {
@@ -136,7 +138,7 @@ func (l *lexer) key() (string, int, error) {
 	}
 	for {
 		l.skipTrivia(false)
-		if l.done() || l.text[l.at] != '.' {
+		if l.done() || l.text[l.at] != char.Dot {
 			return first, line, nil
 		}
 		l.at++
@@ -154,7 +156,7 @@ func (l *lexer) key() (string, int, error) {
 
 func (l *lexer) keyPart() (string, int, error) {
 	line := l.line
-	if c := l.text[l.at]; c == '"' || c == '\'' {
+	if c := l.text[l.at]; c == char.DoubleQuote || c == char.SingleQuote {
 		s, err := l.basicOrLiteral()
 		return s, line, err
 	}
@@ -174,12 +176,12 @@ func (l *lexer) value() (value, error) {
 		return value{}, fmt.Errorf("line %d: a key has no value", line)
 	}
 	switch c := l.text[l.at]; c {
-	case '"', '\'':
+	case char.DoubleQuote, char.SingleQuote:
 		s, err := l.basicOrLiteral()
 		return value{kind: stringValue, text: s, line: line}, err
-	case '[':
+	case char.LeftBracket:
 		return l.array()
-	case '{':
+	case char.LeftBrace:
 		return l.inlineTable()
 	}
 	start := l.at
@@ -202,7 +204,7 @@ func validScalar(text string) bool {
 		return true
 	}
 	c := text[0]
-	return c >= '0' && c <= '9' || c == '+' || c == '-'
+	return char.Digit(c) || c == char.Plus || c == char.Minus
 }
 
 func (l *lexer) inlineTable() (value, error) {
@@ -214,10 +216,10 @@ func (l *lexer) inlineTable() (value, error) {
 			return value{}, fmt.Errorf("line %d: an inline table has no closing `}`", v.line)
 		}
 		switch l.text[l.at] {
-		case '}':
+		case char.RightBrace:
 			l.at++
 			return v, nil
-		case ',':
+		case char.Comma:
 			l.at++
 			continue
 		}
@@ -226,7 +228,7 @@ func (l *lexer) inlineTable() (value, error) {
 			return value{}, err
 		}
 		l.skipTrivia(false)
-		if l.done() || l.text[l.at] != '=' {
+		if l.done() || l.text[l.at] != char.Equals {
 			return value{}, fmt.Errorf("line %d: expected `=` after the key %q", l.line, key)
 		}
 		l.at++
@@ -245,7 +247,7 @@ func (l *lexer) array() (value, error) {
 		if l.done() {
 			return value{}, fmt.Errorf("line %d: an array has no closing `]`", v.line)
 		}
-		if l.text[l.at] == ']' {
+		if l.text[l.at] == char.RightBracket {
 			l.at++
 			return v, nil
 		}
@@ -259,9 +261,9 @@ func (l *lexer) array() (value, error) {
 			return value{}, fmt.Errorf("line %d: an array has no closing `]`", v.line)
 		}
 		switch l.text[l.at] {
-		case ',':
+		case char.Comma:
 			l.at++
-		case ']':
+		case char.RightBracket:
 		default:
 			return value{}, fmt.Errorf("line %d: expected `,` or `]` in an array, found %q", l.line, l.text[l.at])
 		}
@@ -289,9 +291,9 @@ func (l *lexer) basicOrLiteral() (string, error) {
 		case c == quote:
 			l.at++
 			return out.String(), nil
-		case c == '\n':
+		case c == char.Newline:
 			return "", fmt.Errorf("line %d: a string has no closing quote", line)
-		case c == '\\' && quote == '"':
+		case c == char.Backslash && quote == char.DoubleQuote:
 			r, width, err := unescape(l.text[l.at:])
 			if err != nil {
 				return "", fmt.Errorf("line %d: %w", line, err)
@@ -310,7 +312,7 @@ func unescape(s string) (rune, int, error) {
 	if len(s) < 2 {
 		return 0, 0, errors.New("a string ends in a lone backslash")
 	}
-	simple := map[byte]rune{'b': '\b', 't': '\t', 'n': '\n', 'f': '\f', 'r': '\r', '"': '"', '\\': '\\'}
+	simple := map[byte]rune{'b': char.Backspace, 't': char.Tab, 'n': char.Newline, 'f': char.FormFeed, 'r': char.CarriageReturn, char.DoubleQuote: char.DoubleQuote, char.Backslash: char.Backslash}
 	if r, ok := simple[s[1]]; ok {
 		return r, 2, nil
 	}

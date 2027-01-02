@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
@@ -124,7 +125,7 @@ func (f *File) recipeless() []string {
 func (f *File) line(offset int) int {
 	n := 1
 	for _, c := range f.Text[:offset] {
-		if c == '\n' {
+		if c == char.Newline {
 			n++
 		}
 	}

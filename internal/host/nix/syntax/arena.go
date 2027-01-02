@@ -1,5 +1,7 @@
 package syntax
 
+import "github.com/stubbedev/shell-lsp/internal/char"
+
 const (
 	minChunk = 4
 	maxChunk = 32
@@ -87,7 +89,7 @@ func estimatedTokens(src string) int {
 				count++
 			}
 			inWord, inSpace = true, false
-		case c == ' ' || c == '\n' || c == '\t' || c == '\r':
+		case c == char.Space || c == char.Newline || c == char.Tab || c == char.CarriageReturn:
 			if !inSpace {
 				count++
 			}

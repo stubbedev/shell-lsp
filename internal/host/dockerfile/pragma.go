@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
 
@@ -24,11 +25,11 @@ type Pragma struct {
 	Shell string
 }
 
-func blankRune(r rune) bool { return r == ' ' || r == '\t' }
+func blankRune(r rune) bool { return r == char.Space || r == char.Tab }
 
 func cutWord(s, word string) (string, bool) {
 	rest, ok := strings.CutPrefix(s, word)
-	if !ok || rest != "" && !blankRune(rune(rest[0])) && rest[0] != '=' {
+	if !ok || rest != "" && !blankRune(rune(rest[0])) && rest[0] != char.Equals {
 		return s, false
 	}
 	return strings.TrimLeftFunc(rest, blankRune), true

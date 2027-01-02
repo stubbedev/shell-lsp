@@ -4,6 +4,7 @@ import (
 	"iter"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -286,7 +287,7 @@ func (p *pass) spaceOperatorFix(w *syntax.Word, at parser.Span) []Fix {
 	}
 	start, op := at.Start, "="
 	switch {
-	case start > word.Start && p.text[start-1] == '!':
+	case start > word.Start && p.text[start-1] == char.Bang:
 		start, op = start-1, "!="
 	case strings.HasPrefix(p.text[start:], "=="):
 		op = "=="
@@ -309,7 +310,7 @@ func (p *pass) equalsWithoutSpaces(w *syntax.Word) (parser.Span, bool) {
 		case *syntax.DblQuoted:
 			text = literalText(&syntax.Word{Parts: []syntax.WordPart{part}})
 		}
-		eq := strings.IndexByte(text, '=')
+		eq := strings.IndexByte(text, char.Equals)
 		if eq < 0 {
 			continue
 		}
@@ -318,7 +319,7 @@ func (p *pass) equalsWithoutSpaces(w *syntax.Word) (parser.Span, bool) {
 			return parser.Span{}, false
 		}
 		if _, isLit := part.(*syntax.Lit); isLit {
-			span.Start += strings.LastIndexByte(text[:eq], '!') + 1
+			span.Start += strings.LastIndexByte(text[:eq], char.Bang) + 1
 		}
 		return span, true
 	}
@@ -366,16 +367,16 @@ func literalRuns(value string) []parser.Span {
 	}
 	for i := 0; i < len(value); i++ {
 		switch value[i] {
-		case '\\':
+		case char.Backslash:
 			i++
-		case '*', '?':
+		case char.Asterisk, char.Question:
 			cut(i, i+1)
-		case '[':
+		case char.LeftBracket:
 			if end := bracketEnd(value, i); end > 0 {
 				cut(i, end+1)
 				i = end
 			}
-		case '{':
+		case char.LeftBrace:
 			if end := braceEnd(value, i); end > 0 {
 				cut(i, end+1)
 				i = end
@@ -390,11 +391,11 @@ func braceEnd(value string, open int) int {
 	depth := 0
 	for i := open; i < len(value); i++ {
 		switch value[i] {
-		case '\\':
+		case char.Backslash:
 			i++
-		case '{':
+		case char.LeftBrace:
 			depth++
-		case '}':
+		case char.RightBrace:
 			depth--
 			if depth > 0 {
 				continue
@@ -504,7 +505,7 @@ func (p *pass) isConstantWord(w *syntax.Word, regex bool) bool {
 }
 
 func decimalNumber(s string) bool {
-	if s != "" && (s[0] == '+' || s[0] == '-') {
+	if s != "" && (s[0] == char.Plus || s[0] == char.Minus) {
 		s = s[1:]
 	}
 	whole, fraction, ok := strings.Cut(s, ".")
@@ -646,7 +647,7 @@ func (p *pass) checkRegexOperand(w *syntax.Word) {
 		p.report(2076, span, "Quoting the right-hand side of =~ makes it match literally; leave it unquoted (or store the regex in a variable) to match as a regex.")
 	}
 	text := regexText(w)
-	if strings.HasPrefix(text, "*") || (len(text) == 2 && text[1] == '*' && text[0] != '\\' && text[0] != '.') {
+	if strings.HasPrefix(text, "*") || (len(text) == 2 && text[1] == char.Asterisk && text[0] != char.Backslash && text[0] != char.Dot) {
 		p.report(2049, span, "=~ takes a regex, not a glob; use == for glob patterns or write the regex as .* style.")
 	}
 }

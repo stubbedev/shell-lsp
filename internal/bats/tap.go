@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/scan"
 )
 
@@ -106,7 +107,7 @@ func plan(line string) (int, bool) {
 		return 0, false
 	}
 	digits, rest := number(count)
-	if digits == "" || rest != "" && !scan.Blank(rest[0]) {
+	if digits == "" || rest != "" && !char.Blank(rest[0]) {
 		return 0, false
 	}
 	tests, err := strconv.Atoi(digits)
@@ -117,14 +118,14 @@ func plan(line string) (int, bool) {
 }
 
 func number(s string) (string, string) {
-	end := scan.While(s, scan.Digit)
+	end := scan.While(s, char.Digit)
 	return s[:end], s[end:]
 }
 
 func testPoint(line string, position int) (Result, bool) {
 	rest, failed := strings.CutPrefix(line, "not ")
 	rest, ok := strings.CutPrefix(rest, "ok")
-	if !ok || rest != "" && !scan.Blank(rest[0]) {
+	if !ok || rest != "" && !char.Blank(rest[0]) {
 		return Result{}, false
 	}
 	r := Result{Number: position, Status: Passed}
@@ -132,13 +133,13 @@ func testPoint(line string, position int) (Result, bool) {
 		r.Status = Failed
 	}
 	rest = scan.TrimBlanks(rest)
-	if digits, after := number(rest); digits != "" && (after == "" || scan.Blank(after[0])) {
+	if digits, after := number(rest); digits != "" && (after == "" || char.Blank(after[0])) {
 		if n, err := strconv.Atoi(digits); err == nil {
 			r.Number = n
 		}
 		rest = scan.TrimBlanks(after)
 	}
-	if after, ok := strings.CutPrefix(rest, "-"); ok && (after == "" || scan.Blank(after[0])) {
+	if after, ok := strings.CutPrefix(rest, "-"); ok && (after == "" || char.Blank(after[0])) {
 		rest = scan.TrimBlanks(after)
 	}
 	describe(&r, rest)
@@ -146,14 +147,14 @@ func testPoint(line string, position int) (Result, bool) {
 }
 
 func frame(text string) (Frame, bool) {
-	if len(text) < 2 || text[0] != '(' && text[0] != ' ' {
+	if len(text) < 2 || text[0] != char.LeftParen && text[0] != char.Space {
 		return Frame{}, false
 	}
 	var location string
 	switch text[len(text)-1] {
-	case ')':
+	case char.RightParen:
 		location = "in test file "
-	case ',':
+	case char.Comma:
 		location = "in file "
 	default:
 		return Frame{}, false
@@ -202,9 +203,9 @@ func describe(r *Result, description string) {
 func splitDirective(description string) (string, string, bool) {
 	for i := 0; i < len(description); i++ {
 		switch description[i] {
-		case '\\':
+		case char.Backslash:
 			i++
-		case '#':
+		case char.Hash:
 			return strings.TrimSpace(unescape(description[:i])), strings.TrimSpace(description[i+1:]), true
 		}
 	}
@@ -218,7 +219,7 @@ func unescape(s string) string {
 	var sb strings.Builder
 	sb.Grow(len(s))
 	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) && (s[i+1] == '#' || s[i+1] == '\\') {
+		if s[i] == char.Backslash && i+1 < len(s) && (s[i+1] == char.Hash || s[i+1] == char.Backslash) {
 			i++
 		}
 		sb.WriteByte(s[i])

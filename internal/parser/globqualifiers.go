@@ -3,6 +3,7 @@ package parser
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -21,7 +22,7 @@ func GlobQualifiers(w *syntax.Word, bare bool) int {
 
 func group(part syntax.WordPart) (string, bool) {
 	lit, ok := part.(*syntax.Lit)
-	if !ok || len(lit.Value) < 2 || lit.Value[0] != '(' || lit.Value[len(lit.Value)-1] != ')' {
+	if !ok || len(lit.Value) < 2 || lit.Value[0] != char.LeftParen || lit.Value[len(lit.Value)-1] != char.RightParen {
 		return "", false
 	}
 	return lit.Value, true
@@ -41,19 +42,19 @@ func QualifierText(text string) bool {
 	var quote byte
 	for i := 0; i < len(text); i++ {
 		switch c := text[i]; {
-		case quote == '\'':
+		case quote == char.SingleQuote:
 			if c == quote {
 				quote = 0
 			}
-		case c == '\\':
+		case c == char.Backslash:
 			i++
-		case quote == '"':
+		case quote == char.DoubleQuote:
 			if c == quote {
 				quote = 0
 			}
-		case c == '\'' || c == '"':
+		case c == char.SingleQuote || c == char.DoubleQuote:
 			quote = c
-		case c == '|' || c == '(' || c == '~':
+		case c == char.VerticalBar || c == char.LeftParen || c == char.Tilde:
 			return false
 		}
 	}
@@ -93,15 +94,15 @@ func HasLiteralGlob(parts []syntax.WordPart) bool {
 func literalGlob(value string, wildcards, sawOpen bool) (found, open bool) {
 	for i := 0; i < len(value); i++ {
 		switch value[i] {
-		case '\\':
+		case char.Backslash:
 			i++
-		case '*', '?':
+		case char.Asterisk, char.Question:
 			if wildcards {
 				return true, sawOpen
 			}
-		case '[':
+		case char.LeftBracket:
 			sawOpen = true
-		case ']':
+		case char.RightBracket:
 			if sawOpen {
 				return true, sawOpen
 			}

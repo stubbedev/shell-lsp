@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -175,7 +176,7 @@ func wordsOf(s string) []string {
 	var out []string
 	for start := 0; start < len(s); {
 		c := s[start]
-		if c <= ' ' {
+		if c <= char.Space {
 			start++
 			continue
 		}
@@ -190,7 +191,7 @@ func wordsOf(s string) []string {
 }
 
 func wordByte(c byte) bool {
-	return c >= utf8.RuneSelf || c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+	return c >= utf8.RuneSelf || c == char.Underscore || char.Digit(c) || char.Letter(c)
 }
 
 func touchesAny(e textedit.Edit, spans []parser.Span) bool {

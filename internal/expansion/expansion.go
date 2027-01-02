@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/glob"
 	"github.com/stubbedev/shell-lsp/internal/parser"
@@ -318,7 +319,7 @@ func (e *Evaluator) paramExp(pe *syntax.ParamExp, quoted bool) (Value, error) {
 			return Value{}, err
 		}
 	}
-	if e.zsh() && s.quoted && s.v.Array && !s.has('@') && !pe.Length && !s.has('s') && !s.has('f') {
+	if e.zsh() && s.quoted && s.v.Array && !s.has(char.At) && !pe.Length && !s.has('s') && !s.has('f') {
 		sep, ok := s.arg('j')
 		if !ok {
 			sep = " "
@@ -894,10 +895,10 @@ func (e *Evaluator) replacement(w *syntax.Word, text string, found glob.Match) (
 		}
 		for i := 0; i < len(lit.Value); i++ {
 			switch c := lit.Value[i]; {
-			case c == '\\' && i+1 < len(lit.Value):
+			case c == char.Backslash && i+1 < len(lit.Value):
 				i++
 				sb.WriteByte(lit.Value[i])
-			case c == '&':
+			case c == char.Ampersand:
 				sb.WriteString(matched)
 			default:
 				sb.WriteByte(c)
@@ -969,7 +970,7 @@ func (e *Evaluator) zshFlags(pe *syntax.ParamExp, s *state) error {
 	}
 	if splits {
 		parts := strings.Split(s.v.joined(""), splitSep)
-		s.v = Value{Words: slices.DeleteFunc(parts, func(p string) bool { return p == "" && !s.has('@') }), Array: true}
+		s.v = Value{Words: slices.DeleteFunc(parts, func(p string) bool { return p == "" && !s.has(char.At) }), Array: true}
 	}
 	for _, f := range s.flags {
 		switch f.Name {
@@ -1061,11 +1062,11 @@ func collationFree(words []string) bool {
 	for _, w := range words {
 		for i := range len(w) {
 			switch c := w[i]; {
-			case c >= 'a' && c <= 'z':
+			case char.Lower(c):
 				lower = true
-			case c >= 'A' && c <= 'Z':
+			case char.Upper(c):
 				upper = true
-			case c < '0' || c > '9':
+			case !char.Digit(c):
 				return false
 			}
 		}
@@ -1097,7 +1098,7 @@ func naturalCompare(a, b string) int {
 
 func digitRun(s string) int {
 	n := 0
-	for n < len(s) && s[n] >= '0' && s[n] <= '9' {
+	for n < len(s) && char.Digit(s[n]) {
 		n++
 	}
 	return n

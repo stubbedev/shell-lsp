@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/lint"
@@ -78,10 +79,10 @@ func (g *Group) derivedFixes(f lint.Finding) []Fix {
 			out = append(out, Fix{Title: "Create `" + filepath.Base(path) + "`", Finding: f, Create: path})
 		}
 	case f.Code == lint.CodeMakeNotPhony:
-		start := strings.LastIndexByte(text[:f.Span.Start], '\n') + 1
+		start := strings.LastIndexByte(text[:f.Span.Start], char.Newline) + 1
 		out = append(out, Fix{Title: "Add `" + name + "` to .PHONY", Finding: f, Edits: []textedit.Edit{{Start: start, End: start, NewText: ".PHONY: " + name + "\n"}}, Preferred: true})
 	case f.Code == lint.CodeMakeRecipePrefix && !g.setsRecipePrefix():
-		start := strings.LastIndexByte(text[:f.Span.Start], '\n') + 1
+		start := strings.LastIndexByte(text[:f.Span.Start], char.Newline) + 1
 		end := start + len(text[start:]) - len(strings.TrimLeft(text[start:], " \t"))
 		out = append(out, Fix{Title: "Start the recipe line with a tab", Finding: f, Edits: []textedit.Edit{{Start: start, End: end, NewText: "\t"}}, Preferred: true})
 	}

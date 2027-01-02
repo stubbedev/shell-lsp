@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
@@ -101,12 +102,12 @@ func lexPattern(items []item, s *Segment, quotes bool) []item {
 		switch {
 		case quote != 0 && c == quote:
 			quote = 0
-		case quote == '\'' || quote == '"' && c != '\\':
+		case quote == char.SingleQuote || quote == char.DoubleQuote && c != char.Backslash:
 			items = append(items, item{c: c, at: at})
-		case c == '\\' && j+1 < len(s.Text):
+		case c == char.Backslash && j+1 < len(s.Text):
 			items = append(items, item{c: s.Text[j+1], at: s.at(j, j+2), escaped: quote == 0})
 			j++
-		case quotes && quote == 0 && (c == '\'' || c == '"'):
+		case quotes && quote == 0 && (c == char.SingleQuote || c == char.DoubleQuote):
 			quote = c
 		default:
 			items = append(items, item{c: c, at: at, active: quote == 0})
@@ -197,7 +198,7 @@ func (p *parse) fail(span parser.Span, format string, args ...any) {
 func (p *parse) alternation(depth int) Node {
 	start := p.pos
 	choices := []Node{p.exclusion(depth)}
-	for depth > 0 && p.activeAt(0, '|') {
+	for depth > 0 && p.activeAt(0, char.VerticalBar) {
 		p.pos++
 		choices = append(choices, p.exclusion(depth))
 	}
@@ -211,7 +212,7 @@ func (p *parse) exclusion(depth int) Node {
 	start := p.pos
 	base := p.sequence(depth, false)
 	var excepts []Node
-	for p.zsh() && p.pos > 0 && p.activeAt(0, '~') && !p.stopsAfter(1, depth) {
+	for p.zsh() && p.pos > 0 && p.activeAt(0, char.Tilde) && !p.stopsAfter(1, depth) {
 		p.need(p.items[p.pos].at, ExtendedGlob)
 		p.pos++
 		excepts = append(excepts, p.sequence(depth, false))
@@ -224,7 +225,7 @@ func (p *parse) exclusion(depth int) Node {
 
 func (p *parse) stopsAfter(offset, depth int) bool {
 	it, ok := p.peek(offset)
-	return !ok || it.active && (it.c == '|' || it.c == ')') && depth > 0
+	return !ok || it.active && (it.c == char.VerticalBar || it.c == char.RightParen) && depth > 0
 }
 
 func (p *parse) stops(depth int, slash bool) bool {
@@ -236,11 +237,11 @@ func (p *parse) stops(depth int, slash bool) bool {
 		return false
 	}
 	switch it.c {
-	case '|', ')':
+	case char.VerticalBar, char.RightParen:
 		return depth > 0
-	case '~':
+	case char.Tilde:
 		return p.zsh() && p.pos > 0 && !p.stopsAfter(1, depth)
-	case '/':
+	case char.Slash:
 		return slash
 	}
 	return false
@@ -250,7 +251,7 @@ func (p *parse) sequence(depth int, slash bool) Node {
 	start := p.pos
 	var items []Node
 	for !p.stops(depth, slash) {
-		if p.zsh() && p.activeAt(0, '^') {
+		if p.zsh() && p.activeAt(0, char.Caret) {
 			notStart := p.pos
 			p.pos++
 			x := p.sequence(depth, p.syn.Filenames)
@@ -327,24 +328,24 @@ func (p *parse) unit(depth int) Node {
 		return n
 	}
 	switch it.c {
-	case '*':
+	case char.Asterisk:
 		if n, ok := p.recursive(); ok {
 			return n
 		}
 		p.pos++
 		return &AnyString{At: it.at}
-	case '?':
+	case char.Question:
 		p.pos++
 		return &AnyChar{At: it.at}
-	case '[':
+	case char.LeftBracket:
 		if n, ok := p.bracket(); ok {
 			return n
 		}
-	case '<':
+	case char.LessThan:
 		if n, ok := p.numRange(); ok {
 			return n
 		}
-	case '(':
+	case char.LeftParen:
 		if p.zsh() {
 			return p.zshGroup(depth)
 		}
@@ -357,20 +358,20 @@ func (p *parse) atSegmentStart() bool {
 		return true
 	}
 	prev := p.items[p.pos-1]
-	return prev.active && prev.c == '/'
+	return prev.active && prev.c == char.Slash
 }
 
 func (p *parse) recursive() (Node, bool) {
-	if !p.syn.Filenames || !p.atSegmentStart() || !p.activeAt(1, '*') {
+	if !p.syn.Filenames || !p.atSegmentStart() || !p.activeAt(1, char.Asterisk) {
 		return nil, false
 	}
 	start := p.pos
-	follow := p.zsh() && p.activeAt(2, '*')
+	follow := p.zsh() && p.activeAt(2, char.Asterisk)
 	stars := 2
 	if follow {
 		stars = 3
 	}
-	slash := p.activeAt(stars, '/')
+	slash := p.activeAt(stars, char.Slash)
 	_, more := p.peek(stars)
 	if !slash && (more || p.zsh()) {
 		return nil, false
@@ -387,7 +388,7 @@ func (p *parse) recursive() (Node, bool) {
 }
 
 var kshGroupOps = map[byte]GroupOp{
-	'?': GroupZeroOrOne, '*': GroupZeroOrMore, '+': GroupOneOrMore, '@': GroupOne, '!': GroupNot,
+	char.Question: GroupZeroOrOne, char.Asterisk: GroupZeroOrMore, char.Plus: GroupOneOrMore, char.At: GroupOne, char.Bang: GroupNot,
 }
 
 func (p *parse) kshGroup(depth int) (Node, bool) {
@@ -406,18 +407,18 @@ func (p *parse) kshGroup(depth int) (Node, bool) {
 		}
 		op = GroupCounted
 	}
-	lazy := p.syn.Dialect == dialect.Ksh && p.activeAt(open, '-') && p.activeAt(open+1, '(')
+	lazy := p.syn.Dialect == dialect.Ksh && p.activeAt(open, char.Minus) && p.activeAt(open+1, char.LeftParen)
 	if lazy {
 		open++
 	}
-	if !p.activeAt(open, '(') {
+	if !p.activeAt(open, char.LeftParen) {
 		return nil, false
 	}
 	start := p.pos
 	saved := p.save()
 	p.pos += open + 1
 	x := p.inGroup(depth)
-	if !p.activeAt(0, ')') {
+	if !p.activeAt(0, char.RightParen) {
 		p.restore(saved)
 		return nil, false
 	}
@@ -431,7 +432,7 @@ func (p *parse) kshGroup(depth int) (Node, bool) {
 }
 
 func (p *parse) kshCount() (lo, hi, width int, ok bool) {
-	if p.syn.Dialect != dialect.Ksh || !p.activeAt(0, '{') {
+	if p.syn.Dialect != dialect.Ksh || !p.activeAt(0, char.LeftBrace) {
 		return 0, 0, 0, false
 	}
 	var text strings.Builder
@@ -440,7 +441,7 @@ func (p *parse) kshCount() (lo, hi, width int, ok bool) {
 		if !more || !it.active {
 			return 0, 0, 0, false
 		}
-		if it.c == '}' {
+		if it.c == char.RightBrace {
 			width = i + 1
 			break
 		}
@@ -465,7 +466,7 @@ func (p *parse) kshCount() (lo, hi, width int, ok bool) {
 
 func (p *parse) zshGroup(depth int) Node {
 	start := p.pos
-	if p.activeAt(1, '#') {
+	if p.activeAt(1, char.Hash) {
 		if n, ok := p.globFlags(); ok {
 			return n
 		}
@@ -477,7 +478,7 @@ func (p *parse) zshGroup(depth int) Node {
 		capture = p.out.Captures
 	}
 	x := p.inGroup(depth)
-	if !p.activeAt(0, ')') {
+	if !p.activeAt(0, char.RightParen) {
 		p.fail(p.items[start].at, "unclosed group")
 		return x
 	}
@@ -491,7 +492,7 @@ func (p *parse) closingParen(from int) (int, bool) {
 		if it.unknown != nil || it.quals != nil {
 			return 0, false
 		}
-		if it.active && it.c == ')' {
+		if it.active && it.c == char.RightParen {
 			return i, true
 		}
 	}
@@ -573,7 +574,7 @@ func parseFlags(text string) ([]Flag, string) {
 			flags = append(flags, Flag{Name: c})
 		case 'a':
 			j := i + 1
-			for j < len(text) && text[j] >= '0' && text[j] <= '9' {
+			for j < len(text) && char.Digit(text[j]) {
 				j++
 			}
 			if j == i+1 {
@@ -604,17 +605,17 @@ func (p *parse) postfix(unit Node) Node {
 	}
 	start := unit.Span()
 	switch {
-	case p.activeAt(0, '#'):
+	case p.activeAt(0, char.Hash):
 		lo := 0
 		p.pos++
-		if p.activeAt(0, '#') {
+		if p.activeAt(0, char.Hash) {
 			lo = 1
 			p.pos++
 		}
 		r := &Repeat{At: parser.Span{Start: start.Start, End: p.items[p.pos-1].at.End}, X: unit, Min: lo, Max: unbounded}
 		p.need(parser.Span{Start: start.End, End: r.At.End}, ExtendedGlob)
 		return p.postfix(r)
-	case p.activeAt(0, '(') && p.activeAt(1, '#') && p.activeAt(2, 'c'):
+	case p.activeAt(0, char.LeftParen) && p.activeAt(1, char.Hash) && p.activeAt(2, 'c'):
 		end, ok := p.closingParen(3)
 		if !ok {
 			return unit
@@ -664,7 +665,7 @@ func (p *parse) numRange() (Node, bool) {
 			return nil, false
 		}
 		switch {
-		case it.c == '>' && it.active:
+		case it.c == char.GreaterThan && it.active:
 			if !dash {
 				return nil, false
 			}
@@ -674,9 +675,9 @@ func (p *parse) numRange() (Node, bool) {
 			n.Lo, n.HasLo = parseBound(lo.String())
 			n.Hi, n.HasHigh = parseBound(hi.String())
 			return n, true
-		case it.c == '-' && !dash:
+		case it.c == char.Minus && !dash:
 			dash = true
-		case it.c >= '0' && it.c <= '9':
+		case char.Digit(it.c):
 			if dash {
 				hi.WriteByte(it.c)
 			} else {
@@ -714,14 +715,14 @@ func (p *parse) bracket() (Node, bool) {
 		if !ok || it.unknown != nil || it.quals != nil {
 			return nil, false
 		}
-		if it.c == ']' && it.active && !first {
+		if it.c == char.RightBracket && it.active && !first {
 			break
 		}
 		first = false
 		if it.escaped && p.syn.Regex != NotRegex {
-			items = append(items, BracketItem{Lo: '\\', Hi: '\\'})
+			items = append(items, BracketItem{Lo: char.Backslash, Hi: char.Backslash})
 		}
-		if it.active && it.c == '[' {
+		if it.active && it.c == char.LeftBracket {
 			if class, width, ok := p.bracketClass(i); ok {
 				items = append(items, class)
 				i += width
@@ -731,8 +732,8 @@ func (p *parse) bracket() (Node, bool) {
 		lo, width := p.runeAt(i)
 		i += width
 		hi := lo
-		if p.activeAt(i, '-') {
-			if next, ok := p.peek(i + 1); ok && (!next.active || next.c != ']') && next.unknown == nil && next.quals == nil {
+		if p.activeAt(i, char.Minus) {
+			if next, ok := p.peek(i + 1); ok && (!next.active || next.c != char.RightBracket) && next.unknown == nil && next.quals == nil {
 				hi, width = p.runeAt(i + 1)
 				i += 1 + width
 			}
@@ -746,7 +747,7 @@ func (p *parse) bracket() (Node, bool) {
 
 func (p *parse) bracketClass(at int) (BracketItem, int, bool) {
 	open, ok := p.peek(at + 1)
-	if !ok || !open.active || (open.c != ':' && open.c != '=' && open.c != '.') {
+	if !ok || !open.active || (open.c != char.Colon && open.c != char.Equals && open.c != char.Dot) {
 		return BracketItem{}, 0, false
 	}
 	var name strings.Builder
@@ -755,9 +756,9 @@ func (p *parse) bracketClass(at int) (BracketItem, int, bool) {
 		if !ok || it.unknown != nil || it.quals != nil {
 			return BracketItem{}, 0, false
 		}
-		if it.c == open.c && p.activeAt(i+1, ']') {
+		if it.c == open.c && p.activeAt(i+1, char.RightBracket) {
 			width := i + 2 - at
-			if open.c == ':' {
+			if open.c == char.Colon {
 				return BracketItem{Class: name.String()}, width, true
 			}
 			r, _ := utf8.DecodeRuneInString(name.String())

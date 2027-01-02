@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
@@ -63,7 +64,7 @@ func formalInsertion(text string, pattern *syntax.PatternParam, name string) tex
 		if pattern.Alias != nil && pattern.AliasFirst {
 			open = pattern.Alias.Span().End
 		}
-		brace := open + strings.IndexByte(text[open:], '{') + 1
+		brace := open + strings.IndexByte(text[open:], char.LeftBrace) + 1
 		at := skipBlank(text, brace)
 		if pattern.Ellipsis {
 			return textedit.Edit{Start: at, End: at, NewText: name + ", "}
@@ -72,7 +73,7 @@ func formalInsertion(text string, pattern *syntax.PatternParam, name string) tex
 	}
 	last := pattern.Formals[len(pattern.Formals)-1].Span()
 	start := textline.Start(text, last.Start)
-	if strings.TrimLeft(text[start:last.Start], " \t") == "" && strings.IndexByte(text[pattern.Span().Start:last.Start], '\n') >= 0 {
+	if strings.TrimLeft(text[start:last.Start], " \t") == "" && strings.IndexByte(text[pattern.Span().Start:last.Start], char.Newline) >= 0 {
 		return textedit.Edit{Start: last.End, End: last.End, NewText: ",\n" + text[start:last.Start] + name}
 	}
 	return textedit.Edit{Start: last.End, End: last.End, NewText: ", " + name}
@@ -133,14 +134,14 @@ func (f *file) asIndented(str *syntax.String) (string, bool) {
 		s := part.Span()
 		switch part := part.(type) {
 		case *syntax.Literal:
-			if strings.IndexByte(part.Text, '\n') >= 0 {
+			if strings.IndexByte(part.Text, char.Newline) >= 0 {
 				return "", false
 			}
 			body.WriteString(strings.ReplaceAll(part.Text, "''", "'''"))
 		case *syntax.Escape:
 			switch part.Text {
 			case "\n":
-				body.WriteByte('\n')
+				body.WriteByte(char.Newline)
 			case "\t":
 				body.WriteString("''\\t")
 			case "\r":
@@ -157,7 +158,7 @@ func (f *file) asIndented(str *syntax.String) (string, bool) {
 		}
 	}
 	text := body.String()
-	if strings.IndexByte(text, '\n') < 0 {
+	if strings.IndexByte(text, char.Newline) < 0 {
 		return "''" + text + "''", true
 	}
 	line := f.src[textline.Start(f.src, str.Span().Start):str.Span().Start]
@@ -171,7 +172,7 @@ func (f *file) asIndented(str *syntax.String) (string, bool) {
 			out.WriteString(base + indentedStep + l)
 		}
 		if i < len(lines)-1 {
-			out.WriteByte('\n')
+			out.WriteByte(char.Newline)
 		}
 	}
 	if ended {
@@ -197,14 +198,14 @@ func (f *file) asQuoted(str *syntax.String) (string, bool) {
 		return "", false
 	}
 	var out strings.Builder
-	out.WriteByte('"')
+	out.WriteByte(char.DoubleQuote)
 	for i, piece := range pieces {
 		out.WriteString(quotedText.Replace(piece))
 		if i < len(holes) {
 			out.WriteString(holes[i])
 		}
 	}
-	out.WriteByte('"')
+	out.WriteByte(char.DoubleQuote)
 	return out.String(), true
 }
 

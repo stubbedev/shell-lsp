@@ -3,6 +3,7 @@ package glob
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
@@ -23,8 +24,8 @@ func parseKshOptions(flags string) kshOptionSet {
 	on := true
 	for i := range len(flags) {
 		switch c := flags[i]; c {
-		case '+', '-':
-			on = c == '+'
+		case char.Plus, char.Minus:
+			on = c == char.Plus
 		case 'E', 'F', 'G', 'K', 'P', 'V', 'X':
 			set.mode = c
 		case 'i':
@@ -40,7 +41,7 @@ func parseKshOptions(flags string) kshOptionSet {
 }
 
 func (p *parse) kshOptionsAt() bool {
-	return p.syn.Dialect == dialect.Ksh && p.activeAt(0, '~') && p.activeAt(1, '(')
+	return p.syn.Dialect == dialect.Ksh && p.activeAt(0, char.Tilde) && p.activeAt(1, char.LeftParen)
 }
 
 func (p *parse) kshOptions(depth int) (Node, bool) {
@@ -51,7 +52,7 @@ func (p *parse) kshOptions(depth int) (Node, bool) {
 		if !ok || it.unknown != nil || it.quals != nil || !it.active {
 			return nil, false
 		}
-		if it.c == ')' || it.c == ':' {
+		if it.c == char.RightParen || it.c == char.Colon {
 			break
 		}
 		if strings.IndexByte(kshOptionChars, it.c) < 0 {
@@ -61,7 +62,7 @@ func (p *parse) kshOptions(depth int) (Node, bool) {
 	}
 	flags := p.flagText(i)
 	set := parseKshOptions(flags)
-	scoped := p.items[p.pos+i].c == ':'
+	scoped := p.items[p.pos+i].c == char.Colon
 	p.pos += i + 1
 	from := p.pos
 	to, closed := p.scopeEnd(scoped, depth)
@@ -107,9 +108,9 @@ func (p *parse) scopeEnd(scoped bool, depth int) (int, bool) {
 			continue
 		}
 		switch it.c {
-		case '(':
+		case char.LeftParen:
 			level++
-		case ')':
+		case char.RightParen:
 			if level == 0 && (scoped || depth > 0) {
 				return i, true
 			}
@@ -167,8 +168,8 @@ func kshOptionsText(flags string) string {
 	on := true
 	for i := range len(flags) {
 		c := flags[i]
-		if c == '+' || c == '-' {
-			on = c == '+'
+		if c == char.Plus || c == char.Minus {
+			on = c == char.Plus
 			continue
 		}
 		doc := kshOptionDocs[c]

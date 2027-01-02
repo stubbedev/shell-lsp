@@ -3,6 +3,7 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
@@ -208,13 +209,13 @@ func hasUnbracedComma(w *syntax.Word) bool {
 func braceDepth(depth int, lit string, topLevelComma func()) int {
 	for i := 0; i < len(lit); i++ {
 		switch lit[i] {
-		case '\\':
+		case char.Backslash:
 			i++
-		case '{':
+		case char.LeftBrace:
 			depth++
-		case '}':
+		case char.RightBrace:
 			depth = max(depth-1, 0)
-		case ',':
+		case char.Comma:
 			if depth == 0 && topLevelComma != nil {
 				topLevelComma()
 			}

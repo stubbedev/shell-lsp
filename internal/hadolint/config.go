@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/bake"
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/yaml"
 )
@@ -144,7 +145,7 @@ func codeList(n *yaml.Node) ([]lint.Code, error) {
 	}
 	out := make([]lint.Code, 0, len(texts))
 	for i, text := range texts {
-		if text == "" || text[0] >= '0' && text[0] <= '9' {
+		if text == "" || char.Digit(text[0]) {
 			return nil, fail(n.Items[i], "expected a check code with its prefix, as in DL%s or SC%s, found %q", text, text, text)
 		}
 		code, err := lint.ParseCode(text)

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/builtins"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
@@ -93,7 +94,7 @@ func classified(f *syntax.File, named map[int]class) []semantic.Token {
 func appendLines(out []semantic.Token, text string, span syntax.Span, c class) []semantic.Token {
 	for start := span.Start; start < span.End; {
 		end := span.End
-		if i := strings.IndexByte(text[start:end], '\n'); i >= 0 {
+		if i := strings.IndexByte(text[start:end], char.Newline); i >= 0 {
 			end = start + i
 		}
 		first := start

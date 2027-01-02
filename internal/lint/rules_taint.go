@@ -3,6 +3,7 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
@@ -114,10 +115,10 @@ func hasLiteralQuotes(text string) bool {
 		return true
 	}
 	for i := range len(text) {
-		if text[i] != '\'' {
+		if text[i] != char.SingleQuote {
 			continue
 		}
-		if i == 0 || strings.IndexByte("/= ", text[i-1]) >= 0 || i == len(text)-1 || text[i+1] == ' ' {
+		if i == 0 || strings.IndexByte("/= ", text[i-1]) >= 0 || i == len(text)-1 || text[i+1] == char.Space {
 			return true
 		}
 	}

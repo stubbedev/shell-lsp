@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/shelldocs"
@@ -339,7 +340,7 @@ func (p *pass) scanWord(w *syntax.Word, at parser.Span) {
 
 func (p *pass) scanText(text string, at parser.Span) {
 	for {
-		i := strings.IndexByte(text, '$')
+		i := strings.IndexByte(text, char.Dollar)
 		if i < 0 {
 			return
 		}

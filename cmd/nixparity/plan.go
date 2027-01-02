@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
 	"github.com/stubbedev/shell-lsp/internal/lsp"
@@ -171,7 +172,7 @@ func sampleTokens(seed uint64, rel string, tokens []token, n int) []token {
 	return picked
 }
 
-func nixNameChar(c byte) bool { return scan.NameChar(c) || c == '\'' || c == '-' }
+func nixNameChar(c byte) bool { return char.NameChar(c) || c == char.SingleQuote || c == char.Minus }
 
 func nixKeyword(word string) bool {
 	switch word {
@@ -185,11 +186,11 @@ func nixTokens(text string) []token {
 	var tokens []token
 	for i := 0; i < len(text); {
 		switch c := text[i]; {
-		case c == '#' && (i == 0 || text[i-1] == '\n' || scan.Blank(text[i-1])):
+		case c == char.Hash && (i == 0 || text[i-1] == char.Newline || char.Blank(text[i-1])):
 			i = lineEnd(text, i)
 		case strings.HasPrefix(text[i:], "/*"):
 			i = blockCommentEnd(text, i)
-		case scan.NameStart(c) && (i == 0 || !scan.NameChar(text[i-1])):
+		case char.NameStart(c) && (i == 0 || !char.NameChar(text[i-1])):
 			end := nameEnd(text, i)
 			if !nixKeyword(text[i:end]) {
 				tokens = append(tokens, token{start: i, end: end})
@@ -211,7 +212,7 @@ func nameEnd(text string, start int) int {
 }
 
 func lineEnd(text string, from int) int {
-	if n := strings.IndexByte(text[from:], '\n'); n >= 0 {
+	if n := strings.IndexByte(text[from:], char.Newline); n >= 0 {
 		return from + n
 	}
 	return len(text)

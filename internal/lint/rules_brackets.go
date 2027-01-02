@@ -3,6 +3,7 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
@@ -164,7 +165,7 @@ func (t *bracketTest) term() bool {
 	case text == "!":
 		t.next++
 		return t.term()
-	case text[0] == '!':
+	case text[0] == char.Bang:
 		t.missingSpace(w.start+1, "!")
 		t.skip(1)
 		return t.term()
@@ -178,7 +179,7 @@ func (t *bracketTest) term() bool {
 			return true
 		}
 		return false
-	case text[0] == '[':
+	case text[0] == char.LeftBracket:
 		t.p.report(1026, parser.Span{Start: w.start, End: w.start + 1}, "A nested [ does not group conditions inside [ ]; use escaped parentheses \\( ... \\) or separate tests joined with && or ||.")
 		return false
 	}
@@ -308,7 +309,7 @@ func (p *pass) gluedTestTerm(w *syntax.Word) {
 	text := p.spanText(span)
 	after := ""
 	switch op := dashWord(text); {
-	case len(text) > 1 && text[0] == '!':
+	case len(text) > 1 && text[0] == char.Bang:
 		after = "!"
 	case op != "" && len(op) < len(text):
 		after = op
@@ -331,7 +332,7 @@ func checkGluedNegation(p *pass, call *syntax.CallExpr) {
 	if strings.HasPrefix(text, "!#") || span.Start == 0 && strings.HasPrefix(text, "!/") {
 		return
 	}
-	for i := 0; i+1 < len(text) && text[i] == '!'; i++ {
+	for i := 0; i+1 < len(text) && text[i] == char.Bang; i++ {
 		at := span.Start + i + 1
 		p.report(1035, parser.Span{Start: at, End: at}, "Put a space after ! to negate the command; glued to it the shell looks for a command named "+text[i:]+".")
 	}

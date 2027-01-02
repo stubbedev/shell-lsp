@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -200,7 +201,7 @@ func checkMkdirMode(p *pass, c command) {
 	}
 	for _, arg := range c.args {
 		lit, _ := parser.Literal(arg)
-		if strings.HasPrefix(lit, "--mode") || (isShortCluster(lit) && lit[0] == '-' && strings.Contains(lit, "m")) {
+		if strings.HasPrefix(lit, "--mode") || (isShortCluster(lit) && lit[0] == char.Minus && strings.Contains(lit, "m")) {
 			p.reportNode(2174, arg, "With -p, -m only sets the mode of the deepest directory; the parents get the default mode. Create the parents separately or chmod them afterwards.")
 			return
 		}

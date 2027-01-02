@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/embedded/sed"
 	"github.com/stubbedev/shell-lsp/internal/parser"
@@ -98,7 +99,7 @@ func endsWithScriptFlag(options []string) bool {
 func scriptFlag(option string) bool {
 	letters, ok := strings.CutPrefix(option, "-")
 	return ok && strings.ContainsRune(letters, 'c') && !strings.ContainsFunc(letters, func(r rune) bool {
-		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
+		return !char.Letter(r)
 	})
 }
 

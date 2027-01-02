@@ -3,6 +3,7 @@ package bats
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/platform"
 )
 
@@ -53,7 +54,7 @@ func failureMessage(r Result) string {
 	sb.WriteString("test failed: ")
 	sb.WriteString(r.Name)
 	for _, line := range r.Output {
-		sb.WriteByte('\n')
+		sb.WriteByte(char.Newline)
 		sb.WriteString(line)
 	}
 	return sb.String()

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/directive"
 	"github.com/stubbedev/shell-lsp/internal/hover"
@@ -33,7 +34,7 @@ func directiveCompletion(in Input) (Result, bool, error) {
 		c := completer{Input: in, shell: in.Tree.Shell}
 		start, end := comment.Span.Start+cursor.Start, comment.Span.Start+cursor.End
 		if cursor.Slot == directive.SlotValue && cursor.Key.List() {
-			if dash := strings.LastIndexByte(text[start:offset], '-'); dash >= 0 {
+			if dash := strings.LastIndexByte(text[start:offset], char.Minus); dash >= 0 {
 				start += dash + 1
 			}
 		}

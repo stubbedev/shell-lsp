@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/printf"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
@@ -65,13 +65,13 @@ const echoLetterEscapes = `rntabefv\'`
 
 func hasEchoEscape(text string) bool {
 	for i := 0; i+1 < len(text); i++ {
-		if text[i] != '\\' {
+		if text[i] != char.Backslash {
 			continue
 		}
 		switch c := text[i+1]; {
-		case strings.IndexByte(echoLetterEscapes, c) >= 0, '0' <= c && c <= '7':
+		case strings.IndexByte(echoLetterEscapes, c) >= 0, char.OctalDigit(c):
 			return true
-		case c == 'x' && i+2 < len(text) && scan.HexDigit(text[i+2]):
+		case c == 'x' && i+2 < len(text) && char.HexDigit(text[i+2]):
 			return true
 		}
 	}
@@ -110,7 +110,7 @@ func checkEchoSpacing(p *pass, c command) {
 }
 
 func visualWidth(text string, from, to int) int {
-	if !strings.ContainsRune(text[from:to], '\t') {
+	if !strings.ContainsRune(text[from:to], char.Tab) {
 		return to - from
 	}
 	start := textline.Start(text, from)
@@ -122,7 +122,7 @@ const tabStop = 8
 func visualColumn(line string) int {
 	col := 0
 	for _, r := range line {
-		if r == '\t' {
+		if r == char.Tab {
 			col += tabStop - col%tabStop
 			continue
 		}

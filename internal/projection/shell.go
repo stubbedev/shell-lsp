@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -123,7 +124,7 @@ func closedBy(rest, delimiter string, stripTabs bool) bool {
 		rest = strings.TrimLeft(rest, "\t")
 	}
 	after, found := strings.CutPrefix(rest, delimiter)
-	return found && (after == "" || after[0] == '\n')
+	return found && (after == "" || after[0] == char.Newline)
 }
 
 func (m *Map) Literal(start, end int) bool {

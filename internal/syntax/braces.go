@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 // SplitBraces parses brace expansions within a word's literal parts.
@@ -21,7 +23,7 @@ import (
 // For example, the literal word "a{b" is left unchanged.
 func SplitBraces(word *Word) bool {
 	// In the common case where a word cannot have brace expansions, skip any allocs.
-	if !litsContainAny(word.Parts, "{") || !litsContainAny(word.Parts, ",.") {
+	if !litsContainAny(word.Parts, TextLeftBrace) || !litsContainAny(word.Parts, textBraceSeparators) {
 		return false
 	}
 	var s braceSplitter
@@ -115,17 +117,17 @@ func (s *braceSplitter) init(parts []WordPart) {
 
 	// Count the bytes which can be tokens, escaped or not, plus the two
 	// sentinels, to allocate toks once.
-	n := 2 + strings.Count(s.text, "{") + strings.Count(s.text, "}") +
-		strings.Count(s.text, ",") + strings.Count(s.text, ".")
+	n := 2 + strings.Count(s.text, TextLeftBrace) + strings.Count(s.text, TextRightBrace) +
+		strings.Count(s.text, TextComma) + strings.Count(s.text, TextDot)
 	s.toks = make([]braceToken, 1, n)
 	s.toks[0].off = -1
 	for i := 0; i < len(s.text); i++ {
 		switch c := s.text[i]; c {
-		case '\\':
-			if i++; i < len(s.text) && s.text[i] == '.' {
-				s.toks = append(s.toks, braceToken{off: i, kind: '.', escaped: true})
+		case char.Backslash:
+			if i++; i < len(s.text) && s.text[i] == char.Dot {
+				s.toks = append(s.toks, braceToken{off: i, kind: char.Dot, escaped: true})
 			}
-		case '{', '}', ',', '.':
+		case char.LeftBrace, char.RightBrace, char.Comma, char.Dot:
 			s.toks = append(s.toks, braceToken{off: i, kind: c})
 		}
 	}
@@ -138,20 +140,20 @@ func (s *braceSplitter) init(parts []WordPart) {
 		cur := &s.toks[t]
 		cur.braceScan, cur.dotsAt = st, dots
 		switch cur.kind {
-		case '{':
+		case char.LeftBrace:
 			st = s.toks[st.closeAt].braceScan // continue after the closing brace
-		case '}':
+		case char.RightBrace:
 			// Not valid as a match until a comma or ".." is seen.
 			st.closeAt = t
-		case ',':
+		case char.Comma:
 			st.matchAt, st.matchSeq = st.closeAt, false
-		case '.':
+		case char.Dot:
 			if !s.rawDots(t) {
 				break
 			}
 			dots = t
 			// Like Bash, "..}" is not a separator.
-			sep := !cur.escaped && (cur.off+2 == len(s.text) || s.text[cur.off+2] != '}')
+			sep := !cur.escaped && (cur.off+2 == len(s.text) || s.text[cur.off+2] != char.RightBrace)
 			// A separator after this one already claims the closing brace.
 			if sep && st.matchAt != st.closeAt {
 				st.matchAt, st.matchSeq = st.closeAt, true
@@ -163,7 +165,7 @@ func (s *braceSplitter) init(parts []WordPart) {
 // rawDots reports whether tokens t and t+1 are adjacent dots forming "..",
 // whether or not they are escaped.
 func (s *braceSplitter) rawDots(t int) bool {
-	return s.toks[t].kind == '.' && s.toks[t+1].kind == '.' && s.toks[t+1].off == s.toks[t].off+1
+	return s.toks[t].kind == char.Dot && s.toks[t+1].kind == char.Dot && s.toks[t+1].off == s.toks[t].off+1
 }
 
 // dots is like [braceSplitter.rawDots], but ignores escaped dots.
@@ -190,7 +192,7 @@ func (s *braceSplitter) split(from, to int) []WordPart {
 	litFrom := from  // the start of the text not yet appended to parts
 	textFrom := from // the start of the remaining text, as with Bash's recursion
 	for t := from + 1; t < to; t++ {
-		if s.toks[t].kind != '{' || s.ignoreOpen(t, textFrom, to) {
+		if s.toks[t].kind != char.LeftBrace || s.ignoreOpen(t, textFrom, to) {
 			continue
 		}
 		match := s.toks[t].matchAt
@@ -233,9 +235,9 @@ func (s *braceSplitter) split(from, to int) []WordPart {
 func (s *braceSplitter) ignoreOpen(t, from, to int) bool {
 	off := s.toks[t].off
 	start, end := s.span(from, to)
-	space := func(b byte) bool { return b == ' ' || b == '\t' || b == '\n' }
+	space := func(b byte) bool { return b == char.Space || b == char.Tab || b == char.Newline }
 	return (off == start || space(s.text[off-1])) &&
-		(off+1 == end || space(s.text[off+1]) || s.text[off+1] == '}')
+		(off+1 == end || space(s.text[off+1]) || s.text[off+1] == char.RightBrace)
 }
 
 // list splits the text between the braces at tokens open and close
@@ -245,9 +247,9 @@ func (s *braceSplitter) list(open, close int) *BraceExp {
 	elemFrom := open
 	for t := open + 1; t < close; t++ {
 		switch s.toks[t].kind {
-		case '{':
+		case char.LeftBrace:
 			t = s.toks[t].closeAt // skip nested braces
-		case ',':
+		case char.Comma:
 			br.Elems = append(br.Elems, &Word{Parts: s.split(elemFrom, t)})
 			elemFrom = t
 		}
@@ -283,7 +285,7 @@ func (s *braceSplitter) sequence(open, close int) *BraceExp {
 		_, err := strconv.ParseInt(val, 10, 64)
 		return err == nil
 	}
-	isChar := func(val string) bool { return len(val) == 1 && asciiLetter(val[0]) }
+	isChar := func(val string) bool { return len(val) == 1 && char.Letter(val[0]) }
 	// The start and end must both be integers or both be single letters.
 	ok := (isChar(terms[0]) && isChar(terms[1])) || (isInt(terms[0]) && isInt(terms[1]))
 	if !ok || (n == 3 && !isInt(terms[2])) {
@@ -313,10 +315,10 @@ func (s *braceSplitter) looseSequence(open, close int) bool {
 		return false
 	}
 	intStart := func(s string) bool {
-		return asciiDigit(s[0]) || ((s[0] == '+' || s[0] == '-') && len(s) > 1 && asciiDigit(s[1]))
+		return char.Digit(s[0]) || ((s[0] == char.Plus || s[0] == char.Minus) && len(s) > 1 && char.Digit(s[1]))
 	}
 	charStart := func(s string) bool {
-		return asciiLetter(s[0]) && (len(s) == 1 || s[1] == '.')
+		return char.Letter(s[0]) && (len(s) == 1 || s[1] == char.Dot)
 	}
 	return (intStart(lhs) && intStart(rhs)) || (charStart(lhs) && charStart(rhs))
 }

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 const (
@@ -54,7 +56,7 @@ func formatCount(n int) string {
 	var b strings.Builder
 	for i, d := range digits {
 		if i > 0 && (len(digits)-i)%3 == 0 {
-			b.WriteByte(',')
+			b.WriteByte(char.Comma)
 		}
 		b.WriteRune(d)
 	}

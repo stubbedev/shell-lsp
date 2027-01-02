@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -80,7 +81,7 @@ func (m *Map) settle(placeholders []int, programs []program) {
 }
 
 func (m *Map) settledParse(p parser.SyntaxParser, shell dialect.Shell, text string, at parser.FragmentStart, shift int) (*syntax.File, ProjOffset) {
-	if at.Offset != 0 && m.text[at.Offset-1] != '\n' {
+	if at.Offset != 0 && m.text[at.Offset-1] != char.Newline {
 		return parser.NewSyntaxParser(shell).Parse(text), ProjOffset(at.Offset)
 	}
 	key := parser.ParseKey{Text: text, Start: at.Offset + shift, Line: at.Line, Column: 1, Shell: shell}

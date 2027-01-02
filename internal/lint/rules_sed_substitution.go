@@ -3,6 +3,7 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -88,7 +89,7 @@ type sedSubstitution struct {
 }
 
 func sedFields(script string) ([]string, bool) {
-	if len(script) < 2 || script[0] != 's' || script[1] == '\\' || script[1] == '\n' {
+	if len(script) < 2 || script[0] != 's' || script[1] == char.Backslash || script[1] == char.Newline {
 		return nil, false
 	}
 	delim := script[1]
@@ -96,10 +97,10 @@ func sedFields(script string) ([]string, bool) {
 	var field strings.Builder
 	for i := 2; i < len(script); i++ {
 		switch c := script[i]; {
-		case c == '\\' && i+1 < len(script) && script[i+1] == delim:
+		case c == char.Backslash && i+1 < len(script) && script[i+1] == delim:
 			field.WriteByte(delim)
 			i++
-		case c == '\\' && i+1 < len(script):
+		case c == char.Backslash && i+1 < len(script):
 			field.WriteString(script[i : i+2])
 			i++
 		case c == delim && len(fields) < 2:
@@ -139,10 +140,10 @@ func unescapeSed(field, special string) (string, bool) {
 	for i := 0; i < len(field); i++ {
 		c := field[i]
 		switch {
-		case c == '\\' && i+1 < len(field) && strings.IndexByte(special+"/", field[i+1]) >= 0:
+		case c == char.Backslash && i+1 < len(field) && strings.IndexByte(special+"/", field[i+1]) >= 0:
 			i++
 			sb.WriteByte(field[i])
-		case strings.IndexByte(special, c) >= 0 || c == '\n':
+		case strings.IndexByte(special, c) >= 0 || c == char.Newline:
 			return "", false
 		default:
 			sb.WriteByte(c)
@@ -227,7 +228,7 @@ func isSimpleSedSubstitution(call *syntax.CallExpr) bool {
 }
 
 func isSimpleSubstitute(expr string) bool {
-	if len(expr) < 2 || expr[0] != 's' || strings.ContainsRune(expr, '\n') {
+	if len(expr) < 2 || expr[0] != 's' || strings.ContainsRune(expr, char.Newline) {
 		return false
 	}
 	return strings.Count(expr[2:], expr[1:2]) == 2

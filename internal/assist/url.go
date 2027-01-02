@@ -5,8 +5,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 )
 
 const (
@@ -52,7 +52,9 @@ func webScheme(text string, separator int) (int, bool) {
 	return 0, false
 }
 
-func schemeChar(c byte) bool { return scan.Alnum(c) || c == '+' || c == '-' || c == '.' }
+func schemeChar(c byte) bool {
+	return char.Alnum(c) || c == char.Plus || c == char.Minus || c == char.Dot
+}
 
 func iriEnd(text string, authority int) int {
 	at := authorityEnd(text, authority)
@@ -64,9 +66,9 @@ func iriEnd(text string, authority int) int {
 		switch next, ok := pchar(text, at); {
 		case ok:
 			at = next
-		case text[at] == '/' || text[at] == '?':
+		case text[at] == char.Slash || text[at] == char.Question:
 			at++
-		case text[at] == '#' && !fragment:
+		case text[at] == char.Hash && !fragment:
 			fragment = true
 			at++
 		default:
@@ -78,7 +80,7 @@ func iriEnd(text string, authority int) int {
 
 func authorityEnd(text string, at int) int {
 	for at < len(text) {
-		if text[at] == '[' && (at == 0 || text[at-1] == '/' || text[at-1] == '@') {
+		if text[at] == char.LeftBracket && (at == 0 || text[at-1] == char.Slash || text[at-1] == char.At) {
 			literal, ok := ipLiteralEnd(text, at)
 			if !ok {
 				return at
@@ -99,9 +101,9 @@ func ipLiteralEnd(text string, open int) (int, bool) {
 	for at := open + 1; at < len(text); at++ {
 		c := text[at]
 		switch {
-		case c == ']':
+		case c == char.RightBracket:
 			return at + 1, at > open+1
-		case !unreserved(c) && c != ':' && strings.IndexByte(subDelims, c) < 0:
+		case !unreserved(c) && c != char.Colon && strings.IndexByte(subDelims, c) < 0:
 			return open, false
 		}
 	}
@@ -111,10 +113,10 @@ func ipLiteralEnd(text string, open int) (int, bool) {
 func pchar(text string, at int) (int, bool) {
 	c := text[at]
 	switch {
-	case unreserved(c) || c == ':' || c == '@' || strings.IndexByte(subDelims, c) >= 0:
+	case unreserved(c) || c == char.Colon || c == char.At || strings.IndexByte(subDelims, c) >= 0:
 		return at + 1, true
-	case c == '%':
-		if at+2 < len(text) && scan.HexDigit(text[at+1]) && scan.HexDigit(text[at+2]) {
+	case c == char.Percent:
+		if at+2 < len(text) && char.HexDigit(text[at+1]) && char.HexDigit(text[at+2]) {
 			return at + 3, true
 		}
 		return at, false
@@ -126,7 +128,9 @@ func pchar(text string, at int) (int, bool) {
 	return at, false
 }
 
-func unreserved(c byte) bool { return scan.Alnum(c) || c == '-' || c == '.' || c == '_' || c == '~' }
+func unreserved(c byte) bool {
+	return char.Alnum(c) || c == char.Minus || c == char.Dot || c == char.Underscore || c == char.Tilde
+}
 
 func ucschar(r rune) bool {
 	switch {
@@ -142,7 +146,7 @@ func trimProse(url string, minimum int) int {
 	end := len(url)
 	for end > minimum {
 		last := url[end-1]
-		unbalanced := last == ')' && strings.Count(url[:end], "(") < strings.Count(url[:end], ")")
+		unbalanced := last == char.RightParen && strings.Count(url[:end], "(") < strings.Count(url[:end], ")")
 		if !unbalanced && strings.IndexByte(proseTrailers, last) < 0 {
 			break
 		}

@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
@@ -447,7 +448,7 @@ func nixBinderPlaces(text string, analysis nix.Analysis) binderPlaces {
 
 func placeOf(text string, offset int) nixPlace {
 	line, _ := lineColumn(text, offset)
-	start := strings.LastIndexByte(text[:offset], '\n') + 1
+	start := strings.LastIndexByte(text[:offset], char.Newline) + 1
 	return nixPlace{line: line, column: utf8.RuneCountInString(text[start:offset]) + 1}
 }
 

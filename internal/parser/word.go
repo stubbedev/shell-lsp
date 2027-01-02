@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -175,7 +176,7 @@ func UnescapeLit(value string, doubleQuoted bool) string {
 }
 
 func IsDoubleQuoteEscapable(c byte) bool {
-	return c == '$' || c == '`' || c == '"' || c == '\\' || c == '\n'
+	return c == char.Dollar || c == char.Backtick || c == char.DoubleQuote || c == char.Backslash || c == char.Newline
 }
 
 func unescape(sb *strings.Builder, s string, escapable func(byte) bool) {
@@ -188,9 +189,9 @@ func unescape(sb *strings.Builder, s string, escapable func(byte) bool) {
 
 func unescapeUnit(s string, escapable func(byte) bool) (string, int) {
 	switch {
-	case s[0] != '\\' || len(s) == 1 || !escapable(s[1]):
+	case s[0] != char.Backslash || len(s) == 1 || !escapable(s[1]):
 		return s[:1], 1
-	case s[1] == '\n':
+	case s[1] == char.Newline:
 		return "", 2
 	}
 	return s[1:2], 2
@@ -223,8 +224,8 @@ func DecodeANSICOffsets(value string, base int) (string, []int) {
 }
 
 var ansiCEscapes = map[byte]byte{
-	'a': '\a', 'b': '\b', 'e': 0x1b, 'E': 0x1b, 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', 'v': '\v',
-	'\\': '\\', '\'': '\'', '"': '"', '?': '?',
+	'a': char.Bell, 'b': char.Backspace, 'e': 0x1b, 'E': 0x1b, 'f': char.FormFeed, 'n': char.Newline, 'r': char.CarriageReturn, 't': char.Tab, 'v': char.VerticalTab,
+	char.Backslash: char.Backslash, char.SingleQuote: char.SingleQuote, char.DoubleQuote: char.DoubleQuote, char.Question: char.Question,
 }
 
 func decodeANSIC(s string) string {
@@ -249,14 +250,14 @@ func ANSICNul(s string) (start, end int, found bool) {
 }
 
 func ansiCUnit(s string) (string, int) {
-	if s[0] != '\\' || len(s) == 1 {
+	if s[0] != char.Backslash || len(s) == 1 {
 		return s[:1], 1
 	}
 	if c, ok := ansiCEscapes[s[1]]; ok {
 		return string([]byte{c}), 2
 	}
 	switch c := s[1]; {
-	case c >= '0' && c <= '7':
+	case char.OctalDigit(c):
 		n := escapeDigits(s[1:], 3, 8)
 		v, _ := strconv.ParseUint(s[1:1+n], 8, 16)
 		return string([]byte{byte(v & 0xff)}), 1 + n

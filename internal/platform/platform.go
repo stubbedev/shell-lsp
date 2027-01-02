@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/scan"
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 type Flavour uint8
@@ -25,9 +25,9 @@ func (f Flavour) String() string {
 
 func (f Flavour) Separator() byte {
 	if f == Windows {
-		return '\\'
+		return char.Backslash
 	}
-	return '/'
+	return char.Slash
 }
 
 func (f Flavour) Clean(p string) string {
@@ -58,7 +58,7 @@ func windowsVolume(slashed string) (string, string) {
 }
 
 func HasDrive(p string) bool {
-	return len(p) >= 2 && p[1] == ':' && scan.Letter(p[0])
+	return len(p) >= 2 && p[1] == char.Colon && char.Letter(p[0])
 }
 
 func (f Flavour) IsAbs(p string) bool {
@@ -66,7 +66,7 @@ func (f Flavour) IsAbs(p string) bool {
 		return strings.HasPrefix(p, "/")
 	}
 	slashed := strings.ReplaceAll(p, `\`, "/")
-	return strings.HasPrefix(slashed, "//") || HasDrive(slashed) && len(slashed) > 2 && slashed[2] == '/'
+	return strings.HasPrefix(slashed, "//") || HasDrive(slashed) && len(slashed) > 2 && slashed[2] == char.Slash
 }
 
 func (f Flavour) Join(dir, p string) string {
@@ -74,7 +74,7 @@ func (f Flavour) Join(dir, p string) string {
 }
 
 func (f Flavour) FromMSYS(p string) string {
-	if f == POSIX || len(p) < 2 || p[0] != '/' || !scan.Letter(p[1]) || len(p) > 2 && p[2] != '/' {
+	if f == POSIX || len(p) < 2 || p[0] != char.Slash || !char.Letter(p[1]) || len(p) > 2 && p[2] != char.Slash {
 		return p
 	}
 	return f.Clean(p[1:2] + ":/" + strings.TrimPrefix(p[2:], "/"))

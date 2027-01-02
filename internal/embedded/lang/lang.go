@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 type Kind uint8
@@ -96,7 +98,7 @@ func Quote(src string, start, end int) string {
 	if text == "" || text == "\n" {
 		return "end of line"
 	}
-	if cut := strings.IndexByte(text, '\n'); cut >= 0 {
+	if cut := strings.IndexByte(text, char.Newline); cut >= 0 {
 		text = text[:cut]
 	}
 	if len(text) > quotedWidth {

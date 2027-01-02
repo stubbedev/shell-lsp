@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 // maxBraceWords limits how many words one word may expand to, so that a word
@@ -35,7 +37,7 @@ func ExpandBraces(word *Word) iter.Seq2[*Word, error] {
 			}
 			count++
 			if count > maxBraceWords {
-				yield(nil, fmt.Errorf("brace expansion would exceed %d words", maxBraceWords))
+				yield(nil, fmt.Errorf(msgBraceWords, maxBraceWords))
 				return false
 			}
 			return yield(w, nil)
@@ -85,7 +87,7 @@ func expandBraces(prefix, parts []WordPart, rest *braceRest, depth int, yield fu
 		parts, rest = rest.parts, rest.next
 	}
 	if depth >= maxBraceDepth {
-		yield(nil, fmt.Errorf("brace expansion is deeper than %d levels", maxBraceDepth))
+		yield(nil, fmt.Errorf(msgBraceDepth, maxBraceDepth))
 		return false
 	}
 	expand := func(elem ...WordPart) bool {
@@ -143,7 +145,7 @@ func braceSequence(br *BraceExp, yield func(*Lit) bool) bool {
 			// in a rune; keep any other value as utf8.RuneError.
 			lit.Value = string(byteRune(n))
 		case width > 0:
-			lit.Value = fmt.Sprintf("%0*d", width, n)
+			lit.Value = fmt.Sprintf(paddedNumber, width, n)
 		default:
 			lit.Value = strconv.FormatInt(n, 10)
 		}
@@ -166,8 +168,8 @@ func braceSequence(br *BraceExp, yield func(*Lit) bool) bool {
 }
 
 func hasLeadingZeros(s string) bool {
-	s = strings.TrimPrefix(s, "-")
-	return len(s) > 1 && s[0] == '0'
+	s = strings.TrimPrefix(s, TextMinus)
+	return len(s) > 1 && s[0] == char.DigitZero
 }
 
 func byteRune(n int64) rune {

@@ -3,6 +3,7 @@ package clienttext
 import (
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/lsp"
 )
 
@@ -22,13 +23,13 @@ func Lines(text string) []Line {
 	start := 0
 	for i := 0; i < len(text); i++ {
 		switch text[i] {
-		case '\r':
+		case char.CarriageReturn:
 			lines = append(lines, Line{start, i})
-			if i+1 < len(text) && text[i+1] == '\n' {
+			if i+1 < len(text) && text[i+1] == char.Newline {
 				i++
 			}
 			start = i + 1
-		case '\n':
+		case char.Newline:
 			lines = append(lines, Line{start, i})
 			start = i + 1
 		}

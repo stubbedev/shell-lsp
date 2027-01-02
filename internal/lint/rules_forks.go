@@ -3,6 +3,7 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -212,20 +213,20 @@ func caseVersion(d dialect.Dialect) string {
 	return ""
 }
 
-var trEscapes = map[string]byte{`\n`: '\n', `\t`: '\t', `\\`: '\\'}
+var trEscapes = map[string]byte{`\n`: char.Newline, `\t`: char.Tab, `\\`: char.Backslash}
 
 func trChar(set string) (byte, bool) {
 	if c, ok := trEscapes[set]; ok {
 		return c, true
 	}
-	if len(set) != 1 || set[0] == '\\' || set[0] >= 0x80 {
+	if len(set) != 1 || set[0] == char.Backslash || set[0] >= 0x80 {
 		return 0, false
 	}
 	return set[0], true
 }
 
 var (
-	ansiCEscapes = map[byte]string{'\n': `$'\n'`, '\t': `$'\t'`}
+	ansiCEscapes = map[byte]string{char.Newline: `$'\n'`, char.Tab: `$'\t'`}
 	globSpecial  = `\*?[]/}{$"'` + "`" + `()|#^~<>!@+&%`
 )
 
@@ -240,7 +241,7 @@ func escapedGlobChar(c byte) string {
 }
 
 func replacementChar(c byte, d dialect.Dialect) string {
-	if c == '&' && d != dialect.Bash {
+	if c == char.Ampersand && d != dialect.Bash {
 		return "&"
 	}
 	return escapedGlobChar(c)
@@ -316,7 +317,7 @@ func checkGrepForLiteral(p *pass, stmt *syntax.Stmt) {
 		}
 	}
 	needle := args[len(args)-1]
-	if !quiet || needle == "" || strings.HasPrefix(needle, "-") || strings.ContainsRune(needle, '\n') || !fixed && strings.ContainsAny(needle, breSpecial) {
+	if !quiet || needle == "" || strings.HasPrefix(needle, "-") || strings.ContainsRune(needle, char.Newline) || !fixed && strings.ContainsAny(needle, breSpecial) {
 		return
 	}
 	span, ok := p.span(stmt.Cmd)
@@ -342,13 +343,13 @@ func braced(name string) string {
 
 func doubleQuoted(s string) string {
 	var sb strings.Builder
-	sb.WriteByte('"')
+	sb.WriteByte(char.DoubleQuote)
 	for i := range len(s) {
 		if strings.IndexByte("\\\"$`", s[i]) >= 0 {
-			sb.WriteByte('\\')
+			sb.WriteByte(char.Backslash)
 		}
 		sb.WriteByte(s[i])
 	}
-	sb.WriteByte('"')
+	sb.WriteByte(char.DoubleQuote)
 	return sb.String()
 }

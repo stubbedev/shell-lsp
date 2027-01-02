@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
@@ -128,7 +129,7 @@ func heredocDiagnosis(token string, dash bool, text string, bodyStart int) strin
 }
 
 func semicolonAfterAmpersand(e Error, text string) (Error, bool) {
-	if e.Message != "`;` can only immediately follow a statement" || previousByte(text, e.Span.Start) != '&' {
+	if e.Message != "`;` can only immediately follow a statement" || previousByte(text, e.Span.Start) != char.Ampersand {
 		return Error{}, false
 	}
 	e.Message = "`&` already ends the command and runs it in the background; remove the `;` after it"
@@ -154,7 +155,7 @@ func braceGluedToCommand(e Error, text string) (Error, bool) {
 		return Error{}, false
 	}
 	for _, word := range wordsBefore(text, e.Span.Start) {
-		if len(word) > 1 && word[0] == '{' && !strings.ContainsAny(word, ",}") {
+		if len(word) > 1 && word[0] == char.LeftBrace && !strings.ContainsAny(word, ",}") {
 			e.Message = fmt.Sprintf("put a space after `{` in `%s`; glued to a word, the brace does not open a block", word)
 			return e, true
 		}
@@ -204,7 +205,7 @@ func dollarOnAssignedName(e Error, text string) (Error, bool) {
 	}
 	rest := word[end:]
 	if strings.HasPrefix(rest, "[") {
-		closing := strings.IndexByte(rest, ']')
+		closing := strings.IndexByte(rest, char.RightBracket)
 		if closing < 0 {
 			return Error{}, false
 		}

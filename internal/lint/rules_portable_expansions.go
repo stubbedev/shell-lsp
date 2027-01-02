@@ -4,9 +4,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
@@ -93,7 +93,7 @@ func checkCaretBracket(p *pass, w *syntax.Word) {
 		offset := parser.Offset(lit.ValuePos)
 		caret := offset + start + 1
 		var fixes []Fix
-		if caret < len(p.text) && p.text[caret] == '^' {
+		if caret < len(p.text) && p.text[caret] == char.Caret {
 			fixes = append(fixes, safeFix("Replace [^ with [!", textedit.Edit{Start: caret, End: caret + 1, NewText: "!"}))
 		}
 		p.nonPortable(portabilityIssue{code: 3026, feature: "Negating a bracket expression with ^", alternative: "[!...]", dashSince: dashRelease0513}, parser.Span{Start: offset + start, End: offset + end}, fixes...)
@@ -103,10 +103,10 @@ func checkCaretBracket(p *pass, w *syntax.Word) {
 func caretBracket(s string) (int, int, bool) {
 	for i := 0; i < len(s); i++ {
 		switch {
-		case s[i] == '\\':
+		case s[i] == char.Backslash:
 			i++
-		case s[i] == '[' && i+2 < len(s) && s[i+1] == '^':
-			if closing := strings.IndexByte(s[i+3:], ']'); closing >= 0 {
+		case s[i] == char.LeftBracket && i+2 < len(s) && s[i+1] == char.Caret:
+			if closing := strings.IndexByte(s[i+3:], char.RightBracket); closing >= 0 {
 				return i, i + 3 + closing + 1, true
 			}
 		}
@@ -227,7 +227,7 @@ func checkBashParamExp(p *pass, pe *syntax.ParamExp) {
 }
 
 func checkIndirectExpansion(p *pass, pe *syntax.ParamExp, span parser.Span, text string) {
-	if !scan.NameChar(pe.Param.Value[0]) {
+	if !char.NameChar(pe.Param.Value[0]) {
 		return
 	}
 	p.nonPortable(portabilityIssue{code: 3053, feature: "The indirect expansion " + text, alternative: "eval"}, span)
@@ -269,7 +269,7 @@ func checkExpansionOperator(p *pass, pe *syntax.ParamExp, span parser.Span, text
 
 func isNameChars(s string) bool {
 	for i := range len(s) {
-		if !scan.NameChar(s[i]) {
+		if !char.NameChar(s[i]) {
 			return false
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/builtins"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
@@ -394,7 +395,7 @@ func (hit libraryHit) entry() (LibraryEntry, bool) {
 
 func (f *libraryFile) declarationAt(at int) nixeval.Declaration {
 	text := f.tree.Text
-	return nixeval.Declaration{File: f.path, Line: strings.Count(text[:at], "\n") + 1, Column: at - (strings.LastIndexByte(text[:at], '\n') + 1) + 1}
+	return nixeval.Declaration{File: f.path, Line: strings.Count(text[:at], "\n") + 1, Column: at - (strings.LastIndexByte(text[:at], char.Newline) + 1) + 1}
 }
 
 func (l *Library) Package(names []string) (LibraryEntry, bool) {

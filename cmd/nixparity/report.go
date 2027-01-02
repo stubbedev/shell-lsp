@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 const bytesPerMiB = 1 << 20
@@ -137,7 +139,7 @@ func encodeJSON(v any) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encoding the report: %w", err)
 	}
-	return append(raw, '\n'), nil
+	return append(raw, char.Newline), nil
 }
 
 func parseBaseline(raw []byte) (counts, error) {

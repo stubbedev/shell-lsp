@@ -3,6 +3,7 @@ package manpage
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/scan"
 )
 
@@ -109,7 +110,7 @@ func (b *builder) line(line string) {
 		if !b.nofill {
 			b.flush()
 		} else {
-			b.text.WriteByte('\n')
+			b.text.WriteByte(char.Newline)
 		}
 		return
 	}
@@ -121,7 +122,7 @@ func (b *builder) line(line string) {
 }
 
 func (b *builder) textLine(line string) {
-	if !b.nofill && b.tagLines == 0 && b.headingDue == noHeading && (line[0] == ' ' || line[0] == '\t') {
+	if !b.nofill && b.tagLines == 0 && b.headingDue == noHeading && (line[0] == char.Space || line[0] == char.Tab) {
 		b.promoteHeading()
 	}
 	b.appendRendered(b.st.inline(line))
@@ -148,7 +149,7 @@ func (b *builder) appendRendered(text string) {
 	}
 	if b.nofill {
 		b.text.WriteString(text)
-		b.text.WriteByte('\n')
+		b.text.WriteByte(char.Newline)
 		return
 	}
 	b.appendWords(&b.text, text)
@@ -160,7 +161,7 @@ func (b *builder) appendWords(sb *strings.Builder, text string) {
 		return
 	}
 	if sb.Len() > 0 && !strings.HasSuffix(sb.String(), " ") {
-		sb.WriteByte(' ')
+		sb.WriteByte(char.Space)
 	}
 	sb.WriteString(text)
 }
@@ -284,10 +285,10 @@ func splitCondition(rest string) (string, string) {
 	if rest == "" {
 		return "", ""
 	}
-	if rest[0] == '\'' {
-		end := strings.IndexByte(rest[1:], '\'')
+	if rest[0] == char.SingleQuote {
+		end := strings.IndexByte(rest[1:], char.SingleQuote)
 		if end >= 0 {
-			if second := strings.IndexByte(rest[end+2:], '\''); second >= 0 {
+			if second := strings.IndexByte(rest[end+2:], char.SingleQuote); second >= 0 {
 				return rest[:end+2+second+1], strings.TrimLeft(rest[end+2+second+1:], " \t")
 			}
 		}

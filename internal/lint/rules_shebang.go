@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
@@ -84,7 +85,7 @@ func checkShebangShape(p *pass) {
 			}
 			return
 		}
-		if trimmed := strings.TrimLeft(line, " \t\r"); trimmed != "" && trimmed[0] != '#' {
+		if trimmed := strings.TrimLeft(line, " \t\r"); trimmed != "" && trimmed[0] != char.Hash {
 			return
 		}
 		start = end + 1

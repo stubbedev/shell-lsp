@@ -3,7 +3,11 @@
 
 package syntax
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
+)
 
 // Simplify modifies a node to remove redundant pieces of syntax, and returns
 // whether any changes were made.
@@ -141,14 +145,14 @@ parts:
 		escaped := false
 		for _, r := range lit.Value {
 			switch r {
-			case '\\':
+			case char.Backslash:
 				escaped = !escaped
 				if escaped {
 					continue
 				}
-			case '\'':
+			case char.SingleQuote:
 				continue parts
-			case '$', '"', '`':
+			case char.Dollar, char.DoubleQuote, char.Backtick:
 				escaped = false
 			default:
 				if escaped {

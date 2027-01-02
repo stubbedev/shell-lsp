@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
@@ -169,17 +170,17 @@ func globTokens(value string) []parser.Span {
 	var out []parser.Span
 	for i := 0; i < len(value); i++ {
 		switch value[i] {
-		case '\\':
+		case char.Backslash:
 			i++
-		case '?':
+		case char.Question:
 			out = append(out, parser.Span{Start: i, End: i + 1})
-		case '*':
+		case char.Asterisk:
 			start := i
-			for i+1 < len(value) && value[i+1] == '*' {
+			for i+1 < len(value) && value[i+1] == char.Asterisk {
 				i++
 			}
 			out = append(out, parser.Span{Start: start, End: i + 1})
-		case '[':
+		case char.LeftBracket:
 			if end := bracketEnd(value, i); end > 0 {
 				out = append(out, parser.Span{Start: i, End: end + 1})
 				i = end

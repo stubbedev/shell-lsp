@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -42,7 +43,7 @@ func checkInvalidDeclaredName(p *pass, c command) {
 		}
 		name, _, assigns := strings.Cut(lead.Value, "=")
 		name = strings.TrimSuffix(name, "+")
-		if !assigns || name == "" || strings.HasPrefix(name, "-") || strings.ContainsRune(name, '\\') || p.declarableName(name) {
+		if !assigns || name == "" || strings.HasPrefix(name, "-") || strings.ContainsRune(name, char.Backslash) || p.declarableName(name) {
 			continue
 		}
 		p.reportNode(codeInvalidDeclaredName, lead, name+" is not a valid variable name, so "+c.name+" fails with \"not a valid identifier\" instead of assigning it.")
@@ -51,7 +52,7 @@ func checkInvalidDeclaredName(p *pass, c command) {
 
 func (p *pass) declarableName(name string) bool {
 	if p.tree.Features().Arrays {
-		if open := strings.IndexByte(name, '['); open > 0 && strings.HasSuffix(name, "]") {
+		if open := strings.IndexByte(name, char.LeftBracket); open > 0 && strings.HasSuffix(name, "]") {
 			name = name[:open]
 		}
 	}

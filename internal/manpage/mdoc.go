@@ -3,6 +3,8 @@ package manpage
 import (
 	"slices"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 const defaultArgument = "file ..."
@@ -50,7 +52,7 @@ func (m *mdocLine) emit(word string) {
 	case m.out.Len() == 0, m.noSpace, isPunctuation(word):
 	case strings.HasSuffix(m.out.String(), "(") || strings.HasSuffix(m.out.String(), "["):
 	default:
-		m.out.WriteByte(' ')
+		m.out.WriteByte(char.Space)
 	}
 	m.out.WriteString(word)
 	m.noSpace = isOpening(word)

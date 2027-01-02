@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -131,7 +132,7 @@ func bracedReference(s string) string {
 	if rest != "" && strings.IndexByte("!#", rest[0]) >= 0 {
 		rest = rest[1:]
 	}
-	if n := scan.While(rest, scan.NameChar); n > 0 {
+	if n := scan.While(rest, char.NameChar); n > 0 {
 		return rest[:n]
 	}
 	for _, candidate := range []string{rest, s} {
@@ -143,14 +144,14 @@ func bracedReference(s string) string {
 }
 
 func startsExtglob(s string) bool {
-	return len(s) > 1 && strings.IndexByte(extglobRune, s[0]) >= 0 && s[1] == '('
+	return len(s) > 1 && strings.IndexByte(extglobRune, s[0]) >= 0 && s[1] == char.LeftParen
 }
 
 func namesByPrefix(s string) bool {
-	if len(s) < 2 || s[0] != '!' || !scan.NameChar(s[1]) {
+	if len(s) < 2 || s[0] != char.Bang || !char.NameChar(s[1]) {
 		return false
 	}
-	end := 2 + scan.While(s[2:], scan.NameChar)
+	end := 2 + scan.While(s[2:], char.NameChar)
 	return end < len(s) && strings.IndexByte("*?@", s[end]) >= 0
 }
 

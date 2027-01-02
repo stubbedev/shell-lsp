@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
 
@@ -98,7 +99,7 @@ func (f *File) line(offset int) int { return strings.Count(f.Text[:offset], "\n"
 func (f *File) column(offset int) int { return offset - f.lineStart(offset) }
 
 func (f *File) lineStart(offset int) int {
-	return strings.LastIndexByte(f.Text[:offset], '\n') + 1
+	return strings.LastIndexByte(f.Text[:offset], char.Newline) + 1
 }
 
 func trimComment(text string) string { return strings.TrimRightFunc(text, unicode.IsSpace) }
@@ -158,7 +159,7 @@ func attributesOf(it Item) []Attribute {
 }
 
 func (p *printer) lineEnd(offset int) int {
-	if i := strings.IndexByte(p.f.Text[offset:], '\n'); i >= 0 {
+	if i := strings.IndexByte(p.f.Text[offset:], char.Newline); i >= 0 {
 		return offset + i
 	}
 	return len(p.f.Text)
@@ -166,7 +167,7 @@ func (p *printer) lineEnd(offset int) int {
 
 func (p *printer) logicalLineEnd(offset int) int {
 	start, end := offset, p.lineEnd(offset)
-	for end < len(p.f.Text) && end > 0 && p.f.Text[end-1] == '\\' && !strings.ContainsRune(p.f.Text[start:end], '#') {
+	for end < len(p.f.Text) && end > 0 && p.f.Text[end-1] == char.Backslash && !strings.ContainsRune(p.f.Text[start:end], char.Hash) {
 		start, end = end+1, p.lineEnd(end+1)
 	}
 	return end

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 const oilsSpecSuffix = ".test.sh"
@@ -80,7 +82,7 @@ func ParseOilsSpec(path, text string) []SpecCase {
 			inBlock = strings.HasSuffix(line, "STDOUT:") || strings.HasSuffix(line, "STDERR:")
 		case current != nil:
 			code.WriteString(line)
-			code.WriteByte('\n')
+			code.WriteByte(char.Newline)
 		}
 	}
 	flush()

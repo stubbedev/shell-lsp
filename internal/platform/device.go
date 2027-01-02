@@ -3,6 +3,8 @@ package platform
 import (
 	"slices"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 var reservedDeviceNames = []string{
@@ -22,7 +24,7 @@ func (f Flavour) IsDevicePath(p string) bool {
 	if rest, ok := strings.CutPrefix(slashed, "//?/"); ok && !HasDrive(rest) && !strings.HasPrefix(strings.ToUpper(rest), "UNC/") {
 		return true
 	}
-	name := slashed[strings.LastIndexByte(slashed, '/')+1:]
+	name := slashed[strings.LastIndexByte(slashed, char.Slash)+1:]
 	if HasDrive(name) {
 		name = name[2:]
 	}

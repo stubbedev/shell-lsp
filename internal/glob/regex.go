@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
@@ -31,7 +32,7 @@ func (p *parse) regexOp(offset int, c byte) bool {
 func (p *parse) regexAlternation(depth int) Node {
 	start := p.pos
 	choices := []Node{p.regexSequence(depth)}
-	for p.regexOp(0, '|') {
+	for p.regexOp(0, char.VerticalBar) {
 		p.pos++
 		choices = append(choices, p.regexSequence(depth))
 	}
@@ -44,7 +45,7 @@ func (p *parse) regexAlternation(depth int) Node {
 func (p *parse) regexSequence(depth int) Node {
 	start := p.pos
 	var items []Node
-	for p.pos < len(p.items) && !p.regexOp(0, '|') && (depth == 0 || !p.regexOp(0, ')')) {
+	for p.pos < len(p.items) && !p.regexOp(0, char.VerticalBar) && (depth == 0 || !p.regexOp(0, char.RightParen)) {
 		atom := p.regexAtom(depth, len(items) == 0)
 		items = append(items, p.regexQuantifiers(atom))
 	}
@@ -69,27 +70,27 @@ func (p *parse) regexAtom(depth int, first bool) Node {
 	case it.unknown != nil:
 		p.pos++
 		return &Unknown{At: it.at, Source: it.unknown.Text, Glob: it.unknown.Glob}
-	case p.regexOp(0, '('):
+	case p.regexOp(0, char.LeftParen):
 		return p.regexGroup(depth)
-	case p.regexOp(0, '.'):
+	case p.regexOp(0, char.Dot):
 		p.pos++
 		return &AnyChar{At: it.at}
-	case p.regexOp(0, '['):
+	case p.regexOp(0, char.LeftBracket):
 		if n, ok := p.bracket(); ok {
 			return n
 		}
-	case p.regexOp(0, '^') && (p.syn.Regex == ExtendedRegex || first):
+	case p.regexOp(0, char.Caret) && (p.syn.Regex == ExtendedRegex || first):
 		p.pos++
 		return &Anchor{At: it.at, Start: true}
-	case p.regexOp(0, '$') && (p.syn.Regex == ExtendedRegex || p.regexEnds(1, depth)):
+	case p.regexOp(0, char.Dollar) && (p.syn.Regex == ExtendedRegex || p.regexEnds(1, depth)):
 		p.pos++
 		return &Anchor{At: it.at}
 	case it.escaped && strings.IndexByte(p.escapes(), it.c) >= 0:
 		p.pos++
 		return &Escape{At: it.at, Kind: it.c}
-	case it.escaped && it.c >= '1' && it.c <= '9':
+	case it.escaped && char.NonZeroDigit(it.c):
 		p.pos++
-		return &Backref{At: it.at, N: int(it.c - '0')}
+		return &Backref{At: it.at, N: int(it.c - char.DigitZero)}
 	}
 	return p.literal()
 }
@@ -101,7 +102,7 @@ func (p *parse) regexEnds(offset, depth int) bool {
 	}
 	p.pos += offset
 	defer func() { p.pos -= offset }()
-	return p.regexOp(0, '|') || depth > 0 && p.regexOp(0, ')')
+	return p.regexOp(0, char.VerticalBar) || depth > 0 && p.regexOp(0, char.RightParen)
 }
 
 func (p *parse) regexGroup(depth int) Node {
@@ -110,7 +111,7 @@ func (p *parse) regexGroup(depth int) Node {
 	p.out.Captures++
 	capture := p.out.Captures
 	x := p.regexAlternation(depth + 1)
-	if !p.regexOp(0, ')') {
+	if !p.regexOp(0, char.RightParen) {
 		p.fail(p.items[start].at, "unclosed group")
 		return x
 	}
@@ -138,21 +139,21 @@ func (p *parse) joined(a, b parser.Span) parser.Span {
 
 func (p *parse) regexQuantifier() (lo, hi, width int, ok bool) {
 	switch {
-	case p.regexOp(0, '*'):
+	case p.regexOp(0, char.Asterisk):
 		return 0, unbounded, 1, true
-	case p.regexOp(0, '+'):
+	case p.regexOp(0, char.Plus):
 		return 1, unbounded, 1, true
-	case p.regexOp(0, '?'):
+	case p.regexOp(0, char.Question):
 		return 0, 1, 1, true
-	case p.regexOp(0, '{'):
+	case p.regexOp(0, char.LeftBrace):
 		var text strings.Builder
 		for i := 1; ; i++ {
-			if p.regexOp(i, '}') {
+			if p.regexOp(i, char.RightBrace) {
 				lo, hi, ok := repeatCount(text.String())
 				return lo, hi, i + 1, ok
 			}
 			it, more := p.peek(i)
-			if !more || it.unknown != nil || it.c != ',' && (it.c < '0' || it.c > '9') {
+			if !more || it.unknown != nil || it.c != char.Comma && !char.Digit(it.c) {
 				return 0, 0, 0, false
 			}
 			text.WriteByte(it.c)
@@ -166,8 +167,8 @@ func regexEscapeText(kind byte, d dialect.Dialect) string {
 		'w': "a word character: a letter, digit or underscore", 'W': "a character that is not a letter, digit or underscore",
 		's': "whitespace", 'S': "a character that is not whitespace",
 		'b': "a word boundary", 'B': "a position inside a word or between two non-word characters",
-		'<': "the start of a word", '>': "the end of a word",
-		'`': "the start of the value", '\'': "the end of the value",
+		char.LessThan: "the start of a word", char.GreaterThan: "the end of a word",
+		char.Backtick: "the start of the value", char.SingleQuote: "the end of the value",
 		'd': "a digit", 'D': "a character that is not a digit",
 	}[kind]
 	if d == dialect.Ksh {

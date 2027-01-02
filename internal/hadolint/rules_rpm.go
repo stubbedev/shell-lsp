@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
 
@@ -56,7 +57,7 @@ func dnfPinned(stream bool) func(string) bool {
 
 func versioned(name string) bool {
 	for i := 1; i+1 < len(name); i++ {
-		if name[i] == '-' && name[i+1] >= '0' && name[i+1] <= '9' {
+		if name[i] == char.Minus && char.Digit(name[i+1]) {
 			return true
 		}
 	}

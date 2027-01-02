@@ -3,8 +3,8 @@ package dockerfile
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 )
 
 func (f *File) scopeAt(offset int) model.Scope {
@@ -35,10 +35,10 @@ func (f *File) Expect(offset int) (model.Expect, bool) {
 			return model.Expect{}, false
 		}
 		start := offset
-		for start > 0 && f.Text[start-1] != '\n' && (f.Text[start-1] == ' ' || f.Text[start-1] == '\t') {
+		for start > 0 && f.Text[start-1] != char.Newline && (f.Text[start-1] == char.Space || f.Text[start-1] == char.Tab) {
 			start--
 		}
-		if start > 0 && f.Text[start-1] != '\n' {
+		if start > 0 && f.Text[start-1] != char.Newline {
 			return model.Expect{}, false
 		}
 		return model.Expect{Kinds: []model.Kind{model.KindKeyword}, Span: Span{Start: offset, End: offset}}, true
@@ -63,7 +63,7 @@ func (f *File) Expect(offset int) (model.Expect, bool) {
 			return model.Expect{Kinds: []model.Kind{model.KindStage}, Span: fl.Value.Span}, true
 		}
 	}
-	if in.Name == "FROM" && len(in.Args) > 0 && inside(in.Args[0].Span, offset) && !strings.ContainsRune(in.Args[0].Text, '$') {
+	if in.Name == "FROM" && len(in.Args) > 0 && inside(in.Args[0].Span, offset) && !strings.ContainsRune(in.Args[0].Text, char.Dollar) {
 		return model.Expect{Kinds: []model.Kind{model.KindStage}, Span: in.Args[0].Span}, true
 	}
 	if offset > 1 && f.Text[offset-2:offset] == "--" && in.Form != FormShell {
@@ -78,10 +78,10 @@ func (f *File) expectReference(in *Instruction, offset int, scope model.Scope) (
 	}
 	for i := offset - 1; i >= in.Line.Start && i >= offset-64; i-- {
 		c := f.Text[i]
-		if scan.NameChar(c) {
+		if char.NameChar(c) {
 			continue
 		}
-		if c == '{' && i > 0 && f.Text[i-1] == '$' || c == '$' {
+		if c == char.LeftBrace && i > 0 && f.Text[i-1] == char.Dollar || c == char.Dollar {
 			end := nameEnd(f.Text, i+1)
 			return model.Expect{Kinds: []model.Kind{model.KindVariable}, Span: Span{Start: i + 1, End: max(end, offset)}, Scope: scope}, true
 		}

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
 	"github.com/stubbedev/shell-lsp/internal/lint"
@@ -98,7 +99,7 @@ func (c *checker) inheritedRemoval(stmt *syntax.Inherit, d *scope.Def) textedit.
 func (c *checker) formalRemoval(p *syntax.PatternParam, i int) textedit.Edit {
 	text := c.tree.Text
 	span := p.Formals[i].Span()
-	if comma := c.skipBlank(span.End); comma < len(text) && text[comma] == ',' {
+	if comma := c.skipBlank(span.End); comma < len(text) && text[comma] == char.Comma {
 		return textedit.Edit{Start: span.Start, End: c.skipBlank(comma + 1)}
 	}
 	if i > 0 {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/lint"
@@ -124,7 +125,7 @@ func (f *File) exported() []string {
 }
 
 func shellName(name string) bool {
-	if name == "" || name[0] != '_' && (name[0] < 'a' || name[0] > 'z') && (name[0] < 'A' || name[0] > 'Z') {
+	if name == "" || name[0] != char.Underscore && !char.Letter(name[0]) {
 		return false
 	}
 	return strings.Trim(name, "_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == ""
@@ -240,7 +241,7 @@ func (in *indexer) unescaped(arg Expr) (*File, []int, bool) {
 	for i := 0; i < len(text); i++ {
 		at = append(at, arg.Span.Start+i)
 		sb.WriteByte(text[i])
-		if text[i] == '$' && i+1 < len(text) && text[i+1] == '$' {
+		if text[i] == char.Dollar && i+1 < len(text) && text[i+1] == char.Dollar {
 			i++
 		}
 	}
@@ -341,7 +342,7 @@ func (in *indexer) joined() {
 }
 
 func searchDirs(value string) []string {
-	return strings.FieldsFunc(value, func(r rune) bool { return r == ':' || r == ' ' || r == '\t' })
+	return strings.FieldsFunc(value, func(r rune) bool { return r == char.Colon || r == char.Space || r == char.Tab })
 }
 
 func (in *indexer) ruleTargets() []string {

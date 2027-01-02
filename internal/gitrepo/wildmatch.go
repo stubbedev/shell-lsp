@@ -1,6 +1,10 @@
 package gitrepo
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
+)
 
 type wildResult uint8
 
@@ -29,49 +33,51 @@ func foldByte(c byte, fold bool) byte {
 	return c
 }
 
-func isGlobSpecial(c byte) bool { return c == '*' || c == '?' || c == '[' || c == '\\' }
+func isGlobSpecial(c byte) bool {
+	return c == char.Asterisk || c == char.Question || c == char.LeftBracket || c == char.Backslash
+}
 
 func dowild(pat, text string, fold bool) wildResult {
 	t := 0
 	for p := 0; p < len(pat); p, t = p+1, t+1 {
 		tc := byteAt(text, t)
-		if tc == 0 && pat[p] != '*' {
+		if tc == 0 && pat[p] != char.Asterisk {
 			return wildAbortAll
 		}
 		tc, pc := foldByte(tc, fold), foldByte(pat[p], fold)
 		switch pc {
-		case '\\':
+		case char.Backslash:
 			p++
 			if tc != byteAt(pat, p) {
 				return wildNoMatch
 			}
-		case '?':
-			if tc == '/' {
+		case char.Question:
+			if tc == char.Slash {
 				return wildNoMatch
 			}
-		case '*':
+		case char.Asterisk:
 			p++
 			matchSlash := false
-			if byteAt(pat, p) == '*' {
+			if byteAt(pat, p) == char.Asterisk {
 				prev := p - 2
-				for p++; byteAt(pat, p) == '*'; p++ {
+				for p++; byteAt(pat, p) == char.Asterisk; p++ {
 				}
 				next := byteAt(pat, p)
-				if (prev < 0 || pat[prev] == '/') && (next == 0 || next == '/' || next == '\\' && byteAt(pat, p+1) == '/') {
-					if next == '/' && dowild(pat[p+1:], text[t:], fold) == wildMatch {
+				if (prev < 0 || pat[prev] == char.Slash) && (next == 0 || next == char.Slash || next == char.Backslash && byteAt(pat, p+1) == char.Slash) {
+					if next == char.Slash && dowild(pat[p+1:], text[t:], fold) == wildMatch {
 						return wildMatch
 					}
 					matchSlash = true
 				}
 			}
 			if p == len(pat) {
-				if !matchSlash && strings.IndexByte(text[t:], '/') >= 0 {
+				if !matchSlash && strings.IndexByte(text[t:], char.Slash) >= 0 {
 					return wildNoMatch
 				}
 				return wildMatch
 			}
-			if !matchSlash && pat[p] == '/' {
-				slash := strings.IndexByte(text[t:], '/')
+			if !matchSlash && pat[p] == char.Slash {
+				slash := strings.IndexByte(text[t:], char.Slash)
 				if slash < 0 {
 					return wildNoMatch
 				}
@@ -79,7 +85,7 @@ func dowild(pat, text string, fold bool) wildResult {
 				continue
 			}
 			return star(pat[p:], text[t:], fold, matchSlash)
-		case '[':
+		case char.LeftBracket:
 			if r, ok := class(pat, &p, tc, fold); !ok {
 				return r
 			}
@@ -103,7 +109,7 @@ func star(pat, text string, fold, matchSlash bool) wildResult {
 			pc := foldByte(pat[0], fold)
 			for {
 				tc = byteAt(text, t)
-				if tc == 0 || !matchSlash && tc == '/' {
+				if tc == 0 || !matchSlash && tc == char.Slash {
 					break
 				}
 				tc = foldByte(tc, fold)
@@ -121,7 +127,7 @@ func star(pat, text string, fold, matchSlash bool) wildResult {
 			if !matchSlash || matched != wildAbortToStarStar {
 				return matched
 			}
-		} else if !matchSlash && tc == '/' {
+		} else if !matchSlash && tc == char.Slash {
 			return wildAbortToStarStar
 		}
 		t++
@@ -133,10 +139,10 @@ func star(pat, text string, fold, matchSlash bool) wildResult {
 func class(pat string, at *int, tc byte, fold bool) (wildResult, bool) {
 	p := *at + 1
 	pc := byteAt(pat, p)
-	if pc == '^' {
-		pc = '!'
+	if pc == char.Caret {
+		pc = char.Bang
 	}
-	negated := pc == '!'
+	negated := pc == char.Bang
 	if negated {
 		p++
 		pc = byteAt(pat, p)
@@ -148,17 +154,17 @@ func class(pat string, at *int, tc byte, fold bool) (wildResult, bool) {
 			return wildAbortAll, false
 		}
 		switch {
-		case pc == '\\':
+		case pc == char.Backslash:
 			p++
 			pc = byteAt(pat, p)
 			if pc == 0 {
 				return wildAbortAll, false
 			}
 			matched = matched || tc == pc
-		case pc == '-' && prev != 0 && byteAt(pat, p+1) != 0 && byteAt(pat, p+1) != ']':
+		case pc == char.Minus && prev != 0 && byteAt(pat, p+1) != 0 && byteAt(pat, p+1) != char.RightBracket:
 			p++
 			pc = byteAt(pat, p)
-			if pc == '\\' {
+			if pc == char.Backslash {
 				p++
 				pc = byteAt(pat, p)
 				if pc == 0 {
@@ -166,20 +172,20 @@ func class(pat string, at *int, tc byte, fold bool) (wildResult, bool) {
 				}
 			}
 			upper := tc - 'a' + 'A'
-			matched = matched || prev <= tc && tc <= pc || fold && 'a' <= tc && tc <= 'z' && prev <= upper && upper <= pc
+			matched = matched || prev <= tc && tc <= pc || fold && char.Lower(tc) && prev <= upper && upper <= pc
 			pc = 0
-		case pc == '[' && byteAt(pat, p+1) == ':':
+		case pc == char.LeftBracket && byteAt(pat, p+1) == char.Colon:
 			p += 2
 			start := p
-			for pc = byteAt(pat, p); pc != 0 && pc != ']'; pc = byteAt(pat, p) {
+			for pc = byteAt(pat, p); pc != 0 && pc != char.RightBracket; pc = byteAt(pat, p) {
 				p++
 			}
 			if pc == 0 {
 				return wildAbortAll, false
 			}
-			if p-start-1 < 0 || pat[p-1] != ':' {
+			if p-start-1 < 0 || pat[p-1] != char.Colon {
 				p = start - 2
-				pc = '['
+				pc = char.LeftBracket
 				matched = matched || tc == pc
 				break
 			}
@@ -194,19 +200,19 @@ func class(pat string, at *int, tc byte, fold bool) (wildResult, bool) {
 		}
 		prev = pc
 		p++
-		if pc = byteAt(pat, p); pc == ']' {
+		if pc = byteAt(pat, p); pc == char.RightBracket {
 			break
 		}
 	}
 	*at = p
-	if matched == negated || tc == '/' {
+	if matched == negated || tc == char.Slash {
 		return wildNoMatch, false
 	}
 	return wildMatch, true
 }
 
 func inClass(name string, c byte, fold bool) (bool, bool) {
-	isUpper, isLower, isDigit := 'A' <= c && c <= 'Z', 'a' <= c && c <= 'z', '0' <= c && c <= '9'
+	isUpper, isLower, isDigit := char.Upper(c), char.Lower(c), char.Digit(c)
 	isPrint := 0x20 <= c && c < 0x7f
 	switch name {
 	case "alnum":
@@ -214,19 +220,19 @@ func inClass(name string, c byte, fold bool) (bool, bool) {
 	case "alpha":
 		return isUpper || isLower, true
 	case "blank":
-		return c == ' ' || c == '\t', true
+		return c == char.Space || c == char.Tab, true
 	case "cntrl":
 		return c < 0x20 || c == 0x7f, true
 	case "digit":
 		return isDigit, true
 	case "graph":
-		return isPrint && c != ' ', true
+		return isPrint && c != char.Space, true
 	case "lower":
 		return isLower, true
 	case "print":
 		return isPrint, true
 	case "punct":
-		return isPrint && c != ' ' && !isUpper && !isLower && !isDigit, true
+		return isPrint && c != char.Space && !isUpper && !isLower && !isDigit, true
 	case "space":
 		return isGitSpace(c), true
 	case "upper":

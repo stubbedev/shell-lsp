@@ -4,8 +4,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/shlex"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
@@ -224,7 +224,7 @@ func dollarOnLoopVariable(l typoLine) string {
 		}
 		name := strings.TrimPrefix(strings.TrimPrefix(variable.Text(l.src), "$"), "{")
 		end := 0
-		for end < len(name) && scan.NameChar(name[end]) {
+		for end < len(name) && char.NameChar(name[end]) {
 			end++
 		}
 		if end > 0 {
@@ -311,7 +311,7 @@ func processSubstitutionAfterDone(l typoLine) string {
 }
 
 func (l typoLine) readsProcess(p shlex.Part) bool {
-	return p.Kind == shlex.ProcessSubst && l.src[p.Start] == '<'
+	return p.Kind == shlex.ProcessSubst && l.src[p.Start] == char.LessThan
 }
 
 func evalArrayAssignment(l typoLine) string {

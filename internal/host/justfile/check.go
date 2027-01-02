@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
@@ -317,16 +318,16 @@ func (c *checker) indentation(r *Recipe) {
 
 func whitespace(s string) string {
 	var sb strings.Builder
-	sb.WriteByte('`')
+	sb.WriteByte(char.Backtick)
 	for _, c := range s {
 		switch c {
-		case ' ':
+		case char.Space:
 			sb.WriteString("␠")
-		case '\t':
+		case char.Tab:
 			sb.WriteString("␉")
 		}
 	}
-	sb.WriteByte('`')
+	sb.WriteByte(char.Backtick)
 	return sb.String()
 }
 
@@ -507,7 +508,7 @@ var argumentCount = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 
 func cooked(e *Expr) (string, bool) {
 	lit, ok := stringLiteral(e)
-	if !ok || lit.Prefix == 'x' && (strings.ContainsRune(lit.Value, '$') || strings.HasPrefix(lit.Value, "~")) {
+	if !ok || lit.Prefix == 'x' && (strings.ContainsRune(lit.Value, char.Dollar) || strings.HasPrefix(lit.Value, "~")) {
 		return "", false
 	}
 	return lit.Value, true

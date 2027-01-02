@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/filelint"
 	"github.com/stubbedev/shell-lsp/internal/format"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
@@ -339,7 +340,7 @@ func Compute(doc Document, r Refactor) (Change, bool) {
 func extractVariable(s *site) (Change, bool) {
 	tree, sel := s.Tree, s.sel
 	text := tree.Text()
-	if sel.End <= sel.Start || strings.ContainsRune(text[sel.Start:sel.End], '\n') || inHeredoc(tree, sel) {
+	if sel.End <= sel.Start || strings.ContainsRune(text[sel.Start:sel.End], char.Newline) || inHeredoc(tree, sel) {
 		return Change{}, false
 	}
 	path := s.pathAt()
@@ -425,7 +426,7 @@ func partsAligned(tree *parser.Tree, parts []syntax.WordPart, sel parser.Span) b
 			return false
 		}
 		if lit, isLit := part.(*syntax.Lit); isLit && span.Start <= sel.Start && sel.End <= span.End && lit.Value != "" {
-			return !strings.ContainsRune(tree.Text()[sel.Start:sel.End], '\\')
+			return !strings.ContainsRune(tree.Text()[sel.Start:sel.End], char.Backslash)
 		}
 		startOK = startOK || span.Start == sel.Start
 		endOK = endOK || span.End == sel.End
@@ -635,7 +636,7 @@ func backslashEscaped(s, specials string) string {
 	var sb strings.Builder
 	for _, r := range s {
 		if strings.ContainsRune(specials, r) {
-			sb.WriteByte('\\')
+			sb.WriteByte(char.Backslash)
 		}
 		sb.WriteRune(r)
 	}
@@ -715,7 +716,7 @@ func trimSpan(text string, s parser.Span) parser.Span {
 
 func leadingSpace(text string, lineAt int) string {
 	end := lineAt
-	for end < len(text) && (text[end] == ' ' || text[end] == '\t') {
+	for end < len(text) && (text[end] == char.Space || text[end] == char.Tab) {
 		end++
 	}
 	return text[lineAt:end]

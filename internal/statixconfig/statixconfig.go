@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/diskwatch"
 	"github.com/stubbedev/shell-lsp/internal/filecache"
 	"github.com/stubbedev/shell-lsp/internal/gitignore"
@@ -85,7 +86,7 @@ func (c Config) ignores(path string) bool {
 		return true
 	}
 	for at := 0; ; {
-		next := strings.IndexByte(rel[at:], '/')
+		next := strings.IndexByte(rel[at:], char.Slash)
 		if next < 0 {
 			return false
 		}

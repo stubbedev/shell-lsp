@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 type key uint8
@@ -111,7 +113,7 @@ func parseConfig(path string, data []byte) (config, error) {
 	comment := false
 	for {
 		c := s.next()
-		if c == '\n' {
+		if c == char.Newline {
 			if s.eof {
 				return out, nil
 			}
@@ -121,12 +123,12 @@ func parseConfig(path string, data []byte) (config, error) {
 		if comment || isSpace(c) {
 			continue
 		}
-		if c == '#' || c == ';' {
+		if c == char.Hash || c == char.Semicolon {
 			comment = true
 			continue
 		}
 		line := s.line
-		if c == '[' {
+		if c == char.LeftBracket {
 			parsed, err := s.section()
 			if err != nil {
 				return nil, fmt.Errorf("reading git config %s, line %d: %w", path, line, err)
@@ -149,19 +151,19 @@ func parseConfig(path string, data []byte) (config, error) {
 }
 
 func canonicalKey(name string) (string, error) {
-	last := strings.LastIndexByte(name, '.')
+	last := strings.LastIndexByte(name, char.Dot)
 	if last <= 0 {
 		return "", fmt.Errorf("%q: %w", name, errNoSection)
 	}
 	if last == len(name)-1 {
 		return "", fmt.Errorf("%q: %w", name, errNoName)
 	}
-	first := strings.IndexByte(name, '.')
+	first := strings.IndexByte(name, char.Dot)
 	out := []byte(name)
 	for i := range out {
 		c := out[i]
 		if i > first && i < last {
-			if c == '\n' {
+			if c == char.Newline {
 				return "", fmt.Errorf("%q: %w", name, errBadKey)
 			}
 			continue
@@ -169,7 +171,7 @@ func canonicalKey(name string) (string, error) {
 		if i == first || i == last {
 			continue
 		}
-		if !isKeyChar(c) || i == last+1 && !isAlpha(c) {
+		if !isKeyChar(c) || i == last+1 && !char.Letter(c) {
 			return "", fmt.Errorf("%q: %w", name, errBadKey)
 		}
 		out[i] = lower(c)
@@ -199,7 +201,7 @@ const (
 func parseInt(value string) (int64, error) {
 	text := strings.TrimLeft(value, cSpace)
 	sign := ""
-	if text != "" && (text[0] == '+' || text[0] == '-') {
+	if text != "" && (text[0] == char.Plus || text[0] == char.Minus) {
 		sign, text = text[:1], text[1:]
 	}
 	base, digits := 10, text
@@ -230,14 +232,14 @@ func parseInt(value string) (int64, error) {
 }
 
 func hasRadix(text, letters string, base int) bool {
-	return len(text) > 2 && text[0] == '0' && strings.IndexByte(letters, text[1]) >= 0 && digitValue(text[2]) < base
+	return len(text) > 2 && text[0] == char.DigitZero && strings.IndexByte(letters, text[1]) >= 0 && digitValue(text[2]) < base
 }
 
 func digitValue(c byte) int {
 	switch {
-	case '0' <= c && c <= '9':
-		return int(c - '0')
-	case 'a' <= lower(c) && lower(c) <= 'z':
+	case char.Digit(c):
+		return int(c - char.DigitZero)
+	case char.Lower(lower(c)):
 		return int(lower(c)-'a') + 10
 	}
 	return 36
@@ -267,15 +269,15 @@ type scanner struct {
 func (s *scanner) next() byte {
 	if s.pos >= len(s.text) {
 		s.eof = true
-		return '\n'
+		return char.Newline
 	}
 	c := s.text[s.pos]
 	s.pos++
-	if c == '\r' && s.pos < len(s.text) && s.text[s.pos] == '\n' {
-		c = '\n'
+	if c == char.CarriageReturn && s.pos < len(s.text) && s.text[s.pos] == char.Newline {
+		c = char.Newline
 		s.pos++
 	}
-	if c == '\n' {
+	if c == char.Newline {
 		s.line++
 	}
 	return c
@@ -286,14 +288,14 @@ func (s *scanner) section() (string, error) {
 	for {
 		c := s.next()
 		switch {
-		case c == ']':
+		case c == char.RightBracket:
 			if name.Len() == 0 {
 				return "", errBadSection
 			}
 			return name.String(), nil
 		case isSpace(c):
 			return s.subsection(name.String())
-		case c == '.' || isKeyChar(c):
+		case c == char.Dot || isKeyChar(c):
 			name.WriteByte(lower(c))
 		default:
 			return "", errBadSection
@@ -306,30 +308,30 @@ func (s *scanner) subsection(name string) (string, error) {
 	for isSpace(c) {
 		c = s.next()
 	}
-	if c != '"' || name == "" {
+	if c != char.DoubleQuote || name == "" {
 		return "", errBadSection
 	}
 	out := []byte(name + ".")
 	for {
 		c = s.next()
-		if c == '\\' {
+		if c == char.Backslash {
 			c = s.next()
-		} else if c == '"' {
+		} else if c == char.DoubleQuote {
 			break
 		}
-		if c == '\n' {
+		if c == char.Newline {
 			return "", errBadSection
 		}
 		out = append(out, c)
 	}
-	if s.next() != ']' {
+	if s.next() != char.RightBracket {
 		return "", errBadSection
 	}
 	return string(out), nil
 }
 
 func (s *scanner) variable(first byte) (name, value string, hasValue bool, err error) {
-	if !isAlpha(first) {
+	if !char.Letter(first) {
 		return "", "", false, errBadVariable
 	}
 	var key strings.Builder
@@ -339,13 +341,13 @@ func (s *scanner) variable(first byte) (name, value string, hasValue bool, err e
 		key.WriteByte(lower(c))
 		c = s.next()
 	}
-	for c == ' ' || c == '\t' {
+	for c == char.Space || c == char.Tab {
 		c = s.next()
 	}
-	if c == '\n' {
+	if c == char.Newline {
 		return key.String(), "", false, nil
 	}
-	if c != '=' {
+	if c != char.Equals {
 		return "", "", false, errBadVariable
 	}
 	value, err = s.value()
@@ -358,7 +360,7 @@ func (s *scanner) value() (string, error) {
 	spaces := 0
 	for {
 		c := s.next()
-		if c == '\n' {
+		if c == char.Newline {
 			if quoted {
 				return "", errOpenQuote
 			}
@@ -373,15 +375,15 @@ func (s *scanner) value() (string, error) {
 			}
 			continue
 		}
-		if !quoted && (c == ';' || c == '#') {
+		if !quoted && (c == char.Semicolon || c == char.Hash) {
 			comment = true
 			continue
 		}
 		for ; spaces > 0; spaces-- {
-			out.WriteByte(' ')
+			out.WriteByte(char.Space)
 		}
 		switch c {
-		case '\\':
+		case char.Backslash:
 			escaped, continued, err := s.escape()
 			if err != nil {
 				return "", err
@@ -389,7 +391,7 @@ func (s *scanner) value() (string, error) {
 			if !continued {
 				out.WriteByte(escaped)
 			}
-		case '"':
+		case char.DoubleQuote:
 			quoted = !quoted
 		default:
 			out.WriteByte(c)
@@ -400,28 +402,28 @@ func (s *scanner) value() (string, error) {
 func (s *scanner) escape() (byte, bool, error) {
 	c := s.next()
 	switch c {
-	case '\n':
+	case char.Newline:
 		return 0, true, nil
 	case 't':
-		return '\t', false, nil
+		return char.Tab, false, nil
 	case 'b':
-		return '\b', false, nil
+		return char.Backspace, false, nil
 	case 'n':
-		return '\n', false, nil
-	case '\\', '"':
+		return char.Newline, false, nil
+	case char.Backslash, char.DoubleQuote:
 		return c, false, nil
 	}
 	return 0, false, errBadEscape
 }
 
-func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\v' || c == '\f' }
+func isSpace(c byte) bool {
+	return c == char.Space || c == char.Tab || c == char.CarriageReturn || c == char.VerticalTab || c == char.FormFeed
+}
 
-func isAlpha(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
-
-func isKeyChar(c byte) bool { return isAlpha(c) || '0' <= c && c <= '9' || c == '-' }
+func isKeyChar(c byte) bool { return char.Letter(c) || char.Digit(c) || c == char.Minus }
 
 func lower(c byte) byte {
-	if 'A' <= c && c <= 'Z' {
+	if char.Upper(c) {
 		return c + 'a' - 'A'
 	}
 	return c

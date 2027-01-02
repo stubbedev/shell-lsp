@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/workspace"
@@ -51,7 +52,7 @@ func (k Kind) ValidName(name string) bool {
 
 func validFunctionName(name string) bool {
 	return name != "" && parser.IsName(name[:1]) && scan.All(name, func(c byte) bool {
-		return scan.NameChar(c) || strings.IndexByte(functionNamePunctuation, c) >= 0
+		return char.NameChar(c) || strings.IndexByte(functionNamePunctuation, c) >= 0
 	})
 }
 

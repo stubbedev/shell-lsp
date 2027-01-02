@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/scan"
 )
 
@@ -40,7 +41,7 @@ func currentTreeRSS(group int) (int64, error) {
 	page := int64(os.Getpagesize())
 	var total int64
 	for _, entry := range entries {
-		if !scan.All(entry.Name(), scan.Digit) {
+		if !scan.All(entry.Name(), char.Digit) {
 			continue
 		}
 		raw, err := readProcFile(entry.Name(), "stat")

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/platform"
 )
 
@@ -163,9 +164,9 @@ func parameters(text string) ([]source, error) {
 		switch {
 		case after == "" || isGitSpace(after[0]):
 			name, value, hasValue = strings.Cut(name, "=")
-		case after[0] == '=' && (len(after) == 1 || isGitSpace(after[1])):
+		case after[0] == char.Equals && (len(after) == 1 || isGitSpace(after[1])):
 			after, hasValue = after[1:], false
-		case after[0] == '=':
+		case after[0] == char.Equals:
 			value, after, ok = dequote(after[1:])
 			if !ok || after != "" && !isGitSpace(after[0]) {
 				return nil, errBadParameters
@@ -189,13 +190,13 @@ func dequote(text string) (string, string, bool) {
 	}
 	var out strings.Builder
 	for i := 1; ; {
-		end := strings.IndexByte(text[i:], '\'')
+		end := strings.IndexByte(text[i:], char.SingleQuote)
 		if end < 0 {
 			return "", "", false
 		}
 		out.WriteString(text[i : i+end])
 		i += end + 1
-		if len(text) >= i+3 && text[i] == '\\' && (text[i+1] == '\'' || text[i+1] == '!') && text[i+2] == '\'' {
+		if len(text) >= i+3 && text[i] == char.Backslash && (text[i+1] == char.SingleQuote || text[i+1] == char.Bang) && text[i+2] == char.SingleQuote {
 			out.WriteByte(text[i+1])
 			i += 3
 			continue

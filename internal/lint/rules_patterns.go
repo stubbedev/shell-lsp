@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/glob"
 	"github.com/stubbedev/shell-lsp/internal/parser"
@@ -255,9 +256,9 @@ func checkReplacementAmpersand(p *pass, pe *syntax.ParamExp) {
 		}
 		for i := 0; i < len(lit.Value); i++ {
 			switch lit.Value[i] {
-			case '\\':
+			case char.Backslash:
 				i++
-			case '&':
+			case char.Ampersand:
 				at := span.Start + i
 				p.report(codeReplacementMatch, parser.Span{Start: at, End: at + 1},
 					"Since bash 5.2, an unquoted & in the replacement stands for the matched text; write \\& for a literal &, which every bash reads the same way.",
@@ -301,7 +302,7 @@ func (p *pass) checkRegexEscapesIn(node syntax.Node, text string, skip int, quot
 		return
 	}
 	for i := 0; i+1 < len(text); i++ {
-		if text[i] != '\\' {
+		if text[i] != char.Backslash {
 			continue
 		}
 		c := text[i+1]

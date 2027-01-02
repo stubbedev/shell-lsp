@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/host/hcl/syntax"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
@@ -239,7 +240,7 @@ func project(b *projection.Builder, src string, t *syntax.Template) {
 func lineStarts(src string, body Span) []int {
 	out := []int{body.Start}
 	for at := body.Start; at < body.End; {
-		nl := strings.IndexByte(src[at:body.End], '\n')
+		nl := strings.IndexByte(src[at:body.End], char.Newline)
 		if nl < 0 || at+nl+1 >= body.End {
 			break
 		}

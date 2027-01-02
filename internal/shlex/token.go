@@ -5,7 +5,7 @@ import (
 	"iter"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/scan"
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 type Kind uint8
@@ -195,13 +195,13 @@ func allInParts(parts []Part, yield func([]Token, int) bool) bool {
 
 func AssignmentPrefix(word string) (int, bool) {
 	i := 0
-	for i < len(word) && scan.NameChar(word[i]) {
+	for i < len(word) && char.NameChar(word[i]) {
 		i++
 	}
-	if i == 0 || scan.Digit(word[0]) {
+	if i == 0 || char.Digit(word[0]) {
 		return 0, false
 	}
-	if i < len(word) && word[i] == '[' {
+	if i < len(word) && word[i] == char.LeftBracket {
 		end, ok := subscriptEnd(word, i)
 		if !ok {
 			return 0, false
@@ -221,9 +221,9 @@ func subscriptEnd(word string, open int) (int, bool) {
 	depth := 0
 	for i := open; i < len(word); i++ {
 		switch word[i] {
-		case '[':
+		case char.LeftBracket:
 			depth++
-		case ']':
+		case char.RightBracket:
 			depth--
 			if depth == 0 {
 				return i + 1, true

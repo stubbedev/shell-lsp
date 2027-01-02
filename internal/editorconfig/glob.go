@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/scan"
 )
 
@@ -53,17 +54,17 @@ func translate(glob string, ranges *[]numericRange) string {
 	for i := 0; i < len(glob); i++ {
 		c := glob[i]
 		switch c {
-		case '\\':
+		case char.Backslash:
 			if i+1 < len(glob) {
 				i++
 				out.WriteString(regexp.QuoteMeta(glob[i : i+1]))
 				continue
 			}
 			out.WriteString(`\\`)
-		case '*':
-			if i+1 < len(glob) && glob[i+1] == '*' {
+		case char.Asterisk:
+			if i+1 < len(glob) && glob[i+1] == char.Asterisk {
 				i++
-				if i+1 < len(glob) && glob[i+1] == '/' && (i == 1 || glob[i-2] == '/') {
+				if i+1 < len(glob) && glob[i+1] == char.Slash && (i == 1 || glob[i-2] == char.Slash) {
 					i++
 					out.WriteString(`(?:.*/)?`)
 					continue
@@ -72,9 +73,9 @@ func translate(glob string, ranges *[]numericRange) string {
 				continue
 			}
 			out.WriteString(`[^/]*`)
-		case '?':
+		case char.Question:
 			out.WriteString(`[^/]`)
-		case '[':
+		case char.LeftBracket:
 			class, next, ok := bracket(glob, i)
 			if !ok {
 				out.WriteString(`\[`)
@@ -82,7 +83,7 @@ func translate(glob string, ranges *[]numericRange) string {
 			}
 			out.WriteString(class)
 			i = next
-		case '{':
+		case char.LeftBrace:
 			alternation, next, ok := brace(glob, i, ranges)
 			if !ok {
 				out.WriteString(`\{`)
@@ -98,7 +99,7 @@ func translate(glob string, ranges *[]numericRange) string {
 }
 
 func bracket(glob string, open int) (string, int, bool) {
-	end := strings.IndexByte(glob[open+1:], ']')
+	end := strings.IndexByte(glob[open+1:], char.RightBracket)
 	if end < 0 {
 		return "", open, false
 	}
@@ -111,18 +112,18 @@ func bracket(glob string, open int) (string, int, bool) {
 		content = content[1:]
 	}
 	var class strings.Builder
-	class.WriteByte('[')
+	class.WriteByte(char.LeftBracket)
 	if negate {
 		class.WriteString("^/")
 	}
 	for i := range len(content) {
 		switch content[i] {
-		case '\\', '[', ']', '^':
-			class.WriteByte('\\')
+		case char.Backslash, char.LeftBracket, char.RightBracket, char.Caret:
+			class.WriteByte(char.Backslash)
 		}
 		class.WriteByte(content[i])
 	}
-	class.WriteByte(']')
+	class.WriteByte(char.RightBracket)
 	return class.String(), open + 1 + end, true
 }
 
@@ -130,11 +131,11 @@ func brace(glob string, open int, ranges *[]numericRange) (string, int, bool) {
 	depth := 0
 	for i := open; i < len(glob); i++ {
 		switch glob[i] {
-		case '\\':
+		case char.Backslash:
 			i++
-		case '{':
+		case char.LeftBrace:
 			depth++
-		case '}':
+		case char.RightBrace:
 			depth--
 			if depth == 0 {
 				return braceBody(glob[open+1:i], ranges), i, true
@@ -175,10 +176,10 @@ func numericBrace(body string) (numericRange, bool) {
 
 func braceInteger(s string) (int, bool) {
 	digits := s
-	if s != "" && (s[0] == '+' || s[0] == '-') {
+	if s != "" && (s[0] == char.Plus || s[0] == char.Minus) {
 		digits = s[1:]
 	}
-	if digits == "" || !scan.All(digits, scan.Digit) {
+	if digits == "" || !scan.All(digits, char.Digit) {
 		return 0, false
 	}
 	n, err := strconv.Atoi(s)
@@ -190,13 +191,13 @@ func splitTopLevel(body string) []string {
 	depth, start := 0, 0
 	for i := 0; i < len(body); i++ {
 		switch body[i] {
-		case '\\':
+		case char.Backslash:
 			i++
-		case '{':
+		case char.LeftBrace:
 			depth++
-		case '}':
+		case char.RightBrace:
 			depth--
-		case ',':
+		case char.Comma:
 			if depth == 0 {
 				parts = append(parts, body[start:i])
 				start = i + 1

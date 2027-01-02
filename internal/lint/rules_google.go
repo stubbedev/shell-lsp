@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/scan"
@@ -115,11 +116,11 @@ func checkGoogleTodos(p *pass) {
 func todoMarker(body string) (int, bool) {
 	lead := len(body) - len(strings.TrimLeftFunc(body, unicode.IsSpace))
 	for start := 0; start < len(body); {
-		if !scan.NameChar(body[start]) {
+		if !char.NameChar(body[start]) {
 			start++
 			continue
 		}
-		end := start + scan.While(body[start:], scan.NameChar)
+		end := start + scan.While(body[start:], char.NameChar)
 		if word := body[start:end]; word == "TODO" || start == lead && strings.EqualFold(word, "todo") {
 			return start, true
 		}
@@ -132,7 +133,7 @@ func ownedTodo(marker string) bool {
 	owner, ok := strings.CutPrefix(marker, "TODO(")
 	end := strings.IndexAny(owner, "()")
 	first, _ := utf8.DecodeRuneInString(owner)
-	return ok && end > 0 && owner[end] == ')' && !unicode.IsSpace(first)
+	return ok && end > 0 && owner[end] == char.RightParen && !unicode.IsSpace(first)
 }
 
 func checkGoogleFunctionHeaders(p *pass) {

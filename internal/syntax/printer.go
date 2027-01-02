@@ -12,6 +12,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"unicode"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 // PrinterOption is a function which can be passed to NewPrinter
@@ -117,7 +119,7 @@ func (p *Printer) Print(w io.Writer, node Node) error {
 		// indenting with spaces
 		tabwidth = int(p.indentSpaces)
 	}
-	p.tabWriter.Init(w, 0, tabwidth, 1, ' ', twmode)
+	p.tabWriter.Init(w, 0, tabwidth, 1, char.Space, twmode)
 	w = p.tabWriter
 
 	p.w.Reset(w)
@@ -139,7 +141,7 @@ func (p *Printer) Print(w io.Writer, node Node) error {
 		p.line = node.Pos().Line()
 		p.assigns([]*Assign{node})
 	default:
-		return fmt.Errorf("unsupported node type: %T", node)
+		return fmt.Errorf(msgPrintUnsupported, node)
 	}
 	p.flushHeredocs()
 	p.flushComments()
@@ -173,7 +175,7 @@ type colCounter struct {
 
 func (c *colCounter) addByte(b byte) {
 	switch b {
-	case '\n', '\f':
+	case char.Newline, char.FormFeed:
 		if c.escaped {
 			c.lineStart = false // literal content, not a line break
 			break
@@ -182,7 +184,7 @@ func (c *colCounter) addByte(b byte) {
 		c.lineStart = true
 	case tabwriter.Escape:
 		c.escaped = !c.escaped
-	case '\t', '\v', ' ':
+	case char.Tab, char.VerticalTab, char.Space:
 	default:
 		c.lineStart = false
 	}
@@ -305,12 +307,12 @@ func (p *Printer) reset() {
 
 func (p *Printer) spaces(n uint) {
 	for range n {
-		p.w.WriteByte(' ')
+		p.w.WriteByte(char.Space)
 	}
 }
 
 func (p *Printer) space() {
-	p.w.WriteByte(' ')
+	p.w.WriteByte(char.Space)
 	p.wantSpace = spaceWritten
 }
 
@@ -321,11 +323,11 @@ func (p *Printer) spacePad(pos Pos) {
 		return
 	}
 	if p.wantSpace == spaceRequired {
-		p.w.WriteByte(' ')
+		p.w.WriteByte(char.Space)
 		p.wantSpace = spaceWritten
 	}
 	for p.cols.column > 0 && p.cols.column < int(pos.Col()) {
-		p.w.WriteByte(' ')
+		p.w.WriteByte(char.Space)
 	}
 }
 
@@ -349,7 +351,7 @@ func (p *Printer) bslashNewl() {
 	if p.wantSpace == spaceRequired {
 		p.space()
 	}
-	p.w.WriteString("\\\n")
+	p.w.WriteString(TextEscapedNewline)
 	p.line++
 	p.indent()
 }
@@ -387,7 +389,7 @@ func (p *Printer) semiOrNewl(s string, pos Pos) {
 		p.newline(pos)
 	} else {
 		if !p.wroteSemi {
-			p.w.WriteByte(';')
+			p.w.WriteByte(char.Semicolon)
 		}
 		if !p.minify {
 			p.space()
@@ -402,9 +404,11 @@ func (p *Printer) semiOrNewl(s string, pos Pos) {
 // litEscaper wraps each byte which the tabwriter would otherwise treat as a
 // cell or line terminator in [tabwriter.Escape], which is "\xff".
 var (
-	litEscaper       = strings.NewReplacer("\t", "\xff\t\xff", "\v", "\xff\v\xff", "\f", "\xff\f\xff")
-	litEscaperNoTabs = strings.NewReplacer("\v", "\xff\v\xff", "\f", "\xff\f\xff")
+	litEscaper       = strings.NewReplacer(TextTab, tabwriterEscaped(TextTab), textVerticalTab, tabwriterEscaped(textVerticalTab), textFormFeed, tabwriterEscaped(textFormFeed))
+	litEscaperNoTabs = strings.NewReplacer(textVerticalTab, tabwriterEscaped(textVerticalTab), textFormFeed, tabwriterEscaped(textFormFeed))
 )
+
+func tabwriterEscaped(text string) string { return textTabwriterEscape + text + textTabwriterEscape }
 
 // writeLit writes literal text, escaping it via [litEscaper]. Tabs are left
 // alone when writing to an extraIndenter, which tells the leading tabs of a
@@ -473,7 +477,7 @@ func (p *Printer) indent() {
 	case p.indentSpaces == 0:
 		p.w.WriteByte(tabwriter.Escape)
 		for range p.level {
-			p.w.WriteByte('\t')
+			p.w.WriteByte(char.Tab)
 		}
 		p.w.WriteByte(tabwriter.Escape)
 	default:
@@ -500,9 +504,9 @@ func (p *Printer) newline(pos Pos) {
 // the indentation level.
 func (p *Printer) lineBreak() {
 	if !p.minify && p.level != p.lastLevel {
-		p.w.WriteByte('\f')
+		p.w.WriteByte(char.FormFeed)
 	} else {
-		p.w.WriteByte('\n')
+		p.w.WriteByte(char.Newline)
 	}
 }
 
@@ -539,7 +543,7 @@ func (p *Printer) flushHeredocs() {
 		p.line++
 		// The body's first line may carry a comment, as in "$({ # c",
 		// so end the column block as with an indentation change.
-		p.w.WriteByte('\f')
+		p.w.WriteByte(char.FormFeed)
 		p.wantSpace = spaceWritten
 		p.wantNewline, p.mustNewline = false, false
 		if r.Op == DashHdoc && p.indentSpaces == 0 && !p.minify {
@@ -678,7 +682,7 @@ func (p *Printer) hdocBody(r *Redirect) {
 		p.wordParts(parts, true)
 	}
 	if hdocNeedsNewline(r) {
-		p.w.WriteByte('\n')
+		p.w.WriteByte(char.Newline)
 		p.line++
 	}
 }
@@ -691,7 +695,7 @@ func hdocNeedsNewline(r *Redirect) bool {
 		return false
 	}
 	lit, ok := r.Hdoc.Parts[len(r.Hdoc.Parts)-1].(*Lit)
-	return !ok || !strings.HasSuffix(lit.Value, "\n")
+	return !ok || !strings.HasSuffix(lit.Value, TextNewline)
 }
 
 // newline prints between zero and two newlines.
@@ -712,7 +716,7 @@ func (p *Printer) newlines(pos Pos) {
 
 	l := pos.Line()
 	if l > p.line+1 && !p.minify {
-		p.w.WriteByte('\n') // preserve single empty lines
+		p.w.WriteByte(char.Newline) // preserve single empty lines
 	}
 	p.advanceLine(l)
 	p.indent()
@@ -728,7 +732,7 @@ func (p *Printer) rightParen(pos Pos) {
 		p.dedentUnused()
 		p.newlines(pos)
 	}
-	p.w.WriteByte(')')
+	p.w.WriteByte(char.RightParen)
 	p.wantSpace = spaceRequired
 	p.wroteSemi = false
 }
@@ -751,7 +755,7 @@ func (p *Printer) semiRsrv(s string, pos Pos) {
 		p.newlines(pos)
 	} else {
 		if !p.wroteSemi {
-			p.w.WriteByte(';')
+			p.w.WriteByte(char.Semicolon)
 		}
 		if !p.minify {
 			p.spacePad(pos)
@@ -779,7 +783,7 @@ func (p *Printer) flushComments() {
 		case p.mustNewline, i > 0, cline > p.line && p.line > 0:
 			p.lineBreak()
 			if cline > p.line+1 {
-				p.w.WriteByte('\n')
+				p.w.WriteByte(char.Newline)
 			}
 			p.indent()
 			p.wantSpace = spaceWritten
@@ -790,14 +794,14 @@ func (p *Printer) flushComments() {
 			} else {
 				// A vertical tab ends a tabwriter cell like a tab,
 				// without an extraIndenter escaping it as a literal tab.
-				p.w.WriteByte('\v')
+				p.w.WriteByte(char.VerticalTab)
 			}
 		case p.wantSpace != spaceWritten:
 			p.space()
 		}
 		// don't go back one line, which may happen in some edge cases
 		p.advanceLine(cline)
-		p.w.WriteByte('#')
+		p.w.WriteByte(char.Hash)
 		p.writeLit(strings.TrimRightFunc(c.Text, unicode.IsSpace))
 		p.wantNewline = true
 		p.mustNewline = true
@@ -808,9 +812,9 @@ func (p *Printer) flushComments() {
 func (p *Printer) comments(comments ...Comment) {
 	if p.minify {
 		for _, c := range comments {
-			if shebangRe.MatchString("#"+c.Text) && c.Hash.Col() == 1 && c.Hash.Line() == 1 {
-				p.writeLit(strings.TrimRightFunc("#"+c.Text, unicode.IsSpace))
-				p.w.WriteString("\n")
+			if shebangRe.MatchString(TextHash+c.Text) && c.Hash.Col() == 1 && c.Hash.Line() == 1 {
+				p.writeLit(strings.TrimRightFunc(TextHash+c.Text, unicode.IsSpace))
+				p.w.WriteString(TextNewline)
 				p.line++
 			}
 		}
@@ -840,7 +844,7 @@ func (p *Printer) wordParts(wps []WordPart, quoted bool) {
 		// Can't use p.wantsNewline here, since this is only about
 		// escaped newlines.
 		for quoted && wp.Pos().Line() > p.line {
-			p.w.WriteString("\\\n")
+			p.w.WriteString(TextEscapedNewline)
 			p.line++
 		}
 		if !quoted {
@@ -859,16 +863,16 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		// follows, such as the newline ending a file; escape the last
 		// backslash to keep the literal value intact. Parsed source can
 		// only hit this case via a lone backslash at the end of a file.
-		if n := len(wp.Value) - len(strings.TrimRight(wp.Value, `\`)); n%2 == 1 {
-			p.w.WriteByte('\\')
+		if n := len(wp.Value) - len(strings.TrimRight(wp.Value, TextBackslash)); n%2 == 1 {
+			p.w.WriteByte(char.Backslash)
 		}
 	case *SglQuoted:
 		if wp.Dollar {
-			p.w.WriteByte('$')
+			p.w.WriteByte(char.Dollar)
 		}
-		p.w.WriteByte('\'')
+		p.w.WriteByte(char.SingleQuote)
 		p.writeLit(wp.Value)
-		p.w.WriteByte('\'')
+		p.w.WriteByte(char.SingleQuote)
 		p.advanceLine(wp.End().Line())
 	case *DblQuoted:
 		p.dblQuoted(wp)
@@ -876,8 +880,8 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		p.advanceLine(wp.Pos().Line())
 		p.holdHeredocs(func() { p.cmdSubst(wp) })
 	case *ParamExp:
-		litCont := ";"
-		if nextLit, ok := next.(*Lit); ok && nextLit.Value != "" {
+		litCont := TextSemicolon
+		if nextLit, ok := next.(*Lit); ok && nextLit.Value != textNone {
 			litCont = nextLit.Value[:1]
 		}
 		if p.minify && !p.keepParamBraces && !wp.Short && wp.simple() {
@@ -895,25 +899,25 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		p.paramExp(wp)
 	case *ArithmExp:
 		if wp.Bracket {
-			p.w.WriteString("$[")
+			p.w.WriteString(TextArithmBracketStart)
 			p.arithmExpr(wp.X, false, false)
-			p.w.WriteByte(']')
+			p.w.WriteByte(char.RightBracket)
 			return
 		}
 		if !wp.Bare {
-			p.w.WriteByte('$')
+			p.w.WriteByte(char.Dollar)
 		}
-		p.w.WriteString("((")
+		p.w.WriteString(TextDoubleLeftParen)
 		if wp.Unsigned {
-			p.w.WriteByte('#')
+			p.w.WriteByte(char.Hash)
 			p.arithmSpace(wp.X)
 		}
 		p.arithmExpr(wp.X, false, false)
-		p.w.WriteString("))")
+		p.w.WriteString(TextDoubleRightParen)
 	case *ExtGlob:
 		p.w.WriteString(wp.Op.String())
 		p.wordParts(wp.Parts, true)
-		p.w.WriteByte(')')
+		p.w.WriteByte(char.RightParen)
 	case *ProcSubst:
 		p.w.WriteString(wp.Op.String())
 		p.wantSpace = spaceNotRequired
@@ -926,25 +930,25 @@ func (p *Printer) wordPart(wp, next WordPart) {
 
 func (p *Printer) dblQuoted(dq *DblQuoted) {
 	if dq.Dollar {
-		p.w.WriteByte('$')
+		p.w.WriteByte(char.Dollar)
 	}
-	p.w.WriteByte('"')
+	p.w.WriteByte(char.DoubleQuote)
 	if len(dq.Parts) > 0 {
 		p.wordParts(dq.Parts, true)
 	}
 	// Add any trailing escaped newlines.
 	for p.line < dq.Right.Line() {
-		p.w.WriteString("\\\n")
+		p.w.WriteString(TextEscapedNewline)
 		p.line++
 	}
-	p.w.WriteByte('"')
+	p.w.WriteByte(char.DoubleQuote)
 }
 
 func (p *Printer) wroteIndex(index ArithmExpr) bool {
 	if index == nil {
 		return false
 	}
-	p.w.WriteByte('[')
+	p.w.WriteByte(char.LeftBracket)
 	saved := p.escapeArithmNewlines
 	p.escapeArithmNewlines = true
 	// Spaces around a comma would split an assignment word like a[1,3]=x,
@@ -954,9 +958,9 @@ func (p *Printer) wroteIndex(index ArithmExpr) bool {
 	case *Word:
 		p.nestedWord(index)
 	case *FlagsArithm:
-		p.w.WriteByte('(')
+		p.w.WriteByte(char.LeftParen)
 		p.writeLit(index.Flags.Value)
-		p.w.WriteByte(')')
+		p.w.WriteByte(char.RightParen)
 		if w, ok := index.X.(*Word); ok {
 			p.nestedWord(w)
 		} else if index.X != nil {
@@ -968,7 +972,7 @@ func (p *Printer) wroteIndex(index ArithmExpr) bool {
 		p.arithmExpr(index, compact, false)
 	}
 	p.escapeArithmNewlines = saved
-	p.w.WriteByte(']')
+	p.w.WriteByte(char.RightBracket)
 	return true
 }
 
@@ -984,7 +988,7 @@ func (p *Printer) nestedWord(w *Word) {
 func (p *Printer) refElems(elems []RefElem) {
 	for _, el := range elems {
 		if el.Member != nil {
-			p.w.WriteByte('.')
+			p.w.WriteByte(char.Dot)
 			p.writeLit(el.Member.Value)
 		} else {
 			p.wroteIndex(el.Index)
@@ -999,34 +1003,34 @@ func (p *Printer) paramExp(pe *ParamExp) {
 		p.refElems(pe.Elems)
 		return
 	}
-	p.w.WriteByte('$')
+	p.w.WriteByte(char.Dollar)
 	if !pe.Short {
-		p.w.WriteByte('{')
+		p.w.WriteByte(char.LeftBrace)
 	}
 	if pe.Flags != nil {
-		p.w.WriteByte('(')
+		p.w.WriteByte(char.LeftParen)
 		p.writeLit(pe.Flags.Value)
-		p.w.WriteByte(')')
+		p.w.WriteByte(char.RightParen)
 	}
 	switch {
 	case pe.Length:
-		p.w.WriteByte('#')
+		p.w.WriteByte(char.Hash)
 	case pe.Width:
-		p.w.WriteByte('%')
+		p.w.WriteByte(char.Percent)
 	case pe.IsSet:
-		p.w.WriteByte('+')
+		p.w.WriteByte(char.Plus)
 	case pe.Excl:
-		p.w.WriteByte('!')
+		p.w.WriteByte(char.Bang)
 	case pe.Attributes:
-		p.w.WriteByte('@')
+		p.w.WriteByte(char.At)
 	}
 	for _, pre := range [...]struct {
 		c     byte
 		state OptState
 	}{
-		{'=', pe.Split},
-		{'~', pe.GlobSubst},
-		{'^', pe.RcExpand},
+		{char.Equals, pe.Split},
+		{char.Tilde, pe.GlobSubst},
+		{char.Caret, pe.RcExpand},
 	} {
 		if pre.state == OptUnset {
 			continue
@@ -1055,31 +1059,31 @@ func (p *Printer) paramExp(pe *ParamExp) {
 	switch {
 	case len(pe.Modifiers) > 0:
 		for _, lit := range pe.Modifiers {
-			p.w.WriteByte(':')
+			p.w.WriteByte(char.Colon)
 			p.writeLit(lit.Value)
 		}
 	case pe.Slice != nil:
 		saved := p.escapeArithmNewlines
 		p.escapeArithmNewlines = true
-		p.w.WriteByte(':')
+		p.w.WriteByte(char.Colon)
 		p.arithmExpr(pe.Slice.Offset, true, true)
 		if pe.Slice.Length != nil {
-			p.w.WriteByte(':')
+			p.w.WriteByte(char.Colon)
 			p.arithmExpr(pe.Slice.Length, true, false)
 		}
 		p.escapeArithmNewlines = saved
 	case pe.Repl != nil:
 		if pe.Repl.Whole {
-			p.w.WriteByte(':')
+			p.w.WriteByte(char.Colon)
 		}
 		if pe.Repl.All {
-			p.w.WriteByte('/')
+			p.w.WriteByte(char.Slash)
 		}
-		p.w.WriteByte('/')
+		p.w.WriteByte(char.Slash)
 		if pe.Repl.Orig != nil {
 			p.nestedWord(pe.Repl.Orig)
 		}
-		p.w.WriteByte('/')
+		p.w.WriteByte(char.Slash)
 		if pe.Repl.With != nil {
 			p.nestedWord(pe.Repl.With)
 		}
@@ -1092,31 +1096,31 @@ func (p *Printer) paramExp(pe *ParamExp) {
 		}
 	}
 	if !pe.Short {
-		p.w.WriteByte('}')
+		p.w.WriteByte(char.RightBrace)
 	}
 }
 
 func (p *Printer) cmdSubst(cs *CmdSubst) {
 	switch {
 	case cs.TempFile:
-		p.w.WriteString("${")
+		p.w.WriteString(TextParamStart)
 		p.wantSpace = spaceRequired
 		p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
 		p.wantSpace = spaceNotRequired
-		p.semiRsrv("}", cs.Right)
+		p.semiRsrv(TextRightBrace, cs.Right)
 	case cs.ReplyVar:
-		p.w.WriteString("${|")
+		p.w.WriteString(TextReplyVarStart)
 		p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
 		p.wantSpace = spaceNotRequired
-		p.semiRsrv("}", cs.Right)
+		p.semiRsrv(TextRightBrace, cs.Right)
 	// Special case: `# inline comment`
 	case cs.Backquotes && len(cs.Stmts) == 0 &&
 		len(cs.Last) == 1 && cs.Right.Line() == p.line:
-		p.w.WriteString("`#")
+		p.w.WriteString(textBacktickComment)
 		p.writeLit(cs.Last[0].Text)
-		p.w.WriteString("`")
+		p.w.WriteString(TextBacktick)
 	default:
-		p.w.WriteString("$(")
+		p.w.WriteString(TextCmdSubstStart)
 		if len(cs.Stmts) > 0 && startsWithLparen(cs.Stmts[0]) {
 			p.wantSpace = spaceRequired
 		} else {
@@ -1150,7 +1154,7 @@ func (p *Printer) loop(loop Loop) {
 		}
 		switch {
 		case loop.Lparen.IsValid():
-			p.spacedString(" (", Pos{})
+			p.spacedString(textSpace+TextLeftParen, Pos{})
 			p.wantSpace = spaceNotRequired
 			coms, after := p.holdComments(loop.Lparen, loop.Rparen)
 			p.incLevel()
@@ -1167,22 +1171,22 @@ func (p *Printer) loop(loop Loop) {
 			p.rightParen(loop.Rparen)
 			p.pendingComments = append(p.pendingComments, after...)
 		case loop.InPos.IsValid():
-			p.spacedString(" in", Pos{})
+			p.spacedString(textSpace+TextIn, Pos{})
 			p.wordJoin(loop.Items)
 		}
 	case *CStyleLoop:
-		p.w.WriteString("((")
+		p.w.WriteString(TextDoubleLeftParen)
 		if loop.Init == nil {
 			p.space()
 		}
 		p.arithmExpr(loop.Init, false, false)
-		p.w.WriteByte(';')
+		p.w.WriteByte(char.Semicolon)
 		p.arithmSpace(loop.Cond)
 		p.arithmExpr(loop.Cond, false, false)
-		p.w.WriteByte(';')
+		p.w.WriteByte(char.Semicolon)
 		p.arithmSpace(loop.Post)
 		p.arithmExpr(loop.Post, false, false)
-		p.w.WriteString("))")
+		p.w.WriteString(TextDoubleRightParen)
 	}
 }
 
@@ -1204,7 +1208,7 @@ func (p *Printer) arithmNewl() {
 	if p.escapeArithmNewlines {
 		p.bslashNewl()
 	} else {
-		p.w.WriteByte('\n')
+		p.w.WriteByte(char.Newline)
 		p.indent()
 		p.wantSpace = spaceWritten
 	}
@@ -1274,36 +1278,36 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 			p.arithmExprRecurse(expr.X, compact, false)
 		}
 	case *ParenArithm:
-		p.w.WriteByte('(')
+		p.w.WriteByte(char.LeftParen)
 		p.arithmExprRecurse(expr.X, false, false)
-		p.w.WriteByte(')')
+		p.w.WriteByte(char.RightParen)
 	case *FlagsArithm:
 		if expr.Brackets {
-			p.w.WriteByte('[')
+			p.w.WriteByte(char.LeftBracket)
 			p.writeLit(expr.Flags.Value)
-			p.w.WriteByte(']')
+			p.w.WriteByte(char.RightBracket)
 			if !compact {
 				p.space()
 			}
 		} else {
-			p.w.WriteByte('(')
+			p.w.WriteByte(char.LeftParen)
 			p.writeLit(expr.Flags.Value)
-			p.w.WriteByte(')')
+			p.w.WriteByte(char.RightParen)
 		}
 		if expr.X != nil {
 			p.arithmExprRecurse(expr.X, compact, false)
 		}
 	case *CallArithm:
 		p.w.WriteString(expr.Name.Value)
-		p.w.WriteByte('(')
+		p.w.WriteByte(char.LeftParen)
 		for i, arg := range expr.Args {
 			if i > 0 {
-				p.w.WriteByte(',')
+				p.w.WriteByte(char.Comma)
 				p.arithmSpace(arg)
 			}
 			p.arithmExprRecurse(arg, false, false)
 		}
-		p.w.WriteByte(')')
+		p.w.WriteByte(char.RightParen)
 	}
 	if expr != nil {
 		p.advanceLine(expr.End().Line())
@@ -1390,14 +1394,14 @@ func (p *Printer) testExprSameLine(expr TestExpr, coms *[]Comment) {
 			p.word(arg)
 		}
 	case *ParenTest:
-		p.w.WriteByte('(')
+		p.w.WriteByte(char.LeftParen)
 		if startsWithLparen(expr.X) {
 			p.wantSpace = spaceRequired
 		} else {
 			p.wantSpace = spaceNotRequired
 		}
 		p.testExpr(expr.X, coms)
-		p.w.WriteByte(')')
+		p.w.WriteByte(char.RightParen)
 	}
 	p.advanceLine(expr.End().Line())
 }
@@ -1448,11 +1452,11 @@ func (p *Printer) casePatternJoin(pats []*Word, lparen bool) (opened bool) {
 		// in `(a|b) | c)`, would otherwise read as the opening parenthesis
 		// of the pattern list itself.
 		if i == 0 && !lparen && len(pats) > 1 && startsWithGroup(w) {
-			p.w.WriteString("(")
+			p.w.WriteString(TextLeftParen)
 			opened = true
 		}
 		if i > 0 {
-			p.spacedToken("|", Pos{})
+			p.spacedToken(TextVerticalBar, Pos{})
 		}
 		if p.wantsNewline(w.Pos(), true) {
 			if !anyNewline {
@@ -1475,12 +1479,12 @@ func (p *Printer) casePatternJoin(pats []*Word, lparen bool) (opened bool) {
 // as in zsh's `(a|b)c`.
 func startsWithGroup(w *Word) bool {
 	lit, ok := w.Parts[0].(*Lit)
-	return ok && strings.HasPrefix(lit.Value, "(")
+	return ok && strings.HasPrefix(lit.Value, TextLeftParen)
 }
 
 func (p *Printer) arrayExpr(ae *ArrayExpr) {
 	p.wantSpace = spaceNotRequired
-	p.w.WriteByte('(')
+	p.w.WriteByte(char.LeftParen)
 	if len(ae.Stmts) > 0 {
 		p.nestedStmts(ae.Stmts, ae.Last, ae.Rparen)
 		p.rightParen(ae.Rparen)
@@ -1509,9 +1513,9 @@ func (p *Printer) elemJoin(elems []*ArrayElem, last []Comment) {
 		if p.wroteIndex(el.Index) {
 			p.refElems(el.Elems)
 			if el.Append {
-				p.w.WriteByte('+')
+				p.w.WriteByte(char.Plus)
 			}
-			p.w.WriteByte('=')
+			p.w.WriteByte(char.Equals)
 		}
 		switch {
 		case el.Value != nil:
@@ -1537,7 +1541,7 @@ func (p *Printer) closingComments(coms []Comment) {
 func (p *Printer) stmt(s *Stmt) {
 	p.wroteSemi = false
 	if s.Negated {
-		p.spacedString("!", s.Pos())
+		p.spacedString(TextBang, s.Pos())
 	}
 	var startRedirs int
 	if s.Cmd != nil {
@@ -1562,13 +1566,13 @@ func (p *Printer) stmt(s *Stmt) {
 			p.space()
 		}
 		if s.Background {
-			p.w.WriteString("&")
+			p.w.WriteString(TextAmpersand)
 		} else if s.Coprocess {
-			p.w.WriteString("|&")
+			p.w.WriteString(TextPipeBoth)
 		} else if s.Disown {
-			p.w.WriteString("&|")
+			p.w.WriteString(TextDisown)
 		} else {
-			p.w.WriteString(";")
+			p.w.WriteString(TextSemicolon)
 		}
 		p.wroteSemi = true
 		p.wantSpace = spaceRequired
@@ -1625,9 +1629,9 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			return startRedirs
 		}
 		p.wordJoin(cmd.Args[:1])
-		if cmd.Args[0].Lit() == "@test" && (len(cmd.Args) > 1 || startRedirs < len(redirs)) {
+		if cmd.Args[0].Lit() == TextBatsTest && (len(cmd.Args) > 1 || startRedirs < len(redirs)) {
 			// A space after @test would start a Bats test block.
-			p.writeLit("\t")
+			p.writeLit(TextTab)
 			p.wantSpace = spaceWritten
 		}
 		if len(cmd.Args) == 1 {
@@ -1636,27 +1640,27 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		startRedirs = p.printRedirsUntil(redirs, startRedirs, cmd.Args[1].Pos())
 		p.wordJoin(cmd.Args[1:])
 	case *Block:
-		p.w.WriteByte('{')
+		p.w.WriteByte(char.LeftBrace)
 		// avoid ; in an empty block
 		p.wroteSemi = true
 		p.wantSpace = spaceRequired
 		// Forbid "foo()\n{ bar; }"
 		p.wantNewline = p.wantNewline || p.funcNextLine
 		p.nestedStmts(cmd.Stmts, cmd.Last, cmd.Rbrace)
-		p.semiRsrv("}", cmd.Rbrace)
+		p.semiRsrv(TextRightBrace, cmd.Rbrace)
 	case *TryClause:
 		p.command(cmd.Try, nil)
-		p.spacedString("always", cmd.AlwaysPos)
+		p.spacedString(TextAlways, cmd.AlwaysPos)
 		p.command(cmd.Always, nil)
 	case *NamespaceClause:
-		p.spacedString("namespace", cmd.Pos())
+		p.spacedString(TextNamespace, cmd.Pos())
 		p.spacedString(cmd.Name.Value, Pos{})
 		p.space()
 		p.command(cmd.Body, nil)
 	case *IfClause:
 		p.ifClause(cmd, false)
 	case *Subshell:
-		p.w.WriteByte('(')
+		p.w.WriteByte(char.LeftParen)
 		stmts := cmd.Stmts
 		if len(stmts) > 0 && startsWithLparen(stmts[0]) {
 			p.wantSpace = spaceRequired
@@ -1683,24 +1687,24 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.closingParen(cmd.Stmts, cmd.Rparen)
 	case *WhileClause:
 		if cmd.Until {
-			p.spacedString("until", cmd.Pos())
+			p.spacedString(TextUntil, cmd.Pos())
 		} else {
-			p.spacedString("while", cmd.Pos())
+			p.spacedString(TextWhile, cmd.Pos())
 		}
 		condLine := p.line
 		p.nestedStmts(cmd.Cond, cmd.CondLast, Pos{})
 		p.doBlock(condLine, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
 	case *ForClause:
 		if cmd.Select {
-			p.w.WriteString("select ")
+			p.w.WriteString(TextSelect + textSpace)
 		} else {
-			p.w.WriteString("for ")
+			p.w.WriteString(TextFor + textSpace)
 		}
 		loopLine := p.line
 		p.loop(cmd.Loop)
 		p.doBlock(loopLine, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
 	case *RepeatClause:
-		p.w.WriteString("repeat ")
+		p.w.WriteString(TextRepeat + textSpace)
 		countLine := p.line
 		p.word(cmd.Count)
 		p.doBlock(countLine, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
@@ -1760,7 +1764,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		}
 	case *FuncDecl:
 		if cmd.RsrvWord {
-			p.spacedString("function", Pos{})
+			p.spacedString(TextFunction, Pos{})
 		}
 		if cmd.Name != nil {
 			p.spacedString(cmd.Name.Value, Pos{})
@@ -1773,12 +1777,12 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			p.spacedString(param.Value, Pos{})
 		}
 		if !cmd.RsrvWord || cmd.Parens {
-			p.w.WriteString("()")
+			p.w.WriteString(TextParens)
 			p.wantSpace = spaceNotRequired
 		} else if startsWithWord(cmd.Body) {
 			// With zsh's `function f; cmd`, a body which starts with a word
 			// would otherwise be read as one more function name.
-			p.w.WriteByte(';')
+			p.w.WriteByte(char.Semicolon)
 		}
 		// Only place an opening brace on its own line;
 		// other body commands like subshells are left alone.
@@ -1793,9 +1797,9 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.stmt(cmd.Body)
 		p.wordJoin(cmd.Args)
 	case *CaseClause:
-		p.w.WriteString("case ")
+		p.w.WriteString(TextCase + textSpace)
 		p.word(cmd.Word)
-		p.w.WriteString(" in")
+		p.w.WriteString(textSpace + TextIn)
 		p.advanceLine(cmd.In.Line())
 		p.wantSpace = spaceRequired
 		if p.swtCaseIndent {
@@ -1814,7 +1818,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			before, last := splitComments(ci.Comments, ci.Pos())
 			p.comments(before...)
 			// A literal 'esac' pattern is only valid with a preceding left paren.
-			lparen := keepLparens || ci.Patterns[0].Lit() == "esac"
+			lparen := keepLparens || ci.Patterns[0].Lit() == TextEsac
 			// Lay out the item from the "(" only if we print it.
 			pos := ci.Patterns[0].Pos()
 			if lparen {
@@ -1823,10 +1827,10 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			p.newlines(pos)
 			p.spacePad(pos)
 			if lparen {
-				p.w.WriteByte('(')
+				p.w.WriteByte(char.LeftParen)
 			}
 			opened := p.casePatternJoin(ci.Patterns, lparen)
-			p.w.WriteByte(')')
+			p.w.WriteByte(char.RightParen)
 			// zsh reads "(esac)foo" as a single pattern.
 			if !p.minify || lparen || opened {
 				p.wantSpace = spaceRequired
@@ -1861,17 +1865,17 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			p.flushComments()
 			p.decLevel()
 		}
-		p.semiRsrv("esac", cmd.Esac)
+		p.semiRsrv(TextEsac, cmd.Esac)
 	case *ArithmCmd:
-		p.w.WriteString("((")
+		p.w.WriteString(TextDoubleLeftParen)
 		if cmd.Unsigned {
-			p.w.WriteByte('#')
+			p.w.WriteByte(char.Hash)
 			p.arithmSpace(cmd.X)
 		}
 		p.arithmExpr(cmd.X, false, false)
-		p.w.WriteString("))")
+		p.w.WriteString(TextDoubleRightParen)
 	case *TestClause:
-		p.w.WriteString("[[")
+		p.w.WriteString(TextDoubleLeftBracket)
 		p.wantSpace = spaceRequired
 		coms, after := p.holdComments(cmd.Left, cmd.Right)
 		p.incLevel()
@@ -1882,7 +1886,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			p.comments(coms...)
 			p.newlines(cmd.Right)
 		}
-		p.spacedString("]]", cmd.Right)
+		p.spacedString(TextDoubleRightBracket, cmd.Right)
 		p.pendingComments = append(p.pendingComments, after...)
 	case *DeclClause:
 		if len(cmd.Assigns) > 0 {
@@ -1892,15 +1896,15 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.spacedString(cmd.Variant.Value, cmd.Variant.Pos())
 		p.assigns(cmd.Args)
 	case *TimeClause:
-		p.spacedString("time", cmd.Pos())
+		p.spacedString(TextTime, cmd.Pos())
 		if cmd.PosixFormat {
-			p.spacedString("-p", cmd.Pos())
+			p.spacedString(TextPosixFormat, cmd.Pos())
 		}
 		if cmd.Stmt != nil {
 			p.stmt(cmd.Stmt)
 		}
 	case *CoprocClause:
-		p.spacedString("coproc", cmd.Pos())
+		p.spacedString(TextCoproc, cmd.Pos())
 		if cmd.Name != nil {
 			p.space()
 			p.word(cmd.Name)
@@ -1908,7 +1912,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.space()
 		p.stmt(cmd.Stmt)
 	case *LetClause:
-		p.spacedString("let", cmd.Pos())
+		p.spacedString(TextLet, cmd.Pos())
 		saved := p.letArithm
 		p.letArithm = true
 		for _, n := range cmd.Exprs {
@@ -1917,7 +1921,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		}
 		p.letArithm = saved
 	case *TestDecl:
-		p.spacedString("@test", cmd.Pos())
+		p.spacedString(TextBatsTest, cmd.Pos())
 		for _, w := range cmd.Description {
 			p.space()
 			p.word(w)
@@ -1925,14 +1929,14 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.space()
 		p.stmt(cmd.Body)
 	default:
-		panic(fmt.Sprintf("syntax.Printer: unexpected node type %T", cmd))
+		panic(fmt.Sprintf(msgPrinterNode, cmd))
 	}
 	return startRedirs
 }
 
 func (p *Printer) ifClause(ic *IfClause, elif bool) {
 	if !elif {
-		p.spacedString("if", ic.Pos())
+		p.spacedString(TextIf, ic.Pos())
 	}
 	condLine := p.line
 	p.nestedStmts(ic.Cond, ic.CondLast, Pos{})
@@ -1944,12 +1948,12 @@ func (p *Printer) ifClause(ic *IfClause, elif bool) {
 	if p.keepBlockNewline(condLine, ic.ThenPos) {
 		p.wantNewline = true
 	}
-	p.semiOrNewl("then", ic.ThenPos)
+	p.semiOrNewl(TextThen, ic.ThenPos)
 	p.nestedStmts(ic.Then, ic.ThenLast, thenEnd)
 
 	if el != nil && (el.ThenPos.IsValid() || el.Short) {
 		p.comments(ic.Last...)
-		p.semiRsrv("elif", el.Position)
+		p.semiRsrv(TextElif, el.Position)
 		p.ifClause(el, true)
 		return
 	}
@@ -1958,12 +1962,12 @@ func (p *Printer) ifClause(ic *IfClause, elif bool) {
 	} else {
 		before, left := splitComments(ic.Last, el.Position)
 		p.comments(before...)
-		p.semiRsrv("else", el.Position)
+		p.semiRsrv(TextElse, el.Position)
 		p.comments(left...)
 		p.nestedStmts(el.Then, el.ThenLast, ic.FiPos)
 		p.comments(el.Last...)
 	}
-	p.semiRsrv("fi", ic.FiPos)
+	p.semiRsrv(TextFi, ic.FiPos)
 }
 
 func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
@@ -1993,7 +1997,7 @@ func (p *Printer) stmtList(stmts []*Stmt, last []Comment) {
 			// separate the two statements below.
 			p.wantNewline = false
 			if !p.wroteSemi {
-				p.w.WriteByte(';')
+				p.w.WriteByte(char.Semicolon)
 				p.wantSpace = spaceRequired
 			}
 		}
@@ -2034,7 +2038,7 @@ func (p *Printer) staysOnSameLine(s *Stmt, pos Pos) bool {
 		return false
 	}
 	switch lit.Value {
-	case "exit", "return", "shift", "break", "continue":
+	case TextExit, TextReturn, TextShift, TextBreak, TextContinue:
 		return true
 	}
 	return false
@@ -2094,9 +2098,9 @@ func (p *Printer) doBlock(startLine uint, short bool, doPos Pos, do []*Stmt, las
 		// Place the missing `do` right before the body.
 		doPos = do[0].Pos()
 	}
-	p.semiOrNewl("do", doPos)
+	p.semiOrNewl(TextDo, doPos)
 	p.nestedStmts(do, last, donePos)
-	p.semiRsrv("done", donePos)
+	p.semiRsrv(TextDone, donePos)
 }
 
 func (p *Printer) nestedStmts(stmts []*Stmt, last []Comment, closing Pos) {
@@ -2124,10 +2128,10 @@ func (p *Printer) assigns(assigns []*Assign) {
 			p.wroteIndex(a.Index)
 			p.refElems(a.Elems)
 			if a.Append {
-				p.w.WriteByte('+')
+				p.w.WriteByte(char.Plus)
 			}
 			if !a.Naked {
-				p.w.WriteByte('=')
+				p.w.WriteByte(char.Equals)
 			}
 		}
 		if a.Value != nil {
@@ -2169,18 +2173,18 @@ func (e *extraIndenter) WriteByte(b byte) error {
 	switch {
 	case b == tabwriter.Escape:
 		e.escaped = !e.escaped
-	case b == '\t' && !e.escaped && len(bytes.TrimLeft(e.curLine, "\t")) > 0:
+	case b == char.Tab && !e.escaped && len(bytes.TrimLeft(e.curLine, TextTab)) > 0:
 		// A tab after the leading indentation is literal content.
-		e.curLine = append(e.curLine, tabwriter.Escape, '\t', tabwriter.Escape)
+		e.curLine = append(e.curLine, tabwriter.Escape, char.Tab, tabwriter.Escape)
 		return nil
 	}
 	e.curLine = append(e.curLine, b)
 	// A line ends with a newline, or with an unescaped formfeed
 	// from [Printer.lineBreak]; an escaped one is literal content.
-	if b != '\n' && (b != '\f' || e.escaped) {
+	if b != char.Newline && (b != char.FormFeed || e.escaped) {
 		return nil
 	}
-	trimmed := bytes.TrimLeft(e.curLine, "\t")
+	trimmed := bytes.TrimLeft(e.curLine, TextTab)
 	if len(trimmed) == 1 {
 		// no tabs if this is an empty line, i.e. "\n" or "\f"
 		e.bufWriter.Write(trimmed)
@@ -2206,7 +2210,7 @@ func (e *extraIndenter) WriteByte(b byte) error {
 	}
 	e.bufWriter.WriteByte(tabwriter.Escape)
 	for range lineIndent {
-		e.bufWriter.WriteByte('\t')
+		e.bufWriter.WriteByte(char.Tab)
 	}
 	e.bufWriter.WriteByte(tabwriter.Escape)
 	e.bufWriter.Write(trimmed)

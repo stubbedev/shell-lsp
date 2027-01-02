@@ -3,6 +3,7 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -203,7 +204,7 @@ func checkUnquotedSubstitution(p *pass, cs *syntax.CmdSubst) {
 	if cs.Backquotes {
 		fix := backtickFix(p, cs, span)
 		at := span
-		if at.Start > 0 && p.text[at.Start-1] == '\\' {
+		if at.Start > 0 && p.text[at.Start-1] == char.Backslash {
 			at.Start--
 		}
 		p.report(2006, at, "Backtick command substitution is legacy syntax that nests and escapes poorly; use $(...).", fix...)

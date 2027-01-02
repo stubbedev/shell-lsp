@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -85,7 +86,7 @@ func checkFunctionViaExternal(p *pass, call *syntax.CallExpr) {
 		return
 	}
 	target := candidate.Lit()
-	if target == "" || strings.ContainsRune(target, '\\') {
+	if target == "" || strings.ContainsRune(target, char.Backslash) {
 		return
 	}
 	definition, ok := p.shellOnlyCommand(target)

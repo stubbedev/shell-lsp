@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stubbedev/shell-lsp/internal/atomicfile"
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/corpus"
 	"github.com/stubbedev/shell-lsp/internal/gitrepo"
 	"github.com/stubbedev/shell-lsp/internal/hadolint"
@@ -320,5 +321,5 @@ func sortedFindings(findings []lint.Finding) []lint.Finding {
 }
 
 func lineColumn(text string, offset int) (int, int) {
-	return strings.Count(text[:offset], "\n") + 1, offset - (strings.LastIndexByte(text[:offset], '\n') + 1) + 1
+	return strings.Count(text[:offset], "\n") + 1, offset - (strings.LastIndexByte(text[:offset], char.Newline) + 1) + 1
 }

@@ -3,6 +3,7 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
@@ -128,7 +129,7 @@ func (p *pass) reportTestOperator(minus int) {
 
 func testOperatorAt(text string, minus int) (string, bool) {
 	end := minus + len("-lt")
-	if end >= len(text) || text[minus] != '-' || text[end] != ' ' && text[end] != '\t' {
+	if end >= len(text) || text[minus] != char.Minus || text[end] != char.Space && text[end] != char.Tab {
 		return "", false
 	}
 	name := text[minus+1 : end]
@@ -148,12 +149,12 @@ func testOperatorsReached(expr string) []int {
 	for i := skipArithmeticBlanks(expr, 0); i < len(expr); i = skipArithmeticBlanks(expr, i) {
 		if operand {
 			switch {
-			case expr[i] == '(':
+			case expr[i] == char.LeftParen:
 				depth++
 				i++
 			case incrementAt(expr, i):
 				i += len("++")
-			case expr[i] == '+' || expr[i] == '-' || expr[i] == '!' || expr[i] == '~':
+			case expr[i] == char.Plus || expr[i] == char.Minus || expr[i] == char.Bang || expr[i] == char.Tilde:
 				i++
 			default:
 				end := arithmeticOperandEnd(expr, i)
@@ -165,7 +166,7 @@ func testOperatorsReached(expr string) []int {
 			continue
 		}
 		switch {
-		case expr[i] == ')':
+		case expr[i] == char.RightParen:
 			if depth == 0 {
 				return found
 			}
@@ -203,7 +204,7 @@ func incrementAt(expr string, i int) bool {
 func skipArithmeticBlanks(expr string, i int) int {
 	for i < len(expr) {
 		switch {
-		case expr[i] == ' ' || expr[i] == '\t' || expr[i] == '\n':
+		case expr[i] == char.Space || expr[i] == char.Tab || expr[i] == char.Newline:
 			i++
 		case strings.HasPrefix(expr[i:], "\\\n"):
 			i += len("\\\n")
@@ -220,13 +221,13 @@ func arithmeticOperandEnd(expr string, i int) int {
 		for i < len(expr) && isArithmeticWordByte(expr[i]) {
 			i++
 		}
-		if i < len(expr) && expr[i] == '[' {
+		if i < len(expr) && expr[i] == char.LeftBracket {
 			return groupEnd(expr, i)
 		}
 		return i
-	case b == '"' || b == '\'' || b == '`':
+	case b == char.DoubleQuote || b == char.SingleQuote || b == char.Backtick:
 		return groupEnd(expr, i)
-	case b == '$':
+	case b == char.Dollar:
 		return dollarOperandEnd(expr, i+1)
 	}
 	return -1
@@ -237,7 +238,7 @@ func dollarOperandEnd(expr string, i int) int {
 		return -1
 	}
 	switch b := expr[i]; {
-	case b == '(' || b == '{' || b == '[':
+	case b == char.LeftParen || b == char.LeftBrace || b == char.LeftBracket:
 		return groupEnd(expr, i)
 	case strings.IndexByte("@*#?$!-", b) >= 0:
 		return i + 1
@@ -251,10 +252,10 @@ func dollarOperandEnd(expr string, i int) int {
 }
 
 func isArithmeticWordByte(b byte) bool {
-	return b == '_' || b == '#' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+	return b == char.Underscore || b == char.Hash || char.Digit(b) || char.Letter(b)
 }
 
-var groupClosers = map[byte]byte{'(': ')', '{': '}', '[': ']', '"': '"', '\'': '\'', '`': '`'}
+var groupClosers = map[byte]byte{char.LeftParen: char.RightParen, char.LeftBrace: char.RightBrace, char.LeftBracket: char.RightBracket, char.DoubleQuote: char.DoubleQuote, char.SingleQuote: char.SingleQuote, char.Backtick: char.Backtick}
 
 func groupEnd(s string, i int) int {
 	closers := []byte{groupClosers[s[i]]}
@@ -265,11 +266,11 @@ func groupEnd(s string, i int) int {
 			if closers = closers[:len(closers)-1]; len(closers) == 0 {
 				return i + 1
 			}
-		case top == '\'':
-		case b == '\\':
+		case top == char.SingleQuote:
+		case b == char.Backslash:
 			i++
-		case top == '"' || top == '`':
-			if b == '$' && i+1 < len(s) && (s[i+1] == '(' || s[i+1] == '{') {
+		case top == char.DoubleQuote || top == char.Backtick:
+			if b == char.Dollar && i+1 < len(s) && (s[i+1] == char.LeftParen || s[i+1] == char.LeftBrace) {
 				i++
 				closers = append(closers, groupClosers[s[i]])
 			}

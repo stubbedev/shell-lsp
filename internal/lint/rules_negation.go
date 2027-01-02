@@ -3,6 +3,7 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
@@ -23,7 +24,7 @@ func checkRejectedNegations(p *pass) {
 	}
 	for _, e := range p.tree.Errors {
 		at := e.Span.Start
-		if at >= len(p.text) || p.text[at] != '!' {
+		if at >= len(p.text) || p.text[at] != char.Bang {
 			continue
 		}
 		bang := parser.Span{Start: at, End: at + 1}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
@@ -93,11 +94,11 @@ func getoptsValues(tree *parser.Tree, name string, add func(value, detail string
 		line := tree.SourceLine(cmd.Span.Start)
 		letters, silent := strings.CutPrefix(optstring, ":")
 		for i := range len(letters) {
-			if letters[i] == ':' {
+			if letters[i] == char.Colon {
 				continue
 			}
 			detail := fmt.Sprintf("option -%c of getopts on line %d", letters[i], line)
-			if i+1 < len(letters) && letters[i+1] == ':' {
+			if i+1 < len(letters) && letters[i+1] == char.Colon {
 				detail += "; its argument is in $OPTARG"
 			}
 			add(letters[i:i+1], detail, true)

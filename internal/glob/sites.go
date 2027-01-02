@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/shelloptions"
@@ -387,7 +388,7 @@ func (s Sites) regexSegments(w *syntax.Word, resolve Resolver) ([]Segment, bool)
 		value := lit.Value
 		for i := 0; i < len(value); i++ {
 			at := parser.Span{Start: span.Start + i, End: span.Start + i + 1}
-			escapes := i+1 < len(value) && value[i] == '\\' && (!inQuotes || parser.IsDoubleQuoteEscapable(value[i+1]))
+			escapes := i+1 < len(value) && value[i] == char.Backslash && (!inQuotes || parser.IsDoubleQuoteEscapable(value[i+1]))
 			switch {
 			case escapes:
 				segments = append(segments, Segment{Span: parser.Span{Start: at.Start, End: at.End + 1}, Kind: SegmentLiteral, Text: value[i+1 : i+2]})

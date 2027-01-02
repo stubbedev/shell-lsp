@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 const Version = "2.0"
@@ -81,7 +83,7 @@ func NewConn(r io.Reader, w io.Writer) *Conn {
 func (c *Conn) Read() (*Message, error) {
 	contentLength := -1
 	for {
-		line, err := c.reader.ReadSlice('\n')
+		line, err := c.reader.ReadSlice(char.Newline)
 		if err != nil {
 			if errors.Is(err, bufio.ErrBufferFull) {
 				return nil, fmt.Errorf("header line longer than %d bytes", readBufferSize)
@@ -92,7 +94,7 @@ func (c *Conn) Read() (*Message, error) {
 		if len(line) == 0 {
 			break
 		}
-		name, value, ok := bytes.Cut(line, []byte{':'})
+		name, value, ok := bytes.Cut(line, []byte{char.Colon})
 		if !ok {
 			return nil, fmt.Errorf("malformed header %q", line)
 		}
@@ -178,7 +180,7 @@ func (c *Conn) envelope(id json.RawMessage, method, member string, value any) er
 				return &encodeError{what: member + " of " + describe(id, method), err: err}
 			}
 		}
-		c.frame.WriteByte('}')
+		c.frame.WriteByte(char.RightBrace)
 		return nil
 	})
 }

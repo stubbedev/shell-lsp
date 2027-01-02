@@ -5,9 +5,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
@@ -77,7 +77,7 @@ func checkCarriageReturns(p *pass) {
 	verbatim := p.verbatimRegions()
 	next := 0
 	for _, i := range offsets {
-		if i > 0 && p.text[i-1] == '\\' {
+		if i > 0 && p.text[i-1] == char.Backslash {
 			continue
 		}
 		for next < len(verbatim) && verbatim[next].End <= i {
@@ -91,14 +91,14 @@ func checkCarriageReturns(p *pass) {
 }
 
 func (p *pass) carriageReturnOffsets() []int {
-	raw := strings.IndexByte(p.text, '\r')
+	raw := strings.IndexByte(p.text, char.CarriageReturn)
 	if raw < 0 {
 		return p.normalized.CarriageReturns
 	}
 	offsets := slices.Clone(p.normalized.CarriageReturns)
 	for raw >= 0 {
 		offsets = append(offsets, raw)
-		next := strings.IndexByte(p.text[raw+1:], '\r')
+		next := strings.IndexByte(p.text[raw+1:], char.CarriageReturn)
 		if next < 0 {
 			break
 		}
@@ -210,11 +210,11 @@ func isASCII(s string) bool {
 
 func (p *pass) checkEscapedTrailingSpace(span parser.Span) {
 	end := span.End
-	if end < 2 || p.text[end-1] != ' ' || p.text[end-2] != '\\' || escaped(p.text, end-2) {
+	if end < 2 || p.text[end-1] != char.Space || p.text[end-2] != char.Backslash || escaped(p.text, end-2) {
 		return
 	}
 	rest := strings.TrimLeft(p.text[end:], " \t")
-	if rest == "" || rest[0] == '\n' {
+	if rest == "" || rest[0] == char.Newline {
 		p.report(1101, parser.Span{Start: end - 2, End: end}, "This backslash escapes a space instead of the line break, so the command ends here; delete the whitespace after the backslash.")
 	}
 }
@@ -245,14 +245,14 @@ func checkSuspiciousClosingQuote(p *pass, n syntax.Node) {
 	if !ok || span.End >= len(p.text) || span.End-span.Start < open+1 {
 		return
 	}
-	if newline := strings.IndexByte(p.text[span.Start+open:span.End-1], '\n'); newline <= 0 {
+	if newline := strings.IndexByte(p.text[span.Start+open:span.End-1], char.Newline); newline <= 0 {
 		return
 	}
 	next := p.text[span.End]
-	if !scan.NameChar(next) && next != '%' && strings.IndexByte(continues, next) < 0 {
+	if !char.NameChar(next) && next != char.Percent && strings.IndexByte(continues, next) < 0 {
 		return
 	}
-	if _, single := n.(*syntax.SglQuoted); single && scan.Letter(p.text[span.End-2]) && scan.Letter(next) {
+	if _, single := n.(*syntax.SglQuoted); single && char.Letter(p.text[span.End-2]) && char.Letter(next) {
 		return
 	}
 	p.report(1078, parser.Span{Start: span.Start, End: span.Start + open}, "This quote spans several lines and is closed right before more text; check that it is closed where you meant.")
@@ -275,9 +275,9 @@ func checkLiteralBraces(p *pass, w *syntax.Word) {
 	var open []int
 	for i := range shape {
 		switch shape[i] {
-		case '{':
+		case char.LeftBrace:
 			open = append(open, i)
-		case '}':
+		case char.RightBrace:
 			if len(open) == 0 {
 				p.reportLiteralBrace(offsets[i])
 				continue
@@ -298,7 +298,7 @@ func checkLiteralBraces(p *pass, w *syntax.Word) {
 func (p *pass) hasLiteralBrace(w *syntax.Word) bool {
 	for _, part := range w.Parts {
 		lit, ok := part.(*syntax.Lit)
-		if ok && (strings.IndexByte(lit.Value, '{') >= 0 || strings.IndexByte(lit.Value, '}') >= 0) && !p.tree.Unexpandable(lit) {
+		if ok && (strings.IndexByte(lit.Value, char.LeftBrace) >= 0 || strings.IndexByte(lit.Value, char.RightBrace) >= 0) && !p.tree.Unexpandable(lit) {
 			return true
 		}
 	}
@@ -334,7 +334,7 @@ func braceShape(p *pass, w *syntax.Word) ([]byte, []int) {
 		}
 		for i := 0; i < len(lit.Value); i++ {
 			c := lit.Value[i]
-			if c == '\\' && i+1 < len(lit.Value) {
+			if c == char.Backslash && i+1 < len(lit.Value) {
 				c = 'x'
 				shape, offsets = append(shape, c), append(offsets, span.Start+i)
 				i++
@@ -353,11 +353,11 @@ func isBraceExpansion(inner []byte) bool {
 	depth := 0
 	for _, c := range inner {
 		switch c {
-		case '{':
+		case char.LeftBrace:
 			depth++
-		case '}':
+		case char.RightBrace:
 			depth--
-		case ',':
+		case char.Comma:
 			if depth == 0 {
 				return true
 			}
@@ -409,14 +409,14 @@ func checkBackgroundAmpersand(p *pass, stmt *syntax.Stmt) {
 		return
 	}
 	at := parser.Offset(stmt.Semicolon)
-	if at+1 >= len(p.text) || p.text[at] != '&' {
+	if at+1 >= len(p.text) || p.text[at] != char.Ampersand {
 		return
 	}
 	rest := p.text[at+1:]
 	switch {
 	case strings.HasPrefix(rest, "amp;"), strings.HasPrefix(rest, "gt;"), strings.HasPrefix(rest, "lt;"):
-		p.report(1109, parser.Span{Start: at, End: at + 1 + strings.IndexByte(rest, ';') + 1}, htmlEntityMessage)
-	case rest[0] == '_' || scan.Letter(rest[0]):
+		p.report(1109, parser.Span{Start: at, End: at + 1 + strings.IndexByte(rest, char.Semicolon) + 1}, htmlEntityMessage)
+	case rest[0] == char.Underscore || char.Letter(rest[0]):
 		p.report(1132, parser.Span{Start: at, End: at + 1}, "This & runs the command in the background and starts a new one; quote the word if the & is part of it, such as in a URL.")
 	}
 }
@@ -449,7 +449,7 @@ func startsParameter(part syntax.WordPart) bool {
 		return false
 	}
 	c := lit.Value[0]
-	return scan.NameChar(c) || strings.IndexByte("@#?!-", c) >= 0
+	return char.NameChar(c) || strings.IndexByte("@#?!-", c) >= 0
 }
 
 func checkCommentedContinuation(p *pass, call *syntax.CallExpr) {
@@ -470,13 +470,13 @@ func checkCommentedContinuation(p *pass, call *syntax.CallExpr) {
 
 func (p *pass) checkContinuedComment(start, end int) {
 	gap := p.text[start:end]
-	lineEnd := strings.IndexByte(gap, '\n')
-	if lineEnd < 2 || gap[lineEnd-1] != '\\' || strings.TrimLeft(gap[:lineEnd-1], " \t") != "" || gap[:lineEnd-1] == "" {
+	lineEnd := strings.IndexByte(gap, char.Newline)
+	if lineEnd < 2 || gap[lineEnd-1] != char.Backslash || strings.TrimLeft(gap[:lineEnd-1], " \t") != "" || gap[:lineEnd-1] == "" {
 		return
 	}
 	comment := strings.TrimLeft(gap[lineEnd+1:], " \t")
-	commentEnd := strings.IndexByte(comment, '\n')
-	if !strings.HasPrefix(comment, "#") || commentEnd < 1 || comment[commentEnd-1] != '\\' {
+	commentEnd := strings.IndexByte(comment, char.Newline)
+	if !strings.HasPrefix(comment, "#") || commentEnd < 1 || comment[commentEnd-1] != char.Backslash {
 		return
 	}
 	at := end - len(comment) + commentEnd

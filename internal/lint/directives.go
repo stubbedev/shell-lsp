@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/directive"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/textline"
@@ -60,7 +61,7 @@ func lexicalPlacement(tree *parser.Tree, comment parser.Span) placement {
 func logicalLineStart(tree *parser.Tree, offset int) int {
 	text := tree.Text()
 	start := textline.Start(text, offset)
-	for start > 1 && text[start-2] == '\\' && !escaped(text, start-2) && !insideComment(tree, start-2) {
+	for start > 1 && text[start-2] == char.Backslash && !escaped(text, start-2) && !insideComment(tree, start-2) {
 		start = textline.Start(text, start-1)
 	}
 	return start
@@ -68,7 +69,7 @@ func logicalLineStart(tree *parser.Tree, offset int) int {
 
 func escaped(text string, offset int) bool {
 	backslashes := 0
-	for i := offset - 1; i >= 0 && text[i] == '\\'; i-- {
+	for i := offset - 1; i >= 0 && text[i] == char.Backslash; i-- {
 		backslashes++
 	}
 	return backslashes%2 == 1
@@ -86,7 +87,7 @@ func opensCommand(tree *parser.Tree, code string, start int) bool {
 	switch {
 	case strings.HasSuffix(code, "&&"), strings.HasSuffix(code, "|&"), strings.HasSuffix(code, "=("):
 		return false
-	case code[last] == ';' || code[last] == '&' || code[last] == '(':
+	case code[last] == char.Semicolon || code[last] == char.Ampersand || code[last] == char.LeftParen:
 		return !escaped(code, last)
 	}
 	field := code[strings.LastIndexAny(code, " \t\n;&|")+1:]
@@ -104,9 +105,9 @@ func keywordAt(tree *parser.Tree, name string, offset int) bool {
 func nextToken(text string, from int) int {
 	for from < len(text) {
 		switch text[from] {
-		case ' ', '\t', '\r', '\n':
+		case char.Space, char.Tab, char.CarriageReturn, char.Newline:
 			from++
-		case '#':
+		case char.Hash:
 			from = textline.End(text, from)
 		default:
 			return from

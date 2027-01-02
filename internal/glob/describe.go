@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/prose"
@@ -291,7 +292,7 @@ func (d describer) bracket(n *Bracket) string {
 	return text
 }
 
-var charNames = map[rune]string{' ': "a space", '\t': "a tab", '\n': "a newline", 0: "a NUL byte"}
+var charNames = map[rune]string{char.Space: "a space", char.Tab: "a tab", char.Newline: "a newline", 0: "a NUL byte"}
 
 func charName(r rune) string {
 	if name, ok := charNames[r]; ok {
@@ -377,7 +378,7 @@ func amount(arg string, units map[byte]string, unit string) (byte, string) {
 		unit, arg = name, arg[1:]
 	}
 	sign := firstByte(arg)
-	if sign != '+' && sign != '-' {
+	if sign != char.Plus && sign != char.Minus {
 		return 0, arg + " " + unit
 	}
 	return sign, arg[1:] + " " + unit
@@ -386,9 +387,9 @@ func amount(arg string, units map[byte]string, unit string) (byte, string) {
 func sizeText(arg string) string {
 	sign, text := amount(arg, sizeUnits, "bytes")
 	switch sign {
-	case '+':
+	case char.Plus:
 		return "more than " + text
-	case '-':
+	case char.Minus:
 		return "less than " + text
 	}
 	return "exactly " + text
@@ -397,9 +398,9 @@ func sizeText(arg string) string {
 func ageText(arg string) string {
 	sign, text := amount(arg, ageUnits, "days")
 	switch sign {
-	case '+':
+	case char.Plus:
 		return "more than " + text + " ago"
-	case '-':
+	case char.Minus:
 		return "within the last " + text
 	}
 	return "exactly " + text + " ago"

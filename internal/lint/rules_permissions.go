@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -98,7 +99,7 @@ func installedPaths(parsed options) []*syntax.Word {
 
 func grantsOthersWrite(mode string) bool {
 	if mode != "" && strings.Trim(mode, "01234567") == "" {
-		return (mode[len(mode)-1]-'0')&2 != 0
+		return (mode[len(mode)-1]-char.DigitZero)&2 != 0
 	}
 	granted := false
 	for clause := range strings.SplitSeq(mode, ",") {
@@ -108,11 +109,11 @@ func grantsOthersWrite(mode string) bool {
 		}
 		for action := range symbolicActions(who) {
 			switch action.op {
-			case '+':
+			case char.Plus:
 				granted = granted || strings.ContainsRune(action.perms, 'w')
-			case '-':
+			case char.Minus:
 				granted = granted && !strings.ContainsRune(action.perms, 'w')
-			case '=':
+			case char.Equals:
 				granted = strings.ContainsRune(action.perms, 'w')
 			}
 		}

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/regularfile"
 )
 
@@ -154,7 +155,7 @@ func currentWorktreeRef(name string) bool {
 
 func rootRefSyntax(name string) bool {
 	for _, c := range []byte(name) {
-		if (c < 'A' || c > 'Z') && c != '-' && c != '_' {
+		if !char.Upper(c) && c != char.Minus && c != char.Underscore {
 			return false
 		}
 	}
@@ -171,7 +172,7 @@ func validRefName(name string) bool {
 		}
 	}
 	for _, c := range []byte(name) {
-		if c < ' ' || c == 0x7f || strings.IndexByte(" ~^:?*[\\", c) >= 0 {
+		if c < char.Space || c == 0x7f || strings.IndexByte(" ~^:?*[\\", c) >= 0 {
 			return false
 		}
 	}

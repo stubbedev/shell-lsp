@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -180,7 +181,7 @@ func (p *pass) isSeveralWordsInQuotes(part syntax.WordPart) bool {
 }
 
 func keepsElementsApart(pe *syntax.ParamExp) bool {
-	return pe.Flags != nil && strings.IndexByte(pe.Flags.Value, '@') >= 0
+	return pe.Flags != nil && strings.IndexByte(pe.Flags.Value, char.At) >= 0
 }
 
 func soleBareExpansion(w *syntax.Word) (*syntax.ParamExp, bool) {

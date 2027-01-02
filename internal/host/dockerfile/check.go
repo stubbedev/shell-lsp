@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
 
@@ -292,7 +293,7 @@ func (c *checker) stage(s Stage, stages []Stage, seen map[string]bool) {
 		switch {
 		case f.Value.Text == "$TARGETPLATFORM" || f.Value.Text == "${TARGETPLATFORM}":
 			c.report(lint.CodeDockerRedundantTargetPlatform, f.Value.Span, "FROM builds for $TARGETPLATFORM by default, so --platform=%s is redundant", f.Value.Text)
-		case !strings.ContainsRune(f.Value.Text, '$'):
+		case !strings.ContainsRune(f.Value.Text, char.Dollar):
 			c.report(lint.CodeDockerConstantPlatform, f.Value.Span, "a constant --platform=%s pins the base image to one platform; use a build argument such as $BUILDPLATFORM", f.Value.Text)
 		}
 	}
@@ -408,7 +409,7 @@ func (c *checker) copyFrom(in *Instruction, s Stage, stages []Stage) {
 		return
 	}
 	for _, f := range in.Flags {
-		if f.Name.Text != "from" || f.Value == nil || strings.ContainsRune(f.Value.Text, '$') {
+		if f.Name.Text != "from" || f.Value == nil || strings.ContainsRune(f.Value.Text, char.Dollar) {
 			continue
 		}
 		if n, err := strconv.Atoi(f.Value.Text); err == nil {

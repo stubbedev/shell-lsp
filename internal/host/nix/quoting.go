@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
 	"github.com/stubbedev/shell-lsp/internal/lint"
@@ -73,7 +74,7 @@ func (f *file) quotingRisks() []lint.Finding {
 
 func (f *file) followedByPath(hole *syntax.Interpolation) bool {
 	end := hole.Span().End
-	return end < len(f.src) && f.src[end] == '/'
+	return end < len(f.src) && f.src[end] == char.Slash
 }
 
 func inWord(words []parser.Span, at int) bool {
@@ -127,7 +128,7 @@ func (f *file) safeString(str *syntax.String, hops int) bool {
 		switch part := part.(type) {
 		case *syntax.Literal:
 			if strings.ContainsFunc(part.Text, func(r rune) bool {
-				return !isASCIIAlnum(r) && !strings.ContainsRune("._/:=@%+,-", r)
+				return !char.Alnum(r) && !strings.ContainsRune("._/:=@%+,-", r)
 			}) {
 				return false
 			}

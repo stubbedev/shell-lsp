@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
 	"github.com/stubbedev/shell-lsp/internal/lint"
@@ -176,10 +177,10 @@ func (c *checker) collapsibleLet(outer *syntax.Let) {
 func (c *checker) leadingBlank(at int) string {
 	text := c.tree.Text
 	start := at
-	for start > 0 && (text[start-1] == ' ' || text[start-1] == '\t') {
+	for start > 0 && (text[start-1] == char.Space || text[start-1] == char.Tab) {
 		start--
 	}
-	if start > 0 && text[start-1] == '\n' {
+	if start > 0 && text[start-1] == char.Newline {
 		return "\n" + text[start:at]
 	}
 	return " "

@@ -3,6 +3,7 @@ package makefile
 import (
 	"slices"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 )
 
@@ -17,10 +18,10 @@ func (f *File) logicalStart(offset int) int {
 	start := offset
 	for start > 0 {
 		i := start - 1
-		for i >= 0 && f.Text[i] != '\n' {
+		for i >= 0 && f.Text[i] != char.Newline {
 			i--
 		}
-		if i <= 0 || f.Text[i-1] != '\\' {
+		if i <= 0 || f.Text[i-1] != char.Backslash {
 			return i + 1
 		}
 		start = i
@@ -44,25 +45,25 @@ func (f *File) Invocation(offset int) (model.Invocation, bool) {
 			return stack[len(stack)-1]
 		}
 		switch {
-		case c == '$' && i+1 < offset && (text[i+1] == '(' || text[i+1] == '{'):
-			fr := &frame{closer: ')'}
-			if text[i+1] == '{' {
-				fr.closer = '}'
+		case c == char.Dollar && i+1 < offset && (text[i+1] == char.LeftParen || text[i+1] == char.LeftBrace):
+			fr := &frame{closer: char.RightParen}
+			if text[i+1] == char.LeftBrace {
+				fr.closer = char.RightBrace
 			}
 			if end, ok := functionName(text, i+2, offset); ok {
 				fr.name = text[i+2 : end]
 			}
 			stack = append(stack, fr)
 			i++
-		case c == '$':
+		case c == char.Dollar:
 			i++
-		case top() != nil && (c == '(' || c == '{'):
+		case top() != nil && (c == char.LeftParen || c == char.LeftBrace):
 			top().depth++
 		case top() != nil && c == top().closer && top().depth > 0:
 			top().depth--
 		case top() != nil && c == top().closer:
 			stack = stack[:len(stack)-1]
-		case top() != nil && c == ',' && top().depth == 0:
+		case top() != nil && c == char.Comma && top().depth == 0:
 			top().active++
 		}
 	}

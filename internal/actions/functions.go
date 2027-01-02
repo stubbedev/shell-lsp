@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
@@ -64,12 +65,12 @@ func toggleFunctionKeyword(s *site) (Change, bool) {
 
 func emptyParens(text string, at int) (int, bool) {
 	at += len(leadingSpace(text, at))
-	if at >= len(text) || text[at] != '(' {
+	if at >= len(text) || text[at] != char.LeftParen {
 		return 0, false
 	}
 	at++
 	at += len(leadingSpace(text, at))
-	if at >= len(text) || text[at] != ')' {
+	if at >= len(text) || text[at] != char.RightParen {
 		return 0, false
 	}
 	return at + 1, true

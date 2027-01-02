@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -72,7 +73,7 @@ func head(p string, keep int) string {
 		}
 		return "/"
 	}
-	i := strings.LastIndexByte(trimmed, '/')
+	i := strings.LastIndexByte(trimmed, char.Slash)
 	if i < 0 {
 		return "."
 	}
@@ -92,12 +93,12 @@ func tail(p string, keep int) string {
 		}
 		return strings.Join(parts[len(parts)-keep:], "/")
 	}
-	return trimmed[strings.LastIndexByte(trimmed, '/')+1:]
+	return trimmed[strings.LastIndexByte(trimmed, char.Slash)+1:]
 }
 
 func extensionDot(p string) int {
-	i := strings.LastIndexByte(p, '.')
-	if i < 0 || strings.ContainsRune(p[i:], '/') {
+	i := strings.LastIndexByte(p, char.Dot)
+	if i < 0 || strings.ContainsRune(p[i:], char.Slash) {
 		return -1
 	}
 	return i
@@ -130,10 +131,10 @@ func substitution(spec string, all bool) (func(string) string, error) {
 	var to strings.Builder
 	for i := 0; i < len(fields[1]); i++ {
 		switch c := fields[1][i]; {
-		case c == '\\' && i+1 < len(fields[1]):
+		case c == char.Backslash && i+1 < len(fields[1]):
 			i++
 			to.WriteByte(fields[1][i])
-		case c == '&':
+		case c == char.Ampersand:
 			to.WriteString(from)
 		default:
 			to.WriteByte(c)

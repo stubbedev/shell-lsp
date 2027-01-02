@@ -4,9 +4,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -65,7 +65,7 @@ func checkSpaceAfterEquals(p *pass, as *syntax.Assign) {
 	if as.Index != nil {
 		target = as.Index.End()
 	}
-	equals := strings.IndexByte(p.text[parser.Offset(target):], '=')
+	equals := strings.IndexByte(p.text[parser.Offset(target):], char.Equals)
 	if equals < 0 {
 		return
 	}
@@ -73,7 +73,7 @@ func checkSpaceAfterEquals(p *pass, as *syntax.Assign) {
 	end := start
 	for end < len(p.text) {
 		switch {
-		case p.text[end] == ' ' || p.text[end] == '\t':
+		case p.text[end] == char.Space || p.text[end] == char.Tab:
 			end++
 			continue
 		case strings.HasPrefix(p.text[end:], "\\\n"):
@@ -133,11 +133,11 @@ func checkKeywordAfterTest(p *pass, tc *syntax.TestClause) {
 		return
 	}
 	start := parser.Offset(tc.Right) + len("]]")
-	for start < len(p.text) && (p.text[start] == ' ' || p.text[start] == '\t') {
+	for start < len(p.text) && (p.text[start] == char.Space || p.text[start] == char.Tab) {
 		start++
 	}
 	end := start
-	for end < len(p.text) && 'a' <= p.text[end] && p.text[end] <= 'z' {
+	for end < len(p.text) && char.Lower(p.text[end]) {
 		end++
 	}
 	if keyword, ok := closingKeywords[p.text[start:end]]; ok {
@@ -153,12 +153,12 @@ func (p *pass) reportKeywordAsWord(span parser.Span, word string, keyword closin
 }
 
 func checkPositionalAboveNine(p *pass, pe *syntax.ParamExp) {
-	if !pe.Short || !pe.Dollar.IsValid() || pe.Index != nil || pe.Param == nil || len(pe.Param.Value) != 1 || !scan.Digit(pe.Param.Value[0]) {
+	if !pe.Short || !pe.Dollar.IsValid() || pe.Index != nil || pe.Param == nil || len(pe.Param.Value) != 1 || !char.Digit(pe.Param.Value[0]) {
 		return
 	}
 	start, end := parser.Offset(pe.Dollar), parser.Offset(pe.Param.End())
 	digits := end
-	for digits < len(p.text) && scan.Digit(p.text[digits]) {
+	for digits < len(p.text) && char.Digit(p.text[digits]) {
 		digits++
 	}
 	if digits == end {

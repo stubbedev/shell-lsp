@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
@@ -73,12 +74,8 @@ func invalidUTF8(text string) (int, bool) {
 	return 0, false
 }
 
-func isNameStart(c byte) bool {
-	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-}
-
 func isNameByte(c byte) bool {
-	return isNameStart(c) || c == '-' || c >= '0' && c <= '9'
+	return char.NameStart(c) || c == char.Minus || char.Digit(c)
 }
 
 func (p *reader) fail(code lint.Code, span Span, format string, args ...any) {
@@ -114,7 +111,7 @@ func (p *reader) lineText(start, end int) string {
 func blank(line string) bool { return strings.TrimLeft(line, " \t") == "" }
 
 func (p *reader) lineEnd(from int) int {
-	if i := strings.IndexByte(p.text[from:], '\n'); i >= 0 {
+	if i := strings.IndexByte(p.text[from:], char.Newline); i >= 0 {
 		return from + i
 	}
 	return len(p.text)
@@ -124,13 +121,13 @@ func (p *reader) skipSpace() {
 	for p.pos < len(p.text) {
 		c := p.text[p.pos]
 		switch {
-		case c == ' ' || c == '\t' || c == '\r' && p.pos+1 < len(p.text) && p.text[p.pos+1] == '\n':
+		case c == char.Space || c == char.Tab || c == char.CarriageReturn && p.pos+1 < len(p.text) && p.text[p.pos+1] == char.Newline:
 			p.pos++
-		case c == '\\' && strings.HasPrefix(p.text[p.pos+1:], "\n"):
+		case c == char.Backslash && strings.HasPrefix(p.text[p.pos+1:], "\n"):
 			p.pos += 2
-		case c == '\\' && strings.HasPrefix(p.text[p.pos+1:], "\r\n"):
+		case c == char.Backslash && strings.HasPrefix(p.text[p.pos+1:], "\r\n"):
 			p.pos += 3
-		case c == '\n' && p.depth > 0:
+		case c == char.Newline && p.depth > 0:
 			p.pos++
 		default:
 			return
@@ -166,28 +163,28 @@ func (p *reader) next() token {
 	}
 	c := p.text[start]
 	switch {
-	case c == '\n':
+	case c == char.Newline:
 		p.pos++
 		return token{kind: tokNewline, span: Span{Start: start, End: start + 1}}
-	case c == '#' && p.depth > 0:
+	case c == char.Hash && p.depth > 0:
 		end := p.lineEnd(start)
 		p.pos = end
 		return token{kind: tokError, span: Span{Start: start, End: end}, text: "#"}
-	case c == '#':
+	case c == char.Hash:
 		p.comment()
 		return p.next()
-	case isNameStart(c):
+	case char.NameStart(c):
 		end := start + 1
 		for end < len(p.text) && isNameByte(p.text[end]) {
 			end++
 		}
 		p.pos = end
 		return token{kind: tokName, span: Span{Start: start, End: end}, text: p.text[start:end]}
-	case c == '\'' || c == '"':
+	case c == char.SingleQuote || c == char.DoubleQuote:
 		return p.stringToken(start, p.formatAt(start))
-	case c == '`':
+	case c == char.Backtick:
 		return p.backtickToken(start)
-	case c == '}' && p.braces > 0:
+	case c == char.RightBrace && p.braces > 0:
 		p.pos++
 		return token{kind: tokPunct, span: Span{Start: start, End: start + 1}, text: "}"}
 	}
@@ -245,7 +242,7 @@ func (p *reader) formatContinuation(quote string) token {
 
 func (p *reader) stringRest(start, resumed, open int, lit *StringLit, f format) token {
 	quote := lit.Quote
-	cooked := quote[0] == '"'
+	cooked := quote[0] == char.DoubleQuote
 	i := open
 	segment := open
 	quoted := resumed
@@ -274,7 +271,7 @@ func (p *reader) stringRest(start, resumed, open int, lit *StringLit, f format) 
 				p.lexError(Span{Start: quoted, End: p.pos}, fmt.Sprintf("`%s` is not a valid escape sequence", invalid))
 			}
 			return token{kind: skippedKind(f, lit), span: Span{Start: start, End: p.pos}, str: lit}
-		case cooked && p.text[i] == '\\' && i+1 < len(p.text):
+		case cooked && p.text[i] == char.Backslash && i+1 < len(p.text):
 			i += 2
 		case f != unformatted && strings.HasPrefix(p.text[i:], escapedOpen):
 			flush(i)
@@ -375,25 +372,25 @@ func cook(raw string, escapes, indented bool) (string, string) {
 	invalid := ""
 	for i := 0; i < len(raw); i++ {
 		c := raw[i]
-		if c != '\\' || i+1 >= len(raw) {
+		if c != char.Backslash || i+1 >= len(raw) {
 			sb.WriteByte(c)
 			continue
 		}
 		i++
 		switch raw[i] {
 		case 'n':
-			sb.WriteByte('\n')
+			sb.WriteByte(char.Newline)
 		case 'r':
-			sb.WriteByte('\r')
+			sb.WriteByte(char.CarriageReturn)
 		case 't':
-			sb.WriteByte('\t')
-		case '"':
-			sb.WriteByte('"')
-		case '\\':
-			sb.WriteByte('\\')
-		case '\n':
+			sb.WriteByte(char.Tab)
+		case char.DoubleQuote:
+			sb.WriteByte(char.DoubleQuote)
+		case char.Backslash:
+			sb.WriteByte(char.Backslash)
+		case char.Newline:
 		case 'u':
-			end := strings.IndexByte(raw[i:], '}')
+			end := strings.IndexByte(raw[i:], char.RightBrace)
 			if strings.HasPrefix(raw[i:], "u{") && end > 2 && end <= 8 {
 				if n, err := strconv.ParseUint(raw[i+2:i+end], 16, 32); err == nil && n <= unicode.MaxRune && utf8.ValidRune(rune(n)) {
 					sb.WriteRune(rune(n))
@@ -498,7 +495,7 @@ func (p *reader) unexpected(t token, wanted string) {
 func (p *reader) mismatch(code lint.Code, t token, message string) {
 	span := t.span
 	switch {
-	case t.kind == tokEOF && t.span.Start > 0 && p.text[t.span.Start-1] == '\n':
+	case t.kind == tokEOF && t.span.Start > 0 && p.text[t.span.Start-1] == char.Newline:
 		span = Span{Start: t.span.Start - 1, End: t.span.Start - 1}
 	case t.kind == tokNewline || t.kind == tokEOF:
 		span = Span{Start: t.span.Start, End: t.span.Start}
@@ -522,7 +519,7 @@ func (p *reader) endOfLine() {
 }
 
 func (p *reader) atLineStart() bool {
-	return p.pos == 0 || p.text[p.pos-1] == '\n'
+	return p.pos == 0 || p.text[p.pos-1] == char.Newline
 }
 
 func (p *reader) parseFile() {
@@ -590,7 +587,7 @@ func (p *reader) skipIndented(from int) {
 	for p.pos < len(p.text) {
 		end := p.lineEnd(p.pos)
 		line := p.lineText(p.pos, end)
-		if !blank(line) && line[0] != ' ' && line[0] != '\t' {
+		if !blank(line) && line[0] != char.Space && line[0] != char.Tab {
 			return
 		}
 		p.pos = end + 1
@@ -1116,7 +1113,7 @@ func (p *reader) body(r *Recipe) {
 			blanks = append(blanks, Line{Span: span, Indent: span})
 			pos = end + 1
 			continue
-		case line[0] == ' ' || line[0] == '\t':
+		case line[0] == char.Space || line[0] == char.Tab:
 			if len(r.Body) == 0 {
 				content := strings.TrimLeft(line, " \t")
 				r.Indent = line[:len(line)-len(content)]
@@ -1341,7 +1338,7 @@ func (p *reader) prefixesString(t token, prefix string) bool {
 		return false
 	}
 	q := p.quoteAt(t.span.End)
-	return q != "" && q[0] != '`'
+	return q != "" && q[0] != char.Backtick
 }
 
 func (p *reader) prefixedString(prefix token) (token, bool) {

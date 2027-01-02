@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/stubbedev/shell-lsp/internal/atomicfile"
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/corpus"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parallel"
@@ -235,9 +236,9 @@ func differences(ctx context.Context, items []parseItem) ([]difference, error) {
 }
 
 func describeError(text string, e parser.Error) string {
-	start := strings.LastIndexByte(text[:e.Span.Start], '\n') + 1
+	start := strings.LastIndexByte(text[:e.Span.Start], char.Newline) + 1
 	end := len(text)
-	if i := strings.IndexByte(text[start:], '\n'); i >= 0 {
+	if i := strings.IndexByte(text[start:], char.Newline); i >= 0 {
 		end = start + i
 	}
 	return fmt.Sprintf("line %d: %s: %s", strings.Count(text[:start], "\n")+1, e.Message, strings.TrimSpace(text[start:end]))

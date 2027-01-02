@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -124,9 +125,9 @@ func (p *pass) recordEmptinessTest(w *syntax.Word) {
 
 func (p *pass) plainExpansion(name parser.Span) (parser.Span, bool) {
 	switch {
-	case name.Start >= 2 && p.text[name.Start-2:name.Start] == "${" && name.End < len(p.text) && p.text[name.End] == '}':
+	case name.Start >= 2 && p.text[name.Start-2:name.Start] == "${" && name.End < len(p.text) && p.text[name.End] == char.RightBrace:
 		return parser.Span{Start: name.Start - 2, End: name.End + 1}, true
-	case name.Start >= 1 && p.text[name.Start-1] == '$':
+	case name.Start >= 1 && p.text[name.Start-1] == char.Dollar:
 		return parser.Span{Start: name.Start - 1, End: name.End}, true
 	}
 	return parser.Span{}, false

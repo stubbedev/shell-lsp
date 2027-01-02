@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/host"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/highlight"
@@ -123,7 +124,7 @@ func placeOrdered(at docstore.Positions, tokens []semantic.Token) []placedToken 
 	var here lsp.Position
 	advance := func(offset int) lsp.Position {
 		between := text[from:offset]
-		if strings.IndexByte(between, '\n') >= 0 {
+		if strings.IndexByte(between, char.Newline) >= 0 {
 			here = at.Position(offset)
 		} else {
 			here.Character += enc.Units(between)

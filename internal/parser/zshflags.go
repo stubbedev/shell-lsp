@@ -3,6 +3,7 @@ package parser
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -25,7 +26,7 @@ type flagArguments struct {
 var (
 	parameterFlagArgs = map[byte]flagArguments{
 		'I': {most: 1, arithmetic: true}, 'l': {most: 3, arithmetic: true}, 'r': {most: 3, arithmetic: true},
-		'Z': {most: 1}, '_': {most: 1}, 'g': {most: 1}, 'j': {most: 1}, 's': {most: 1},
+		'Z': {most: 1}, char.Underscore: {most: 1}, 'g': {most: 1}, 'j': {most: 1}, 's': {most: 1},
 	}
 	subscriptFlagArgs = map[byte]flagArguments{'b': {most: 1, arithmetic: true}, 'n': {most: 1, arithmetic: true}, 's': {most: 1}}
 	patternSubscripts = "rRiIkK"
@@ -75,14 +76,14 @@ func zshFlags(flags *syntax.Lit, arguments map[byte]flagArguments) []ZshFlag {
 
 func closingDelimiter(open byte) byte {
 	switch open {
-	case '(':
-		return ')'
-	case '[':
-		return ']'
-	case '{':
-		return '}'
-	case '<':
-		return '>'
+	case char.LeftParen:
+		return char.RightParen
+	case char.LeftBracket:
+		return char.RightBracket
+	case char.LeftBrace:
+		return char.RightBrace
+	case char.LessThan:
+		return char.GreaterThan
 	}
 	return open
 }

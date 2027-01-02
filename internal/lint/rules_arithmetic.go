@@ -3,9 +3,9 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -49,30 +49,30 @@ func checkDecimalArithmetic(p *pass) {
 
 func (p *pass) decimalAt(dot int) (parser.Span, bool) {
 	text := p.text
-	if dot >= len(text) || text[dot] != '.' {
+	if dot >= len(text) || text[dot] != char.Dot {
 		return parser.Span{}, false
 	}
 	start := dot
-	for start > 0 && scan.Digit(text[start-1]) {
+	for start > 0 && char.Digit(text[start-1]) {
 		start--
 	}
-	if start == dot || (start > 0 && scan.NameChar(text[start-1])) || p.indexesTextKeys(start) {
+	if start == dot || (start > 0 && char.NameChar(text[start-1])) || p.indexesTextKeys(start) {
 		return parser.Span{}, false
 	}
 	end := dot + 1
-	for end < len(text) && scan.Digit(text[end]) {
+	for end < len(text) && char.Digit(text[end]) {
 		end++
 	}
 	return parser.Span{Start: start, End: end}, true
 }
 
 func (p *pass) indexesTextKeys(number int) bool {
-	if number == 0 || p.text[number-1] != '[' {
+	if number == 0 || p.text[number-1] != char.LeftBracket {
 		return false
 	}
 	nameEnd := number - 1
 	nameStart := nameEnd
-	for nameStart > 0 && scan.NameChar(p.text[nameStart-1]) {
+	for nameStart > 0 && char.NameChar(p.text[nameStart-1]) {
 		nameStart--
 	}
 	if strings.HasSuffix(p.text[:nameStart], "${") {

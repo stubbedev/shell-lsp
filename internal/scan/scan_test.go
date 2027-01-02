@@ -3,6 +3,8 @@ package scan
 import (
 	"slices"
 	"testing"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 func TestForwardVisitsEveryStep(t *testing.T) {
@@ -64,24 +66,12 @@ func TestWhileStopsAtTheFirstByteOutsideTheClass(t *testing.T) {
 		{"12x3", 2},
 		{"123", 3},
 	} {
-		if got := While(tt.s, Digit); got != tt.want {
+		if got := While(tt.s, char.Digit); got != tt.want {
 			t.Errorf("While(%q, Digit) = %d, want %d", tt.s, got, tt.want)
 		}
 	}
-	if !All("", Digit) || !All("09", Digit) || All("0x", Digit) {
+	if !All("", char.Digit) || !All("09", char.Digit) || All("0x", char.Digit) {
 		t.Error("All disagrees with While")
-	}
-	if !All("09afAF", HexDigit) || HexDigit('g') || HexDigit('G') || HexDigit('@') {
-		t.Error("HexDigit admits the wrong bytes")
-	}
-	if !All("azAZ09", Alnum) || Alnum('@') || Alnum('[') || Alnum('`') || Alnum('{') || Letter('5') || !All("az09", LowerOrDigit) || LowerOrDigit('A') {
-		t.Error("the letter classes admit the wrong bytes")
-	}
-	if !All("09af", LowerHexDigit) || LowerHexDigit('A') || LowerHexDigit('g') {
-		t.Error("LowerHexDigit admits the wrong bytes")
-	}
-	if !All("_azAZ", NameStart) || NameStart('0') || NameStart('-') || !All("_azAZ09", NameChar) || NameChar('-') || NameChar(0xc3) {
-		t.Error("the name classes admit the wrong bytes")
 	}
 	if got := TrimBlanks(" \t a b "); got != "a b " {
 		t.Errorf("TrimBlanks = %q, want the leading spaces and tabs gone", got)

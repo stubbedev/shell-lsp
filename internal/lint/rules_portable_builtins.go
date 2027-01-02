@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/prose"
@@ -196,7 +197,7 @@ func checkEchoFlags(p *pass, word *syntax.Word, args []*syntax.Word) {
 		return
 	}
 	flag, ok := parser.Literal(args[0])
-	if !ok || len(flag) < 2 || flag[0] != '-' || strings.Trim(flag[1:], echoFlagLetters) != "" {
+	if !ok || len(flag) < 2 || flag[0] != char.Minus || strings.Trim(flag[1:], echoFlagLetters) != "" {
 		return
 	}
 	if p.dialect == dialect.Posix {

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/hcl/syntax"
 )
 
@@ -26,7 +27,7 @@ func (e *syntaxError) Error() string {
 func failAt(src string, e syntax.Error) error {
 	before := src[:min(e.Span.Start, len(src))]
 	line := strings.Count(before, "\n") + 1
-	column := utf8.RuneCountInString(before[strings.LastIndexByte(before, '\n')+1:]) + 1
+	column := utf8.RuneCountInString(before[strings.LastIndexByte(before, char.Newline)+1:]) + 1
 	return &syntaxError{line: line, column: column, message: e.Message}
 }
 

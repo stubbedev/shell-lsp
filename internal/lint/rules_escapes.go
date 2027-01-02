@@ -5,6 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -48,7 +49,7 @@ func checkUnquotedEscapes(p *pass, lit *syntax.Lit) {
 	aliasEscape := word.Parts[0] == lit && p.isCommandName(word)
 	raw := p.spanText(span)
 	for i := 0; i+1 < len(raw); i++ {
-		if raw[i] != '\\' {
+		if raw[i] != char.Backslash {
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(raw[i+1:])
@@ -72,7 +73,7 @@ func (p *pass) isCommandName(word *syntax.Word) bool {
 }
 
 func isAliasEscaped(r rune) bool {
-	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r == '_' || r == ':' || r == '.'
+	return char.Alnum(r) || r == char.Underscore || r == char.Colon || r == char.Dot
 }
 
 func checkSingleQuoteEnding(p *pass, sq *syntax.SglQuoted) {

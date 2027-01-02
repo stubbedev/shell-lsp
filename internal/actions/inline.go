@@ -4,9 +4,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/shelldocs"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
@@ -361,7 +361,7 @@ func mentions(text, name string) bool {
 			return false
 		}
 		start, end := at+i, at+i+len(name)
-		if (start == 0 || !scan.NameChar(text[start-1])) && (end == len(text) || !scan.NameChar(text[end])) {
+		if (start == 0 || !char.NameChar(text[start-1])) && (end == len(text) || !char.NameChar(text[end])) {
 			return true
 		}
 		at = start + 1
@@ -370,7 +370,7 @@ func mentions(text, name string) bool {
 
 func namesVariable(word, name string) bool {
 	rest, ok := strings.CutPrefix(word, name)
-	return ok && (rest == "" || rest[0] == '=' || rest[0] == '[' || strings.HasPrefix(rest, "+="))
+	return ok && (rest == "" || rest[0] == char.Equals || rest[0] == char.LeftBracket || strings.HasPrefix(rest, "+="))
 }
 
 func useContextOf(ancestors []syntax.Node) (useContext, bool) {
@@ -429,7 +429,7 @@ func plainWord(s string) bool {
 		return false
 	}
 	for i := range len(s) {
-		if !scan.NameChar(s[i]) && !strings.ContainsRune("./:,+@%-", rune(s[i])) {
+		if !char.NameChar(s[i]) && !strings.ContainsRune("./:,+@%-", rune(s[i])) {
 			return false
 		}
 	}

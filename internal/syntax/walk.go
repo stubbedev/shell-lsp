@@ -205,7 +205,7 @@ func Walk(node Node, f func(Node) bool) {
 		walkList(node.Description, f)
 		Walk(node.Body, f)
 	default:
-		panic(fmt.Sprintf("syntax.Walk: unexpected node type %T", node))
+		panic(fmt.Sprintf(msgWalkNode, node))
 	}
 
 	f(nil)

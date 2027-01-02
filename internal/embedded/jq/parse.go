@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/embedded/lang"
 	"github.com/stubbedev/shell-lsp/internal/embedded/regex"
 )
@@ -446,7 +447,7 @@ func (p *parser) arguments(function string) {
 }
 
 var stringEscapes = map[byte]string{
-	'"': `"`, '\\': `\`, '/': "/", 'b': "\b", 'f': "\f", 'n': "\n", 'r': "\r", 't': "\t",
+	char.DoubleQuote: `"`, char.Backslash: `\`, char.Slash: "/", 'b': "\b", 'f': "\f", 'n': "\n", 'r': "\r", 't': "\t",
 }
 
 const unicodeEscape = len(`\u0000`)
@@ -458,7 +459,7 @@ func stringExcerpt(src string, start, end int) (lang.Excerpt, bool) {
 	b := lang.NewExcerptBuilder(end - start)
 	for i := start; i < end; i++ {
 		switch {
-		case src[i] != '\\':
+		case src[i] != char.Backslash:
 			b.Add(src[i:i+1], i, i+1)
 		case src[i+1] == 'u':
 			if i+unicodeEscape > end {

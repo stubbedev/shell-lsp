@@ -42,6 +42,11 @@ which `nix develop .#fuzz` provides beside your own Go toolchain.
 | `just spdx` | Rewrite the license identifiers the Dockerfile label checks accept from the pinned SPDX list |
 | `just release LEVEL` | Bump the pre-commit rev, sync `vendorHash`, run the gates, push, wait for CI and tag; `just release-preview` shows the versions it would cut |
 
+Characters come from `internal/char`, and the shell's words and operators from
+`internal/syntax`. In the packages that `internal/literals` lists, a string or
+character literal may only stand in a `const` declaration, which its test
+enforces; add a package to the list once it holds to that.
+
 The corpus checks, the manifest and how to update the baselines are
 described in [corpus.md](corpus.md).
 

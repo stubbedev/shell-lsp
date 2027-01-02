@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/semantic"
@@ -37,11 +38,11 @@ func ValidName(kind model.Kind, name string) bool {
 }
 
 func validStageName(name string) bool {
-	if name == "" || ((name[0] < 'a' || name[0] > 'z') && (name[0] < 'A' || name[0] > 'Z')) {
+	if name == "" || !char.Letter(name[0]) {
 		return false
 	}
 	return !strings.ContainsFunc(name, func(c rune) bool {
-		return (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' && c != '.'
+		return !char.Alnum(c) && c != char.Minus && c != char.Underscore && c != char.Dot
 	})
 }
 
@@ -155,7 +156,7 @@ func (in *indexer) flags(instr *Instruction, scope model.Scope) {
 }
 
 func (in *indexer) stageRef(w Word) {
-	if strings.ContainsRune(w.Text, '$') || !validStageName(w.Text) {
+	if strings.ContainsRune(w.Text, char.Dollar) || !validStageName(w.Text) {
 		return
 	}
 	in.ix.Refs = append(in.ix.Refs, model.Ref{Name: strings.ToLower(w.Text), Kind: model.KindStage, Span: w.Span, Args: model.NoArgs, Owner: model.NoSymbol, Soft: true})
@@ -228,7 +229,7 @@ func (in *indexer) variables(instr *Instruction, scope model.Scope, arg, run boo
 		}
 		in.symbol(model.Symbol{
 			Name: p.Key.Text, Kind: model.KindVariable, Span: instr.Span, Selection: p.Key.Span, Scope: scope, Parent: model.NoParent,
-			Detail: detail(header), Exported: scope != preamble, Unused: arg && !run && !strings.HasPrefix(p.Key.Text, buildkitArgPrefix), Local: arg, Value: value, Constant: !strings.ContainsRune(value, '$'), Arity: model.NoArity,
+			Detail: detail(header), Exported: scope != preamble, Unused: arg && !run && !strings.HasPrefix(p.Key.Text, buildkitArgPrefix), Local: arg, Value: value, Constant: !strings.ContainsRune(value, char.Dollar), Arity: model.NoArity,
 		})
 		in.token(p.Key.Span, semantic.TypeVariable, semantic.ModDeclaration)
 		if arg && p.Value == nil && scope != preamble {

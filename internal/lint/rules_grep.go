@@ -4,6 +4,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
@@ -67,7 +68,7 @@ func checkGrepPattern(p *pass, c command) {
 		return
 	}
 	text, _ := parser.Text(pattern, "_")
-	if strings.HasPrefix(text, "*") || (len(text) == 2 && text[1] == '*' && text[0] != '\\' && text[0] != '.') {
+	if strings.HasPrefix(text, "*") || (len(text) == 2 && text[1] == char.Asterisk && text[0] != char.Backslash && text[0] != char.Dot) {
 		p.reportNode(2063, pattern, "grep takes a regular expression, not a glob; a leading or lone * is not 'anything'. Use .* to match any text.")
 		return
 	}
@@ -77,7 +78,7 @@ func checkGrepPattern(p *pass, c command) {
 }
 
 func isRegexStarOperand(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '1' && c <= '9')
+	return char.Letter(c) || char.NonZeroDigit(c)
 }
 
 func globStyleStar(text string) (byte, bool) {
@@ -86,7 +87,7 @@ func globStyleStar(text string) (byte, bool) {
 	}
 	var starred byte
 	for i := 1; i < len(text); i++ {
-		if text[i] != '*' {
+		if text[i] != char.Asterisk {
 			continue
 		}
 		if !isRegexStarOperand(text[i-1]) {
@@ -106,9 +107,9 @@ var phonetic = []string{
 
 func sampleWord(c byte) string {
 	switch {
-	case c >= 'a' && c <= 'z':
+	case char.Lower(c):
 		return phonetic[c-'a']
-	case c >= 'A' && c <= 'Z':
+	case char.Upper(c):
 		word := phonetic[c-'A']
 		return strings.ToUpper(word[:1]) + word[1:]
 	}
@@ -127,5 +128,5 @@ func checkEarlyExitGrep(p *pass, c command) {
 }
 
 func isShortCluster(lit string) bool {
-	return len(lit) > 1 && (lit[0] == '-' || lit[0] == '+') && lit[1] != '-'
+	return len(lit) > 1 && (lit[0] == char.Minus || lit[0] == char.Plus) && lit[1] != char.Minus
 }

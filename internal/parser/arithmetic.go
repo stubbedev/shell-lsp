@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -152,7 +153,7 @@ func arithmeticNumber(s string) (int64, bool) {
 			return 0, false
 		}
 		base, s = b, digits
-	case len(s) > 1 && s[0] == '0':
+	case len(s) > 1 && s[0] == char.DigitZero:
 		base, s = 8, s[1:]
 	}
 	if s == "" {
@@ -172,17 +173,17 @@ func arithmeticNumber(s string) (int64, bool) {
 func arithmeticDigit(c byte, base int) (int64, bool) {
 	var d int64
 	switch {
-	case c >= '0' && c <= '9':
-		d = int64(c - '0')
-	case c >= 'a' && c <= 'z':
+	case char.Digit(c):
+		d = int64(c - char.DigitZero)
+	case char.Lower(c):
 		d = int64(c-'a') + 10
-	case c >= 'A' && c <= 'Z' && base > 36:
+	case char.Upper(c) && base > 36:
 		d = int64(c-'A') + 36
-	case c >= 'A' && c <= 'Z':
+	case char.Upper(c):
 		d = int64(c-'A') + 10
-	case c == '@':
+	case c == char.At:
 		d = 62
-	case c == '_':
+	case c == char.Underscore:
 		d = 63
 	default:
 		return 0, false

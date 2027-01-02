@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 const (
@@ -198,10 +200,10 @@ func Label(file string, labels []Labels) error {
 	var out strings.Builder
 	for i, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
 		out.WriteString(line)
-		out.WriteByte('\n')
+		out.WriteByte(char.Newline)
 		for _, l := range insertAfter[i+1] {
 			out.WriteString(l)
-			out.WriteByte('\n')
+			out.WriteByte(char.Newline)
 		}
 	}
 	tmp := file + ".tmp"

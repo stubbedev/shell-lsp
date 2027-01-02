@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
 
@@ -219,12 +220,12 @@ func writeHunks(sb *strings.Builder, a, b []string, group []hunk) {
 	sb.WriteString("@@ -" + hunkRange(aFrom, aTo) + " +" + hunkRange(bFrom, bTo) + " @@\n")
 	at := aFrom
 	for _, h := range group {
-		writeLines(sb, ' ', a[at:h.aStart])
-		writeLines(sb, '-', a[h.aStart:h.aEnd])
-		writeLines(sb, '+', b[h.bStart:h.bEnd])
+		writeLines(sb, char.Space, a[at:h.aStart])
+		writeLines(sb, char.Minus, a[h.aStart:h.aEnd])
+		writeLines(sb, char.Plus, b[h.bStart:h.bEnd])
 		at = h.aEnd
 	}
-	writeLines(sb, ' ', a[at:aTo])
+	writeLines(sb, char.Space, a[at:aTo])
 }
 
 func hunkRange(from, to int) string {

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/builtins"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
@@ -137,7 +138,7 @@ func wordAt(text string, offset int) (syntax.Span, bool) {
 	for start < offset && !syntax.IsNameStart(text[start]) {
 		start++
 	}
-	if start == offset && offset > 0 && syntax.IsDigit(text[offset-1]) {
+	if start == offset && offset > 0 && char.Digit(text[offset-1]) {
 		return syntax.Span{}, false
 	}
 	end := offset

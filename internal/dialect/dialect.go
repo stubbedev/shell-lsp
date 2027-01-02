@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/directive"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -242,7 +243,7 @@ func shebangLines(text string) []string {
 		switch trimmed := strings.TrimLeft(rest, " \t\r"); {
 		case strings.HasPrefix(rest, "#!"):
 			return append(out, rest)
-		case trimmed == "" || trimmed[0] == '\n' || trimmed[0] == '#':
+		case trimmed == "" || trimmed[0] == char.Newline || trimmed[0] == char.Hash:
 		default:
 			return out
 		}

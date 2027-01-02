@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/proctree"
 )
 
@@ -109,7 +110,7 @@ type lineWriter struct {
 func (w *lineWriter) Write(b []byte) (int, error) {
 	n := len(b)
 	for {
-		i := bytes.IndexByte(b, '\n')
+		i := bytes.IndexByte(b, char.Newline)
 		if i < 0 {
 			w.buffer(b)
 			return n, nil

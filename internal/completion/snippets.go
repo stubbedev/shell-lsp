@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shelldocs"
 )
@@ -98,12 +99,12 @@ func snippetPreview(body string) string {
 func previewSnippet(sb *strings.Builder, text string, placeholder bool) string {
 	for text != "" {
 		switch c := text[0]; {
-		case c == '\\' && len(text) > 1:
+		case c == char.Backslash && len(text) > 1:
 			sb.WriteByte(text[1])
 			text = text[2:]
-		case c == '}' && placeholder:
+		case c == char.RightBrace && placeholder:
 			return text[1:]
-		case c == '$':
+		case c == char.Dollar:
 			rest, ok := previewTabstop(sb, text[1:])
 			if !ok {
 				sb.WriteByte(c)
@@ -130,9 +131,9 @@ func previewTabstop(sb *strings.Builder, text string) (string, bool) {
 		return text, false
 	}
 	switch inner[digits] {
-	case '}':
+	case char.RightBrace:
 		return inner[digits+1:], true
-	case ':':
+	case char.Colon:
 		return previewSnippet(sb, inner[digits+1:], true), true
 	}
 	return text, false
@@ -140,7 +141,7 @@ func previewTabstop(sb *strings.Builder, text string) (string, bool) {
 
 func leadingDigits(text string) int {
 	n := 0
-	for n < len(text) && text[n] >= '0' && text[n] <= '9' {
+	for n < len(text) && char.Digit(text[n]) {
 		n++
 	}
 	return n

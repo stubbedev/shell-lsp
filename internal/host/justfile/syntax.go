@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
@@ -87,7 +88,7 @@ func (s *StringLit) Interps() []*Expr {
 
 func (s *StringLit) Indented() bool { return len(s.Quote) == 3 }
 
-func (s *StringLit) Raw() bool { return s.Quote[0] == '\'' }
+func (s *StringLit) Raw() bool { return s.Quote[0] == char.SingleQuote }
 
 type Attribute struct {
 	Name    Name

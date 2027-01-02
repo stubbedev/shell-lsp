@@ -4,8 +4,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 )
@@ -184,7 +184,7 @@ func (p *pass) wordsText(words []*syntax.Word) string {
 	for _, w := range words {
 		if span, ok := p.span(w); ok {
 			sb.WriteString(p.spanText(span))
-			sb.WriteByte(' ')
+			sb.WriteByte(char.Space)
 		}
 	}
 	return sb.String()
@@ -199,7 +199,7 @@ func mentionsVariable(text, name string) bool {
 				break
 			}
 			end := at + i + len(needle)
-			if end == len(text) || !scan.NameChar(text[end]) {
+			if end == len(text) || !char.NameChar(text[end]) {
 				return true
 			}
 			at = end

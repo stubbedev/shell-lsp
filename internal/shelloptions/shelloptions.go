@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/shelldocs"
@@ -140,10 +141,10 @@ func setWordChanges(words []string, s dialect.Shell) []optionChange {
 			owed = owed[1:]
 			continue
 		}
-		if len(word) < 2 || (word[0] != '-' && word[0] != '+') || word == "--" {
+		if len(word) < 2 || (word[0] != char.Minus && word[0] != char.Plus) || word == "--" {
 			return changes
 		}
-		on := word[0] == '-'
+		on := word[0] == char.Minus
 		for i := 1; i < len(word); i++ {
 			if word[i] == 'o' {
 				owed = append(owed, on)
@@ -163,7 +164,7 @@ func shoptOptionChanges(args []*syntax.Word) []optionChange {
 		if !ok {
 			return nil
 		}
-		if len(lit) > 1 && lit[0] == '-' {
+		if len(lit) > 1 && lit[0] == char.Minus {
 			if strings.ContainsRune(lit, 's') {
 				on, changing = true, true
 			}

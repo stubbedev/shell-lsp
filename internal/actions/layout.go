@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textline"
@@ -27,7 +28,7 @@ func verbatimLinesOf(tree *parser.Tree) verbatimLines {
 			if !ok {
 				return true
 			}
-			if newline := strings.IndexByte(text[span.Start:span.End], '\n'); newline >= 0 {
+			if newline := strings.IndexByte(text[span.Start:span.End], char.Newline); newline >= 0 {
 				out = append(out, parser.Span{Start: span.Start + newline + 1, End: span.End})
 			}
 		}
@@ -72,7 +73,7 @@ func indentUnit(tree *parser.Tree, verbatim verbatimLines, configured uint) stri
 		switch {
 		case lead == "":
 			previous = 0
-		case lead[0] == '\t':
+		case lead[0] == char.Tab:
 			tabbed++
 		case strings.Trim(lead, " ") == "":
 			spaced++
@@ -129,7 +130,7 @@ func reindent(tree *parser.Tree, verbatim verbatimLines, span parser.Span, inden
 		case strings.TrimSpace(l.text) != "":
 			sb.WriteString(indent + l.text[common:])
 		}
-		sb.WriteByte('\n')
+		sb.WriteByte(char.Newline)
 	}
 	return sb.String()
 }

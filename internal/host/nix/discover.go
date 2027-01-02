@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/directive"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
@@ -694,7 +695,7 @@ func (f *file) hostText(s shellString, analyze func(string) Embedding, name stri
 
 func (f *file) firstLine(str *syntax.String) string {
 	text := f.src[str.Content.Start:str.Content.End]
-	if nl := strings.IndexByte(text, '\n'); nl >= 0 && str.Kind == syntax.Indented && strings.TrimSpace(text[:nl]) == "" {
+	if nl := strings.IndexByte(text, char.Newline); nl >= 0 && str.Kind == syntax.Indented && strings.TrimSpace(text[:nl]) == "" {
 		text = text[nl+1:]
 	}
 	line, _, _ := strings.Cut(text, "\n")

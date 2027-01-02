@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/semantic"
@@ -197,7 +198,7 @@ func (in *indexer) importItem(imp *Import) {
 }
 
 func dynamicPath(s *StringLit) bool {
-	return s.Prefix == 'f' || s.Prefix == 'x' && strings.ContainsRune(s.Value, '$')
+	return s.Prefix == 'f' || s.Prefix == 'x' && strings.ContainsRune(s.Value, char.Dollar)
 }
 
 var moduleFiles = []string{"mod.just", "justfile", "Justfile", "JUSTFILE", ".justfile"}

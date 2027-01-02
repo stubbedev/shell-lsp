@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/scan"
@@ -117,14 +118,14 @@ func (c *checker) required() {
 }
 
 func validLabelKey(key string) bool {
-	if key == "" || !scan.Lower(key[0]) || !scan.LowerOrDigit(key[len(key)-1]) {
+	if key == "" || !char.Lower(key[0]) || !char.LowerOrDigit(key[len(key)-1]) {
 		return false
 	}
 	if strings.Contains(key, "..") || strings.Contains(key, "--") ||
 		slices.ContainsFunc(reservedLabelPrefixes, func(p string) bool { return strings.HasPrefix(key, p) }) {
 		return false
 	}
-	return scan.All(key, func(c byte) bool { return scan.LowerOrDigit(c) || strings.IndexByte(".-_/", c) >= 0 })
+	return scan.All(key, func(c byte) bool { return char.LowerOrDigit(c) || strings.IndexByte(".-_/", c) >= 0 })
 }
 
 func validURL(v string) bool {
@@ -148,12 +149,12 @@ func validURL(v string) bool {
 	return !strings.ContainsAny(rest, "[]")
 }
 
-func digits(s string) bool { return s != "" && scan.All(s, scan.Digit) }
+func digits(s string) bool { return s != "" && scan.All(s, char.Digit) }
 
 func number(s string) int {
 	n := 0
 	for _, r := range s {
-		n = n*10 + int(r-'0')
+		n = n*10 + int(r-char.DigitZero)
 	}
 	return n
 }
@@ -165,7 +166,7 @@ func twoDigits(s string, low, high int) bool {
 var monthDays = [...]int{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 
 func validRFC3339(v string) bool {
-	if len(v) < len("2006-01-02T15:04:05Z") || v[4] != '-' || v[7] != '-' || v[10] != 'T' && v[10] != 't' || v[13] != ':' || v[16] != ':' {
+	if len(v) < len("2006-01-02T15:04:05Z") || v[4] != char.Minus || v[7] != char.Minus || v[10] != 'T' && v[10] != 't' || v[13] != char.Colon || v[16] != char.Colon {
 		return false
 	}
 	year, month, day := v[0:4], v[5:7], v[8:10]
@@ -181,7 +182,7 @@ func validRFC3339(v string) bool {
 	}
 	rest := v[19:]
 	if fraction, ok := strings.CutPrefix(rest, "."); ok {
-		end := scan.While(fraction, scan.Digit)
+		end := scan.While(fraction, char.Digit)
 		if end == 0 {
 			return false
 		}
@@ -190,22 +191,22 @@ func validRFC3339(v string) bool {
 	switch {
 	case rest == "Z" || rest == "z":
 		return true
-	case len(rest) == 6 && (rest[0] == '+' || rest[0] == '-') && rest[3] == ':':
+	case len(rest) == 6 && (rest[0] == char.Plus || rest[0] == char.Minus) && rest[3] == char.Colon:
 		return twoDigits(rest[1:3], 0, 23) && twoDigits(rest[4:6], 0, 59)
 	}
 	return false
 }
 
 func validHash(v string) bool {
-	return (len(v) >= 7 && len(v) <= 40 || len(v) == 64) && scan.All(v, scan.LowerHexDigit)
+	return (len(v) >= 7 && len(v) <= 40 || len(v) == 64) && scan.All(v, char.LowerHexDigit)
 }
 
 func identifiers(s string, numeric bool) bool {
 	for id := range strings.SplitSeq(s, ".") {
-		if id == "" || !scan.All(id, func(c byte) bool { return scan.Alnum(c) || c == '-' }) {
+		if id == "" || !scan.All(id, func(c byte) bool { return char.Alnum(c) || c == char.Minus }) {
 			return false
 		}
-		if numeric && digits(id) && len(id) > 1 && id[0] == '0' {
+		if numeric && digits(id) && len(id) > 1 && id[0] == char.DigitZero {
 			return false
 		}
 	}
@@ -216,7 +217,7 @@ func validSemver(v string) bool {
 	v, build, hasBuild := strings.Cut(v, "+")
 	v, pre, hasPre := strings.Cut(v, "-")
 	parts := strings.Split(v, ".")
-	if len(parts) != 3 || slices.ContainsFunc(parts, func(p string) bool { return !digits(p) || len(p) > 1 && p[0] == '0' }) {
+	if len(parts) != 3 || slices.ContainsFunc(parts, func(p string) bool { return !digits(p) || len(p) > 1 && p[0] == char.DigitZero }) {
 		return false
 	}
 	return (!hasPre || identifiers(pre, true)) && (!hasBuild || identifiers(build, false))
@@ -225,7 +226,7 @@ func validSemver(v string) bool {
 const atext = "!#$%&'*+-/=?^_`{|}~"
 
 func atom(s string) bool {
-	return s != "" && scan.All(s, func(c byte) bool { return scan.Alnum(c) || strings.IndexByte(atext, c) >= 0 })
+	return s != "" && scan.All(s, func(c byte) bool { return char.Alnum(c) || strings.IndexByte(atext, c) >= 0 })
 }
 
 func hostname(s string) bool {
@@ -234,8 +235,8 @@ func hostname(s string) bool {
 		return false
 	}
 	for l := range strings.SplitSeq(s, ".") {
-		if l == "" || len(l) > maxLabel || l[0] == '-' || l[len(l)-1] == '-' ||
-			!scan.All(l, func(c byte) bool { return scan.Alnum(c) || c == '-' }) {
+		if l == "" || len(l) > maxLabel || l[0] == char.Minus || l[len(l)-1] == char.Minus ||
+			!scan.All(l, func(c byte) bool { return char.Alnum(c) || c == char.Minus }) {
 			return false
 		}
 	}
@@ -249,7 +250,7 @@ const (
 )
 
 func validEmail(v string) bool {
-	at := strings.LastIndexByte(v, '@')
+	at := strings.LastIndexByte(v, char.At)
 	if at <= 0 || len(v) > maxAddress {
 		return false
 	}
@@ -257,7 +258,7 @@ func validEmail(v string) bool {
 	if len(local) > maxLocalPart {
 		return false
 	}
-	quoted := len(local) >= 2 && local[0] == '"' && local[len(local)-1] == '"' && !strings.ContainsAny(local[1:len(local)-1], "\"\\\r\n")
+	quoted := len(local) >= 2 && local[0] == char.DoubleQuote && local[len(local)-1] == char.DoubleQuote && !strings.ContainsAny(local[1:len(local)-1], "\"\\\r\n")
 	if !quoted && slices.ContainsFunc(strings.Split(local, "."), func(a string) bool { return !atom(a) }) {
 		return false
 	}

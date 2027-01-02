@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
@@ -100,7 +101,7 @@ func checkTranslatedString(p *pass, dq *syntax.DblQuoted) {
 	}
 	swap := reviewFix("Move the $ inside the quotes", textedit.Edit{Start: span.Start, End: span.Start + 2, NewText: `"$`})
 	switch {
-	case lit.Value[0] == '(' || lit.Value[0] == '{':
+	case lit.Value[0] == char.LeftParen || lit.Value[0] == char.LeftBrace:
 		p.report(2247, span, `$" starts a translated string; to quote a substitution, write "$`+lit.Value[:1]+` instead.`, swap)
 	case len(dq.Parts) == 1 && parser.IsName(lit.Value) && p.assigned(lit.Value):
 		p.report(2256, span, `$"`+lit.Value+`" is a translated string, not the variable `+lit.Value+`; write "$`+lit.Value+`" to expand it.`, swap)

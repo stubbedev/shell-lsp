@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -169,16 +170,16 @@ func appendGlobLiteral(out globPattern, s string, active bool) globPattern {
 		c := s[i]
 		switch {
 		case !active:
-		case c == '\\' && i+1 < len(s):
+		case c == char.Backslash && i+1 < len(s):
 			i++
 			c = s[i]
-		case c == '*':
+		case c == char.Asterisk:
 			out = append(out, globToken{kind: globAny})
 			continue
-		case c == '?':
+		case c == char.Question:
 			out = append(out, globToken{kind: globOne})
 			continue
-		case c == '[':
+		case c == char.LeftBracket:
 			if end := bracketEnd(s, i); end > 0 {
 				out = append(out, globToken{kind: globOne})
 				i = end

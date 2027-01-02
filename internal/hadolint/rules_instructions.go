@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/bake"
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
@@ -239,7 +240,7 @@ func (c *checker) sources(s dockerfile.Stage, in *dockerfile.Instruction) {
 }
 
 func absolute(p string) bool {
-	return strings.HasPrefix(p, "/") || len(p) >= 2 && p[1] == ':' && (p[0]|0x20 >= 'a' && p[0]|0x20 <= 'z')
+	return strings.HasPrefix(p, "/") || len(p) >= 2 && p[1] == char.Colon && char.Lower(p[0]|0x20)
 }
 
 func (c *checker) workdirSet(s dockerfile.Stage, before *dockerfile.Instruction) bool {

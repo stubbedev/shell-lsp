@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 )
@@ -175,7 +176,7 @@ var (
 func pipPinned(name string) bool {
 	if slices.ContainsFunc(vcsSchemes, func(scheme string) bool { return strings.HasPrefix(name, scheme) }) {
 		_, address, _ := strings.Cut(name, "://")
-		return strings.Contains(address[strings.IndexByte(address, '/')+1:], "@")
+		return strings.Contains(address[strings.IndexByte(address, char.Slash)+1:], "@")
 	}
 	return slices.ContainsFunc(pipSpecifiers, func(op string) bool { return strings.Contains(name, op) }) || strings.Contains(name, "@") ||
 		strings.ContainsAny(name, "/") || name == "." || archive(name) || strings.HasSuffix(name, ".whl") || strings.HasSuffix(name, ".zip")

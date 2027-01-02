@@ -1,6 +1,9 @@
 package jq
 
-import "github.com/stubbedev/shell-lsp/internal/embedded/lang"
+import (
+	"github.com/stubbedev/shell-lsp/internal/char"
+	"github.com/stubbedev/shell-lsp/internal/embedded/lang"
+)
 
 var functions = lang.Docs{
 	"empty":                {Signature: "empty", Summary: "Produces no output at all."},
@@ -179,7 +182,7 @@ func Doc(name string, tok lang.Token) (lang.Doc, bool) {
 	switch {
 	case tok.Kind == lang.Variable:
 		table = variables
-	case name != "" && name[0] == '@':
+	case name != "" && name[0] == char.At:
 		table = formats
 	}
 	doc, ok := table[name]

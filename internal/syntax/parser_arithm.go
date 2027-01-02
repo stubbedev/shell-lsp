@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"slices"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 // compact specifies whether we allow spaces between expressions.
@@ -33,7 +35,7 @@ func (p *Parser) arithmExprAssign(compact bool) ArithmExpr {
 		}
 		if !p.isArithName(value) {
 			p.notName = true
-			p.posErr(p.pos, "%#q must follow a name", p.tok)
+			p.posErr(p.pos, msgFollowName, p.tok)
 		}
 		pos := p.pos
 		tok := p.tok
@@ -61,7 +63,7 @@ func (p *Parser) arithmExprTernary(compact bool) ArithmExpr {
 	}
 
 	if value == nil {
-		p.curErr("%#q must follow an expression", p.tok)
+		p.curErr(msgFollowExpr, p.tok)
 	}
 	questPos := p.pos
 	p.nextArithOp(compact)
@@ -82,7 +84,7 @@ func (p *Parser) arithmExprTernary(compact bool) ArithmExpr {
 		p.followErrExp(questPos, TernQuest)
 	}
 	if BinAritOperator(p.tok) != TernColon {
-		p.posErr(questPos, "ternary operator missing %#q after %#q", colon, quest)
+		p.posErr(questPos, msgTernaryAfter, colon, quest)
 	}
 	colonPos := p.pos
 	p.nextArithOp(compact)
@@ -153,7 +155,7 @@ func (p *Parser) arithmExprPower(compact bool) ArithmExpr {
 	}
 
 	if value == nil {
-		p.curErr("%#q must follow an expression", p.tok)
+		p.curErr(msgFollowExpr, p.tok)
 	}
 
 	op := p.tok
@@ -190,7 +192,7 @@ func (p *Parser) arithmExprUnary(compact bool) ArithmExpr {
 		ue.X = p.arithmExprValue(compact)
 		p.leaveNode()
 		if ue.X == nil {
-			p.followErr(ue.OpPos, ue.Op, noQuote("a name"))
+			p.followErr(ue.OpPos, ue.Op, noQuote(descName))
 		}
 		return ue
 	case Not, BitNegation, Plus, Minus:
@@ -214,7 +216,7 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 		ue := &UnaryArithm{OpPos: p.pos, Op: UnAritOperator(p.tok)}
 		p.nextArith(compact)
 		if p.tok != _LitWord {
-			p.followErr(ue.OpPos, ue.Op, noQuote("a literal"))
+			p.followErr(ue.OpPos, ue.Op, noQuote(descLiteral))
 		}
 		ue.X = p.arithmExprValue(compact)
 		return ue
@@ -225,23 +227,23 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 		pe.Rparen = p.matched(pe.Lparen, leftParen, rightParen)
 		if p.quote == paramExpArithm && p.tok == _LitWord {
 			// Zsh subscripts never get here, so this only reports the error.
-			p.checkLang(pe.Lparen, LangZsh, "subscript flags")
+			p.checkLang(pe.Lparen, LangZsh, featureSubscriptFlags)
 		}
 		x = pe
 	case leftBrack:
 		if p.lang.in(LangZsh) && p.quote&(arithmExpr|arithmExprLet|arithmExprCmd) != 0 {
 			return p.zshOutputBase(compact)
 		}
-		p.curErr("%#q must follow a name like a[i]", p.tok)
+		p.curErr(msgFollowIndexName, p.tok)
 	case colon:
-		p.curErr("ternary operator missing %#q before %#q", quest, colon)
+		p.curErr(msgTernaryBefore, quest, colon)
 	case period:
-		if !asciiDigit(p.r) {
+		if !char.Digit(p.r) {
 			return nil
 		}
 		// A float like .5, which only zsh and ksh93 support, lexes as a
 		// literal there; see [Parser.next].
-		p.checkLang(p.pos, LangZsh|LangKsh93, "floating point arithmetic")
+		p.checkLang(p.pos, LangZsh|LangKsh93, featureFloat)
 		return nil
 	case _LitWord:
 		l := p.getLit()
@@ -254,7 +256,7 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 			break
 		}
 		if !p.validVarName(l.Value) {
-			p.curErr("%#q must follow a name like a[i]", p.tok)
+			p.curErr(msgFollowIndexName, p.tok)
 		}
 		pe := &ParamExp{Short: true, Param: l}
 		pe.Index = p.eitherIndex()
@@ -290,7 +292,7 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 	if p.tok == addAdd || p.tok == subSub {
 		if !p.isArithName(x) {
 			p.notName = true
-			p.curErr("%#q must follow a name", p.tok)
+			p.curErr(msgFollowName, p.tok)
 		}
 		u := &UnaryArithm{
 			Post:  true,
@@ -312,10 +314,10 @@ func (p *Parser) zshOutputBase(compact bool) ArithmExpr {
 	old := p.quote
 	p.quote = runeByRune
 	p.pos = p.nextPos()
-	for p.newLit(p.r); p.r != runeEOF && p.r != ']'; p.rune() {
+	for p.newLit(p.r); p.r != runeEOF && p.r != char.RightBracket; p.rune() {
 	}
 	p.val = p.endLit()
-	if p.r != ']' {
+	if p.r != char.RightBracket {
 		p.tok = _EOF // we can only get here due to EOF
 		p.matchingErr(lbrack, leftBrack, rightBrack)
 	}
@@ -332,7 +334,7 @@ func (p *Parser) zshOutputBase(compact bool) ArithmExpr {
 // callArithm parses a zsh math function call like atan(y, x),
 // whose arguments are separated by commas.
 func (p *Parser) callArithm(name *Lit) *CallArithm {
-	p.checkLang(p.pos, LangZsh|LangKsh93, "math function calls")
+	p.checkLang(p.pos, LangZsh|LangKsh93, featureMathCalls)
 	ca := &CallArithm{Name: name, Lparen: p.pos}
 	p.enterNode()
 	p.nextArith(false)
@@ -387,7 +389,7 @@ func (p *Parser) arithmExprBinary(compact bool, nextOp func(bool) ArithmExpr, op
 		}
 
 		if value == nil {
-			p.curErr("%#q must follow an expression", p.tok)
+			p.curErr(msgFollowExpr, p.tok)
 		}
 		// Each operator in a chain nests the syntax tree one level deeper.
 		p.enterNode()
@@ -434,7 +436,7 @@ func runtimeName(w *Word) bool {
 	for i, part := range w.Parts {
 		switch part := part.(type) {
 		case *Lit:
-			if part.Value == "" || (i == 0 && asciiDigit(part.Value[0])) {
+			if part.Value == textNone || (i == 0 && char.Digit(part.Value[0])) {
 				return false
 			}
 			for j := range len(part.Value) {
@@ -465,24 +467,24 @@ func (p *Parser) followArithm(ftok token, fpos Pos) ArithmExpr {
 }
 
 func (p *Parser) peekArithmEnd() bool {
-	return p.tok == rightParen && p.r == ')'
+	return p.tok == rightParen && p.r == char.RightParen
 }
 
 func (p *Parser) arithmMatchingErr(pos Pos, left, right token) {
 	switch p.tok {
 	case _Lit, _LitWord:
-		p.curErr("not a valid arithmetic operator: %#q", p.val)
+		p.curErr(msgArithmOperator, p.val)
 	case leftBrack:
-		p.curErr("%#q must follow a name like a[i]", leftBrack)
+		p.curErr(msgFollowIndexName, leftBrack)
 	case colon:
-		p.curErr("ternary operator missing %#q before %#q", quest, colon)
+		p.curErr(msgTernaryBefore, quest, colon)
 	case rightParen, _EOF:
 		p.matchingErr(pos, left, right)
 	case period:
-		p.checkLang(p.pos, LangZsh|LangKsh93, `floating point arithmetic`)
+		p.checkLang(p.pos, LangZsh|LangKsh93, featureFloat)
 	default:
 		if p.quote&allArithmExpr != 0 {
-			p.curErr("not a valid arithmetic operator: %#q", p.tok)
+			p.curErr(msgArithmOperator, p.tok)
 		}
 		p.matchingErr(pos, left, right)
 	}
@@ -537,7 +539,7 @@ func (p *Parser) parsesArithm(src []byte, left token) bool {
 	}
 	p.next()
 	if p.got(hash) {
-		p.checkLang(p.pos, LangMirBSDKorn, "unsigned expressions")
+		p.checkLang(p.pos, LangMirBSDKorn, featureUnsigned)
 	}
 	expr := p.arithmExpr(false)
 	if p.err == nil && p.tok != _EOF {
@@ -574,8 +576,8 @@ func (p *Parser) parsesSubscriptArithm(src []byte) bool {
 func (p *Parser) parsesBadParamText(body []byte) bool {
 	p.reset()
 	p.f = &File{}
-	src := make([]byte, 0, len("${")+len(body)+len("}"))
-	src = append(append(append(src, "${"...), body...), '}')
+	src := make([]byte, 0, len(TextParamStart)+len(body)+len(TextRightBrace))
+	src = append(append(append(src, TextParamStart...), body...), char.RightBrace)
 	p.src = bytes.NewReader(src)
 	p.rune()
 	p.next()
@@ -586,18 +588,18 @@ func (p *Parser) parsesBadParamText(body []byte) bool {
 // decimalBefore reports whether the period at offset dot in src ends the
 // integer part of a decimal number, rather than a name like the `a` in `a.b`.
 func decimalBefore(src []byte, dot int) bool {
-	if dot >= len(src) || src[dot] != '.' {
+	if dot >= len(src) || src[dot] != char.Dot {
 		return false
 	}
 	start := dot
-	for start > 0 && asciiDigit(src[start-1]) {
+	for start > 0 && char.Digit(src[start-1]) {
 		start--
 	}
-	return start < dot && (start == 0 || !asciiLetter(src[start-1]) && src[start-1] != '_')
+	return start < dot && (start == 0 || !char.Letter(src[start-1]) && src[start-1] != char.Underscore)
 }
 
 // parsesStmts reports whether src parses as a non-empty list of statements.
 func (p *Parser) parsesStmts(src []byte) bool {
-	f, err := p.Parse(bytes.NewReader(src), "")
+	f, err := p.Parse(bytes.NewReader(src), textNone)
 	return err == nil && len(f.Stmts) > 0
 }

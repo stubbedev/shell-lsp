@@ -3,7 +3,7 @@ package dockerfile
 import (
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/scan"
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 const (
@@ -30,8 +30,8 @@ func ParseReference(ref string) (Reference, bool) {
 		}
 		r.Digest = digest
 	}
-	if slash := strings.LastIndexByte(name, '/'); strings.LastIndexByte(name, ':') > slash {
-		colon := strings.LastIndexByte(name, ':')
+	if slash := strings.LastIndexByte(name, char.Slash); strings.LastIndexByte(name, char.Colon) > slash {
+		colon := strings.LastIndexByte(name, char.Colon)
 		if !validTag(name[colon+1:]) {
 			return Reference{}, false
 		}
@@ -84,16 +84,16 @@ func validReference(ref string) bool {
 }
 
 func validComponent(p string) bool {
-	if p == "" || !scan.LowerOrDigit(p[0]) || !scan.LowerOrDigit(p[len(p)-1]) {
+	if p == "" || !char.LowerOrDigit(p[0]) || !char.LowerOrDigit(p[len(p)-1]) {
 		return false
 	}
 	for i := 0; i < len(p); i++ {
 		c := p[i]
-		if scan.LowerOrDigit(c) {
+		if char.LowerOrDigit(c) {
 			continue
 		}
 		j := i
-		for j < len(p) && !scan.LowerOrDigit(p[j]) {
+		for j < len(p) && !char.LowerOrDigit(p[j]) {
 			j++
 		}
 		sep := p[i:j]
@@ -106,11 +106,11 @@ func validComponent(p string) bool {
 }
 
 func validTag(tag string) bool {
-	if tag == "" || len(tag) > maxTag || !scan.NameChar(tag[0]) {
+	if tag == "" || len(tag) > maxTag || !char.NameChar(tag[0]) {
 		return false
 	}
 	for i := range len(tag) {
-		if c := tag[i]; !scan.NameChar(c) && c != '.' && c != '-' {
+		if c := tag[i]; !char.NameChar(c) && c != char.Dot && c != char.Minus {
 			return false
 		}
 	}
@@ -123,7 +123,7 @@ func validDomain(domain string) bool {
 		return false
 	}
 	return host != "" && !strings.ContainsFunc(host, func(c rune) bool {
-		return (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '.' && c != '-'
+		return !char.Alnum(c) && c != char.Dot && c != char.Minus
 	})
 }
 

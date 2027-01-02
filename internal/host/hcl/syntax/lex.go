@@ -5,6 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 )
 
@@ -188,10 +189,10 @@ func (l *lexer) run() {
 	l.emit(TokEOF, len(l.src), len(l.src))
 }
 
-func identStart(r rune) bool { return r == '_' || unicode.IsLetter(r) }
+func identStart(r rune) bool { return r == char.Underscore || unicode.IsLetter(r) }
 
 func IdentPart(r rune) bool {
-	return identStart(r) || r == '-' || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r)
+	return identStart(r) || r == char.Minus || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r)
 }
 
 func IsIdentifier(text string) bool {
@@ -214,7 +215,7 @@ func identEnd(text string, from int) int {
 }
 
 func lineEnd(text string, from int) int {
-	if end := strings.IndexByte(text[from:], '\n'); end >= 0 {
+	if end := strings.IndexByte(text[from:], char.Newline); end >= 0 {
 		return from + end
 	}
 	return len(text)
@@ -226,15 +227,15 @@ func (l *lexer) expr() {
 	r, size := utf8.DecodeRuneInString(rest)
 	m := l.top()
 	switch {
-	case r == ' ' || r == '\t':
+	case r == char.Space || r == char.Tab:
 		l.pos += size
-	case r == '\r' && strings.HasPrefix(rest, "\r\n"):
+	case r == char.CarriageReturn && strings.HasPrefix(rest, "\r\n"):
 		l.pos += 2
 		l.emit(TokNewline, start, l.pos)
-	case r == '\n':
+	case r == char.Newline:
 		l.pos++
 		l.emit(TokNewline, start, l.pos)
-	case r == '#' || strings.HasPrefix(rest, lineComment):
+	case r == char.Hash || strings.HasPrefix(rest, lineComment):
 		end := lineEnd(l.src, start)
 		if end < len(l.src) {
 			end++
@@ -251,20 +252,20 @@ func (l *lexer) expr() {
 		}
 		l.pos += len(commentOpen) + end + len(commentClose)
 		l.emit(TokComment, start, l.pos)
-	case r == '"':
+	case r == char.DoubleQuote:
 		l.pos++
 		l.emit(TokOQuote, start, l.pos)
 		l.push(mode{kind: modeQuoted, open: start})
 	case strings.HasPrefix(rest, heredocOpen) && l.heredocStart():
-	case r == '{':
+	case r == char.LeftBrace:
 		l.pos++
 		m.braces++
 		l.emit(TokOBrace, start, l.pos)
-	case m.interp && m.braces == 0 && (r == '}' || strings.HasPrefix(rest, strip+"}")):
-		l.pos += strings.IndexByte(rest, '}') + 1
+	case m.interp && m.braces == 0 && (r == char.RightBrace || strings.HasPrefix(rest, strip+"}")):
+		l.pos += strings.IndexByte(rest, char.RightBrace) + 1
 		l.emit(TokTemplateSeqEnd, start, l.pos)
 		l.pop()
-	case r == '}':
+	case r == char.RightBrace:
 		l.pos++
 		if m.braces > 0 {
 			m.braces--
@@ -273,7 +274,7 @@ func (l *lexer) expr() {
 	case identStart(r):
 		l.pos = identEnd(l.src, start+size)
 		l.emit(TokIdent, start, l.pos)
-	case r >= '0' && r <= '9':
+	case char.Digit(r):
 		l.pos = numberEnd(l.src, start)
 		l.emit(TokNumber, start, l.pos)
 	default:
@@ -295,7 +296,7 @@ func (l *lexer) expr() {
 }
 
 func digitsEnd(text string, from int) int {
-	for from < len(text) && text[from] >= '0' && text[from] <= '9' {
+	for from < len(text) && char.Digit(text[from]) {
 		from++
 	}
 	return from
@@ -303,12 +304,12 @@ func digitsEnd(text string, from int) int {
 
 func numberEnd(text string, from int) int {
 	end := digitsEnd(text, from)
-	if end+1 < len(text) && text[end] == '.' && text[end+1] >= '0' && text[end+1] <= '9' {
+	if end+1 < len(text) && text[end] == char.Dot && char.Digit(text[end+1]) {
 		end = digitsEnd(text, end+1)
 	}
 	if end < len(text) && (text[end] == 'e' || text[end] == 'E') {
 		exp := end + 1
-		if exp < len(text) && (text[exp] == '+' || text[exp] == '-') {
+		if exp < len(text) && (text[exp] == char.Plus || text[exp] == char.Minus) {
 			exp++
 		}
 		if digits := digitsEnd(text, exp); digits > exp {
@@ -362,7 +363,7 @@ func templateOpen(rest string) (int, bool) {
 
 func (l *lexer) sequence(at, n int) {
 	kind := TokTemplateInterp
-	if l.src[at] == '%' {
+	if l.src[at] == char.Percent {
 		kind = TokTemplateControl
 	}
 	l.pos = at + n
@@ -376,24 +377,24 @@ func (l *lexer) quoted() {
 	for at < len(l.src) {
 		c := l.src[at]
 		switch {
-		case c == '"':
+		case c == char.DoubleQuote:
 			l.literal(TokQuotedLit, start, at)
 			l.pos = at + 1
 			l.emit(TokCQuote, at, l.pos)
 			l.pop()
 			return
-		case c == '\n' || c == '\r' && strings.HasPrefix(l.src[at:], "\r\n"):
+		case c == char.Newline || c == char.CarriageReturn && strings.HasPrefix(l.src[at:], "\r\n"):
 			l.literal(TokQuotedLit, start, at)
 			l.fail(l.top().open, l.top().open+1, "the string is never closed")
 			l.pos = at
 			l.pop()
 			return
-		case c == '\\' && at+1 < len(l.src) && (l.src[at+1] == '\n' || l.src[at+1] == '\r'):
+		case c == char.Backslash && at+1 < len(l.src) && (l.src[at+1] == char.Newline || l.src[at+1] == char.CarriageReturn):
 			at++
-		case c == '\\':
+		case c == char.Backslash:
 			_, size := utf8.DecodeRuneInString(l.src[min(at+1, len(l.src)):])
 			at += 1 + size
-		case c == '$' || c == '%':
+		case c == char.Dollar || c == char.Percent:
 			if n, ok := templateOpen(l.src[at:]); ok {
 				l.literal(TokQuotedLit, start, at)
 				l.sequence(at, n)
@@ -427,7 +428,7 @@ func (l *lexer) closesHeredoc(at int) (int, bool) {
 	}
 	end := len(text) - len(trimmed) + len(marker)
 	after := text[end:]
-	if after == "" || after[0] == '\n' || strings.HasPrefix(after, "\r\n") {
+	if after == "" || after[0] == char.Newline || strings.HasPrefix(after, "\r\n") {
 		return at + end, true
 	}
 	return 0, false
@@ -435,7 +436,7 @@ func (l *lexer) closesHeredoc(at int) (int, bool) {
 
 func (l *lexer) heredoc() {
 	start := l.pos
-	atLineStart := start > 0 && l.src[start-1] == '\n'
+	atLineStart := start > 0 && l.src[start-1] == char.Newline
 	if atLineStart && l.top().marker != "" {
 		if end, ok := l.closesHeredoc(start); ok {
 			l.pos = end
@@ -448,11 +449,11 @@ func (l *lexer) heredoc() {
 	for at < len(l.src) {
 		c := l.src[at]
 		switch c {
-		case '\n':
+		case char.Newline:
 			l.pos = at + 1
 			l.emit(TokStringLit, start, l.pos)
 			return
-		case '$', '%':
+		case char.Dollar, char.Percent:
 			if n, ok := templateOpen(l.src[at:]); ok {
 				l.literal(TokStringLit, start, at)
 				l.sequence(at, n)

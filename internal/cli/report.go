@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/docstore"
 	"github.com/stubbedev/shell-lsp/internal/format"
 	"github.com/stubbedev/shell-lsp/internal/lint"
@@ -188,7 +189,7 @@ func writeCheckstyle(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
 func xmlAttribute(s string) string {
 	var sb strings.Builder
 	for _, r := range s {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ' || r == '.' || r == '/' {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == char.Space || r == char.Dot || r == char.Slash {
 			sb.WriteRune(r)
 			continue
 		}
@@ -210,7 +211,7 @@ func writeDiff(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
 		from, to := diffNames(r.name)
 		if patch := format.Unified(from, to, r.doc.Text(), fixedText(r)); patch != "" {
 			out.WriteString(patch)
-			out.WriteByte('\n')
+			out.WriteByte(char.Newline)
 		}
 	}
 }
@@ -243,7 +244,7 @@ func writeTTY(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
 			if suggestion, ok := didYouMean(text, lineAt, group); ok {
 				fmt.Fprintf(out, "\n%s\n%s\n", paint(ansiBold, "Did you mean:"), suggestion)
 			}
-			out.WriteByte('\n')
+			out.WriteByte(char.Newline)
 		}
 	}
 	writeWikiLinks(out, reports, opts.wikiLinks)
@@ -265,7 +266,7 @@ func lineGroups(r fileReport) [][]lint.Finding {
 func visualWidth(s string) int {
 	width := 0
 	for _, r := range s {
-		if r == '\t' {
+		if r == char.Tab {
 			width += tabStop - width%tabStop
 			continue
 		}

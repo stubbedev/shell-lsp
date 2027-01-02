@@ -1,11 +1,15 @@
 package printf
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
+)
 
 const (
 	flags       = "#-+ 0"
 	conversions = "diouxXfFeEgGaAcsbqQSC"
-	star        = '*'
+	star        = char.Asterisk
 )
 
 var lengths = []string{"hh", "h", "ll", "l", "L", "j", "z", "t"}
@@ -31,18 +35,18 @@ func Pending(format string) bool {
 
 func scan(format string, convert func(byte)) bool {
 	for i := 0; i < len(format); i++ {
-		if format[i] != '%' {
+		if format[i] != char.Percent {
 			continue
 		}
 		if i+1 == len(format) {
 			return true
 		}
 		switch format[i+1] {
-		case '%':
+		case char.Percent:
 			i++
 			continue
-		case '(':
-			closing := strings.IndexByte(format[i+2:], ')')
+		case char.LeftParen:
+			closing := strings.IndexByte(format[i+2:], char.RightParen)
 			at := i + 2 + closing + 1
 			if closing < 0 || at >= len(format) {
 				return false
@@ -76,7 +80,7 @@ func specification(format string, j int) (int, int, outcome) {
 		j++
 	}
 	j, stars := width(format, j, 0)
-	if j < len(format) && format[j] == '.' {
+	if j < len(format) && format[j] == char.Dot {
 		j++
 	}
 	j, stars = width(format, j, stars)
@@ -102,7 +106,7 @@ func width(format string, j, stars int) (int, int) {
 	if j < len(format) && format[j] == star {
 		return j + 1, stars + 1
 	}
-	for j < len(format) && format[j] >= '0' && format[j] <= '9' {
+	for j < len(format) && char.Digit(format[j]) {
 		j++
 	}
 	return j, stars

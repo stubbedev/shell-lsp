@@ -3,6 +3,7 @@ package directive
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
 	"github.com/stubbedev/shell-lsp/internal/textline"
 )
@@ -45,7 +46,7 @@ func SettingsLines(text string) []Line {
 func CommentLinesAbove(text string, lineStart int) []Line {
 	var out []Line
 	for lineStart > 0 {
-		start := strings.LastIndexByte(text[:lineStart-1], '\n') + 1
+		start := strings.LastIndexByte(text[:lineStart-1], char.Newline) + 1
 		line := text[start : lineStart-1]
 		if !strings.HasPrefix(strings.TrimLeft(line, " \t"), "#") {
 			break

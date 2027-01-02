@@ -3,8 +3,8 @@ package lint
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/scan"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -85,7 +85,7 @@ func (p *pass) checkStringArithmetic(assign *syntax.Assign) {
 		return
 	}
 	end := 0
-	for end < len(lit.Value) && scan.NameChar(lit.Value[end]) {
+	for end < len(lit.Value) && char.NameChar(lit.Value[end]) {
 		end++
 	}
 	name := lit.Value[:end]

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 )
 
@@ -13,7 +14,7 @@ func (f *File) Enclosing(offset int) []Span {
 		span := it.Span()
 		attrs := attributesOf(it)
 		for _, a := range attrs {
-			span.Start = min(span.Start, strings.LastIndexByte(f.Text[:a.Span.Start], '['))
+			span.Start = min(span.Start, strings.LastIndexByte(f.Text[:a.Span.Start], char.LeftBracket))
 			spans = append(spans, a.Span, a.Name.Span)
 			for _, arg := range a.Args {
 				spans = append(spans, arg.Span, arg.Key.Span)

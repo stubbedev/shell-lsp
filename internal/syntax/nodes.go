@@ -7,6 +7,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
 )
 
 // Node represents a syntax tree node.
@@ -142,13 +144,13 @@ func (p Pos) String() string {
 	if line := p.Line(); line > 0 {
 		b.WriteString(strconv.FormatUint(uint64(line), 10))
 	} else {
-		b.WriteByte('?')
+		b.WriteByte(char.Question)
 	}
-	b.WriteByte(':')
+	b.WriteByte(char.Colon)
 	if col := p.Col(); col > 0 {
 		b.WriteString(strconv.FormatUint(uint64(col), 10))
 	} else {
-		b.WriteByte('?')
+		b.WriteByte(char.Question)
 	}
 	return b.String()
 }
@@ -331,7 +333,7 @@ func (a *Assign) End() Pos {
 		if a.Naked {
 			return end
 		}
-		return posAddCol(end, len("="))
+		return posAddCol(end, len(TextEquals))
 	}
 	if a.Naked {
 		return a.Name.End()
@@ -474,14 +476,14 @@ func (c *IfClause) End() Pos {
 	}
 	switch {
 	case last.Braces:
-		return posAddCol(last.Rbrace, len("}"))
+		return posAddCol(last.Rbrace, len(TextRightBrace))
 	case last.Short:
 		if len(last.Then) > 0 {
 			return last.Then[len(last.Then)-1].End()
 		}
-		return posAddCol(last.Position, len("if")) // as long as "elif"
+		return posAddCol(last.Position, len(TextIf)) // as long as "elif"
 	}
-	return posAddCol(c.FiPos, len("fi"))
+	return posAddCol(c.FiPos, len(TextFi))
 }
 
 // WhileClause represents a while or an until clause.
@@ -505,7 +507,7 @@ func (w *WhileClause) End() Pos {
 	if len(w.Cond) > 0 {
 		return w.Cond[len(w.Cond)-1].End()
 	}
-	return posAddCol(w.WhilePos, len("while")) // as long as "until"
+	return posAddCol(w.WhilePos, len(TextWhile)) // as long as "until"
 }
 
 // loopEnd returns the end of a loop body closed at donePos by `done`, `}`, or `end`,
@@ -518,11 +520,11 @@ func loopEnd(braces, foreach, short bool, donePos Pos, do []*Stmt) (Pos, bool) {
 		}
 		return Pos{}, false
 	case braces:
-		return posAddCol(donePos, len("}")), true
+		return posAddCol(donePos, len(TextRightBrace)), true
 	case foreach:
-		return posAddCol(donePos, len("end")), true
+		return posAddCol(donePos, len(TextEnd)), true
 	}
-	return posAddCol(donePos, len("done")), true
+	return posAddCol(donePos, len(TextDone)), true
 }
 
 // ForClause represents a for or a select clause. The latter is only present in
@@ -693,11 +695,11 @@ func (w *Word) Lit() string {
 	for _, part := range w.Parts {
 		lit, ok := part.(*Lit)
 		if !ok {
-			return ""
+			return textNone
 		}
 		lits = append(lits, lit.Value)
 	}
-	return strings.Join(lits, "")
+	return strings.Join(lits, textNone)
 }
 
 // WordPart represents all nodes that can form part of a word.
@@ -880,13 +882,13 @@ type RefElem struct {
 // the subscript index, closed by "]", and the further elements elems.
 func refEnd(index ArithmExpr, elems []RefElem) Pos {
 	if len(elems) == 0 {
-		return posAddCol(index.End(), len("]"))
+		return posAddCol(index.End(), len(TextRightBracket))
 	}
 	last := elems[len(elems)-1]
 	if last.Member != nil {
 		return last.Member.End()
 	}
-	return posAddCol(last.Index.End(), len("]"))
+	return posAddCol(last.Index.End(), len(TextRightBracket))
 }
 
 // Slice represents a character slicing expression inside a [ParamExp].
@@ -1059,9 +1061,9 @@ type CaseClause struct {
 func (c *CaseClause) Pos() Pos { return c.Case }
 func (c *CaseClause) End() Pos {
 	if c.Braces {
-		return posAddCol(c.Esac, len("}"))
+		return posAddCol(c.Esac, len(TextRightBrace))
 	}
-	return posAddCol(c.Esac, len("esac"))
+	return posAddCol(c.Esac, len(TextEsac))
 }
 
 // CaseItem represents a pattern list (case) within a [CaseClause].
@@ -1258,7 +1260,7 @@ func (a *ArrayElem) End() Pos {
 	case a.Array != nil:
 		return a.Array.End()
 	}
-	return posAddCol(refEnd(a.Index, a.Elems), len("="))
+	return posAddCol(refEnd(a.Index, a.Elems), len(TextEquals))
 }
 
 // ExtGlob represents a Bash extended globbing expression. Note that these are

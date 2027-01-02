@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
@@ -95,7 +96,7 @@ func isBinaryTestOperator(name string) bool { return testOperators[name].isBinar
 
 var (
 	testBinarySpellings = binaryTestSpellings()
-	testSymbolOperators = slices.DeleteFunc(slices.Clone(testBinarySpellings), func(op string) bool { return op[0] == '-' })
+	testSymbolOperators = slices.DeleteFunc(slices.Clone(testBinarySpellings), func(op string) bool { return op[0] == char.Minus })
 )
 
 func binaryTestSpellings() []string {

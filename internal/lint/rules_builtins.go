@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -87,9 +88,9 @@ func (p *pass) singleQuoteFix(dq *syntax.DblQuoted) []Fix {
 	raw := p.text[span.Start+1 : span.End-1]
 	var sb strings.Builder
 	for i := 0; i < len(raw); i++ {
-		if raw[i] == '\\' && i+1 < len(raw) && strings.IndexByte("\\\"$`\n", raw[i+1]) >= 0 {
+		if raw[i] == char.Backslash && i+1 < len(raw) && strings.IndexByte("\\\"$`\n", raw[i+1]) >= 0 {
 			i++
-			if raw[i] == '\n' {
+			if raw[i] == char.Newline {
 				continue
 			}
 		}
@@ -195,7 +196,7 @@ func checkSetAssignment(p *pass, c command) {
 			sb.WriteString(lit.Value)
 			continue
 		}
-		sb.WriteByte('*')
+		sb.WriteByte(char.Asterisk)
 	}
 	first := sb.String()
 	if (len(c.args) > 1 && parser.IsName(first)) || strings.Contains(first, "=") {

@@ -3,6 +3,7 @@ package projection
 import (
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
@@ -40,7 +41,7 @@ func (m *Map) namedWord(p program, w *syntax.Word, base ProjOffset) bool {
 	if start == hole {
 		return end == last
 	}
-	return start+1 == hole && m.text[start] == '"' && end == last+1
+	return start+1 == hole && m.text[start] == char.DoubleQuote && end == last+1
 }
 
 func (m *Map) wordProgram(w *syntax.Word, base ProjOffset, named []program) (program, bool) {

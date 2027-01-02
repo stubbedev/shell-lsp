@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/manpage"
@@ -440,7 +441,7 @@ func (h hoverer) builtinFlag(command, word string) (string, bool) {
 	if e, ok := shelldocs.BuiltinFlag(command, name, h.shell); ok {
 		return fmt.Sprintf("**%s %s**\n\n%s", command, name, e.Doc), true
 	}
-	if len(name) < 3 || name[1] == '-' {
+	if len(name) < 3 || name[1] == char.Minus {
 		return "", false
 	}
 	lines := make([]string, 0, len(name)-1)
@@ -617,7 +618,7 @@ func (s Signature) Label() string {
 
 func paramDocLine(line string) (string, string, bool) {
 	rest := strings.TrimPrefix(line, "$")
-	end := strings.IndexFunc(rest, func(r rune) bool { return unicode.IsSpace(r) || r == '-' || r == ':' })
+	end := strings.IndexFunc(rest, func(r rune) bool { return unicode.IsSpace(r) || r == char.Minus || r == char.Colon })
 	if end < 0 {
 		return "", "", false
 	}

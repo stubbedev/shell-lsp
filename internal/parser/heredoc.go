@@ -1,6 +1,10 @@
 package parser
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/char"
+)
 
 type EndTokenMistake uint8
 
@@ -32,9 +36,9 @@ func NearMissEndToken(line, delimiter string) (EndTokenMistake, int, bool) {
 	switch {
 	case trimmed == "":
 		return TrailingWhitespace, len(delimiter), true
-	case trimmed[0] == ')':
+	case trimmed[0] == char.RightParen:
 		return ClosingParenthesis, at, true
-	case trimmed[0] == '#':
+	case trimmed[0] == char.Hash:
 		return TrailingComment, at, true
 	case strings.IndexByte(";>|&", trimmed[0]) >= 0:
 		return TrailingOperator, at, true

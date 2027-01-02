@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
@@ -38,7 +39,7 @@ func (f *file) body(b *projection.Builder, s shellString, opener string, mode bo
 		return end
 	}
 	i := start
-	if nl := strings.IndexByte(src[start:end], '\n'); nl >= 0 && strings.Trim(src[start:start+nl], " \t") == "" {
+	if nl := strings.IndexByte(src[start:end], char.Newline); nl >= 0 && strings.Trim(src[start:start+nl], " \t") == "" {
 		i = start + nl + 1
 	}
 	lines := lineEnds(str)
@@ -71,7 +72,7 @@ func lineEnds(str *syntax.String) []int {
 		}
 		at := literal.Span().Start
 		for {
-			nl := strings.IndexByte(literal.Text[at-literal.Span().Start:], '\n')
+			nl := strings.IndexByte(literal.Text[at-literal.Span().Start:], char.Newline)
 			if nl < 0 {
 				break
 			}
@@ -99,7 +100,7 @@ func minIndent(src string, lines []int, start, end int) int {
 		if n == len(text) {
 			break
 		}
-		if text[n] != '\n' && (best < 0 || n < best) {
+		if text[n] != char.Newline && (best < 0 || n < best) {
 			best = n
 		}
 		at = stop
@@ -191,7 +192,7 @@ func (f *file) programPath(at, limit int) (int, int, bool) {
 		}
 		name := rest[len(dir):]
 		n := strings.IndexFunc(name, func(r rune) bool {
-			return !isASCIIAlnum(r) && !strings.ContainsRune("._+-", r)
+			return !char.Alnum(r) && !strings.ContainsRune("._+-", r)
 		})
 		if n < 0 {
 			n = len(name)
@@ -202,10 +203,6 @@ func (f *file) programPath(at, limit int) (int, int, bool) {
 		return at + len(dir), at + len(dir) + n, true
 	}
 	return 0, 0, false
-}
-
-func isASCIIAlnum(r rune) bool {
-	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
 }
 
 func (f *file) standInBody(str *syntax.String) *projection.Map {
@@ -278,9 +275,9 @@ func mentionsSingleQuote(str *syntax.String) bool {
 	return slices.ContainsFunc(str.Parts, func(part syntax.Part) bool {
 		switch part := part.(type) {
 		case *syntax.Literal:
-			return strings.IndexByte(part.Text, '\'') >= 0
+			return strings.IndexByte(part.Text, char.SingleQuote) >= 0
 		case *syntax.Escape:
-			return strings.IndexByte(part.Text, '\'') >= 0
+			return strings.IndexByte(part.Text, char.SingleQuote) >= 0
 		}
 		return false
 	})
@@ -447,7 +444,7 @@ func keepsIndent(str *syntax.String, body, limit int) projection.Settled {
 }
 
 func movesLineStart(host string, body int, e textedit.Edit) bool {
-	lineStart := strings.LastIndexByte(host[:e.Start], '\n') + 1
+	lineStart := strings.LastIndexByte(host[:e.Start], char.Newline) + 1
 	return strings.TrimLeft(host[max(lineStart, body):e.Start], " ") == "" || strings.Contains(host[e.Start:e.End], "\n") || strings.Contains(e.NewText, "\n")
 }
 

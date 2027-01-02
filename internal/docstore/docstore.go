@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/fileuri"
 	"github.com/stubbedev/shell-lsp/internal/lsp"
 	"github.com/stubbedev/shell-lsp/internal/parser"
@@ -63,7 +64,7 @@ const (
 )
 
 func splitLineEnds(raw string) (string, []lineEnd) {
-	if !strings.ContainsRune(raw, '\r') {
+	if !strings.ContainsRune(raw, char.CarriageReturn) {
 		return raw, nil
 	}
 	var sb strings.Builder
@@ -71,17 +72,17 @@ func splitLineEnds(raw string) (string, []lineEnd) {
 	ends := make([]lineEnd, 0, strings.Count(raw, "\n")+strings.Count(raw, "\r"))
 	for i := 0; i < len(raw); i++ {
 		switch raw[i] {
-		case '\r':
-			if i+1 < len(raw) && raw[i+1] == '\n' {
+		case char.CarriageReturn:
+			if i+1 < len(raw) && raw[i+1] == char.Newline {
 				ends = append(ends, endCRLF)
 				i++
 			} else {
 				ends = append(ends, endCR)
 			}
-			sb.WriteByte('\n')
-		case '\n':
+			sb.WriteByte(char.Newline)
+		case char.Newline:
 			ends = append(ends, endLF)
-			sb.WriteByte('\n')
+			sb.WriteByte(char.Newline)
 		default:
 			sb.WriteByte(raw[i])
 		}
@@ -279,9 +280,9 @@ func countNonASCII(s string) int {
 }
 
 func appendLineStarts(starts []int32, text string, base int) []int32 {
-	for i := strings.IndexByte(text, '\n'); i >= 0; {
+	for i := strings.IndexByte(text, char.Newline); i >= 0; {
 		starts = append(starts, int32(base+i+1)) //nolint:gosec // offsets of a document, which the transport caps well below 2^31
-		next := strings.IndexByte(text[i+1:], '\n')
+		next := strings.IndexByte(text[i+1:], char.Newline)
 		if next < 0 {
 			break
 		}
@@ -291,7 +292,7 @@ func appendLineStarts(starts []int32, text string, base int) []int32 {
 }
 
 func (d *Document) replaceRaw(start, end int, raw string) {
-	if d.lineEnds == nil && !strings.ContainsRune(raw, '\r') {
+	if d.lineEnds == nil && !strings.ContainsRune(raw, char.CarriageReturn) {
 		d.replace(start, end, raw)
 		return
 	}

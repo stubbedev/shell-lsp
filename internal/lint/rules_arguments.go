@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/syntax"
@@ -114,7 +115,7 @@ func unescapeGlob(s string) string {
 	}
 	var sb strings.Builder
 	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) {
+		if s[i] == char.Backslash && i+1 < len(s) {
 			i++
 		}
 		sb.WriteByte(s[i])
@@ -128,9 +129,9 @@ func bracketExpressions(s string) []bracketRange {
 	var out []bracketRange
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
-		case '\\':
+		case char.Backslash:
 			i++
-		case '[':
+		case char.LeftBracket:
 			if end := bracketEnd(s, i); end > 0 {
 				out = append(out, bracketRange{start: i, end: end})
 				i = end
@@ -142,23 +143,23 @@ func bracketExpressions(s string) []bracketRange {
 
 func bracketEnd(s string, open int) int {
 	i := open + 1
-	if i < len(s) && (s[i] == '!' || s[i] == '^') {
+	if i < len(s) && (s[i] == char.Bang || s[i] == char.Caret) {
 		i++
 	}
-	if i < len(s) && s[i] == ']' {
+	if i < len(s) && s[i] == char.RightBracket {
 		i++
 	}
 	for ; i < len(s); i++ {
 		switch s[i] {
-		case '\\':
+		case char.Backslash:
 			i++
-		case '[':
-			if i+1 < len(s) && (s[i+1] == ':' || s[i+1] == '.' || s[i+1] == '=') {
+		case char.LeftBracket:
+			if i+1 < len(s) && (s[i+1] == char.Colon || s[i+1] == char.Dot || s[i+1] == char.Equals) {
 				if close := strings.Index(s[i+2:], string(s[i+1])+"]"); close >= 0 {
 					i += close + 3
 				}
 			}
-		case ']':
+		case char.RightBracket:
 			return i
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"path"
 	"slices"
 
+	"github.com/stubbedev/shell-lsp/internal/char"
 	"github.com/stubbedev/shell-lsp/internal/dialect"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/shelloptions"
@@ -362,7 +363,7 @@ func isDeclaringCommand(n syntax.Node) bool {
 		}
 		return !slices.ContainsFunc(n.Args, func(a *syntax.Assign) bool {
 			lit, ok := parser.Literal(a.Value)
-			return a.Naked && ok && len(lit) > 1 && lit[0] == '-' && slices.Contains([]byte(lit[1:]), 'r')
+			return a.Naked && ok && len(lit) > 1 && lit[0] == char.Minus && slices.Contains([]byte(lit[1:]), 'r')
 		})
 	case *syntax.LetClause:
 		return true
