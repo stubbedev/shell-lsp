@@ -6,7 +6,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/embedded/lang"
 	"github.com/stubbedev/shell-lsp/internal/embedded/lang/langtest"
-	"github.com/stubbedev/shell-lsp/internal/scalingtest"
+	"github.com/stubbedev/shell-lsp/internal/testkit/scalingtest"
 )
 
 var validPrograms = []string{

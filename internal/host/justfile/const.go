@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 type constants struct {
@@ -226,20 +228,16 @@ func staticExpansion(s string) (string, bool) {
 	var sb strings.Builder
 	for i := 0; i < len(s); i++ {
 		switch {
-		case s[i] != '$':
+		case s[i] != char.Dollar:
 			sb.WriteByte(s[i])
-		case i+1 < len(s) && s[i+1] == '$':
-			sb.WriteByte('$')
+		case i+1 < len(s) && s[i+1] == char.Dollar:
+			sb.WriteByte(char.Dollar)
 			i++
-		case i+1 < len(s) && (s[i+1] == '{' || s[i+1] == '_' || isAlphanumeric(s[i+1])):
+		case i+1 < len(s) && (s[i+1] == char.LeftBrace || s[i+1] == char.Underscore || char.Alnum(s[i+1])):
 			return "", false
 		default:
-			sb.WriteByte('$')
+			sb.WriteByte(char.Dollar)
 		}
 	}
 	return sb.String(), true
-}
-
-func isAlphanumeric(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }

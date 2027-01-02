@@ -1,0 +1,25 @@
+### lower-case q is not a transformation
+#!/bin/bash
+name=world
+echo "${name@q}"
+>>+ SL2002 3:14 -- a check of its own
+
+### every bash transformation is known
+#!/bin/bash
+name=world
+echo "${name@U}" "${name@u}" "${name@L}" "${name@Q}" "${name@E}" "${name@P}" "${name@A}" "${name@K}" "${name@a}" "${name@k}"
+>>> none
+
+### a template placeholder inside a parameter name
+#!/bin/bash
+if [ -n "${DEBUG_@suffix@:-}" ]; then
+  echo debug
+fi
+while true; do break; done
+>>+ SL2002 2:19 -- a check of its own
+
+### mksh hash transformation
+#!/bin/mksh
+name=world
+echo "${name@#}"
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh

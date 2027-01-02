@@ -6,6 +6,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/host/hcl/syntax"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 func inside(s Span, offset int) bool { return s.Start <= offset && offset <= s.End }
@@ -84,8 +85,8 @@ func locate(body *syntax.Body, offset int, s site) site {
 
 func (d *Document) lineStart(offset int) bool {
 	text := d.File.Text
-	for i := offset - 1; i >= 0 && text[i] != '\n'; i-- {
-		if text[i] != ' ' && text[i] != '\t' {
+	for i := offset - 1; i >= 0 && text[i] != char.Newline; i-- {
+		if text[i] != char.Space && text[i] != char.Tab {
 			return false
 		}
 	}
@@ -131,7 +132,7 @@ func (d *Document) expectValue(s site, word Span, offset int) (model.Expect, boo
 	before := strings.TrimRight(d.File.Text[:word.Start], " \t")
 	if prefix, dotted := strings.CutSuffix(before, "."); dotted {
 		root := d.wordAt(len(prefix))
-		if d.File.Text[root.Start:root.End] == targetTraversal && (root.Start == 0 || d.File.Text[root.Start-1] != '.') {
+		if d.File.Text[root.Start:root.End] == targetTraversal && (root.Start == 0 || d.File.Text[root.Start-1] != char.Dot) {
 			return model.Expect{Kinds: []model.Kind{model.KindTarget}, Span: word}, true
 		}
 		return model.Expect{}, false

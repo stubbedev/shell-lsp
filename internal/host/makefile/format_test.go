@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/hosttest"
 )
 
 func sameDatabase(t *testing.T, before, after string) {

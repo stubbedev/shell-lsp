@@ -8,6 +8,7 @@ linters:
   enable:
     - bodyclose
     - copyloopvar
+    - depguard
     - errorlint
     - exhaustive
     - gosec
@@ -22,6 +23,147 @@ linters:
     - usestdlibvars
     - whitespace
   settings:
+    depguard:
+      # Each group imports only the groups below it; docs/development.md lists them.
+      rules:
+        text:
+          list-mode: lax
+          files:
+            - "**/internal/text/**"
+            - "!$test"
+            - "!**/testkit/**"
+          allow:
+            - github.com/stubbedev/shell-lsp/internal/text
+          deny:
+            - pkg: github.com/stubbedev/shell-lsp/internal/
+              desc: internal/text may not depend on this group
+        process:
+          list-mode: lax
+          files:
+            - "**/internal/process/**"
+            - "!$test"
+            - "!**/testkit/**"
+          allow:
+            - github.com/stubbedev/shell-lsp/internal/process
+          deny:
+            - pkg: github.com/stubbedev/shell-lsp/internal/
+              desc: internal/process may not depend on this group
+        files:
+          list-mode: lax
+          files:
+            - "**/internal/files/**"
+            - "!$test"
+            - "!**/testkit/**"
+          allow:
+            - github.com/stubbedev/shell-lsp/internal/files
+            - github.com/stubbedev/shell-lsp/internal/process
+            - github.com/stubbedev/shell-lsp/internal/text
+          deny:
+            - pkg: github.com/stubbedev/shell-lsp/internal/
+              desc: internal/files may not depend on this group
+        protocol:
+          list-mode: lax
+          files:
+            - "**/internal/protocol/**"
+            - "!$test"
+            - "!**/testkit/**"
+          allow:
+            - github.com/stubbedev/shell-lsp/internal/protocol
+            - github.com/stubbedev/shell-lsp/internal/text
+          deny:
+            - pkg: github.com/stubbedev/shell-lsp/internal/
+              desc: internal/protocol may not depend on this group
+        embedded:
+          list-mode: lax
+          files:
+            - "**/internal/embedded/**"
+            - "!$test"
+            - "!**/testkit/**"
+          allow:
+            - github.com/stubbedev/shell-lsp/internal/embedded
+            - github.com/stubbedev/shell-lsp/internal/text
+          deny:
+            - pkg: github.com/stubbedev/shell-lsp/internal/
+              desc: internal/embedded may not depend on this group
+        check:
+          list-mode: lax
+          files:
+            - "**/internal/check/**"
+            - "!$test"
+            - "!**/testkit/**"
+          allow:
+            - github.com/stubbedev/shell-lsp/internal/check
+            - github.com/stubbedev/shell-lsp/internal/shell/dialect
+            - github.com/stubbedev/shell-lsp/internal/text
+          deny:
+            - pkg: github.com/stubbedev/shell-lsp/internal/
+              desc: internal/check may not depend on this group
+        shell:
+          list-mode: lax
+          files:
+            - "**/internal/shell/**"
+            - "!$test"
+            - "!**/testkit/**"
+          allow:
+            - github.com/stubbedev/shell-lsp/internal/shell
+            - github.com/stubbedev/shell-lsp/internal/check
+            - github.com/stubbedev/shell-lsp/internal/embedded
+            - github.com/stubbedev/shell-lsp/internal/files
+            - github.com/stubbedev/shell-lsp/internal/process
+            - github.com/stubbedev/shell-lsp/internal/text
+          deny:
+            - pkg: github.com/stubbedev/shell-lsp/internal/
+              desc: internal/shell may not depend on this group
+        document:
+          list-mode: lax
+          files:
+            - "**/internal/document/**"
+            - "!$test"
+            - "!**/testkit/**"
+          allow:
+            - github.com/stubbedev/shell-lsp/internal/document
+            - github.com/stubbedev/shell-lsp/internal/files
+            - github.com/stubbedev/shell-lsp/internal/protocol
+            - github.com/stubbedev/shell-lsp/internal/shell
+            - github.com/stubbedev/shell-lsp/internal/text
+          deny:
+            - pkg: github.com/stubbedev/shell-lsp/internal/
+              desc: internal/document may not depend on this group
+        host:
+          list-mode: lax
+          files:
+            - "**/internal/host/**"
+            - "!$test"
+            - "!**/testkit/**"
+          allow:
+            - github.com/stubbedev/shell-lsp/internal/host
+            - github.com/stubbedev/shell-lsp/internal/check
+            - github.com/stubbedev/shell-lsp/internal/document
+            - github.com/stubbedev/shell-lsp/internal/files
+            - github.com/stubbedev/shell-lsp/internal/process
+            - github.com/stubbedev/shell-lsp/internal/shell
+            - github.com/stubbedev/shell-lsp/internal/text
+          deny:
+            - pkg: github.com/stubbedev/shell-lsp/internal/
+              desc: internal/host may not depend on this group
+        project:
+          list-mode: lax
+          files:
+            - "**/internal/project/**"
+            - "!$test"
+            - "!**/testkit/**"
+          allow:
+            - github.com/stubbedev/shell-lsp/internal/project
+            - github.com/stubbedev/shell-lsp/internal/check
+            - github.com/stubbedev/shell-lsp/internal/document
+            - github.com/stubbedev/shell-lsp/internal/files
+            - github.com/stubbedev/shell-lsp/internal/host
+            - github.com/stubbedev/shell-lsp/internal/process
+            - github.com/stubbedev/shell-lsp/internal/shell
+            - github.com/stubbedev/shell-lsp/internal/text
+          deny:
+            - pkg: github.com/stubbedev/shell-lsp/internal/
+              desc: internal/project may not depend on this group
     errcheck:
       check-type-assertions: true
       exclude-functions:
@@ -30,10 +172,17 @@ linters:
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln
+        # The printer's writers keep their first error, which Flush returns.
+        - (github.com/stubbedev/shell-lsp/internal/shell/syntax.bufWriter).Write
+        - (github.com/stubbedev/shell-lsp/internal/shell/syntax.bufWriter).WriteByte
+        - (github.com/stubbedev/shell-lsp/internal/shell/syntax.bufWriter).WriteString
+        - (*github.com/stubbedev/shell-lsp/internal/shell/syntax.extraIndenter).WriteByte
+        - (*strings.Replacer).WriteString
     exhaustive:
       default-signifies-exhaustive: true
+      # The lexer and parser pick out the few tokens that matter where they are.
       ignore-types:
-        - ^github\.com/stubbedev/shell-lsp/third_party/
+        - ^github\.com/stubbedev/shell-lsp/internal/shell/syntax\.
     perfsprint:
       strconcat: true
       sprintf1: true
@@ -44,14 +193,20 @@ linters:
           disabled: true
   exclusions:
     generated: lax
-    paths:
-      - third_party
     rules:
       - path: _test\.go
         linters:
           - errcheck
           - gosec
           - unparam
+      - path: internal/shell/syntax/testenv/
+        linters:
+          - errcheck
+          - gosec
+      - path: internal/shell/syntax/
+        linters:
+          - gosec
+        text: G104|G115
 
 issues:
   max-issues-per-linter: 0

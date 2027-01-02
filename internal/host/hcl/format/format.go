@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/stubbedev/shell-lsp/internal/host/hcl/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 const indentWidth = 2
@@ -53,7 +54,7 @@ func Format(src string) (string, error) {
 
 func position(src string, e syntax.Error) string {
 	before := src[:e.Span.Start]
-	return fmt.Sprintf("line %d, column %d: %s", strings.Count(before, "\n")+1, len([]rune(before[strings.LastIndexByte(before, '\n')+1:]))+1, e.Message)
+	return fmt.Sprintf("line %d, column %d: %s", strings.Count(before, "\n")+1, len([]rune(before[strings.LastIndexByte(before, char.Newline)+1:]))+1, e.Message)
 }
 
 func endsLine(t *token) bool {

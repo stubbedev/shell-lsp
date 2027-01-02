@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 )
 
 type lexer struct {
@@ -36,7 +36,7 @@ func (f *File) lexicalErrors() {
 		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 		if indent != "" && l.inBody {
 			if body := l.levels[len(l.levels)-1]; !strings.HasPrefix(indent, body) {
-				l.report(Error{Code: lint.CodeJustIndentation, Span: Span{Start: start, End: start + len(indent)}, Message: "recipe line has inconsistent leading whitespace: it started with " + whitespace(body) + " but this line has " + whitespace(indent)})
+				l.report(Error{Code: hostcheck.CodeJustIndentation, Span: Span{Start: start, End: start + len(indent)}, Message: "recipe line has inconsistent leading whitespace: it started with " + whitespace(body) + " but this line has " + whitespace(indent)})
 			}
 			l.body(end)
 			continue
@@ -78,7 +78,7 @@ func (l *lexer) level(span Span, indent string) {
 }
 
 func (l *lexer) lexError(span Span, message string) {
-	l.report(Error{Code: lint.CodeJustSyntax, Span: span, Message: message})
+	l.report(Error{Code: hostcheck.CodeJustSyntax, Span: span, Message: message})
 }
 
 func (l *lexer) report(e Error) {

@@ -5,8 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
+	"github.com/stubbedev/shell-lsp/internal/check/rule"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
 func TestBadDisabledCodes(t *testing.T) {
@@ -63,7 +65,7 @@ func TestUnusedDirectivesWhenOptedIn(t *testing.T) {
 			if tt.fixed == "" {
 				return
 			}
-			i := slices.IndexFunc(findings, func(f lint.Finding) bool { return f.Code == unusedDirectiveCode })
+			i := slices.IndexFunc(findings, func(f finding.Finding) bool { return f.Code == rule.CodeUnusedDirective })
 			if len(findings[i].Fixes) != 1 {
 				t.Fatalf("%q offers %+v", tt.src, findings[i].Fixes)
 			}
@@ -121,12 +123,12 @@ func TestIgnoreFixesSilenceTheirFinding(t *testing.T) {
 				t.Fatalf("%q has no finding", tt.src)
 			}
 			last := findings[len(findings)-1]
-			fixes := Read(tt.src).IgnoreFixes([]lint.Finding{last})[0]
+			fixes := Read(tt.src).IgnoreFixes([]finding.Finding{last})[0]
 			var titles []string
 			for _, fix := range fixes {
 				titles = append(titles, fix.Title)
 				after := textedit.Apply(tt.src, fix.Edits)
-				if slices.ContainsFunc(findingsOf(after), func(f lint.Finding) bool {
+				if slices.ContainsFunc(findingsOf(after), func(f finding.Finding) bool {
 					return f.Code == last.Code && after[f.Span.Start:f.Span.End] == tt.src[last.Span.Start:last.Span.End]
 				}) {
 					t.Errorf("%q after %q is %q, which still reports %s", tt.src, fix.Title, after, last.Code)
@@ -140,8 +142,8 @@ func TestIgnoreFixesSilenceTheirFinding(t *testing.T) {
 			}
 		})
 	}
-	syntaxError := lint.HostFinding(lint.CodeNixSyntax, findingsOf("{ a = ; }")[0].Span, "x")
-	if got := Read("{ a = ; }").IgnoreFixes([]lint.Finding{syntaxError})[0]; got != nil {
+	syntaxError := hostcheck.Finding(hostcheck.CodeNixSyntax, findingsOf("{ a = ; }")[0].Span, "x")
+	if got := Read("{ a = ; }").IgnoreFixes([]finding.Finding{syntaxError})[0]; got != nil {
 		t.Errorf("a syntax error can be ignored: %+v", got)
 	}
 }

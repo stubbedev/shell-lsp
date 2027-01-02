@@ -1,0 +1,49 @@
+### argument interpolated into a shell -c script
+#!/bin/bash
+bash -c "tar xf $1"
+>>+ SL1002 2:17 -- a check of its own
+
+### arguments passed as data to the inline script
+#!/bin/bash
+sh -c 'echo "$1"' _ "$1"
+>>> none
+
+### through sudo
+#!/bin/bash
+sudo sh -c "echo $1 > /etc/motd"
+>>+ SL1002 2:18 -- a check of its own
+
+### a whole-argument script is deliberate
+#!/bin/bash
+bash -c "$1"
+>>> none
+
+### su runs its -c argument
+#!/bin/bash
+su - deploy -c "cd /srv && git checkout $1"
+>>+ SL1002 2:41 -- a check of its own
+
+### env in front of the shell
+#!/bin/bash
+env -i PATH=/bin bash -c "ls $1"
+>>+ SL1002 2:30 -- a check of its own
+
+### setsid and timeout with a duration
+#!/bin/bash
+timeout 5 setsid bash -c "ls $1"
+>>+ SL1002 2:30 -- a check of its own
+
+### a shell option with its value before -c
+#!/bin/bash
+sh -o errexit -c "tar xf $1"
+>>+ SL1002 2:26 -- a check of its own
+
+### a plus option with its value before -c
+#!/bin/bash
+bash +O extglob -c "ls $1"
+>>+ SL1002 2:24 -- a check of its own
+
+### the script after the end of options
+#!/bin/bash
+zsh -c -- "ls $1"
+>>+ SL1002 2:15 -- a check of its own

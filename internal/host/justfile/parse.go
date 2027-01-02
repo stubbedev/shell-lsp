@@ -9,8 +9,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 type tokenKind uint8
@@ -73,31 +75,27 @@ func invalidUTF8(text string) (int, bool) {
 	return 0, false
 }
 
-func isNameStart(c byte) bool {
-	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-}
-
 func isNameByte(c byte) bool {
-	return isNameStart(c) || c == '-' || c >= '0' && c <= '9'
+	return char.NameStart(c) || c == char.Minus || char.Digit(c)
 }
 
-func (p *reader) fail(code lint.Code, span Span, format string, args ...any) {
+func (p *reader) fail(code finding.Code, span Span, format string, args ...any) {
 	p.report(code, span, fmt.Sprintf(format, args...))
 	p.failure = span
 	panic(bail{})
 }
 
 func (p *reader) lexError(span Span, message string) {
-	p.report(lint.CodeJustSyntax, span, message)
+	p.report(hostcheck.CodeJustSyntax, span, message)
 }
 
-func (p *reader) known(kind model.Kind, name Name, code lint.Code) {
+func (p *reader) known(kind model.Kind, name Name, code finding.Code) {
 	if _, ok := Builtins.Lookup(kind, name.Text); !ok {
 		p.report(code, name.Span, fmt.Sprintf("unknown %s `%s`", kind, name.Text))
 	}
 }
 
-func (p *reader) report(code lint.Code, span Span, message string) {
+func (p *reader) report(code finding.Code, span Span, message string) {
 	e := Error{Code: code, Span: span, Message: message}
 	if !slices.Contains(p.file.Errors, e) {
 		p.file.Errors = append(p.file.Errors, e)
@@ -114,7 +112,7 @@ func (p *reader) lineText(start, end int) string {
 func blank(line string) bool { return strings.TrimLeft(line, " \t") == "" }
 
 func (p *reader) lineEnd(from int) int {
-	if i := strings.IndexByte(p.text[from:], '\n'); i >= 0 {
+	if i := strings.IndexByte(p.text[from:], char.Newline); i >= 0 {
 		return from + i
 	}
 	return len(p.text)
@@ -124,13 +122,13 @@ func (p *reader) skipSpace() {
 	for p.pos < len(p.text) {
 		c := p.text[p.pos]
 		switch {
-		case c == ' ' || c == '\t' || c == '\r' && p.pos+1 < len(p.text) && p.text[p.pos+1] == '\n':
+		case c == char.Space || c == char.Tab || c == char.CarriageReturn && p.pos+1 < len(p.text) && p.text[p.pos+1] == char.Newline:
 			p.pos++
-		case c == '\\' && strings.HasPrefix(p.text[p.pos+1:], "\n"):
+		case c == char.Backslash && strings.HasPrefix(p.text[p.pos+1:], "\n"):
 			p.pos += 2
-		case c == '\\' && strings.HasPrefix(p.text[p.pos+1:], "\r\n"):
+		case c == char.Backslash && strings.HasPrefix(p.text[p.pos+1:], "\r\n"):
 			p.pos += 3
-		case c == '\n' && p.depth > 0:
+		case c == char.Newline && p.depth > 0:
 			p.pos++
 		default:
 			return
@@ -166,28 +164,28 @@ func (p *reader) next() token {
 	}
 	c := p.text[start]
 	switch {
-	case c == '\n':
+	case c == char.Newline:
 		p.pos++
 		return token{kind: tokNewline, span: Span{Start: start, End: start + 1}}
-	case c == '#' && p.depth > 0:
+	case c == char.Hash && p.depth > 0:
 		end := p.lineEnd(start)
 		p.pos = end
 		return token{kind: tokError, span: Span{Start: start, End: end}, text: "#"}
-	case c == '#':
+	case c == char.Hash:
 		p.comment()
 		return p.next()
-	case isNameStart(c):
+	case char.NameStart(c):
 		end := start + 1
 		for end < len(p.text) && isNameByte(p.text[end]) {
 			end++
 		}
 		p.pos = end
 		return token{kind: tokName, span: Span{Start: start, End: end}, text: p.text[start:end]}
-	case c == '\'' || c == '"':
+	case c == char.SingleQuote || c == char.DoubleQuote:
 		return p.stringToken(start, p.formatAt(start))
-	case c == '`':
+	case c == char.Backtick:
 		return p.backtickToken(start)
-	case c == '}' && p.braces > 0:
+	case c == char.RightBrace && p.braces > 0:
 		p.pos++
 		return token{kind: tokPunct, span: Span{Start: start, End: start + 1}, text: "}"}
 	}
@@ -245,7 +243,7 @@ func (p *reader) formatContinuation(quote string) token {
 
 func (p *reader) stringRest(start, resumed, open int, lit *StringLit, f format) token {
 	quote := lit.Quote
-	cooked := quote[0] == '"'
+	cooked := quote[0] == char.DoubleQuote
 	i := open
 	segment := open
 	quoted := resumed
@@ -274,7 +272,7 @@ func (p *reader) stringRest(start, resumed, open int, lit *StringLit, f format) 
 				p.lexError(Span{Start: quoted, End: p.pos}, fmt.Sprintf("`%s` is not a valid escape sequence", invalid))
 			}
 			return token{kind: skippedKind(f, lit), span: Span{Start: start, End: p.pos}, str: lit}
-		case cooked && p.text[i] == '\\' && i+1 < len(p.text):
+		case cooked && p.text[i] == char.Backslash && i+1 < len(p.text):
 			i += 2
 		case f != unformatted && strings.HasPrefix(p.text[i:], escapedOpen):
 			flush(i)
@@ -375,25 +373,25 @@ func cook(raw string, escapes, indented bool) (string, string) {
 	invalid := ""
 	for i := 0; i < len(raw); i++ {
 		c := raw[i]
-		if c != '\\' || i+1 >= len(raw) {
+		if c != char.Backslash || i+1 >= len(raw) {
 			sb.WriteByte(c)
 			continue
 		}
 		i++
 		switch raw[i] {
 		case 'n':
-			sb.WriteByte('\n')
+			sb.WriteByte(char.Newline)
 		case 'r':
-			sb.WriteByte('\r')
+			sb.WriteByte(char.CarriageReturn)
 		case 't':
-			sb.WriteByte('\t')
-		case '"':
-			sb.WriteByte('"')
-		case '\\':
-			sb.WriteByte('\\')
-		case '\n':
+			sb.WriteByte(char.Tab)
+		case char.DoubleQuote:
+			sb.WriteByte(char.DoubleQuote)
+		case char.Backslash:
+			sb.WriteByte(char.Backslash)
+		case char.Newline:
 		case 'u':
-			end := strings.IndexByte(raw[i:], '}')
+			end := strings.IndexByte(raw[i:], char.RightBrace)
 			if strings.HasPrefix(raw[i:], "u{") && end > 2 && end <= 8 {
 				if n, err := strconv.ParseUint(raw[i+2:i+end], 16, 32); err == nil && n <= unicode.MaxRune && utf8.ValidRune(rune(n)) {
 					sb.WriteRune(rune(n))
@@ -492,13 +490,13 @@ func describe(t token) string {
 }
 
 func (p *reader) unexpected(t token, wanted string) {
-	p.mismatch(lint.CodeJustSyntax, t, "expected "+wanted)
+	p.mismatch(hostcheck.CodeJustSyntax, t, "expected "+wanted)
 }
 
-func (p *reader) mismatch(code lint.Code, t token, message string) {
+func (p *reader) mismatch(code finding.Code, t token, message string) {
 	span := t.span
 	switch {
-	case t.kind == tokEOF && t.span.Start > 0 && p.text[t.span.Start-1] == '\n':
+	case t.kind == tokEOF && t.span.Start > 0 && p.text[t.span.Start-1] == char.Newline:
 		span = Span{Start: t.span.Start - 1, End: t.span.Start - 1}
 	case t.kind == tokNewline || t.kind == tokEOF:
 		span = Span{Start: t.span.Start, End: t.span.Start}
@@ -522,7 +520,7 @@ func (p *reader) endOfLine() {
 }
 
 func (p *reader) atLineStart() bool {
-	return p.pos == 0 || p.text[p.pos-1] == '\n'
+	return p.pos == 0 || p.text[p.pos-1] == char.Newline
 }
 
 func (p *reader) parseFile() {
@@ -590,7 +588,7 @@ func (p *reader) skipIndented(from int) {
 	for p.pos < len(p.text) {
 		end := p.lineEnd(p.pos)
 		line := p.lineText(p.pos, end)
-		if !blank(line) && line[0] != ' ' && line[0] != '\t' {
+		if !blank(line) && line[0] != char.Space && line[0] != char.Tab {
 			return
 		}
 		p.pos = end + 1
@@ -720,7 +718,7 @@ func (p *reader) attributes() {
 
 func (p *reader) attribute(bracket int) {
 	name := p.name()
-	p.known(model.KindAttribute, name, lint.CodeJustUnknownAttribute)
+	p.known(model.KindAttribute, name, hostcheck.CodeJustUnknownAttribute)
 	p.pending = append(p.pending, Attribute{Name: name, Span: name.Span, Bracket: bracket, Partial: true})
 	attr := &p.pending[len(p.pending)-1]
 	switch t := p.peek(); {
@@ -739,9 +737,9 @@ func (p *reader) attribute(bracket int) {
 			arg := p.attributeArg(attributeKeys[name.Text] != nil)
 			switch {
 			case arg.Key.Text == "" && slices.ContainsFunc(attr.Args, func(prior AttributeArg) bool { return prior.Key.Text != "" }):
-				p.report(lint.CodeJustAttributeArguments, arg.Span, "positional attribute arguments cannot follow keyword attribute arguments")
+				p.report(hostcheck.CodeJustAttributeArguments, arg.Span, "positional attribute arguments cannot follow keyword attribute arguments")
 			case arg.Key.Text != "" && slices.ContainsFunc(attr.Args, func(prior AttributeArg) bool { return prior.Key.Text == arg.Key.Text }):
-				p.report(lint.CodeJustAttributeArguments, arg.Key.Span, fmt.Sprintf("duplicate key `%s` for `%s` attribute", arg.Key.Text, name.Text))
+				p.report(hostcheck.CodeJustAttributeArguments, arg.Key.Span, fmt.Sprintf("duplicate key `%s` for `%s` attribute", arg.Key.Text, name.Text))
 			}
 			attr.Args = append(attr.Args, arg)
 			if _, ok := p.accept(","); ok {
@@ -759,7 +757,7 @@ func (p *reader) attribute(bracket int) {
 
 func (p *reader) literalArguments(a Attribute) {
 	if arg, ok := nonLiteralArgument(a); ok {
-		p.report(lint.CodeJustAttributeArguments, arg.Span, fmt.Sprintf("the arguments of attribute `%s` must be string literals", a.Name.Text))
+		p.report(hostcheck.CodeJustAttributeArguments, arg.Span, fmt.Sprintf("the arguments of attribute `%s` must be string literals", a.Name.Text))
 	}
 }
 
@@ -838,7 +836,7 @@ func (p *reader) setting(start int, attrs []Attribute) {
 		p.define(ItemSetting, s.Name)
 		s.Value = p.settingValue(s.Name, spec)
 	} else {
-		p.known(model.KindSetting, s.Name, lint.CodeJustUnknownSetting)
+		p.known(model.KindSetting, s.Name, hostcheck.CodeJustUnknownSetting)
 		if _, ok := p.accept(":="); ok {
 			s.Value = p.expression()
 		}
@@ -857,12 +855,12 @@ func (p *reader) settingValue(name Name, spec settingSpec) *Expr {
 		}
 		t := p.next()
 		if t.kind != tokName || t.text != "true" && t.text != "false" {
-			p.mismatch(lint.CodeJustSettingValue, t, fmt.Sprintf("setting `%s` takes `true` or `false`", name.Text))
+			p.mismatch(hostcheck.CodeJustSettingValue, t, fmt.Sprintf("setting `%s` takes `true` or `false`", name.Text))
 		}
 		return &Expr{Kind: ExprVariable, Span: t.span, Name: Name{Text: t.text, Span: t.span}}
 	}
 	if t := p.next(); t.kind != tokPunct || t.text != ":=" {
-		p.mismatch(lint.CodeJustSettingValue, t, fmt.Sprintf("setting `%s` needs a value", name.Text))
+		p.mismatch(hostcheck.CodeJustSettingValue, t, fmt.Sprintf("setting `%s` needs a value", name.Text))
 	}
 	switch {
 	case spec.kind == settingList:
@@ -876,11 +874,11 @@ func (p *reader) settingValue(name Name, spec settingSpec) *Expr {
 func (p *reader) interpreter(name Name) *Expr {
 	open := p.next()
 	if open.kind != tokPunct || open.text != "[" {
-		p.mismatch(lint.CodeJustSettingValue, open, fmt.Sprintf("setting `%s` takes a list such as `['bash', '-c']`", name.Text))
+		p.mismatch(hostcheck.CodeJustSettingValue, open, fmt.Sprintf("setting `%s` takes a list such as `['bash', '-c']`", name.Text))
 	}
 	p.depth++
 	if t := p.peek(); t.kind == tokPunct && t.text == "]" {
-		p.mismatch(lint.CodeJustSettingValue, t, fmt.Sprintf("setting `%s` needs at least the command", name.Text))
+		p.mismatch(hostcheck.CodeJustSettingValue, t, fmt.Sprintf("setting `%s` needs at least the command", name.Text))
 	}
 	p.depth--
 	return p.list(open)
@@ -890,10 +888,10 @@ func (p *reader) literalSetting(name Name, valid func(string) error) *Expr {
 	v := p.expression()
 	switch {
 	case v.Kind != ExprString || v.Str.Prefix != 0 || v.Str.Indented():
-		p.report(lint.CodeJustSettingValue, name.Span, fmt.Sprintf("`%s` setting must be a plain string literal", name.Text))
+		p.report(hostcheck.CodeJustSettingValue, name.Span, fmt.Sprintf("`%s` setting must be a plain string literal", name.Text))
 	default:
 		if err := valid(v.Str.Value); err != nil {
-			p.report(lint.CodeJustSettingValue, v.Span, err.Error())
+			p.report(hostcheck.CodeJustSettingValue, v.Span, err.Error())
 		}
 	}
 	return v
@@ -1007,7 +1005,7 @@ func (p *reader) recipe(start int, attrs []Attribute, doc string) {
 		}
 		switch t := p.peek(); {
 		case t.kind == tokName:
-			p.fail(lint.CodeJustParameterOrder, t.span, "parameter `%s` follows variadic parameter", t.text)
+			p.fail(hostcheck.CodeJustParameterOrder, t.span, "parameter `%s` follows variadic parameter", t.text)
 		case t.kind != tokPunct || t.text != ":":
 			p.unexpected(p.next(), "`:`")
 		}
@@ -1081,7 +1079,7 @@ func (p *reader) parenDependency() Dependency {
 		}
 		if t, ok := p.accept("*"); ok {
 			if len(starred) == 1 {
-				p.report(lint.CodeJustDependencyArguments, t.span, "a mapped dependency takes only one starred argument")
+				p.report(hostcheck.CodeJustDependencyArguments, t.span, "a mapped dependency takes only one starred argument")
 			}
 			starred = append(starred, t)
 			arg := p.value()
@@ -1096,9 +1094,9 @@ func (p *reader) parenDependency() Dependency {
 	switch {
 	case len(starred) > 1:
 	case dep.Star && len(starred) == 0:
-		p.report(lint.CodeJustDependencyArguments, dep.Span, "a mapped dependency needs a starred argument such as `*items`")
+		p.report(hostcheck.CodeJustDependencyArguments, dep.Span, "a mapped dependency needs a starred argument such as `*items`")
 	case !dep.Star && len(starred) > 0:
-		p.report(lint.CodeJustDependencyArguments, starred[0].span, "a starred argument needs a mapped dependency such as `*(recipe *items)`")
+		p.report(hostcheck.CodeJustDependencyArguments, starred[0].span, "a starred argument needs a mapped dependency such as `*(recipe *items)`")
 	}
 	return dep
 }
@@ -1116,7 +1114,7 @@ func (p *reader) body(r *Recipe) {
 			blanks = append(blanks, Line{Span: span, Indent: span})
 			pos = end + 1
 			continue
-		case line[0] == ' ' || line[0] == '\t':
+		case line[0] == char.Space || line[0] == char.Tab:
 			if len(r.Body) == 0 {
 				content := strings.TrimLeft(line, " \t")
 				r.Indent = line[:len(line)-len(content)]
@@ -1219,7 +1217,7 @@ func (p *reader) interpolation() *Expr {
 	depth, braces := p.depth, p.braces
 	p.depth, p.braces = 1, 0
 	if t := p.peek(); t.kind == tokPunct && t.text == interpolationClose {
-		p.fail(lint.CodeJustSyntax, t.span, "an interpolation needs an expression")
+		p.fail(hostcheck.CodeJustSyntax, t.span, "an interpolation needs an expression")
 	}
 	expr := p.expression()
 	p.expect(interpolationClose)
@@ -1341,7 +1339,7 @@ func (p *reader) prefixesString(t token, prefix string) bool {
 		return false
 	}
 	q := p.quoteAt(t.span.End)
-	return q != "" && q[0] != '`'
+	return q != "" && q[0] != char.Backtick
 }
 
 func (p *reader) prefixedString(prefix token) (token, bool) {

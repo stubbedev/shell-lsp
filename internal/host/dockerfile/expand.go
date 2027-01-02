@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 type binding struct {
@@ -57,9 +59,9 @@ func (e *expander) word(stop func(byte) bool) string {
 			}
 			sb.WriteByte(e.text[e.at])
 			e.at++
-		case '\'':
+		case char.SingleQuote:
 			e.at++
-			end := strings.IndexByte(e.text[e.at:], '\'')
+			end := strings.IndexByte(e.text[e.at:], char.SingleQuote)
 			if end < 0 {
 				sb.WriteString(e.text[e.at:])
 				e.at = len(e.text)
@@ -67,10 +69,10 @@ func (e *expander) word(stop func(byte) bool) string {
 			}
 			sb.WriteString(e.text[e.at : e.at+end])
 			e.at += end + 1
-		case '"':
+		case char.DoubleQuote:
 			e.at++
 			sb.WriteString(e.doubleQuoted())
-		case '$':
+		case char.Dollar:
 			sb.WriteString(e.dollar())
 		default:
 			sb.WriteByte(c)
@@ -82,17 +84,17 @@ func (e *expander) word(stop func(byte) bool) string {
 
 func (e *expander) doubleQuoted() string {
 	var sb strings.Builder
-	for e.more() && e.text[e.at] != '"' {
+	for e.more() && e.text[e.at] != char.DoubleQuote {
 		c := e.text[e.at]
 		switch {
 		case c == e.escape && e.at+1 < len(e.text):
 			next := e.text[e.at+1]
-			if next != '"' && next != '$' && next != e.escape {
+			if next != char.DoubleQuote && next != char.Dollar && next != e.escape {
 				sb.WriteByte(c)
 			}
 			sb.WriteByte(next)
 			e.at += 2
-		case c == '$':
+		case c == char.Dollar:
 			sb.WriteString(e.dollar())
 		default:
 			sb.WriteByte(c)
@@ -118,7 +120,7 @@ func (e *expander) dollar() string {
 	if !e.more() || e.literal {
 		return "$"
 	}
-	if e.text[e.at] != '{' {
+	if e.text[e.at] != char.LeftBrace {
 		end := paramEnd(e.text, e.at, false)
 		if end == e.at {
 			return "$"
@@ -142,11 +144,11 @@ func (e *expander) dollar() string {
 		return value
 	}
 	op := e.text[e.at]
-	if op == '}' {
+	if op == char.RightBrace {
 		e.at++
 		return value
 	}
-	colon := op == ':'
+	colon := op == char.Colon
 	if colon {
 		e.at++
 		if !e.more() {
@@ -161,27 +163,27 @@ func (e *expander) dollar() string {
 		return value
 	}
 	e.at++
-	if op == '#' || op == '%' || op == '/' {
+	if op == char.Hash || op == char.Percent || op == char.Slash {
 		e.known = false
 		e.skipBraced()
 		return value
 	}
 	present := set && (!colon || value != "")
 	saved := e.known
-	arg := e.word(func(c byte) bool { return c == '}' })
+	arg := e.word(func(c byte) bool { return c == char.RightBrace })
 	if e.more() {
 		e.at++
 	} else {
 		e.known = false
 	}
 	switch op {
-	case '-':
+	case char.Minus:
 		if present {
 			e.known = saved
 			return value
 		}
 		return arg
-	case '+':
+	case char.Plus:
 		if present {
 			return arg
 		}
@@ -195,9 +197,9 @@ func (e *expander) dollar() string {
 func (e *expander) skipBraced() {
 	for depth := 1; e.more() && depth > 0; e.at++ {
 		switch e.text[e.at] {
-		case '{':
+		case char.LeftBrace:
 			depth++
-		case '}':
+		case char.RightBrace:
 			depth--
 		}
 	}

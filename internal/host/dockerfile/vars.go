@@ -3,7 +3,7 @@ package dockerfile
 import (
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/scan"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 type VarRef struct {
@@ -12,10 +12,10 @@ type VarRef struct {
 }
 
 func nameEnd(s string, i int) int {
-	if i >= len(s) || !scan.NameStart(s[i]) {
+	if i >= len(s) || !char.NameStart(s[i]) {
 		return i
 	}
-	for i < len(s) && scan.NameChar(s[i]) {
+	for i < len(s) && char.NameChar(s[i]) {
 		i++
 	}
 	return i
@@ -23,12 +23,12 @@ func nameEnd(s string, i int) int {
 
 func paramEnd(s string, i int, braced bool) int {
 	switch {
-	case i >= len(s) || !scan.Digit(s[i]):
+	case i >= len(s) || !char.Digit(s[i]):
 		return nameEnd(s, i)
 	case !braced:
 		return i + 1
 	}
-	for i < len(s) && scan.Digit(s[i]) {
+	for i < len(s) && char.Digit(s[i]) {
 		i++
 	}
 	return i
@@ -51,13 +51,13 @@ func substitutions(s string, base int, escape byte) []VarRef {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		switch {
-		case c == escape && quote != '\'' && i+1 < len(s):
+		case c == escape && quote != char.SingleQuote && i+1 < len(s):
 			i++
-		case c == '\'' && quote != '"':
-			quote = toggle(quote, '\'')
-		case c == '"' && quote != '\'':
-			quote = toggle(quote, '"')
-		case c == '$' && quote != '\'' && i+1 < len(s):
+		case c == char.SingleQuote && quote != char.DoubleQuote:
+			quote = toggle(quote, char.SingleQuote)
+		case c == char.DoubleQuote && quote != char.SingleQuote:
+			quote = toggle(quote, char.DoubleQuote)
+		case c == char.Dollar && quote != char.SingleQuote && i+1 < len(s):
 			refs, end := substitution(s, i, base, escape)
 			out = append(out, refs...)
 			i = end - 1
@@ -74,7 +74,7 @@ func toggle(quote, q byte) byte {
 }
 
 func substitution(s string, dollar, base int, escape byte) ([]VarRef, int) {
-	if s[dollar+1] != '{' {
+	if s[dollar+1] != char.LeftBrace {
 		end := paramEnd(s, dollar+1, false)
 		if end == dollar+1 {
 			return nil, dollar + 1
@@ -92,14 +92,14 @@ func substitution(s string, dollar, base int, escape byte) ([]VarRef, int) {
 		switch {
 		case s[i] == escape && i+1 < len(s):
 			i++
-		case s[i] == '{':
+		case s[i] == char.LeftBrace:
 			depth++
-		case s[i] == '}':
+		case s[i] == char.RightBrace:
 			depth--
 		}
 		i++
 	}
-	if word := s[end:max(end, i-1)]; strings.ContainsRune(word, '$') {
+	if word := s[end:max(end, i-1)]; strings.ContainsRune(word, char.Dollar) {
 		out = append(out, substitutions(word, base+end, escape)...)
 	}
 	return out, i

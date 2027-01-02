@@ -4,12 +4,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/document/projection"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/projection"
-	"github.com/stubbedev/shell-lsp/internal/scan"
-	"github.com/stubbedev/shell-lsp/internal/shelloptions"
-	"github.com/stubbedev/shell-lsp/internal/textline"
+	"github.com/stubbedev/shell-lsp/internal/shell/builtin/shelloptions"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/scan"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
 const (
@@ -233,7 +234,7 @@ func shellNames(names []string) []string {
 }
 
 func shellName(name string) bool {
-	if name == "" || !isNameStart(name[0]) {
+	if name == "" || !char.NameStart(name[0]) {
 		return false
 	}
 	return !strings.Contains(name, "-")
@@ -255,7 +256,7 @@ func (p projector) project(b *projection.Builder, s script) {
 		lines := make([]projection.RecipeLine, len(s.lines))
 		for i, l := range s.lines {
 			start := p.start(l, s.recipe.Indent)
-			lines[i] = projection.RecipeLine{Start: l.start, Command: start, End: l.end, Comment: start < l.end && p.text[start] == '#'}
+			lines[i] = projection.RecipeLine{Start: l.start, Command: start, End: l.end, Comment: start < l.end && p.text[start] == char.Hash}
 		}
 		b.OneShell(prelude, lines, func(l projection.RecipeLine) { p.fragment(b, s.recipe, l.Command, l.End) })
 		return
@@ -296,7 +297,7 @@ func (p projector) logicalLine(b *projection.Builder, shells *projection.LineShe
 	for command < first.end && strings.IndexByte(sigils, p.text[command]) >= 0 {
 		command++
 	}
-	comment := len(lines) == 1 && command < first.end && p.text[command] == '#'
+	comment := len(lines) == 1 && command < first.end && p.text[command] == char.Hash
 	shells.Add(projection.RecipeLine{Start: first.start, Command: command, End: last.end, Comment: comment}, func(projection.RecipeLine) {
 		from := command
 		for i, l := range lines[:len(lines)-1] {

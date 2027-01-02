@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/embedded/sed"
-	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
-	"github.com/stubbedev/shell-lsp/internal/host/oracle"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/hosttest"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/oracle"
 )
 
 var update = flag.Bool("update", false, "record GNU sed's verdict on every agreement case")

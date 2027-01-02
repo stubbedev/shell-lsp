@@ -1,0 +1,115 @@
+### function output captured under set -e
+set -e
+version() { :; }
+current=$(version)
+>>> SC2034 3:1
+
+### backtick capture under set -e
+set -e
+version() { :; }
+current=`version`
+>>> SC2006 3:9
+>>> SC2034 3:1
+
+### no errexit in the script
+version() { :; }
+current=$(version)
+>>> SC2034 2:1
+
+### substitution enables errexit itself
+set -e
+version() { :; }
+current=$(set -e; version)
+>>> SC2034 3:1
+
+### inherit_errexit enabled
+set -e
+shopt -s inherit_errexit
+version() { :; }
+current=$(version)
+>>> SC2034 4:1
+
+### any set -o counts as inherit_errexit
+set -e
+set -o posix
+version() { :; }
+current=$(version)
+>>> SC2034 4:1
+
+### sh assumes inherited errexit
+#!/bin/sh
+set -e
+version() { :; }
+current=$(version)
+>>> SC2034 4:1
+
+### posix mode makes substitutions inherit errexit
+# shellcheck enable=check-set-e-suppressed
+set -e
+set -o posix
+version() { :; }
+current=$(version)
+>>> SC2034 5:1
+
+### an unrelated set -o keeps errexit off in substitutions
+# shellcheck enable=check-set-e-suppressed
+set -e
+set -o pipefail
+version() { :; }
+current=$(version)
+>>> SC2034 5:1
+>>> SC2311 5:11
+
+### a strict-mode cluster keeps errexit off in substitutions
+# shellcheck enable=check-set-e-suppressed
+set -euo pipefail
+version() { :; }
+current=$(version)
+>>> SC2034 4:1
+>>> SC2311 4:11
+
+### inherit_errexit switched off
+# shellcheck enable=check-set-e-suppressed
+set -e
+shopt -u inherit_errexit
+version() { :; }
+current=$(version)
+>>> SC2034 5:1
+>>> SC2311 5:11
+
+### zsh keeps err_exit in command substitutions
+#!/bin/zsh
+# shellcheck enable=check-set-e-suppressed
+setopt err_exit
+version() { :; }
+current=$(version)
+print -r -- "${current}"
+>>- SC1071 1:1 -- ShellCheck refuses zsh
+
+### ksh keeps errexit in command substitutions
+#!/bin/ksh
+# shellcheck enable=check-set-e-suppressed
+set -e
+version() { :; }
+current=$(version)
+print -r -- "${current}"
+>>- SC2311 5:11 -- ksh93 and mksh keep errexit in command substitutions
+
+### mksh keeps errexit in command substitutions
+#!/bin/mksh
+# shellcheck enable=check-set-e-suppressed
+set -e
+version() { :; }
+current=$(version)
+print -r -- "${current}"
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh
+>>- SC2311 5:11 -- ksh93 and mksh keep errexit in command substitutions
+
+### busybox sh clears errexit in command substitutions like bash
+#!/bin/busybox sh
+# shellcheck enable=check-set-e-suppressed
+set -e
+version() { :; }
+current=$(version)
+echo "${current}"
+>>+ SC2311 5:11 -- BusyBox clears errexit in command substitutions as well

@@ -5,10 +5,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/hcl/syntax"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/semantic"
+	"github.com/stubbedev/shell-lsp/internal/shell/analysis/semantic"
 )
 
 const maxDetail = 80
@@ -45,7 +46,7 @@ func (d *Document) index(shells []model.Shell) *model.Index {
 		in.genericBody(f.Body, model.Global, model.NoParent)
 	}
 	for _, e := range f.Errors {
-		ix.Findings = append(ix.Findings, lint.HostFinding(lint.CodeHCLSyntax, e.Span, e.Message))
+		ix.Findings = append(ix.Findings, hostcheck.Finding(hostcheck.CodeHCLSyntax, e.Span, e.Message))
 	}
 	in.duplicates(f.Body)
 	in.tokens()
@@ -506,8 +507,8 @@ func (in *indexer) parts(parts []syntax.Part, u use) {
 	}
 }
 
-func (in *indexer) report(code lint.Code, span Span, format string, args ...any) {
-	in.ix.Findings = append(in.ix.Findings, lint.HostFinding(code, span, fmt.Sprintf(format, args...)))
+func (in *indexer) report(code finding.Code, span Span, format string, args ...any) {
+	in.ix.Findings = append(in.ix.Findings, hostcheck.Finding(code, span, fmt.Sprintf(format, args...)))
 }
 
 func (in *indexer) line(offset int) int { return strings.Count(in.src[:offset], "\n") + 1 }
@@ -519,7 +520,7 @@ func (in *indexer) duplicates(body *syntax.Body) {
 		switch x := it.(type) {
 		case *syntax.Attribute:
 			if first, seen := attributes[x.Name.Name]; seen {
-				in.report(lint.CodeHCLDuplicateAttribute, x.Name.Span, "`%s` is already set on line %d", x.Name.Name, in.line(first.Span.Start))
+				in.report(hostcheck.CodeHCLDuplicateAttribute, x.Name.Span, "`%s` is already set on line %d", x.Name.Name, in.line(first.Span.Start))
 				continue
 			}
 			attributes[x.Name.Name] = x
@@ -535,10 +536,10 @@ func (in *indexer) duplicates(body *syntax.Body) {
 				continue
 			}
 			if in.doc.Flavour == Bake && body == in.doc.File.Body {
-				in.report(lint.CodeHCLDuplicateBlock, labelSelection(x.Labels[0]), "%s `%s` is defined again; bake merges it into the one on line %d", x.Type.Name, x.Labels[0].Name, in.line(first.Span.Start))
+				in.report(hostcheck.CodeHCLDuplicateBlock, labelSelection(x.Labels[0]), "%s `%s` is defined again; bake merges it into the one on line %d", x.Type.Name, x.Labels[0].Name, in.line(first.Span.Start))
 				continue
 			}
-			in.report(lint.CodeHCLDuplicateBlock, x.Type.Span, "`%s` is already defined on line %d", key, in.line(first.Span.Start))
+			in.report(hostcheck.CodeHCLDuplicateBlock, x.Type.Span, "`%s` is already defined on line %d", key, in.line(first.Span.Start))
 		}
 	}
 }

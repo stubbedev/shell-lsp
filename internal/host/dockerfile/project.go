@@ -4,10 +4,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/document/projection"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/projection"
-	"github.com/stubbedev/shell-lsp/internal/shelloptions"
+	"github.com/stubbedev/shell-lsp/internal/shell/builtin/shelloptions"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 const (
@@ -52,7 +53,7 @@ type projector struct {
 }
 
 func lineEncoder(_ string, _, _ int, text string) (string, bool) {
-	return text, !strings.ContainsRune(text, '\n')
+	return text, !strings.ContainsRune(text, char.Newline)
 }
 
 func bodyEncoder(_ string, _, _ int, text string) (string, bool) { return text, true }

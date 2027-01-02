@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
 )
 
 type BuildKitCheck struct {
@@ -15,7 +15,7 @@ type BuildKitCheck struct {
 }
 
 type placedCheck struct {
-	code        lint.Code
+	code        finding.Code
 	instruction int
 }
 
@@ -30,7 +30,7 @@ func (f *File) instructionOnLine(line int) int {
 
 func (f *File) lineOf(offset int) int { return strings.Count(f.Text[:offset], "\n") + 1 }
 
-func (f *File) CheckDisagreements(reported []BuildKitCheck, findings []lint.Finding) []string {
+func (f *File) CheckDisagreements(reported []BuildKitCheck, findings []finding.Finding) []string {
 	want := map[placedCheck]bool{}
 	for _, c := range reported {
 		if code, mapped := RuleCodes[c.Rule]; mapped {

@@ -2,8 +2,8 @@ package jq
 
 import (
 	"github.com/stubbedev/shell-lsp/internal/embedded/lang"
-	"github.com/stubbedev/shell-lsp/internal/scan"
-	"github.com/stubbedev/shell-lsp/internal/textline"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
 type kind uint8
@@ -115,9 +115,9 @@ func (l *lexer) fail(start, end int, message string) {
 func (l *lexer) next() token {
 	for l.pos < len(l.src) {
 		switch c := l.src[l.pos]; c {
-		case ' ', '\t', '\n', '\r':
+		case char.Space, char.Tab, char.Newline, char.CarriageReturn:
 			l.pos++
-		case '#':
+		case char.Hash:
 			start := l.pos
 			l.pos = textline.End(l.src, l.pos)
 			l.res.Emit(start, l.pos, lang.Comment, 0)
@@ -131,10 +131,10 @@ func (l *lexer) next() token {
 func (l *lexer) token(c byte) token {
 	start := l.pos
 	switch {
-	case c == '"':
+	case c == char.DoubleQuote:
 		l.pos++
 		return l.stringPart(start, tString, tStringHead)
-	case c == ')' && len(l.nested) > 0 && l.nested[len(l.nested)-1] == 0:
+	case c == char.RightParen && len(l.nested) > 0 && l.nested[len(l.nested)-1] == 0:
 		l.nested = l.nested[:len(l.nested)-1]
 		l.pos++
 		l.res.Emit(start, l.pos, lang.Operator, 0)
@@ -142,11 +142,11 @@ func (l *lexer) token(c byte) token {
 	case lang.StartsNumber(l.src, start):
 		l.pos = lang.ScanNumber(l.src, start)
 		return l.emit(tNumber, start, lang.Number, 0)
-	case c == '.':
+	case c == char.Dot:
 		return l.dot()
-	case c == '$' || c == '@':
+	case c == char.Dollar || c == char.At:
 		return l.sigil(c)
-	case scan.NameStart(c):
+	case char.NameStart(c):
 		return l.ident()
 	}
 	if t, ok := operators.Scan(l.res, l.src, start); ok {
@@ -180,12 +180,12 @@ func (l *lexer) stringPart(start int, closed, interpolated kind) token {
 	textStart := l.pos
 	for l.pos < len(l.src) {
 		switch l.src[l.pos] {
-		case '"':
+		case char.DoubleQuote:
 			l.pos++
 			l.res.Emit(textStart-boolInt(closed == tString), l.pos, lang.String, 0)
 			return token{Kind: closed, Start: start, End: l.pos}
-		case '\\':
-			if l.pos+1 < len(l.src) && l.src[l.pos+1] == '(' {
+		case char.Backslash:
+			if l.pos+1 < len(l.src) && l.src[l.pos+1] == char.LeftParen {
 				l.res.Emit(textStart-boolInt(closed == tString), l.pos, lang.String, 0)
 				l.pos += 2
 				l.res.Emit(l.pos-2, l.pos, lang.Operator, 0)
@@ -216,12 +216,12 @@ func (l *lexer) escape() {
 		return
 	}
 	switch l.src[l.pos] {
-	case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
+	case char.DoubleQuote, char.Backslash, char.Slash, 'b', 'f', 'n', 'r', 't':
 		l.pos++
 	case 'u':
 		l.pos++
 		for range 4 {
-			if l.pos >= len(l.src) || !scan.HexDigit(l.src[l.pos]) {
+			if l.pos >= len(l.src) || !char.HexDigit(l.src[l.pos]) {
 				l.fail(at, l.pos, "invalid escape "+lang.Quote(l.src, at, l.pos)+" needs four hexadecimal digits")
 				return
 			}
@@ -237,11 +237,11 @@ func (l *lexer) escape() {
 func (l *lexer) dot() token {
 	start := l.pos
 	l.pos++
-	if l.pos < len(l.src) && l.src[l.pos] == '.' {
+	if l.pos < len(l.src) && l.src[l.pos] == char.Dot {
 		l.pos++
 		return l.emit(tDotDot, start, lang.Operator, 0)
 	}
-	if l.pos < len(l.src) && scan.NameStart(l.src[l.pos]) {
+	if l.pos < len(l.src) && char.NameStart(l.src[l.pos]) {
 		l.pos = lang.ScanName(l.src, l.pos)
 		return l.emit(tField, start, lang.Property, 0)
 	}
@@ -251,13 +251,13 @@ func (l *lexer) dot() token {
 func (l *lexer) sigil(c byte) token {
 	start := l.pos
 	l.pos++
-	if l.pos >= len(l.src) || !scan.NameStart(l.src[l.pos]) {
+	if l.pos >= len(l.src) || !char.NameStart(l.src[l.pos]) {
 		l.fail(start, l.pos, lang.Quote(l.src, start, l.pos)+" needs a name")
 		return token{Kind: tIllegal, Start: start, End: l.pos}
 	}
 	l.pos = lang.ScanQualifiedName(l.src, l.pos)
 	name := l.src[start:l.pos]
-	if c == '@' {
+	if c == char.At {
 		_, known := formats[name]
 		return l.emit(tFormat, start, lang.Function, builtinIf(known))
 	}

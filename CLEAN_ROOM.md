@@ -38,9 +38,9 @@ are our own Go on our own parser and scope tables, since it is Rust on a differe
 tree, and every message is our own wording. Anything substantial ever reused
 from it must keep its MIT notice.
 
-The parser and formatter are not covered: they are a fork of
+The parser and formatter are not covered: they started as a copy of
 [mvdan.cc/sh](https://github.com/mvdan/sh), reused under its BSD licence in
-[third_party/mvdan-sh](third_party/mvdan-sh), where every change is listed.
+[internal/shell/syntax](internal/shell/syntax), where they are developed since.
 
 ## What may be used
 

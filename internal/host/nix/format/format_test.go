@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/hosttest"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from what the real nixfmt prints")
@@ -50,7 +50,7 @@ func repositoryFiles(t testing.TB) []string {
 func ownFiles(t testing.TB) []string {
 	t.Helper()
 	var out []string
-	for _, pattern := range []string{"flake.nix", "nix/*.nix", "tools/dockerfile-oracle/package.nix", "internal/nixeval/eval.nix"} {
+	for _, pattern := range []string{"flake.nix", "nix/*.nix", "tools/dockerfile-oracle/package.nix", "internal/host/nix/nixeval/eval.nix"} {
 		found, err := filepath.Glob(filepath.Join(repositoryRoot, pattern))
 		if err != nil {
 			t.Fatal(err)

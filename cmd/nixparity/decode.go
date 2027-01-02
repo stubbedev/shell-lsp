@@ -13,11 +13,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/docstore"
-	"github.com/stubbedev/shell-lsp/internal/fileuri"
-	"github.com/stubbedev/shell-lsp/internal/jsonrpc"
-	"github.com/stubbedev/shell-lsp/internal/lsp"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
 type normalizer struct {

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 const Version = "1.58.0"
@@ -64,7 +66,7 @@ func validIndentation(text string) error {
 		return errors.New("the indentation must not be empty")
 	}
 	first, _ := utf8.DecodeRuneInString(text)
-	if first != ' ' && first != '\t' {
+	if first != char.Space && first != char.Tab {
 		return errors.New("the indentation must be spaces or tabs")
 	}
 	if strings.Trim(text, string(first)) != "" {

@@ -6,25 +6,26 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
+	"github.com/stubbedev/shell-lsp/internal/document/projection"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/projection"
-	"github.com/stubbedev/shell-lsp/internal/semantic"
+	"github.com/stubbedev/shell-lsp/internal/shell/analysis/semantic"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 const maxDetail = 80
 
-var Checks = model.Checks{Of: rules, Missing: lint.CodeMakeMissingInclude, NotPhony: lint.CodeMakeNotPhony}
+var Checks = model.Checks{Of: rules, Missing: hostcheck.CodeMakeMissingInclude, NotPhony: hostcheck.CodeMakeNotPhony}
 
 func rules(kind model.Kind) model.Rules {
 	switch kind {
 	case model.KindVariable:
-		return model.Rules{Unknown: lint.CodeMakeUndefinedVariable, Circular: lint.CodeMakeRecursiveVariable, Expanded: model.OnUse, Unused: lint.CodeMakeUnusedVariable}
+		return model.Rules{Unknown: hostcheck.CodeMakeUndefinedVariable, Circular: hostcheck.CodeMakeRecursiveVariable, Expanded: model.OnUse, Unused: hostcheck.CodeMakeUnusedVariable}
 	case model.KindFunction:
-		return model.Rules{Unknown: lint.CodeMakeUnknownFunction, UnknownWhen: model.Regardless, Arity: lint.CodeMakeFunctionArguments}
+		return model.Rules{Unknown: hostcheck.CodeMakeUnknownFunction, UnknownWhen: model.Regardless, Arity: hostcheck.CodeMakeFunctionArguments}
 	case model.KindTarget:
-		return model.Rules{Unknown: lint.CodeMakePhonyWithoutRule}
+		return model.Rules{Unknown: hostcheck.CodeMakePhonyWithoutRule}
 	case model.KindRecipe, model.KindAlias, model.KindParameter, model.KindModule, model.KindSetting, model.KindAttribute, model.KindKeyword, model.KindStage:
 		return model.Rules{}
 	}
@@ -124,7 +125,7 @@ func (f *File) exported() []string {
 }
 
 func shellName(name string) bool {
-	if name == "" || name[0] != '_' && (name[0] < 'a' || name[0] > 'z') && (name[0] < 'A' || name[0] > 'Z') {
+	if name == "" || name[0] != char.Underscore && !char.Letter(name[0]) {
 		return false
 	}
 	return strings.Trim(name, "_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == ""
@@ -212,7 +213,7 @@ func (in *indexer) deferred() {
 			panic(fmt.Sprintf("makefile: no assignment holds the deferred reference at %d", e.Span.Start))
 		}
 		holder := slices.IndexFunc(in.f.Assignments, func(a *Assignment) bool { return a.Span.Start <= e.Span.Start && e.Span.End <= a.Span.End })
-		in.ix.Deferred = append(in.ix.Deferred, model.Deferred{Symbol: owner, Span: e.Span, Message: e.Message, Used: lint.CodeMakeUnterminatedReference, Unused: lint.CodeMakeDeferredUnterminatedReference, Fails: in.f.Assignments[holder].unterminatedDuring(e.Span.Start)})
+		in.ix.Deferred = append(in.ix.Deferred, model.Deferred{Symbol: owner, Span: e.Span, Message: e.Message, Used: hostcheck.CodeMakeUnterminatedReference, Unused: hostcheck.CodeMakeDeferredUnterminatedReference, Fails: in.f.Assignments[holder].unterminatedDuring(e.Span.Start)})
 	}
 }
 
@@ -240,7 +241,7 @@ func (in *indexer) unescaped(arg Expr) (*File, []int, bool) {
 	for i := 0; i < len(text); i++ {
 		at = append(at, arg.Span.Start+i)
 		sb.WriteByte(text[i])
-		if text[i] == '$' && i+1 < len(text) && text[i+1] == '$' {
+		if text[i] == char.Dollar && i+1 < len(text) && text[i+1] == char.Dollar {
 			i++
 		}
 	}
@@ -341,7 +342,7 @@ func (in *indexer) joined() {
 }
 
 func searchDirs(value string) []string {
-	return strings.FieldsFunc(value, func(r rune) bool { return r == ':' || r == ' ' || r == '\t' })
+	return strings.FieldsFunc(value, func(r rune) bool { return r == char.Colon || r == char.Space || r == char.Tab })
 }
 
 func (in *indexer) ruleTargets() []string {

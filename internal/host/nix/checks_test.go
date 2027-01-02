@@ -7,14 +7,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
-func findingsOf(src string) []lint.Finding { return Analyze(src).Index.Findings }
+func findingsOf(src string) []finding.Finding { return Analyze(src).Index.Findings }
 
-func summaries(src string, findings []lint.Finding) []string {
+func summaries(src string, findings []finding.Finding) []string {
 	var out []string
 	for _, f := range findings {
 		out = append(out, f.Code.String()+" "+src[f.Span.Start:f.Span.End])
@@ -167,7 +168,7 @@ func TestChecksWaitForAFileThatParses(t *testing.T) {
 	t.Parallel()
 
 	for _, f := range findingsOf(`{ a = ; b = c; d = (1); }`) {
-		if f.Code != lint.CodeNixSyntax {
+		if f.Code != hostcheck.CodeNixSyntax {
 			t.Errorf("a file with a syntax error also reports %s", f.Code)
 		}
 	}
@@ -231,7 +232,7 @@ func TestDirectives(t *testing.T) {
 			}
 		})
 	}
-	if findings := findingsOf("# shellcheck disable=all\n{ a = ; }\n"); len(findings) != 1 || findings[0].Code != lint.CodeNixSyntax {
+	if findings := findingsOf("# shellcheck disable=all\n{ a = ; }\n"); len(findings) != 1 || findings[0].Code != hostcheck.CodeNixSyntax {
 		t.Errorf("a directive changed the syntax errors: %+v", findings)
 	}
 }
@@ -241,49 +242,49 @@ func TestFixes(t *testing.T) {
 
 	for _, tt := range []struct {
 		src, want string
-		safety    lint.Safety
+		safety    finding.Safety
 	}{
-		{"let\n  a = 1;\n  b = 2;\nin b\n", "let\n  b = 2;\nin b\n", lint.Safe},
-		{"let a = 1; b = 2; in b", "let b = 2; in b", lint.Safe},
-		{"let a = 1; in 2", "let in 2", lint.Safe},
-		{"let\n  a.b = 1;\n  a.c = 2;\n  d = 3;\nin d\n", "let\n  d = 3;\nin d\n", lint.Safe},
-		{"x: let inherit (x) a b; in b", "x: let inherit (x) b; in b", lint.Safe},
-		{"x: let inherit (x) a b; in a", "x: let inherit (x) a; in a", lint.Safe},
-		{"x: let inherit (x) a; in x", "x: let in x", lint.Safe},
-		{"{ a, b, ... }: a", "{ a, ... }: a", lint.Safe},
-		{"{ a, b }: a", "{ a }: a", lint.Review},
-		{"{ b, a }: a", "{ a }: a", lint.Review},
-		{"{ a }: 1", "{ }: 1", lint.Review},
-		{"{ a, b, }: a", "{ a, }: a", lint.Review},
-		{"{\n  a,\n  b,\n  ...\n}: a", "{\n  a,\n  ...\n}: a", lint.Safe},
-		{"{\n  a,\n  b\n}: a", "{\n  a\n}: a", lint.Review},
-		{"{ a ? 1, b, ... }: b", "{ b, ... }: b", lint.Safe},
-		{"{ a, a }: a", "{ a }: a", lint.Safe},
-		{"{ a, a ? 1 }: a", "{ a }: a", lint.Review},
-		{"a@{ b }: b", "{ b }: b", lint.Safe},
-		{"a @ { b }: b", "{ b }: b", lint.Safe},
-		{"{ b }@a: b", "{ b }: b", lint.Safe},
-		{"{ b } @ a: b", "{ b }: b", lint.Safe},
-		{"{ b ? { } }@a: b", "{ b ? { } }: b", lint.Safe},
-		{"x: 1", "_x: 1", lint.Review},
-		{"{ a = (1); }", "{ a = 1; }", lint.Safe},
-		{"x: ( x x )", "x: x x", lint.Safe},
-		{"{ a = (\n  1\n); }", "{ a = 1; }", lint.Safe},
-		{"((1))", "(1)", lint.Safe},
-		{"x: if x then true else false", "x: x", lint.Safe},
-		{"x: if (x) then true else false", "x: x", lint.Safe},
-		{"x: if x then false else true", "x: !x", lint.Safe},
-		{"x: if (x) then false else true", "x: !(x)", lint.Safe},
-		{"x: if x == 1 then false else true", "x: !(x == 1)", lint.Safe},
-		{"rec { a = 1; }", "{ a = 1; }", lint.Safe},
-		{"rec\n{ a = 1; }", "{ a = 1; }", lint.Safe},
-		{"x: { x = x; }", "x: { inherit x; }", lint.Safe},
-		{"let in 1", "1", lint.Safe},
-		{"let\nin\n  1", "1", lint.Safe},
-		{"s: { inherit (s); a = s; }", "s: { a = s; }", lint.Safe},
+		{"let\n  a = 1;\n  b = 2;\nin b\n", "let\n  b = 2;\nin b\n", finding.Safe},
+		{"let a = 1; b = 2; in b", "let b = 2; in b", finding.Safe},
+		{"let a = 1; in 2", "let in 2", finding.Safe},
+		{"let\n  a.b = 1;\n  a.c = 2;\n  d = 3;\nin d\n", "let\n  d = 3;\nin d\n", finding.Safe},
+		{"x: let inherit (x) a b; in b", "x: let inherit (x) b; in b", finding.Safe},
+		{"x: let inherit (x) a b; in a", "x: let inherit (x) a; in a", finding.Safe},
+		{"x: let inherit (x) a; in x", "x: let in x", finding.Safe},
+		{"{ a, b, ... }: a", "{ a, ... }: a", finding.Safe},
+		{"{ a, b }: a", "{ a }: a", finding.Review},
+		{"{ b, a }: a", "{ a }: a", finding.Review},
+		{"{ a }: 1", "{ }: 1", finding.Review},
+		{"{ a, b, }: a", "{ a, }: a", finding.Review},
+		{"{\n  a,\n  b,\n  ...\n}: a", "{\n  a,\n  ...\n}: a", finding.Safe},
+		{"{\n  a,\n  b\n}: a", "{\n  a\n}: a", finding.Review},
+		{"{ a ? 1, b, ... }: b", "{ b, ... }: b", finding.Safe},
+		{"{ a, a }: a", "{ a }: a", finding.Safe},
+		{"{ a, a ? 1 }: a", "{ a }: a", finding.Review},
+		{"a@{ b }: b", "{ b }: b", finding.Safe},
+		{"a @ { b }: b", "{ b }: b", finding.Safe},
+		{"{ b }@a: b", "{ b }: b", finding.Safe},
+		{"{ b } @ a: b", "{ b }: b", finding.Safe},
+		{"{ b ? { } }@a: b", "{ b ? { } }: b", finding.Safe},
+		{"x: 1", "_x: 1", finding.Review},
+		{"{ a = (1); }", "{ a = 1; }", finding.Safe},
+		{"x: ( x x )", "x: x x", finding.Safe},
+		{"{ a = (\n  1\n); }", "{ a = 1; }", finding.Safe},
+		{"((1))", "(1)", finding.Safe},
+		{"x: if x then true else false", "x: x", finding.Safe},
+		{"x: if (x) then true else false", "x: x", finding.Safe},
+		{"x: if x then false else true", "x: !x", finding.Safe},
+		{"x: if (x) then false else true", "x: !(x)", finding.Safe},
+		{"x: if x == 1 then false else true", "x: !(x == 1)", finding.Safe},
+		{"rec { a = 1; }", "{ a = 1; }", finding.Safe},
+		{"rec\n{ a = 1; }", "{ a = 1; }", finding.Safe},
+		{"x: { x = x; }", "x: { inherit x; }", finding.Safe},
+		{"let in 1", "1", finding.Safe},
+		{"let\nin\n  1", "1", finding.Safe},
+		{"s: { inherit (s); a = s; }", "s: { a = s; }", finding.Safe},
 	} {
 		findings := findingsOf(tt.src)
-		i := slices.IndexFunc(findings, func(f lint.Finding) bool { return len(f.Fixes) > 0 })
+		i := slices.IndexFunc(findings, func(f finding.Finding) bool { return len(f.Fixes) > 0 })
 		if i < 0 {
 			t.Errorf("%q has no fix: %+v", tt.src, findings)
 			continue
@@ -331,7 +332,7 @@ func TestRenamingAnArgumentCannotCapture(t *testing.T) {
 	t.Parallel()
 
 	findings := findingsOf("_x: x: _x")
-	if len(findings) != 1 || findings[0].Code != lint.CodeNixUnusedArgument || len(findings[0].Fixes) != 0 {
+	if len(findings) != 1 || findings[0].Code != hostcheck.CodeNixUnusedArgument || len(findings[0].Fixes) != 0 {
 		t.Errorf("findings = %+v", findings)
 	}
 }
@@ -348,7 +349,7 @@ func TestFixAllConverges(t *testing.T) {
 	} {
 		text := tt.src
 		for range 10 {
-			edits := lint.FindingsSafeEdits(findingsOf(text))
+			edits := finding.FindingsSafeEdits(findingsOf(text))
 			if len(edits) == 0 {
 				break
 			}
@@ -361,7 +362,7 @@ func TestFixAllConverges(t *testing.T) {
 		if text != tt.want {
 			t.Errorf("fixing %q until nothing is left gives %q, want %q", tt.src, text, tt.want)
 		}
-		if edits := lint.FindingsSafeEdits(findingsOf(text)); len(edits) != 0 {
+		if edits := finding.FindingsSafeEdits(findingsOf(text)); len(edits) != 0 {
 			t.Errorf("fixing %q never settled: %+v", tt.src, edits)
 		}
 	}
@@ -383,7 +384,7 @@ func TestAnUndefinedNameOffersItsFixes(t *testing.T) {
 			t.Parallel()
 			a := Analyze(tt.src)
 			for _, f := range a.Index.Findings {
-				if f.Code != lint.CodeNixUndefinedVariable {
+				if f.Code != hostcheck.CodeNixUndefinedVariable {
 					continue
 				}
 				for _, fix := range f.Fixes {
@@ -399,7 +400,7 @@ func TestAnUndefinedNameOffersItsFixes(t *testing.T) {
 		})
 	}
 	for _, f := range Analyze("x: y").Index.Findings {
-		if f.Code == lint.CodeNixUndefinedVariable && slices.ContainsFunc(f.Fixes, func(fix lint.Fix) bool { return strings.HasPrefix(fix.Title, "Add") }) {
+		if f.Code == hostcheck.CodeNixUndefinedVariable && slices.ContainsFunc(f.Fixes, func(fix finding.Fix) bool { return strings.HasPrefix(fix.Title, "Add") }) {
 			t.Errorf("a function without a pattern has nowhere to add a formal: %+v", f)
 		}
 	}

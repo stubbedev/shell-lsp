@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/shellcheckrc"
+	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
 )
 
 func FuzzParseCheckArgs(f *testing.F) {

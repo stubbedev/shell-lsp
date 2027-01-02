@@ -8,7 +8,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/stubbedev/shell-lsp/internal/corpus"
+	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
 )
 
 const usage = `usage:
@@ -18,7 +18,8 @@ const usage = `usage:
   lintcheck recipes [-manifest FILE] [-cache DIR] [-baseline FILE] [-update]
   lintcheck nixlint [-nixpkgs DIR] [-sample N] [-baseline FILE] [-update] [-examples N] [-skip NAMES] [PATH...]
   lintcheck shellcheck [-manifest FILE] [-cache DIR] [-baseline FILE] [-update] [-explain SCxxxx]
-  lintcheck shells [-manifest FILE] [-cache DIR] [-baseline FILE] [-update] [-explain]`
+  lintcheck shells [-manifest FILE] [-cache DIR] [-baseline FILE] [-update] [-explain]
+  lintcheck versions [-shell NAME] [-baseline FILE] [-update] [-explain]`
 
 var errUsage = errors.New(usage)
 
@@ -30,6 +31,7 @@ var subcommands = map[string]func(ctx context.Context, args []string) error{
 	"recipes":    runRecipes,
 	"shellcheck": runShellcheck,
 	"shells":     runShells,
+	"versions":   runVersions,
 }
 
 func main() {

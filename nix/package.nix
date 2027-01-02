@@ -28,12 +28,9 @@
             );
           };
 
-          vendorHash = "sha256-ecQ7y9RgO3h6RzQZOwf9/fgLuy+9VXFtcWFYhpFvVX8=";
+          vendorHash = "sha256-PX7D9rTg5Z64HIEAzyQYCUUoWr19KSB2jwZyYagUsPg=";
 
-          excludedPackages = [
-            "third_party"
-            "tools"
-          ];
+          excludedPackages = [ "tools" ];
 
           env.CGO_ENABLED = 0;
 

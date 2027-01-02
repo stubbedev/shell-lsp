@@ -16,7 +16,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/hosttest"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from the make reference binary")

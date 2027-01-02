@@ -393,7 +393,7 @@ the lint profiles in [docs/linting.md](docs/linting.md#profiles), and how
 
 | Tool | What shell-lsp takes over | Evidence | What differs |
 | --- | --- | --- | --- |
-| [ShellCheck](https://github.com/koalaman/shellcheck) | Check codes, directives, `.shellcheckrc`, options, formats, exit codes | Over 4,716 corpus scripts, [`corpus/shellcheck.md`](corpus/shellcheck.md): 54,290 findings agree, 10,225 only ours, 3,250 only ShellCheck's | Its own messages and `SL` checks, and it lints zsh. [All differences](docs/divergences.md) |
+| [ShellCheck](https://github.com/koalaman/shellcheck) | Check codes, directives, `.shellcheckrc`, options, formats, exit codes | Every code, over the whole corpus: [`corpus/shellcheck.md`](corpus/shellcheck.md) | Its own messages and `SL` checks, and it lints zsh. [All differences](docs/divergences.md) |
 | [shfmt](https://github.com/mvdan/sh) | Printer, flags, `.editorconfig` keys | Built on a fork of the same library | [Also formats](docs/formatting.md) justfiles, Makefiles and Nix |
 | [bash-language-server](https://github.com/bash-lsp/bash-language-server) | Everything it offers, for every dialect | Completion recall 135/137 against 123/137, [`docs/crosscheck.md`](docs/crosscheck.md) | Lints without an external shellcheck |
 | [nixd](https://github.com/nix-community/nixd) | Navigation, completion, hover, rename, formatting | Compared question by question with `cmd/nixparity`, [`docs/corpus.md`](docs/corpus.md#nix-server-parity) | Nothing is evaluated by default, see below. Deliberate differences are [listed](docs/corpus.md#differences-that-are-decided) |
@@ -476,7 +476,7 @@ observably do, real shells settling disagreements, and the same gates for every 
 
 ShellCheck, bash-language-server, Hadolint and the Nix tools were treated as black boxes;
 [CLEAN_ROOM.md](CLEAN_ROOM.md) states what may and may not be used. Parsing and shell formatting reuse a fork
-of [mvdan.cc/sh](https://github.com/mvdan/sh) under its BSD license, in [third_party/mvdan-sh](third_party/mvdan-sh).
+of [mvdan.cc/sh](https://github.com/mvdan/sh) under its BSD license, in [internal/shell/syntax](internal/shell/syntax).
 The full account is in [docs/how-it-was-built.md](docs/how-it-was-built.md).
 
 ## License

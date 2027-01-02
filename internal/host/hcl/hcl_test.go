@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
+	"github.com/stubbedev/shell-lsp/internal/document/projection"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/projection"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/hosttest"
 )
 
 func findings(t *testing.T, src string) []string {
@@ -73,16 +73,16 @@ target "m" {
 `
 	got := findings(t, src)
 	wantExactly := []string{
-		lint.CodeHCLUnknownTarget.String() + " `nothing`",
-		lint.CodeHCLUnknownTarget.String() + " `tools`",
-		lint.CodeHCLUnknownTarget.String() + " `missing`",
-		lint.CodeHCLUnknownFunction.String() + " `uper`",
-		lint.CodeHCLUnknownVariable.String() + " `TAGG`",
-		lint.CodeHCLFunctionArguments.String() + " `pair` takes 2 arguments but is given 1",
-		lint.CodeHCLDuplicateAttribute.String() + " `tags` is already set",
-		lint.CodeHCLDuplicateBlock.String() + " target `m` is defined again",
-		lint.CodeHCLCircular.String() + " target `base`",
-		lint.CodeHCLCircular.String() + " variable `A`",
+		hostcheck.CodeHCLUnknownTarget.String() + " `nothing`",
+		hostcheck.CodeHCLUnknownTarget.String() + " `tools`",
+		hostcheck.CodeHCLUnknownTarget.String() + " `missing`",
+		hostcheck.CodeHCLUnknownFunction.String() + " `uper`",
+		hostcheck.CodeHCLUnknownVariable.String() + " `TAGG`",
+		hostcheck.CodeHCLFunctionArguments.String() + " `pair` takes 2 arguments but is given 1",
+		hostcheck.CodeHCLDuplicateAttribute.String() + " `tags` is already set",
+		hostcheck.CodeHCLDuplicateBlock.String() + " target `m` is defined again",
+		hostcheck.CodeHCLCircular.String() + " target `base`",
+		hostcheck.CodeHCLCircular.String() + " variable `A`",
 	}
 	for _, want := range wantExactly {
 		code, rest, _ := strings.Cut(want, " ")
@@ -108,7 +108,7 @@ func TestGenericHCLHasNoSchema(t *testing.T) {
 		t.Fatalf("flavour = %v", a.Document.Flavour)
 	}
 	got := findings(t, src)
-	if len(got) != 1 || !strings.Contains(got[0], lint.CodeHCLDuplicateAttribute.String()) {
+	if len(got) != 1 || !strings.Contains(got[0], hostcheck.CodeHCLDuplicateAttribute.String()) {
 		t.Errorf("findings = %v", got)
 	}
 	var names []string
@@ -128,7 +128,7 @@ func TestSyntaxErrorsAreFindings(t *testing.T) {
 	t.Parallel()
 
 	a := Analyze("docker-bake.hcl", "target \"a\" {\n  context = \n}\n")
-	if !a.Index.Broken || len(a.Index.Findings) == 0 || a.Index.Findings[0].Code != lint.CodeHCLSyntax {
+	if !a.Index.Broken || len(a.Index.Findings) == 0 || a.Index.Findings[0].Code != hostcheck.CodeHCLSyntax {
 		t.Errorf("findings = %+v", a.Index.Findings)
 	}
 }

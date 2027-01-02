@@ -1,6 +1,10 @@
 package makefile
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+)
 
 type NodeKind uint8
 
@@ -83,16 +87,16 @@ func (p exprParser) parse(start, end int) Expr {
 		}
 	}
 	for i := start; i < end; i++ {
-		if p.text[i] != '$' {
+		if p.text[i] != char.Dollar {
 			continue
 		}
 		if i+1 >= end {
 			break
 		}
 		switch next := p.text[i+1]; next {
-		case '$':
+		case char.Dollar:
 			i++
-		case '(', '{':
+		case char.LeftParen, char.LeftBrace:
 			flush(i)
 			n, after := p.reference(i, end)
 			e.Nodes = append(e.Nodes, n)
@@ -117,7 +121,7 @@ func closingWith(text string, open, end int) (int, bool) {
 		return balanced(text, open, end), false
 	}
 	first := firstClosing(text, open, end)
-	if first < 0 || strings.IndexByte(text[open+1:first], '$') < 0 {
+	if first < 0 || strings.IndexByte(text[open+1:first], char.Dollar) < 0 {
 		return first, false
 	}
 	if closing := balanced(text, open, end); closing >= 0 {
@@ -127,10 +131,10 @@ func closingWith(text string, open, end int) (int, bool) {
 }
 
 func closer(open byte) byte {
-	if open == '{' {
-		return '}'
+	if open == char.LeftBrace {
+		return char.RightBrace
 	}
-	return ')'
+	return char.RightParen
 }
 
 func firstClosing(text string, open, end int) int {
@@ -160,10 +164,10 @@ func balanced(text string, open, end int) int {
 
 func functionName(text string, start, end int) (int, bool) {
 	nameEnd := start
-	for nameEnd < end && (text[nameEnd] >= 'a' && text[nameEnd] <= 'z' || text[nameEnd] == '-') {
+	for nameEnd < end && (char.Lower(text[nameEnd]) || text[nameEnd] == char.Minus) {
 		nameEnd++
 	}
-	if nameEnd == start || nameEnd >= end || text[nameEnd] != ' ' && text[nameEnd] != '\t' || !builtinFunction(text[start:nameEnd]) {
+	if nameEnd == start || nameEnd >= end || text[nameEnd] != char.Space && text[nameEnd] != char.Tab || !builtinFunction(text[start:nameEnd]) {
 		return 0, false
 	}
 	return nameEnd, true
@@ -176,7 +180,7 @@ func referenceEnd(text string, dollar, end int) int {
 	if strings.HasPrefix(text[dollar+1:end], `\#`) {
 		return dollar + 3
 	}
-	if next := text[dollar+1]; next != '(' && next != '{' {
+	if next := text[dollar+1]; next != char.LeftParen && next != char.LeftBrace {
 		return dollar + 2
 	}
 	if closing, unbalanced := closingWith(text, dollar+1, end); closing >= 0 && !unbalanced {
@@ -215,8 +219,8 @@ func (p exprParser) reference(dollar, end int) (Node, int) {
 		n.Kind, n.Name, n.Args = NodeCall, name, args
 		return n, closing + 1
 	}
-	if colon := p.outsideReferences(inner, closing, ':'); colon >= 0 {
-		if equals := p.outsideReferences(colon+1, closing, '='); equals >= 0 {
+	if colon := p.outsideReferences(inner, closing, char.Colon); colon >= 0 {
+		if equals := p.outsideReferences(colon+1, closing, char.Equals); equals >= 0 {
 			n.Kind = NodeSubstitution
 			n.Name = p.parse(inner, colon)
 			n.Args = []Expr{p.parse(colon+1, equals), p.parse(equals+1, closing)}
@@ -234,7 +238,7 @@ func (p exprParser) call(start, end int, open byte) (Expr, []Expr, bool) {
 	}
 	name := plain(Span{Start: start, End: nameEnd})
 	from := nameEnd
-	for from < end && (p.text[from] == ' ' || p.text[from] == '\t') {
+	for from < end && (p.text[from] == char.Space || p.text[from] == char.Tab) {
 		from++
 	}
 	var args []Expr
@@ -251,7 +255,7 @@ func (p exprParser) call(start, end int, open byte) (Expr, []Expr, bool) {
 func (p exprParser) outsideReferences(start, end int, stop byte) int {
 	for i := start; i < end; i++ {
 		switch p.text[i] {
-		case '$':
+		case char.Dollar:
 			i = referenceEnd(p.text, i, end) - 1
 		case stop:
 			return i
@@ -269,7 +273,7 @@ func (p exprParser) separator(start, end int, open byte) int {
 			depth++
 		case c == closeByte:
 			depth--
-		case c == ',' && depth == 0:
+		case c == char.Comma && depth == 0:
 			return i
 		}
 	}

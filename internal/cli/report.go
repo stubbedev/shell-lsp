@@ -12,12 +12,14 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/stubbedev/shell-lsp/internal/docstore"
-	"github.com/stubbedev/shell-lsp/internal/format"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
-	"github.com/stubbedev/shell-lsp/internal/textline"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/process/parallel"
+	"github.com/stubbedev/shell-lsp/internal/shell/format"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 type level struct {
@@ -28,10 +30,10 @@ type level struct {
 }
 
 var levels = [...]level{
-	lint.SeverityError:   {gcc: "error", checkstyle: "error", sarif: "error", color: "\x1b[31m"},
-	lint.SeverityWarning: {gcc: "warning", checkstyle: "warning", sarif: "warning", color: "\x1b[33m"},
-	lint.SeverityInfo:    {gcc: "note", checkstyle: "info", sarif: "note", color: "\x1b[32m"},
-	lint.SeverityStyle:   {gcc: "note", checkstyle: "info", sarif: "note", color: "\x1b[32m"},
+	finding.SeverityError:   {gcc: "error", checkstyle: "error", sarif: "error", color: "\x1b[31m"},
+	finding.SeverityWarning: {gcc: "warning", checkstyle: "warning", sarif: "warning", color: "\x1b[33m"},
+	finding.SeverityInfo:    {gcc: "note", checkstyle: "info", sarif: "note", color: "\x1b[32m"},
+	finding.SeverityStyle:   {gcc: "note", checkstyle: "info", sarif: "note", color: "\x1b[32m"},
 }
 
 const (
@@ -43,13 +45,38 @@ const (
 type fileReport struct {
 	name     string
 	doc      *docstore.Document
-	findings []lint.Finding
+	findings []finding.Finding
 }
 
 type reportOptions struct {
 	color     bool
 	wikiLinks int
 	version   string
+	workers   int
+}
+
+func eachFile(reports []fileReport, workers int, render func(out *bytes.Buffer, r fileReport)) [][]byte {
+	rendered := make([][]byte, len(reports))
+	parallel.For(workers, len(reports), func(i int) {
+		var out bytes.Buffer
+		render(&out, reports[i])
+		rendered[i] = out.Bytes()
+	})
+	return slices.DeleteFunc(rendered, func(b []byte) bool { return len(b) == 0 })
+}
+
+func writeEach(out *bytes.Buffer, rendered [][]byte, separator string) {
+	size := 0
+	for _, b := range rendered {
+		size += len(b) + len(separator)
+	}
+	out.Grow(size)
+	for i, b := range rendered {
+		if i > 0 {
+			out.WriteString(separator)
+		}
+		out.Write(b)
+	}
 }
 
 type outputFormat struct {
@@ -87,13 +114,13 @@ func placeOf(doc *docstore.Document, offset int) place {
 	return place{line: int(p.Line) + 1, column: int(p.Character) + 1}
 }
 
-func writeGCC(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
-	for _, r := range reports {
+func writeGCC(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
+	writeEach(out, eachFile(reports, opts.workers, func(out *bytes.Buffer, r fileReport) {
 		for _, f := range r.findings {
 			at := placeOf(r.doc, f.Span.Start)
 			fmt.Fprintf(out, "%s:%d:%d: %s: %s [%s]\n", r.name, at.line, at.column, levels[f.Severity].gcc, f.Message, f.Code)
 		}
-	}
+	}), "")
 }
 
 type jsonReplacement struct {
@@ -124,33 +151,43 @@ type jsonComment struct {
 
 const fixPrecedence = 1
 
-func jsonComments(reports []fileReport) []jsonComment {
-	out := []jsonComment{}
-	for _, r := range reports {
-		for _, f := range r.findings {
-			start, end := placeOf(r.doc, f.Span.Start), placeOf(r.doc, f.Span.End)
-			c := jsonComment{
-				File: r.name, Line: start.line, EndLine: end.line, Column: start.column, EndColumn: end.column,
-				Level: f.Severity.String(), Code: int(f.Code), Message: f.Message,
-			}
-			if fix, ok := lint.AutoFix(f.Fixes); ok {
-				c.Fix = &jsonFix{Replacements: make([]jsonReplacement, len(fix.Edits))}
-				for i, e := range fix.Edits {
-					from, to := placeOf(r.doc, e.Start), placeOf(r.doc, e.End)
-					point := "beforeStart"
-					if e.Start == f.Span.Start {
-						point = "afterEnd"
-					}
-					c.Fix.Replacements[i] = jsonReplacement{
-						Column: from.column, EndColumn: to.column, EndLine: to.line, InsertionPoint: point,
-						Line: from.line, Precedence: fixPrecedence, Replacement: e.NewText,
-					}
-				}
-			}
-			out = append(out, c)
+func jsonCommentOf(r fileReport, f finding.Finding) jsonComment {
+	start, end := placeOf(r.doc, f.Span.Start), placeOf(r.doc, f.Span.End)
+	c := jsonComment{
+		File: r.name, Line: start.line, EndLine: end.line, Column: start.column, EndColumn: end.column,
+		Level: f.Severity.String(), Code: int(f.Code), Message: f.Message,
+	}
+	fix, ok := finding.AutoFix(f.Fixes)
+	if !ok {
+		return c
+	}
+	c.Fix = &jsonFix{Replacements: make([]jsonReplacement, len(fix.Edits))}
+	for i, e := range fix.Edits {
+		from, to := placeOf(r.doc, e.Start), placeOf(r.doc, e.End)
+		point := "beforeStart"
+		if e.Start == f.Span.Start {
+			point = "afterEnd"
+		}
+		c.Fix.Replacements[i] = jsonReplacement{
+			Column: from.column, EndColumn: to.column, EndLine: to.line, InsertionPoint: point,
+			Line: from.line, Precedence: fixPrecedence, Replacement: e.NewText,
 		}
 	}
-	return out
+	return c
+}
+
+func writeJSONComments(out *bytes.Buffer, reports []fileReport, workers int) {
+	out.WriteByte(char.LeftBracket)
+	writeEach(out, eachFile(reports, workers, func(out *bytes.Buffer, r fileReport) {
+		for i, f := range r.findings {
+			if i > 0 {
+				out.WriteByte(char.Comma)
+			}
+			encodeJSON(out, jsonCommentOf(r, f))
+			out.Truncate(out.Len() - len("\n"))
+		}
+	}), ",")
+	out.WriteByte(char.RightBracket)
 }
 
 func encodeJSON(out *bytes.Buffer, v any) {
@@ -161,19 +198,20 @@ func encodeJSON(out *bytes.Buffer, v any) {
 	}
 }
 
-func writeJSON(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
-	encodeJSON(out, jsonComments(reports))
+func writeJSON(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
+	writeJSONComments(out, reports, opts.workers)
+	out.WriteByte(char.Newline)
 }
 
-func writeJSON1(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
-	encodeJSON(out, struct {
-		Comments []jsonComment `json:"comments"`
-	}{jsonComments(reports)})
+func writeJSON1(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
+	out.WriteString(`{"comments":`)
+	writeJSONComments(out, reports, opts.workers)
+	out.WriteString("}\n")
 }
 
-func writeCheckstyle(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
+func writeCheckstyle(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
 	out.WriteString("<?xml version='1.0' encoding='UTF-8'?>\n<checkstyle version='4.3'>\n")
-	for _, r := range reports {
+	writeEach(out, eachFile(reports, opts.workers, func(out *bytes.Buffer, r fileReport) {
 		fmt.Fprintf(out, "<file name='%s' >\n", xmlAttribute(r.name))
 		for _, f := range r.findings {
 			at := placeOf(r.doc, f.Span.Start)
@@ -181,14 +219,14 @@ func writeCheckstyle(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
 				at.line, at.column, levels[f.Severity].checkstyle, xmlAttribute(f.Message), f.Code)
 		}
 		out.WriteString("</file>\n")
-	}
+	}), "")
 	out.WriteString("</checkstyle>\n")
 }
 
 func xmlAttribute(s string) string {
 	var sb strings.Builder
 	for _, r := range s {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ' || r == '.' || r == '/' {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == char.Space || r == char.Dot || r == char.Slash {
 			sb.WriteRune(r)
 			continue
 		}
@@ -198,21 +236,21 @@ func xmlAttribute(s string) string {
 }
 
 func fixedText(r fileReport) string {
-	edits := lint.FindingsSafeEdits(r.findings)
+	edits := finding.FindingsSafeEdits(r.findings)
 	if len(edits) == 0 {
 		return r.doc.Text()
 	}
 	return textedit.Apply(r.doc.Text(), edits)
 }
 
-func writeDiff(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
-	for _, r := range reports {
+func writeDiff(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
+	writeEach(out, eachFile(reports, opts.workers, func(out *bytes.Buffer, r fileReport) {
 		from, to := diffNames(r.name)
 		if patch := format.Unified(from, to, r.doc.Text(), fixedText(r)); patch != "" {
 			out.WriteString(patch)
-			out.WriteByte('\n')
+			out.WriteByte(char.Newline)
 		}
-	}
+	}), "")
 }
 
 func diffNames(name string) (from, to string) {
@@ -243,21 +281,21 @@ func writeTTY(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
 			if suggestion, ok := didYouMean(text, lineAt, group); ok {
 				fmt.Fprintf(out, "\n%s\n%s\n", paint(ansiBold, "Did you mean:"), suggestion)
 			}
-			out.WriteByte('\n')
+			out.WriteByte(char.Newline)
 		}
 	}
 	writeWikiLinks(out, reports, opts.wikiLinks)
 }
 
-func lineGroups(r fileReport) [][]lint.Finding {
-	var groups [][]lint.Finding
+func lineGroups(r fileReport) [][]finding.Finding {
+	var groups [][]finding.Finding
 	text := r.doc.Text()
 	for _, f := range r.findings {
 		if n := len(groups); n > 0 && textline.Start(text, groups[n-1][0].Span.Start) == textline.Start(text, f.Span.Start) {
 			groups[n-1] = append(groups[n-1], f)
 			continue
 		}
-		groups = append(groups, []lint.Finding{f})
+		groups = append(groups, []finding.Finding{f})
 	}
 	return groups
 }
@@ -265,7 +303,7 @@ func lineGroups(r fileReport) [][]lint.Finding {
 func visualWidth(s string) int {
 	width := 0
 	for _, r := range s {
-		if r == '\t' {
+		if r == char.Tab {
 			width += tabStop - width%tabStop
 			continue
 		}
@@ -274,7 +312,7 @@ func visualWidth(s string) int {
 	return width
 }
 
-func caret(text string, span parser.Span) string {
+func caret(text string, span textspan.Span) string {
 	if strings.Contains(text[span.Start:span.End], "\n") {
 		return "^--"
 	}
@@ -285,14 +323,14 @@ func caret(text string, span parser.Span) string {
 	return "^" + strings.Repeat("-", n-2) + "^"
 }
 
-func didYouMean(text string, lineAt int, group []lint.Finding) (string, bool) {
-	fixes := make([]lint.Finding, 0, len(group))
+func didYouMean(text string, lineAt int, group []finding.Finding) (string, bool) {
+	fixes := make([]finding.Finding, 0, len(group))
 	for _, f := range group {
 		if len(f.Fixes) > 0 {
 			fixes = append(fixes, f)
 		}
 	}
-	edits := lint.FindingsSafeEdits(fixes)
+	edits := finding.FindingsSafeEdits(fixes)
 	if len(edits) == 0 {
 		return "", false
 	}
@@ -311,7 +349,7 @@ func didYouMean(text string, lineAt int, group []lint.Finding) (string, bool) {
 const wikiMessageLimit = 33
 
 func writeWikiLinks(out *bytes.Buffer, reports []fileReport, limit int) {
-	first := map[lint.Code]lint.Finding{}
+	first := map[finding.Code]finding.Finding{}
 	for _, r := range reports {
 		for _, f := range r.findings {
 			if _, seen := first[f.Code]; !seen {
@@ -322,13 +360,13 @@ func writeWikiLinks(out *bytes.Buffer, reports []fileReport, limit int) {
 	if limit == 0 || len(first) == 0 {
 		return
 	}
-	picked := slices.SortedFunc(func(yield func(lint.Finding) bool) {
+	picked := slices.SortedFunc(func(yield func(finding.Finding) bool) {
 		for _, f := range first {
 			if !yield(f) {
 				return
 			}
 		}
-	}, func(a, b lint.Finding) int {
+	}, func(a, b finding.Finding) int {
 		return cmp.Or(cmp.Compare(a.Severity, b.Severity), cmp.Compare(a.Code, b.Code))
 	})
 	out.WriteString("For more information:\n")
@@ -424,7 +462,7 @@ const (
 )
 
 func writeSARIF(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
-	var codes []lint.Code
+	var codes []finding.Code
 	for _, r := range reports {
 		for _, f := range r.findings {
 			codes = append(codes, f.Code)

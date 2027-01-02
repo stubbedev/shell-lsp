@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/selector"
+	"github.com/stubbedev/shell-lsp/internal/host/selector"
 )
 
 const languagesUsage = `usage: shell-lsp languages [--json]

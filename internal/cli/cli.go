@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/stubbedev/shell-lsp/internal/gitrepo"
-	"github.com/stubbedev/shell-lsp/internal/platform"
+	"github.com/stubbedev/shell-lsp/internal/files/git/gitrepo"
+	"github.com/stubbedev/shell-lsp/internal/files/platform"
 )
 
 type Env struct {

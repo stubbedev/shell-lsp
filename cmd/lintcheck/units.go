@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/stubbedev/shell-lsp/internal/corpus"
-	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
 )
 
 type unit struct {

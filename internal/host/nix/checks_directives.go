@@ -5,59 +5,40 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/check/directive"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
+	"github.com/stubbedev/shell-lsp/internal/check/rule"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/shellcheckrc"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
-	"github.com/stubbedev/shell-lsp/internal/textline"
-)
-
-var (
-	badDisabledCode     = directiveCode("SC1125")
-	unusedDirectiveCode = directiveCode("SL2009")
+	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
 func UnusedDirectivesCheck() string {
-	info, known := lint.Describe(unusedDirectiveCode)
-	if !known {
-		panic("nix: " + unusedDirectiveCode.String() + " is not in the catalog")
-	}
-	return info.Optional
+	return rule.OptionalUnusedDirectives.String()
 }
 
-func directiveCode(name string) lint.Code {
-	code, err := lint.ParseCode(name)
-	if err != nil {
-		panic("nix: " + name + " is no code: " + err.Error())
-	}
-	return code
-}
-
-func directiveFinding(code lint.Code, span syntax.Span, message string, fixes ...lint.Fix) lint.Finding {
-	info, known := lint.Describe(code)
-	if !known {
-		panic("nix: " + code.String() + " is not in the catalog")
-	}
-	return lint.Finding{Code: code, Severity: info.Severity, Span: span, Message: message, Fixes: fixes}
+func directiveFinding(code finding.Code, span syntax.Span, message string, fixes ...finding.Fix) finding.Finding {
+	return finding.Finding{Code: code, Severity: rule.Directives[code].Severity, Span: span, Message: message, Fixes: fixes}
 }
 
 type suppression struct {
 	scope   syntax.Span
 	span    syntax.Span
 	text    string
-	codes   lint.CodeSet
+	codes   finding.CodeSet
 	comment int
 	listed  bool
 	hits    int
 }
 
-func (s suppression) covers(f lint.Finding) bool {
+func (s suppression) covers(f finding.Finding) bool {
 	return s.scope.Start <= f.Span.Start && f.Span.Start <= s.scope.End && s.codes.Has(f.Code)
 }
 
-func unsuppressed(tree *syntax.File, findings []lint.Finding) []lint.Finding {
+func unsuppressed(tree *syntax.File, findings []finding.Finding) []finding.Finding {
 	all := suppressions(tree)
 	kept := silence(silence(findings, foreignSkips(tree)), all)
 	kept = append(kept, badCodes(tree)...)
@@ -67,8 +48,8 @@ func unsuppressed(tree *syntax.File, findings []lint.Finding) []lint.Finding {
 	return kept
 }
 
-func silence(findings []lint.Finding, all []suppression) []lint.Finding {
-	kept := make([]lint.Finding, 0, len(findings))
+func silence(findings []finding.Finding, all []suppression) []finding.Finding {
+	kept := make([]finding.Finding, 0, len(findings))
 	for _, f := range findings {
 		silenced := false
 		for i := range all {
@@ -132,7 +113,7 @@ func disabledItems(comment syntax.Comment, parsed directive.Directive) []suppres
 			}
 		}
 		for _, item := range items {
-			codes, err := lint.ParseCodeSet(item.Text)
+			codes, err := finding.ParseCodeSet(item.Text)
 			if err != nil {
 				continue
 			}
@@ -143,8 +124,8 @@ func disabledItems(comment syntax.Comment, parsed directive.Directive) []suppres
 	return out
 }
 
-func badCodes(tree *syntax.File) []lint.Finding {
-	var out []lint.Finding
+func badCodes(tree *syntax.File) []finding.Finding {
+	var out []finding.Finding
 	for _, comment := range tree.Comments {
 		parsed, ok := parsedDirective(tree, comment)
 		if !ok {
@@ -156,7 +137,7 @@ func badCodes(tree *syntax.File) []lint.Finding {
 			}
 			if item, bad := firstBadCode(pair.Value); bad {
 				span := syntax.Span{Start: comment.Span.Start + pair.ValueOffset, End: comment.Span.Start + pair.ValueEnd}
-				out = append(out, directiveFinding(badDisabledCode, span, fmt.Sprintf("%q is not a check code or range, so the directive does not silence it; write codes like SL8005 or ranges like SL8000-SL8099.", item)))
+				out = append(out, directiveFinding(rule.CodeBadDisabledCode, span, fmt.Sprintf("%q is not a check code or range, so the directive does not silence it; write codes like SL8005 or ranges like SL8000-SL8099.", item)))
 			}
 		}
 	}
@@ -165,7 +146,7 @@ func badCodes(tree *syntax.File) []lint.Finding {
 
 func firstBadCode(value string) (string, bool) {
 	for item := range strings.SplitSeq(value, ",") {
-		if _, err := lint.ParseCodeSet(item); err != nil {
+		if _, err := finding.ParseCodeSet(item); err != nil {
 			return item, true
 		}
 	}
@@ -184,7 +165,7 @@ func optedIn(tree *syntax.File) bool {
 		}
 		for _, value := range parsed.Values(directive.Enable) {
 			for name := range strings.SplitSeq(value, ",") {
-				if name == check || name == directive.All {
+				if name == check || name == finding.All {
 					return true
 				}
 			}
@@ -193,21 +174,21 @@ func optedIn(tree *syntax.File) bool {
 	return false
 }
 
-func unusedDirectives(tree *syntax.File, all []suppression) []lint.Finding {
-	var out []lint.Finding
+func unusedDirectives(tree *syntax.File, all []suppression) []finding.Finding {
+	var out []finding.Finding
 	for i, item := range all {
 		if item.hits > 0 || slices.ContainsFunc(all, func(other suppression) bool {
-			return other.comment == item.comment && other.codes.Has(unusedDirectiveCode)
+			return other.comment == item.comment && other.codes.Has(rule.CodeUnusedDirective)
 		}) {
 			continue
 		}
 		message := "Nothing here is silenced by disabling " + item.text + ", so it can be removed from the directive."
-		out = append(out, directiveFinding(unusedDirectiveCode, item.span, message, removeUnused(tree, all, i)...))
+		out = append(out, directiveFinding(rule.CodeUnusedDirective, item.span, message, removeUnused(tree, all, i)...))
 	}
 	return out
 }
 
-func removeUnused(tree *syntax.File, all []suppression, i int) []lint.Fix {
+func removeUnused(tree *syntax.File, all []suppression, i int) []finding.Fix {
 	item := all[i]
 	if !item.listed {
 		return nil
@@ -223,19 +204,19 @@ func removeUnused(tree *syntax.File, all []suppression, i int) []lint.Fix {
 	allUnused := len(parsed.Pairs) == 1 && !slices.ContainsFunc(same, func(s suppression) bool { return s.hits > 0 })
 	if allUnused && len(same) == strings.Count(parsed.Pairs[0].Value, ",")+1 {
 		c := checker{tree: tree}
-		return []lint.Fix{{Title: "Remove the unused directive", Safety: lint.Safe, Edits: []textedit.Edit{c.statementRemoval(comment.Span)}}}
+		return []finding.Fix{{Title: "Remove the unused directive", Safety: finding.Safe, Edits: []textedit.Edit{c.statementRemoval(comment.Span)}}}
 	}
 	j := slices.IndexFunc(same, func(s suppression) bool { return s.span == item.span })
 	switch {
 	case j+1 < len(same) && same[j+1].span.Start == item.span.End+1:
-		return []lint.Fix{{Title: "Remove " + item.text + " from the directive", Safety: lint.Safe, Edits: []textedit.Edit{{Start: item.span.Start, End: same[j+1].span.Start}}}}
+		return []finding.Fix{{Title: "Remove " + item.text + " from the directive", Safety: finding.Safe, Edits: []textedit.Edit{{Start: item.span.Start, End: same[j+1].span.Start}}}}
 	case j > 0 && same[j-1].span.End == item.span.Start-1:
-		return []lint.Fix{{Title: "Remove " + item.text + " from the directive", Safety: lint.Safe, Edits: []textedit.Edit{{Start: same[j-1].span.End, End: item.span.End}}}}
+		return []finding.Fix{{Title: "Remove " + item.text + " from the directive", Safety: finding.Safe, Edits: []textedit.Edit{{Start: same[j-1].span.End, End: item.span.End}}}}
 	}
 	return nil
 }
 
-func UnusedDirectiveFindings(text string) []lint.Finding {
+func UnusedDirectiveFindings(text string) []finding.Finding {
 	tree := syntax.Parse(text)
 	if len(tree.Errors) > 0 || optedIn(tree) {
 		return nil
@@ -253,24 +234,24 @@ func UnusedDirectiveFindings(text string) []lint.Finding {
 	return unusedDirectives(tree, all)
 }
 
-func (d *Document) IgnoreFixes(findings []lint.Finding) [][]lint.Fix {
+func (d *Document) IgnoreFixes(findings []finding.Finding) [][]finding.Fix {
 	starts := outermostNodes(d.tree)
-	out := make([][]lint.Fix, len(findings))
+	out := make([][]finding.Fix, len(findings))
 	for i, f := range findings {
-		if !f.Code.Nix() || f.Code == lint.CodeNixSyntax {
+		if !f.Code.Nix() || f.Code == hostcheck.CodeNixSyntax {
 			continue
 		}
 		if edit, ok := d.ignoreHere(f, starts); ok {
-			out[i] = append(out[i], lint.Fix{Title: "Ignore " + f.Code.String() + " here", Safety: lint.Review, Edits: []textedit.Edit{edit}})
+			out[i] = append(out[i], finding.Fix{Title: "Ignore " + f.Code.String() + " here", Safety: finding.Review, Edits: []textedit.Edit{edit}})
 		}
 		if edit, ok := shellcheckrc.HeaderDisableEdit(d.tree.Text, f.Code); ok {
-			out[i] = append(out[i], lint.Fix{Title: "Ignore " + f.Code.String() + " in this file", Safety: lint.Review, Edits: []textedit.Edit{edit}})
+			out[i] = append(out[i], finding.Fix{Title: "Ignore " + f.Code.String() + " in this file", Safety: finding.Review, Edits: []textedit.Edit{edit}})
 		}
 	}
 	return out
 }
 
-func (d *Document) ignoreHere(f lint.Finding, starts map[int]syntax.Span) (textedit.Edit, bool) {
+func (d *Document) ignoreHere(f finding.Finding, starts map[int]syntax.Span) (textedit.Edit, bool) {
 	text := d.tree.Text
 	lineStart := textline.Start(text, f.Span.Start)
 	first := skipBlank(text, lineStart)
@@ -330,11 +311,11 @@ func outermostNodes(tree *syntax.File) map[int]syntax.Span {
 
 var foreignMarkers = []struct {
 	marker string
-	codes  lint.CodeSet
+	codes  finding.CodeSet
 }{
-	{"deadnix: skip", lint.DeadnixCodes()},
-	{"statix: skip", lint.StatixCodes()},
-	{"statix skip", lint.StatixCodes()},
+	{"deadnix: skip", hostcheck.DeadnixCodes()},
+	{"statix: skip", hostcheck.StatixCodes()},
+	{"statix skip", hostcheck.StatixCodes()},
 }
 
 func foreignSkips(tree *syntax.File) []suppression {

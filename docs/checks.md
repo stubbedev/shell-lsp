@@ -1,7 +1,7 @@
 # Checks
 
 Every check the linter runs, generated from the lint catalog by
-`go test ./internal/lint -run TestChecksDoc -update`. `SC` codes reuse ShellCheck's numbering and
+`go test ./internal/shell/lint -run TestChecksDoc -update`. `SC` codes reuse ShellCheck's numbering and
 `DL` codes Hadolint's, for Dockerfiles; see [hadolint.md](hadolint.md) for how they differ from it.
 `SL` codes are shell-lsp's own and are described in [rules.md](rules.md). Optional checks run only
 when switched on by name with `enable=`, `--enable` or the `lint.optional` setting. The Minimal column

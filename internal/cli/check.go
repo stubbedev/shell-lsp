@@ -14,25 +14,28 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/directive"
-	"github.com/stubbedev/shell-lsp/internal/docstore"
-	"github.com/stubbedev/shell-lsp/internal/editorconfig"
-	"github.com/stubbedev/shell-lsp/internal/filelint"
-	"github.com/stubbedev/shell-lsp/internal/fileuri"
-	"github.com/stubbedev/shell-lsp/internal/hadolint"
+	"github.com/stubbedev/shell-lsp/internal/check/directive"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/rule"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/files/editorconfig"
+	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/files/platform"
+	"github.com/stubbedev/shell-lsp/internal/files/regularfile"
 	"github.com/stubbedev/shell-lsp/internal/host"
+	"github.com/stubbedev/shell-lsp/internal/host/dockerfile/hadolint"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
-	"github.com/stubbedev/shell-lsp/internal/hostnav"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/navigation"
-	"github.com/stubbedev/shell-lsp/internal/parallel"
-	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/platform"
+	"github.com/stubbedev/shell-lsp/internal/host/nix/statix"
+	"github.com/stubbedev/shell-lsp/internal/process/parallel"
 	"github.com/stubbedev/shell-lsp/internal/project"
-	"github.com/stubbedev/shell-lsp/internal/regularfile"
-	"github.com/stubbedev/shell-lsp/internal/statixconfig"
-	"github.com/stubbedev/shell-lsp/internal/workspace"
+	"github.com/stubbedev/shell-lsp/internal/project/filelint"
+	"github.com/stubbedev/shell-lsp/internal/project/hostnav"
+	"github.com/stubbedev/shell-lsp/internal/project/navigation"
+	"github.com/stubbedev/shell-lsp/internal/project/workspace"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/shell/lint"
+	"github.com/stubbedev/shell-lsp/internal/shell/parser"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 const (
@@ -75,7 +78,7 @@ func runCheck(env Env, args []string) int {
 		fmt.Fprintln(env.Stderr, failure)
 	}
 	var out bytes.Buffer
-	opts.format.write(&out, reports, reportOptions{color: c.color(), wikiLinks: opts.wikiLinks, version: env.Version})
+	opts.format.write(&out, reports, reportOptions{color: c.color(), wikiLinks: opts.wikiLinks, version: env.Version, workers: runtime.GOMAXPROCS(0)})
 	if _, err := env.Stdout.Write(out.Bytes()); err != nil {
 		fmt.Fprintf(env.Stderr, "%s check: writing the report: %v\n", programName, err)
 		return checkStatusFiles
@@ -108,7 +111,7 @@ func writeOptionalChecks(out io.Writer) {
 
 func warnUnknownOptional(stderr io.Writer, names []string, from string) {
 	for _, name := range names {
-		if !lint.EnablesOptional(name) {
+		if !rule.EnablesOptional(name) {
 			fmt.Fprintf(stderr, "%s check: %s names %q, which is not an optional check of shell-lsp (see --list-optional); it is ignored\n", programName, from, name)
 		}
 	}
@@ -120,7 +123,7 @@ type checker struct {
 	editor    *editorconfig.Resolver
 	rcs       *rcFinder
 	hadolint  *hadolint.Resolver
-	statix    *statixconfig.Resolver
+	statix    *statix.Resolver
 	locks     *nix.LockFiles
 	ws        *workspace.Workspace
 	projects  *hostnav.Projects
@@ -145,12 +148,13 @@ func newChecker(env Env, opts checkOptions) *checker {
 		editor:   editorconfig.NewResolver(regularfile.ReadConfig, time.Now, time.Hour),
 		rcs:      newRCFinder(opts.rc, regularfile.ReadConfig, env.dirs()),
 		hadolint: hadolint.NewResolver(regularfile.ReadConfig, time.Now, time.Duration(math.MaxInt64), hadolint.ConfigFallback(env.dirs()), env.git()),
-		statix:   statixconfig.NewResolver(regularfile.ReadConfig, time.Now, time.Duration(math.MaxInt64)),
+		statix:   statix.NewResolver(regularfile.ReadConfig, time.Now, time.Duration(math.MaxInt64)),
 		locks:    nix.NewLockFiles(regularfile.ReadConfig, time.Now, time.Duration(math.MaxInt64)),
 		stdin:    sync.OnceValues(func() ([]byte, error) { return io.ReadAll(env.Stdin) }),
 		resolved: map[string]error{},
 	}
 	c.ws = workspace.New(c.namedStdin, c.resolve, env.git())
+	c.ws.HoldOnlyReused()
 	c.projects = hostnav.NewProjects()
 	if opts.filename != "" {
 		c.namedPath = absolute(env.Dir, opts.filename)
@@ -188,9 +192,9 @@ func (c *checker) color() bool {
 }
 
 type fileSettings struct {
-	lint     filelint.Settings
-	hadolint hadolint.Config
-	roots    []string
+	lint  filelint.Settings
+	dir   string
+	roots []string
 }
 
 func (c *checker) settings(dir string) (fileSettings, error) {
@@ -203,17 +207,7 @@ func (c *checker) settings(dir string) (fileSettings, error) {
 			warnUnknownOptional(c.env.Stderr, rc.Enabled, rc.Path)
 		}
 	}
-	docker, _, err := c.hadolint.Nearest(dir)
-	if err != nil {
-		return fileSettings{}, err
-	}
-	if cut := docker.Bake.Cut; cut != nil {
-		if _, warned := c.warned.LoadOrStore(bakeCutKey+cut.Root, true); !warned {
-			fmt.Fprintf(c.env.Stderr, "%s check: %s\n", programName, cut)
-		}
-	}
-	docker.Optional = slices.Concat(c.opts.enable, rc.Enabled)
-	s := fileSettings{hadolint: docker, lint: filelint.Settings{
+	s := fileSettings{dir: dir, lint: filelint.Settings{
 		RC:       rc,
 		Shell:    c.opts.shell,
 		Exclude:  c.opts.exclude,
@@ -232,6 +226,24 @@ func (c *checker) settings(dir string) (fileSettings, error) {
 	}
 	s.roots = append(s.roots, c.env.Dir)
 	return s, nil
+}
+
+func (c *checker) hadolintOf(file *workspace.File, s fileSettings) (hostnav.Hadolint, error) {
+	if !hostnav.MayHoldDockerfile(file) {
+		return hostnav.Hadolint{}, nil
+	}
+	cfg, _, err := c.hadolint.Nearest(s.dir)
+	if err != nil {
+		return hostnav.Hadolint{}, err
+	}
+	if cut := cfg.Bake.Cut; cut != nil {
+		if _, warned := c.warned.LoadOrStore(bakeCutKey+cut.Root, true); !warned {
+			fmt.Fprintf(c.env.Stderr, "%s check: %s\n", programName, cut)
+		}
+	}
+	cfg.Optional = slices.Concat(c.opts.enable, s.lint.RC.Enabled)
+	docker, _ := hostnav.HadolintOf(file, cfg)
+	return docker, nil
 }
 
 func (c *checker) resolve(path string, in dialect.Input) dialect.Detection {
@@ -272,12 +284,11 @@ type staticLoader struct {
 
 func (l staticLoader) Load(path string) (*workspace.File, error) { return l.ws.Load(path) }
 
-func (staticLoader) Generation() uint64 { return 0 }
+func (staticLoader) Lookups() uint64 { return 0 }
 
 type linted struct {
 	report  fileReport
-	file    *workspace.File
-	env     navigation.Env
+	sourced []string
 	failure string
 	config  error
 }
@@ -374,7 +385,7 @@ func (c *checker) lint(t target) linted {
 		if err != nil {
 			return linted{config: err}
 		}
-		s.lint.Exclude = s.lint.Exclude.Union(lint.CodesOf(disabled...))
+		s.lint.Exclude = s.lint.Exclude.Union(finding.CodesOf(disabled...))
 	}
 	env := c.navigationEnv(s.roots)
 	h, isHost := hostnav.Of(file)
@@ -386,7 +397,10 @@ func (c *checker) lint(t target) linted {
 		s.lint.Environment = g.Environment()
 	}
 	findings := sourceFindings(file.Doc, filelint.Check(file, env, s.lint).Findings)
-	docker, _ := hostnav.HadolintOf(file, s.hadolint)
+	docker, err := c.hadolintOf(file, s)
+	if err != nil {
+		return linted{config: err}
+	}
 	if isHost {
 		locked, err := hostnav.FlakeLockFindings(h, c.locks, s.lint)
 		if err != nil {
@@ -395,11 +409,13 @@ func (c *checker) lint(t target) linted {
 		findings = slices.Concat(findings, hostnav.HostFindings(h, g.Findings(), locked, docker, s.lint), c.provenFindings(h, s, env))
 	}
 	findings = c.filter(s.lint.Excluded(), docker.Host(findings))
-	return linted{
-		report: fileReport{name: t.name, doc: file.Doc.Source(), findings: findings},
-		file:   file,
-		env:    env,
+	out := linted{report: fileReport{name: t.name, doc: file.Doc.Source(), findings: findings}}
+	if c.opts.checkSourced {
+		for _, f := range navigation.Chain(file, env) {
+			out.sourced = append(out.sourced, f.Path)
+		}
 	}
+	return out
 }
 
 func (c *checker) hostEnv(language host.Language) hostnav.Env {
@@ -408,7 +424,7 @@ func (c *checker) hostEnv(language host.Language) hostnav.Env {
 	return env
 }
 
-func (c *checker) provenFindings(h hostnav.Host, s fileSettings, env navigation.Env) []lint.Finding {
+func (c *checker) provenFindings(h hostnav.Host, s fileSettings, env navigation.Env) []finding.Finding {
 	file := h.File()
 	if h.Language() != host.Nix || !nix.MayWrap(file.Native.Index) {
 		return nil
@@ -483,13 +499,13 @@ func (c *checker) parse(t target, s fileSettings) (*workspace.File, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading standard input: %w", err)
 		}
-		file, _, err := parseText("", string(raw), func(in dialect.Input) (project.Resolution, error) {
+		doc, resolved, err := openText("", string(raw), func(in dialect.Input) (project.Resolution, error) {
 			return project.Resolve(c.editor, "", s.lint.Forced(), in)
 		})
 		if err != nil {
 			return nil, &configError{err}
 		}
-		return file, nil
+		return &workspace.File{Doc: doc, Tree: parser.ParseEdit(nil, doc.Text(), resolved.Shell), Detection: resolved.Detection}, nil
 	}
 	if t.path == c.namedPath {
 		if _, err := c.stdin(); err != nil {
@@ -513,13 +529,13 @@ func (c *checker) parse(t target, s fileSettings) (*workspace.File, error) {
 	return file, nil
 }
 
-func sourceFindings(doc *docstore.Document, findings []lint.Finding) []lint.Finding {
+func sourceFindings(doc *docstore.Document, findings []finding.Finding) []finding.Finding {
 	if !doc.Projected() {
 		return findings
 	}
-	out := make([]lint.Finding, len(findings))
+	out := make([]finding.Finding, len(findings))
 	for i, f := range findings {
-		f.Span = parser.Span{Start: doc.SourceOffset(f.Span.Start), End: doc.SourceOffset(f.Span.End)}
+		f.Span = textspan.Span{Start: doc.SourceOffset(f.Span.Start), End: doc.SourceOffset(f.Span.End)}
 		f.Fixes = nil
 		for _, fix := range findings[i].Fixes {
 			edits, ok := doc.SourceEdits(fix.Edits)
@@ -534,11 +550,11 @@ func sourceFindings(doc *docstore.Document, findings []lint.Finding) []lint.Find
 	return out
 }
 
-func (c *checker) filter(exclude lint.CodeSet, findings []lint.Finding) []lint.Finding {
-	kept := slices.DeleteFunc(findings, func(f lint.Finding) bool {
+func (c *checker) filter(exclude finding.CodeSet, findings []finding.Finding) []finding.Finding {
+	kept := slices.DeleteFunc(findings, func(f finding.Finding) bool {
 		return f.Severity > c.opts.severity || exclude.Has(f.Code) || (c.opts.include != nil && !c.opts.include.Has(f.Code))
 	})
-	slices.SortStableFunc(kept, func(a, b lint.Finding) int {
+	slices.SortStableFunc(kept, func(a, b finding.Finding) int {
 		return cmp.Or(cmp.Compare(a.Span.Start, b.Span.Start), cmp.Compare(a.Code, b.Code), cmp.Compare(a.Span.End, b.Span.End))
 	})
 	return kept
@@ -551,13 +567,10 @@ func (c *checker) sourcedTargets(primary []target, results []linted) []target {
 	}
 	var out []target
 	for _, r := range results {
-		if r.file == nil {
-			continue
-		}
-		for _, f := range navigation.Chain(r.file, r.env) {
-			if !seen[f.Path] {
-				seen[f.Path] = true
-				out = append(out, target{name: c.display(f.Path), path: f.Path})
+		for _, path := range r.sourced {
+			if !seen[path] {
+				seen[path] = true
+				out = append(out, target{name: c.display(path), path: path})
 			}
 		}
 	}

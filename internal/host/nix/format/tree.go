@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 type triviumKind uint8
@@ -299,7 +300,7 @@ func (c *converter) lineAt(offset int) int {
 
 func trimComment(s string) string { return strings.TrimRightFunc(s, unicode.IsSpace) }
 
-func endsALineComment(body string) bool { return strings.ContainsRune(body, '\r') }
+func endsALineComment(body string) bool { return strings.ContainsRune(body, char.CarriageReturn) }
 
 func commentBody(c syntax.Token, src string) string {
 	raw := src[c.Span().Start:c.Span().End]
@@ -316,7 +317,7 @@ func (c *converter) trailing() string {
 		t := tokens[c.at]
 		switch t.Kind {
 		case syntax.TokWhitespace:
-			if strings.ContainsRune(c.src[t.Span().Start:t.Span().End], '\n') {
+			if strings.ContainsRune(c.src[t.Span().Start:t.Span().End], char.Newline) {
 				return strings.Join(parts, " ")
 			}
 		case syntax.TokLineComment:
@@ -327,7 +328,7 @@ func (c *converter) trailing() string {
 			return strings.Join(parts, " ")
 		case syntax.TokBlockComment:
 			raw := c.src[t.Span().Start:t.Span().End]
-			if strings.ContainsRune(raw, '\n') || endsALineComment(commentBody(t, c.src)) {
+			if strings.ContainsRune(raw, char.Newline) || endsALineComment(commentBody(t, c.src)) {
 				return strings.Join(parts, " ")
 			}
 			if isDocComment(raw) {
@@ -352,13 +353,13 @@ func (c *converter) trailing() string {
 }
 
 func (c *converter) column(offset int) int {
-	start := strings.LastIndexByte(c.src[:offset], '\n') + 1
+	start := strings.LastIndexByte(c.src[:offset], char.Newline) + 1
 	return utf8.RuneCountInString(c.src[start:offset])
 }
 
 func (c *converter) blockComment(t syntax.Token, stringNext bool) (trivium, bool) {
 	raw := c.src[t.Span().Start:t.Span().End]
-	if !strings.ContainsRune(raw, '\n') {
+	if !strings.ContainsRune(raw, char.Newline) {
 		if isDocComment(raw) {
 			line := strings.TrimSpace(raw[3 : len(raw)-2])
 			return trivium{kind: docNote, lines: []string{line}}, line != ""
@@ -396,7 +397,7 @@ func (c *converter) blockComment(t syntax.Token, stringNext bool) (trivium, bool
 	}
 	first := 0
 	margin := c.column(t.Span().Start) + len("/*")
-	if strings.TrimSpace(body[:strings.IndexByte(body, '\n')]) != "" {
+	if strings.TrimSpace(body[:strings.IndexByte(body, char.Newline)]) != "" {
 		first = 1
 		margin++
 	}
@@ -447,7 +448,7 @@ func isDocComment(raw string) bool {
 
 func isLanguageWord(s string) bool {
 	for _, r := range s {
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_' && r != '+' && r != '.' {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != char.Minus && r != char.Underscore && r != char.Plus && r != char.Dot {
 			return false
 		}
 	}

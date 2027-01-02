@@ -8,15 +8,14 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/docstore"
-	"github.com/stubbedev/shell-lsp/internal/fileuri"
-	"github.com/stubbedev/shell-lsp/internal/gitrepo"
-	"github.com/stubbedev/shell-lsp/internal/parallel"
-	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/platform"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/files/git/gitrepo"
+	"github.com/stubbedev/shell-lsp/internal/files/platform"
+	"github.com/stubbedev/shell-lsp/internal/process/parallel"
 	"github.com/stubbedev/shell-lsp/internal/project"
-	"github.com/stubbedev/shell-lsp/internal/workspace"
+	"github.com/stubbedev/shell-lsp/internal/project/workspace"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 )
 
 type target struct {
@@ -135,7 +134,7 @@ func walkTargets(operand, dir string, git gitrepo.Environment, keeps func(path s
 	return out, failures
 }
 
-func parseText(path, raw string, resolve func(dialect.Input) (project.Resolution, error)) (*workspace.File, project.Resolution, error) {
+func openText(path, raw string, resolve func(dialect.Input) (project.Resolution, error)) (*docstore.Document, project.Resolution, error) {
 	uri := ""
 	if path != "" {
 		uri = fileuri.FromPath(path)
@@ -145,5 +144,5 @@ func parseText(path, raw string, resolve func(dialect.Input) (project.Resolution
 	if err != nil {
 		return nil, project.Resolution{}, err
 	}
-	return &workspace.File{Path: path, URI: uri, Doc: doc, Tree: parser.ParseEdit(nil, doc.Text(), resolved.Shell), Detection: resolved.Detection}, resolved, nil
+	return doc, resolved, nil
 }

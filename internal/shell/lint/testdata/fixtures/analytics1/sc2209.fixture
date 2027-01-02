@@ -1,0 +1,50 @@
+### cat assigned before more words at the head of a pipeline
+viewer=cat notes.txt | grep todo
+>>> SC2209 1:1
+
+### PAGER prefix set to bare cat before grep
+PAGER=cat grep error app.log
+>>> SC2209 1:1
+
+### standalone assignment of pwd
+here=pwd
+echo "$here"
+>>> SC2209 1:1
+
+### value that is not a command name is fine
+mode=fast ls -l
+>>> none
+
+### quoted command name is fine
+PAGER="cat" grep error app.log
+>>> none
+
+### assigning the id command
+user=id
+echo "$user"
+>>+ SC2209 1:1 -- id is a POSIX utility too
+
+### a boolean string is a value
+enabled=true
+echo "$enabled"
+>>> none
+
+### command name prefix before a declaration builtin
+f() {
+  E=env local v=var
+  echo "$v"
+}
+f
+>>> SC2209 2:3
+
+### command name prefix before a bare declaration builtin
+E=pwd export
+>>> SC2209 1:1
+
+### command name among two prefixes before a declaration builtin is fine
+f() {
+  A=1 E=env local v=var
+  echo "$v"
+}
+f
+>>> none

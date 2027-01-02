@@ -1,0 +1,786 @@
+### string assigned but only another variable is expanded
+greeting="hello there"
+echo "$recipient"
+>>> SC2034 1:1
+>>> SC2154 2:7
+
+### glob loop variable only appears inside single quotes
+for logfile in /var/log/*.log; do
+  echo 'rotating $logfile'
+done
+>>> SC2016 2:8
+>>> SC2034 1:1
+
+### top-level local initializes a variable nobody reads
+local retries=3
+>>> SC2034 1:7
+>>> SC2168 1:1
+
+### variable assigned twice in a row and never read
+mode=fast
+mode=slow
+>>> SC2034 2:1
+
+### bare name in single-bracket -eq is not dereferenced
+limit=10
+if [ limit -eq 10 ]; then
+  echo "at limit"
+fi
+>>> SC2034 1:1
+>>> SC2050 2:12
+>>> SC2170 2:6
+
+### unquoted let assigns an unused variable
+let width=80
+>>> SC2034 1:10
+>>> SC2219 1:1
+
+### single-quoted let assigns an unused variable
+let 'height = 24'
+>>> SC2034 1:13
+>>> SC2219 1:1
+
+### chained let leaves the middle variable unused
+let total=subtotal=base
+echo "$total"
+>>> SC2034 1:19
+>>> SC2154 1:20
+>>> SC2219 1:1
+
+### arithmetic command assigns an unused counter
+(( attempts = 5 ))
+>>> SC2034 1:13
+
+### shflags string flag is never read
+DEFINE_string 'region' 'eu-west-1' 'target region' 'r'
+echo "deploying"
+>>> SC2034 1:15
+
+### readonly scalar that is never read
+readonly api_version=2
+>>> SC2034 1:10
+
+### readonly array literal that is never read
+readonly mirrors=(alpha beta gamma)
+>>> SC2034 1:10
+
+### assignment inside a nested subscript is never read
+slots[offsets[cursor=1]]=7
+echo "${slots[@]}"
+>>> SC2034 1:21
+>>> SC2154 1:7
+
+### declare without a value never read
+declare pending_job
+>>> SC2034 1:9
+
+### typeset without a value never read
+typeset scratch_dir
+>>> SC2034 1:9
+
+### read into a variable that is never used
+read -r answer
+>>> SC2034 1:9
+
+### getopts option variable never inspected
+while getopts "vq" opt_flag; do
+  echo "parsing"
+done
+>>> SC2034 1:20
+
+### mapfile array never expanded
+mapfile -t host_lines < /etc/hosts
+>>> SC2034 1:12
+
+### readarray array never expanded
+readarray -t packages < requirements.txt
+>>> SC2034 1:14
+
+### printf -v target never read
+printf -v stamp '%(%F)T' -1
+>>> SC2034 1:11
+
+### wait -p target never read
+sleep 2 &
+wait -n -p finished_pid
+>>> SC2034 2:12
+
+### for loop variable never used
+for attempt in 1 2 3; do
+  curl -fsS https://example.org/health
+done
+>>> SC2034 1:1
+
+### select loop variable never used
+select choice in start stop; do
+  break
+done
+>>> SC2034 1:1
+
+### colon-equals default through the colon builtin is never read
+: "${cache_root:=/var/cache/app}"
+>>+ SC2034 1:4 -- ${v:=d} under : or true does not read v (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### plain equals default through the colon builtin is never read
+: "${build_type=release}"
+>>+ SC2034 1:4 -- ${v:=d} under : or true does not read v (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### named descriptor redirect never referenced
+exec {logfd}>/tmp/app.log
+>>> SC2034 1:6
+
+### unquoted expansion uses the variable
+target=/srv/www
+ls $target
+>>> none
+
+### export names the variable
+editor_choice=nano
+export editor_choice
+>>> none
+
+### empty single-quoted name given to read
+read -r ''
+>>> none
+
+### read with only a prompt
+read -p "Press enter to continue"
+>>> SC2162 1:1
+
+### variable used inside the index of an exported element
+slot=3
+export table[slot]=on
+>>> none
+
+### read variable used through indirection
+read -r pointer
+echo "${!pointer}"
+>>> none
+
+### array element referenced in arithmetic command
+scores=(4 8 15)
+(( scores[1] > 5 )) && echo high
+>>> none
+
+### bare index variable inside braced subscript
+servers=(web1 web2 web3)
+pick=1
+echo "${servers[pick]}"
+>>> none
+
+### bare index variable inside arithmetic subscript
+weights=(3 5 9)
+which=2
+(( weights[which] > 4 )) && echo heavy
+>>> none
+
+### declare -x after assignment
+proxy_url=http://proxy:3128
+declare -x proxy_url
+>>> none
+
+### local -x in a function counts as referenced
+configure() {
+  local -x build_flags
+  build_flags="-O2"
+  make all
+}
+configure
+>>> none
+
+### read with -i default text and prompt then expanded
+read -r -i "main" -e -p "Branch: " branch_name
+git checkout "$branch_name"
+>>> none
+
+### variable used in the index of an array literal element
+offset=2
+columns=([offset]=name [3]=size)
+echo "${columns[@]}"
+>>> none
+
+### variable used inside let expression whose result is expanded
+base=7
+let doubled=base*2
+echo "$doubled"
+>>> SC2219 2:1
+
+### variable mentioned in single-quoted PS1
+git_branch=main
+PS1='[$git_branch] \w $ '
+>>> none
+
+### variable mentioned in single-quoted trap action
+tmp_work=$(mktemp -d)
+trap 'rm -rf "$tmp_work"' EXIT
+>>> none
+
+### variable is the operand of single-bracket -v
+feature_toggle=on
+if [ -v feature_toggle ]; then echo enabled; fi
+>>> none
+
+### variable is the operand of single-bracket -R
+declare -n alias_ref=PATH
+[ -R alias_ref ] && echo "nameref"
+>>> none
+
+### mapfile callback is not a variable
+mapfile -C report_progress -c 100 entries < data.txt
+echo "${entries[@]}"
+>>> none
+
+### readarray array is expanded later
+readarray -t lines < notes.txt
+printf '%s\n' "${lines[@]}"
+>>> none
+
+### declare -F only lists a function
+declare -F setup_env
+>>> none
+
+### bare name in double-bracket -eq is dereferenced
+threshold=10
+if [[ threshold -eq 10 ]]; then echo exact; fi
+>>> none
+
+### array printed with declare -p
+colors=(red green blue)
+declare -p colors
+>>> none
+
+### braced variable in regex right-hand side
+version_re='^[0-9]+\.[0-9]+$'
+[[ $1 =~ ${version_re} ]] && echo semver
+>>> none
+
+### right side of arithmetic assignment feeds an expanded target
+seconds=90
+(( minutes = seconds / 60 ))
+echo "$minutes"
+>>> none
+
+### substring offset given by another variable's bare name
+commit_hash=4f2a9c1e88
+skip=2
+echo "${commit_hash:skip}"
+>>> none
+
+### only operand of double-bracket -v in an if condition
+if [[ -v debug_level ]]; then echo debugging; fi
+>>> none
+
+### descriptor variable closed on exec
+exec {outfd}>result.txt
+exec {outfd}>&-
+>>> none
+
+### declare -x -f with a function name
+declare -x -f deploy_app
+>>> none
+
+### array expanded from an offset variable
+args=(alpha beta gamma delta)
+start=1
+echo "${args[@]:start}"
+>>> none
+
+### bats test block implicitly references its variables
+@test "addition works" {
+  run expr 2 + 2
+  [ "$status" -eq 0 ]
+}
+>>> none
+
+### shflags flag expanded in double quotes
+DEFINE_string 'profile' 'default' 'aws profile' 'p'
+echo "using ${FLAGS_profile}"
+>>> none
+
+### shflags flag name built from an expansion
+DEFINE_string "${prefix}name" 'x' 'help text' 'n'
+>>> SC2154 1:16
+
+### variable mentioned in single-quoted alias body
+project_dir=/srv/project
+alias proj='cd $project_dir'
+>>> none
+
+### name with a leading underscore
+_internal_cache=/tmp/cache
+>>> none
+
+### key variable used in a -v subscript on an associative array
+declare -A owners
+key=frontend
+[[ -v owners[$key] ]] && echo owned
+>>> none
+
+### function exported with typeset -fx
+cleanup() { rm -f /tmp/lock; }
+typeset -fx cleanup
+>>> none
+
+### set -o allexport exports every assignment
+set -o allexport
+db_host=localhost
+db_port=5432
+>>> none
+
+### set -a exports every assignment
+set -a
+db_host=localhost
+>>> none
+
+### set -a after the assignment also suppresses the warning
+db_host=localhost
+set -a
+>>> none
+
+### set -a inside a cluster of flags
+set -eua
+db_host=localhost
+>>> none
+
+### allexport from the shebang
+#!/bin/bash -a
+db_host=localhost
+>>> none
+
+### allexport set inside a function
+load() { set -a; }
+load
+db_host=localhost
+>>> none
+
+### set +a alone does not export
+set +a
+db_host=localhost
+>>> SC2034 2:1
+
+### set -a around a source still exports what follows
+set -a
+. ./defaults.env
+set +a
+db_host=localhost
+>>> SC1091 2:3
+
+### allexport in a subshell does not export the parent's assignment
+(set -a)
+db_host=localhost
+>>+ SC2034 2:1 -- set -a in a subshell exports nothing outside it
+
+### well-known variables are exempt
+IFS=:
+PATH=/usr/bin:/bin
+LANG=C.UTF-8
+>>> none
+
+### generic name rest is exempt
+read -r first rest
+echo "$first"
+>>> none
+
+### variables read by name through namerefs, declare -p and indirection
+#!/bin/bash
+dump() {
+	local verbose=false
+	if [[ $1 == -v ]]; then
+		verbose=true
+		shift
+	fi
+	local name=$1
+	local -n ref=$name
+	$verbose && declare -p -- "$name"
+	echo "$ref"
+}
+first=1
+second=2
+unused=3
+names=(first second)
+for var in "${names[@]}"; do
+	dump -v "$var"
+done
+declare -n alias_of=third
+third=4
+echo "$alias_of"
+pre_one=5
+echo "${!pre_@}"
+>>> SC2034 15:1
+>>> SC2034 23:1
+>>- SC2034 13:1 -- dump reads its arguments through local -n
+>>- SC2034 14:1 -- dump reads its arguments through local -n
+>>- SC2034 21:1 -- the nameref alias_of refers to third, so reading alias_of reads third
+
+### names taken from the command line read no particular variable
+#!/bin/bash
+show() {
+	local name
+	for name in "$@"; do
+		echo "${!name}"
+	done
+}
+anything=1
+show "$@"
+>>> SC2034 8:1
+
+### a loop over the names of a prefix reads each variable it names
+#!/bin/bash
+pre_one=1
+other=2
+for v in "${!pre_@}"; do
+	echo "${!v}"
+done
+>>> SC2034 3:1
+>>- SC2034 2:1 -- the loop expands every variable whose name ${!pre_@} lists, pre_one included
+
+### a name built after a parameter reads no particular variable
+#!/bin/bash
+file_env() {
+	local var=$1
+	local fileVar="${var}_FILE"
+	echo "${!var:-}" "${!fileVar:-}"
+}
+file_env PASSWORD
+PASSWORD=1
+unrelated=2
+>>> SC2034 9:1
+>>- SC2034 8:1 -- file_env expands ${!var} with var=$1, and is called with PASSWORD
+
+### listing the names of a prefix reads none of their values
+#!/bin/bash
+LEVEL_FATAL=1
+: "${LEVEL_ERROR:=3}"
+readonly "${!LEVEL_@}"
+>>> SC2034 2:1
+>>+ SC2034 3:4 -- ${v:=d} under : or true does not read v, and ${!LEVEL_@} lists names only (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a -n test with an untraced indirect expansion elsewhere
+#!/bin/bash
+unset TAKES_PRIORITY
+if [[ -n "${HOMEBREW_X-}" ]]; then TAKES_PRIORITY=1; fi
+if [[ -n "${TAKES_PRIORITY-}" ]]; then echo yes; fi
+for VAR in "${!HOMEBREW_@}" "$@"; do
+	echo "${!VAR}"
+done
+>>+ SC2034 3:36 -- a -z or -n test is no read, and ${!VAR} reads only the names it can be traced to (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a function that runs declare -p without names prints every variable
+#!/bin/bash
+dump() { declare -p; }
+debug=1
+dump
+>>- SC2034 3:1 -- dump runs declare -p without names, which prints every variable
+
+### a name built from a fixed prefix reads only variables with that prefix
+#!/bin/bash
+includes_linux='#include <linux/if.h>'
+includes_darwin='#include <net/if.h>'
+platform=linux
+stale=1
+indirect="includes_$platform"
+echo "${!indirect}"
+>>> SC2034 5:1
+>>- SC2034 2:1 -- ${!indirect} reads a variable whose name starts with includes_
+>>- SC2034 3:1 -- ${!indirect} reads a variable whose name starts with includes_
+
+### indirection through positional parameters and subscripted names
+#!/bin/bash
+get() { echo "${!1}"; }
+row() { local i=$1; echo "${!i}"; }
+picked=1
+column=2
+cells=(a b)
+dropped=3
+get picked
+row column
+cell="cells[1]"
+echo "${!cell}"
+>>> SC2034 7:1
+>>- SC2034 4:1 -- get expands ${!1}, and is called with picked
+>>- SC2034 5:1 -- row expands the variable named by its first argument, and is called with column
+>>- SC2034 6:1 -- ${!cell} reads cells[1]
+
+### declare -p without names prints every variable
+#!/bin/bash
+debug=1
+trace=2
+declare -p
+>>- SC2034 2:1 -- declare -p without names prints every variable
+>>- SC2034 3:1 -- declare -p without names prints every variable
+
+### ksh namerefs read their target, and ${!ref} only names it
+#!/bin/ksh
+target=1
+other=2
+nameref ref=target
+echo "$ref ${!ref}"
+>>> SC2034 3:1
+>>- SC2034 2:1 -- the nameref ref refers to target, so reading ref reads target
+>>- SC2154 5:7 -- nameref ref=target assigns ref
+
+### bats run with --separate-stderr leaves nothing unused
+run --separate-stderr true
+>>> none
+
+### a bats test leaves nothing unused
+#!/usr/bin/env bats
+@test 'foo' { true; }
+>>> none
+
+### a variable named run is unused
+run=1
+>>> SC2034 1:1
+
+### bats run with arguments leaves nothing unused
+run foo bar
+>>> none
+
+### an assignment to output in a bats test is unused
+#!/usr/bin/env bats
+@test 'foo' { output=$(true); }
+>>> SC2034 2:15
+
+### a getopts value that only defaults itself is never read
+while getopts ":f:" opt; do
+  case "$opt" in
+    f) file="$OPTARG" ;;
+    *) ;;
+  esac
+done
+shift $((OPTIND - 1))
+file="${file:-default}"
+>>+ SC2034 8:1 -- a variable's own default for itself is no read (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a -z guard that only sets the default leaves the variable unread
+if [[ -z $file ]]; then
+  file=default
+fi
+>>+ SC2034 2:3 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a flag tested with -n is not read even when the test controls a command
+verbose=1
+show() { :; }
+[ -n "$verbose" ] && show
+>>+ SC2034 1:1 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a loop flag tested with -z is not read
+while [ -z "$done" ]; do
+  read -r line || done=1
+  echo "$line"
+done
+>>+ SC2034 2:19 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a guard as the last statement of a function
+f() {
+  [ -z "$x" ] && x=1
+}
+x=
+f
+>>+ SC2034 4:1 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a guard as the last line of the script
+[ -z "$mode" ] && mode=fast
+>>+ SC2034 1:19 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a guard as the last statement of an if body
+if true; then
+  [ -z "$x" ] && x=1
+fi
+echo finished
+>>+ SC2034 2:18 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a guard after set -e
+set -e
+[ -z "$v" ] && v=1
+>>+ SC2034 2:16 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a prefix assignment that defaults itself leaves the earlier value unread
+level=1
+level=${level:-2} cmd
+>>+ SC2034 1:1 -- a variable's own default for itself is no read (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a prefix assignment that defaults itself is not reported on its own
+level=${level:-2} cmd
+>>> none
+
+### a self default among several prefixes of a function call
+level=1
+f() { :; }
+other=2 level="${level:-2}" f
+>>+ SC2034 1:1 -- a variable's own default for itself is no read (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### true assigning a default through the expansion
+true "${level:=x}"
+>>+ SC2034 1:7 -- ${v:=d} under : or true does not read v (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### an empty default to itself
+level=${level-}
+>>+ SC2034 1:1 -- a variable's own default for itself is no read (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### the set -u idiom inside a -z guard
+if [ -z "${level:-}" ]; then level=d; fi
+>>+ SC2034 1:30 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### local in the guard body
+f() {
+  local v
+  if [ -z "$v" ]; then local v=d; fi
+  :
+}
+f
+>>+ SC2034 3:30 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### readonly in the guard body
+if [ -z "$v" ]; then readonly v=d; fi
+>>+ SC2034 1:31 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### an array element guarded by -z
+arr=(a)
+[ -z "${arr[0]}" ] && arr[0]=x
+>>+ SC2034 2:23 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a compound -z and -n test reads only the variable used elsewhere
+var=1; x=2
+if [[ -z $var && -n $x ]]; then echo "x is $x"; var=default; fi
+>>+ SC2034 2:49 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a nameref defaulted to itself
+v=1
+declare -n r=v
+r=${r:-2}
+>>- SC2034 1:1 -- the nameref r refers to v
+>>+ SC2034 3:1 -- a variable's own default for itself is no read (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### appending to a default of itself reads the old value
+level=1
+level="${level:-} more"
+>^- SC2034 2:1 -- the old value becomes part of the new one, so it is read; master drops every default inside an assignment to the same name
+
+### a default of itself after other text reads the old value
+level=1
+level=$HOME${level:-d}
+>^- SC2034 2:1 -- the old value becomes part of the new one, so it is read; master drops every default inside an assignment to the same name
+
+### an element defaulted from the array's own name is never read
+arr[1]=${arr:-x}
+>>+ SC2034 1:1 -- a variable's own default for itself is no read (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a nullary test still reads the variable
+level=1
+[ "$level" ] || level=x
+>>> none
+
+### a -z operand joined with other text still reads the variable
+level=1
+[ -z "${level}x" ] && level=x
+>>> SC2157 2:15
+
+### the colon builtin with a non-assigning default still reads the variable
+level=1
+: "${level:-x}"
+>>> none
+
+### a prefix assignment before a declaration builtin is never unused
+tmp=1 readonly y=1
+echo "$y"
+>>> none
+
+### zsh subscript flag in an existence test of a bash script
+#!/bin/bash
+pf=(a x)
+if [[ -n "${pf[(r)x]}" ]]; then echo found; fi
+>>+ SC2034 2:1 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### variable read inside a zsh flag expansion in bash
+compl=1
+x=${(f)"$(cat "$compl")"}
+echo "$x"
+>>> SC2296 2:5
+
+### zsh flag operand in bash is not a read
+name=1
+echo "${(f)name}"
+>>> SC2034 1:1
+>>> SC2296 2:9
+
+### an arithmetic assignment to an array element assigns the array without reading it
+a=(1); echo $(( a[1] = 3 ))
+>>> SC2034 1:22
+
+### an arithmetic assignment to an element of an unset array
+(( d[1] = 3 ))
+>>> SC2034 1:9
+
+### a quoted let assignment to an array element
+let 'e[1]=3'
+>>> SC2034 1:10
+>>> SC2219 1:1
+
+### a compound arithmetic assignment to an element reads the array
+b=(1); (( b[1] += 3 ))
+>>> none
+
+### an increment of an element reads the array
+c=(1); (( c[1]++ ))
+>>> none
+
+### an element assigned in arithmetic and read later
+i=1
+(( f[i] = 3 ))
+echo "${f[1]}"
+>>> none
+
+### a set and a capture tested only with -n and -z after a case that continues the loop
+declare -A seen=()
+while read -r sha; do seen["$sha"]=1; done < list
+while IFS=$'\t' read -r sha state; do
+  case "$state" in
+    failure) ;;
+    *) continue ;;
+  esac
+  [[ -n "${seen[$sha]:-}" ]] || continue
+  later="$(grep -xF "$sha" passed || [[ $? -eq 1 ]])"
+  if [[ -z "$later" ]]; then echo "$sha"; fi
+done < runs
+>>+ SC2034 2:23 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+>>+ SC2034 9:3 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
+
+### a key of a declared associative array is not read by an element assignment
+declare -A m
+k=1
+m[k]=1
+echo "${m[@]}"
+>>> SC2034 2:1
+
+### a key of a declared associative array is not read in arithmetic
+declare -A m
+k=1
+echo $(( m[k] ))
+>>> SC2034 2:1
+
+### a key of a compound associative assignment is not read
+declare -A m
+k=1
+m=([k]=1)
+echo "${m[@]}"
+>>> SC2034 2:1
+
+### an array declared associative after the element assignment
+k=1
+m[k]=1
+declare -A m
+echo "${m[@]}"
+>>> SC2034 1:1
+
+### a quoted let reads the plain name in an indexed subscript
+i=0
+let 'a[i]=1'
+echo "${a[@]}"
+>>> SC2219 2:1
+
+### a key in a parameter expansion of an associative array counts as a read
+declare -A m
+k=1
+echo "${m[k]}"
+>>> none

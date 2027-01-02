@@ -1,0 +1,19 @@
+### unquoted name glob in find
+find / -name *.php
+>>> SC2035 1:14
+>>> SC2061 1:14
+
+### unquoted extended glob after ipath
+find / -type d -ipath *(cache)
+>>> SC2061 1:23
+>>+ SL2016 1:23 -- without shopt -s extglob bash rejects *(cache) as a syntax error
+
+### starting point glob with quoted name pattern is fine
+find * -name '*.bak'
+>>> SC2035 1:6
+
+### an invalid expansion bash rejects is not a glob pattern
+#!/bin/bash
+find . -name ${(M)x*}
+>>> SC2086 2:14
+>>> SC2296 2:16

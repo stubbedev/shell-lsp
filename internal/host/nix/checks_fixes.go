@@ -5,20 +5,21 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
-	"github.com/stubbedev/shell-lsp/internal/textline"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
-func (c *checker) offer(title string, safety lint.Safety, edits ...textedit.Edit) []lint.Fix {
+func (c *checker) offer(title string, safety finding.Safety, edits ...textedit.Edit) []finding.Fix {
 	for _, e := range edits {
 		if c.commented(e.Start, e.End) {
 			return nil
 		}
 	}
-	return []lint.Fix{{Title: title, Safety: safety, Edits: edits}}
+	return []finding.Fix{{Title: title, Safety: safety, Edits: edits}}
 }
 
 func (c *checker) commented(start, end int) bool {
@@ -58,7 +59,7 @@ func (c *checker) withoutParens(p *syntax.Paren) []textedit.Edit {
 	return []textedit.Edit{{Start: span.Start, End: openEnd}, {Start: closeStart, End: span.End}}
 }
 
-func (c *checker) removal(d *scope.Def) []lint.Fix {
+func (c *checker) removal(d *scope.Def) []finding.Fix {
 	edits := make([]textedit.Edit, 0, len(d.Bindings))
 	for _, b := range d.Bindings {
 		switch b := b.(type) {
@@ -68,7 +69,7 @@ func (c *checker) removal(d *scope.Def) []lint.Fix {
 			edits = append(edits, c.inheritedRemoval(b, d))
 		}
 	}
-	return c.offer("Remove `"+d.Name+"`", lint.Safe, edits...)
+	return c.offer("Remove `"+d.Name+"`", finding.Safe, edits...)
 }
 
 func (c *checker) statementRemoval(span syntax.Span) textedit.Edit {
@@ -98,7 +99,7 @@ func (c *checker) inheritedRemoval(stmt *syntax.Inherit, d *scope.Def) textedit.
 func (c *checker) formalRemoval(p *syntax.PatternParam, i int) textedit.Edit {
 	text := c.tree.Text
 	span := p.Formals[i].Span()
-	if comma := c.skipBlank(span.End); comma < len(text) && text[comma] == ',' {
+	if comma := c.skipBlank(span.End); comma < len(text) && text[comma] == char.Comma {
 		return textedit.Edit{Start: span.Start, End: c.skipBlank(comma + 1)}
 	}
 	if i > 0 {

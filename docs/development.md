@@ -15,10 +15,10 @@ which `nix develop .#fuzz` provides beside your own Go toolchain.
 | Recipe | What it does |
 | --- | --- |
 | `just check` | Every release gate in order: vet, lint, test, build |
-| `just vet` | Static analysis with `go vet`, also over the forked parser |
+| `just vet` | Static analysis with `go vet` |
 | `just lint` | `golangci-lint run` against the strict config in `.golangci.yml` |
 | `just lint-fix` | Apply the fixes golangci-lint can make on its own |
-| `just test` | `go test ./...`, also over the forked parser |
+| `just test` | `go test ./...` |
 | `just build` | Compile-check every package |
 | `just fmt` | Format every Go source in place |
 | `just smoke` | Drive the server from headless Neovim |
@@ -29,6 +29,7 @@ which `nix develop .#fuzz` provides beside your own Go toolchain.
 | `just corpus-check` | Compare the linter with shellcheck, the parser with the real shells, and the justfile, Makefile and Dockerfile analysis with just, make, BuildKit and Hadolint over the corpus, and lint the recipes, against the committed baselines |
 | `just corpus-shellcheck` | Only the shellcheck comparison, against `corpus/shellcheck.md` |
 | `just corpus-shells` | Only the comparison with bash, dash, zsh, ksh, mksh and BusyBox `-n`, against `corpus/shells.txt` |
+| `just shell-versions` | Ask every release of every shell, in containers, about `corpus/probes.txt` and the lint fixtures, against `corpus/shell-versions.txt`; `just shell-versions-baseline` rewrites it |
 | `just corpus-hosts` | Only the analysis of real justfiles, Makefiles and Dockerfiles, checked with just, make, BuildKit and Hadolint, against `corpus/hosts.txt` |
 | `just corpus-recipes` | Only the shell findings in the recipes of those justfiles and Makefiles, against `corpus/recipes.md` |
 | `just corpus-nix-lint` | Compare the Nix checks with statix and deadnix, against `corpus/nix-lint.md`; `just corpus-nix-lint-baseline` rewrites it |
@@ -41,6 +42,33 @@ which `nix develop .#fuzz` provides beside your own Go toolchain.
 | `just sync-flake` | Recompute `vendorHash` in `nix/package.nix` from go.mod and go.sum |
 | `just spdx` | Rewrite the license identifiers the Dockerfile label checks accept from the pinned SPDX list |
 | `just release LEVEL` | Bump the pre-commit rev, sync `vendorHash`, run the gates, push, wait for CI and tag; `just release-preview` shows the versions it would cut |
+
+## Layout
+
+The packages are grouped by what they are about:
+
+| Directory | Holds |
+| --- | --- |
+| `internal/text`, `internal/process` | Text and process building blocks that know no language |
+| `internal/files` | Paths, configuration files, git and disk events |
+| `internal/protocol` | JSON-RPC and the language server protocol's types |
+| `internal/embedded` | The languages of the programs inside scripts: awk, jq, sed and their regular expressions |
+| `internal/check` | What a check reports and how a script turns it off, for every language |
+| `internal/shell` | The shell languages: dialects, syntax tree, parser, lint, formatting, and editor features for one script |
+| `internal/document` | Open documents, and the projection of the shell code inside other files |
+| `internal/host` | The languages that hold shell code: Dockerfile, HCL, just, make and Nix, each with its own tools below it |
+| `internal/project` | What spans files and languages: the workspace, navigation between files, and the checks of a whole file |
+| `internal/editor`, `internal/cli` | The language server with its settings, and the command line |
+| `internal/testkit` | Support for tests only |
+
+Each group imports only groups above it in this table, which `depguard` in
+`.golangci.yml` enforces. The one exception is `internal/check/rule`, which
+names the shell dialects a check applies to.
+
+Characters come from `internal/text/char`, and the shell's words and operators from
+`internal/shell/syntax`. In the packages that `internal/testkit/literals` lists, a string or
+character literal may only stand in a `const` declaration, which its test
+enforces; add a package to the list once it holds to that.
 
 The corpus checks, the manifest and how to update the baselines are
 described in [corpus.md](corpus.md).

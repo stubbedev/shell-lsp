@@ -6,9 +6,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 )
 
 type ownedRegion struct {
@@ -20,9 +21,9 @@ func underscored(name string) bool {
 	return name != scope.CurPos && strings.HasPrefix(name, unusedPrefix)
 }
 
-func unusedCode(name string, named lint.Code) lint.Code {
+func unusedCode(name string, named finding.Code) finding.Code {
 	if underscored(name) {
-		return lint.CodeNixUnusedUnderscore
+		return hostcheck.CodeNixUnusedUnderscore
 	}
 	return named
 }
@@ -111,11 +112,11 @@ func (c *checker) unusedInLet(s *scope.Scope) {
 		if len(dead) == 0 || !dead[i] {
 			continue
 		}
-		var fixes []lint.Fix
+		var fixes []finding.Fix
 		if !readByOthers(d) {
 			fixes = c.removal(d)
 		}
-		c.report(unusedCode(d.Name, lint.CodeNixUnusedLet), d.Binders[0].Span(), fmt.Sprintf("`%s` is bound but nothing that is read reads it", d.Name), fixes)
+		c.report(unusedCode(d.Name, hostcheck.CodeNixUnusedLet), d.Binders[0].Span(), fmt.Sprintf("`%s` is bound but nothing that is read reads it", d.Name), fixes)
 	}
 }
 
@@ -156,7 +157,7 @@ func letRegions(defs []*scope.Def) []ownedRegion {
 
 func (c *checker) usedUnderscore(d *scope.Def) {
 	if c.optional && underscored(d.Name) && d.Used() && !d.Implicit {
-		c.report(lint.CodeNixUsedUnderscore, d.Binders[0].Span(), fmt.Sprintf("`%s` starts with `_`, which says it goes unread, but it is read", d.Name), nil)
+		c.report(hostcheck.CodeNixUsedUnderscore, d.Binders[0].Span(), fmt.Sprintf("`%s` starts with `_`, which says it goes unread, but it is read", d.Name), nil)
 	}
 }
 

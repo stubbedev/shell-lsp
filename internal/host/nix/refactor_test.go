@@ -8,7 +8,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
 func refactoring(t *testing.T, src, marker string, cursor bool, title string) (Refactoring, *Document, bool) {

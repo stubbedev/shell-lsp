@@ -3,6 +3,8 @@ package makefile
 import (
 	"slices"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 func closesArchive(f namedFile) bool { return strings.HasSuffix(f.name, ")") }
@@ -27,7 +29,7 @@ func archiveMembers(files []namedFile) []namedFile {
 	for i, f := range files {
 		name := fileName(f.name)
 		if archive == "" {
-			open := strings.IndexByte(name, '(')
+			open := strings.IndexByte(name, char.LeftParen)
 			if open <= 0 || closesArchive(f) || !slices.ContainsFunc(files[i+1:], closesArchive) {
 				out = append(out, f)
 				continue

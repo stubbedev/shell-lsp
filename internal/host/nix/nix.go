@@ -4,13 +4,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/directive"
+	"github.com/stubbedev/shell-lsp/internal/check/directive"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/document/projection"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/projection"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 )
 
 var phaseDirective = directive.Render(directive.Disable, "SC2154") + "\n"
@@ -41,7 +41,7 @@ type Embedding struct {
 	Map       *projection.Map
 	Detection dialect.Detection
 	Index     *model.Index
-	Findings  []lint.Finding
+	Findings  []finding.Finding
 	Hosted    []HostedText
 }
 

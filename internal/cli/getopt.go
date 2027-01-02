@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 type argKind uint8
@@ -50,7 +52,7 @@ func parseGNU[T any](args []string, options []option[T], into *T) ([]string, err
 				return nil, err
 			}
 			i += consumed
-		case len(arg) > 1 && arg[0] == '-':
+		case len(arg) > 1 && arg[0] == char.Minus:
 			consumed, err := parseShorts(arg[1:], args[i+1:], options, into)
 			if err != nil {
 				return nil, err

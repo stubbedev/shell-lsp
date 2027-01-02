@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 type ruleText struct {
@@ -33,7 +35,7 @@ func (p *reader) expandedSeparator(targets []Word, s ruleText) bool {
 			rest := expandedRest{text: line.String()[start+i+1:], targets: targets[k+1:], raw: s.text[t.Span.End-s.at:], assigns: s.assigns, hasRecipe: s.hasRecipe}
 			return p.separatedBy(line.String()[start+i], t, line.String()[:start+i], rest)
 		}
-		line.WriteByte(' ')
+		line.WriteByte(char.Space)
 	}
 	return false
 }
@@ -61,7 +63,7 @@ func (p *reader) separatedBy(separator byte, w Word, before string, rest expande
 	switch {
 	case blankText(before):
 		return true
-	case separator == ';':
+	case separator == char.Semicolon:
 		p.fail(ErrSyntax, w.Span, "missing separator: "+expands+", which puts a `;` before the rule's `:`")
 		return true
 	}

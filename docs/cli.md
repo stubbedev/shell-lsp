@@ -76,7 +76,7 @@ long options may be abbreviated while they stay unambiguous (`--sev=error`).
 | 1 | Findings were reported |
 | 2 | A file could not be read; the others were still checked |
 | 3 | The command line is malformed, such as an unknown option or no files |
-| 4 | An option value, a `.shellcheckrc`, a `.hadolint.yaml` or a `statix.toml` is invalid |
+| 4 | An option value or a `.shellcheckrc`, or for the files they apply to a `.hadolint.yaml` or a `statix.toml`, is invalid |
 
 ### Ignored files
 

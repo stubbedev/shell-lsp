@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
-	"github.com/stubbedev/shell-lsp/internal/host/oracle"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/hosttest"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/oracle"
 )
 
 var relativeWorkdir = regexp.MustCompile(`^Relative workdir (".*") can have`)

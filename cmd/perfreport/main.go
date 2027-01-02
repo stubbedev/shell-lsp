@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/atomicfile"
-	"github.com/stubbedev/shell-lsp/internal/corpus"
+	"github.com/stubbedev/shell-lsp/internal/files/atomicfile"
+	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
 )
 
 const usage = `usage:

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
 )
 
 const (
@@ -17,7 +17,7 @@ const (
 )
 
 func sampleParity() parity {
-	tallies := map[lint.Code]tally{}
+	tallies := map[finding.Code]tally{}
 	for i, code := range implementedCodes() {
 		tallies[code] = tally{agree: i, oursOnly: i % 3, theirsOnly: i % 5, oursUnparsed: i % 7}
 	}
@@ -136,7 +136,7 @@ func TestParseParityReadsOnlyItsOwnLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := lint.ParseCode("SC2086")
+	code, err := finding.ParseCode("SC2086")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestParseParityReadsOnlyItsOwnLines(t *testing.T) {
 func TestShellcheckStrayTokenStopsAreTheCodesShellcheckStopsAtAStrayTokenWith(t *testing.T) {
 	t.Parallel()
 
-	if want := []lint.Code{1070, 1088, 1089}; !slices.Equal(shellcheckStrayTokenStops, want) {
+	if want := []finding.Code{1070, 1088, 1089}; !slices.Equal(shellcheckStrayTokenStops, want) {
 		t.Errorf("shellcheckStrayTokenStops = %v, want %v", shellcheckStrayTokenStops, want)
 	}
 }
@@ -190,18 +190,18 @@ func TestParseOutcomeComparesUpToAStrayTokenAndDropsOnlyScriptsShellcheckChecked
 
 	for _, tc := range []struct {
 		name    string
-		theirs  []finding
+		theirs  []observation
 		outcome outcome
 		stop    position
 	}{
-		{"enum bool=(false true)", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1036, line: 4, col: 11}, {code: 1088, line: 4, col: 11}}, checked, position{line: 4, col: 11}},
-		{"a stray fi", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1089, line: 4, col: 1}}, checked, position{line: 4, col: 1}},
-		{"a stray ; before a stray fi", []finding{{code: 1089, line: 7, col: 1}, {code: 2086, line: 3, col: 6}, {code: 1070, line: 4, col: 1}}, checked, position{line: 4, col: 1}},
-		{"an unterminated quote", []finding{{code: 1009, line: 4, col: 1}, {code: 1073, line: 4, col: 6}, {code: 1072, line: 6, col: 1}}, unparsed, endOfScript},
-		{"echo | | echo", []finding{{code: 1072, line: 4, col: 8}}, unparsed, endOfScript},
-		{"a parse error in a quoted trap command", []finding{{code: 2034, line: 2, col: 1}, {code: 1009, line: 482, col: 10}, {code: 1072, line: 482, col: 20}}, checked, endOfScript},
-		{"echo {a,b", []finding{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1083, line: 4, col: 6}, {code: 2086, line: 5, col: 6}}, checked, endOfScript},
-		{"coproc { echo", []finding{{code: 1083, line: 4, col: 8}, {code: 2288, line: 4, col: 8}, {code: 2086, line: 5, col: 6}, {code: 1056, line: 6, col: 1}}, checked, endOfScript},
+		{"enum bool=(false true)", []observation{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1036, line: 4, col: 11}, {code: 1088, line: 4, col: 11}}, checked, position{line: 4, col: 11}},
+		{"a stray fi", []observation{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1089, line: 4, col: 1}}, checked, position{line: 4, col: 1}},
+		{"a stray ; before a stray fi", []observation{{code: 1089, line: 7, col: 1}, {code: 2086, line: 3, col: 6}, {code: 1070, line: 4, col: 1}}, checked, position{line: 4, col: 1}},
+		{"an unterminated quote", []observation{{code: 1009, line: 4, col: 1}, {code: 1073, line: 4, col: 6}, {code: 1072, line: 6, col: 1}}, unparsed, endOfScript},
+		{"echo | | echo", []observation{{code: 1072, line: 4, col: 8}}, unparsed, endOfScript},
+		{"a parse error in a quoted trap command", []observation{{code: 2034, line: 2, col: 1}, {code: 1009, line: 482, col: 10}, {code: 1072, line: 482, col: 20}}, checked, endOfScript},
+		{"echo {a,b", []observation{{code: 2154, line: 3, col: 6}, {code: 2086, line: 3, col: 6}, {code: 1083, line: 4, col: 6}, {code: 2086, line: 5, col: 6}}, checked, endOfScript},
+		{"coproc { echo", []observation{{code: 1083, line: 4, col: 8}, {code: 2288, line: 4, col: 8}, {code: 2086, line: 5, col: 6}, {code: 1056, line: 6, col: 1}}, checked, endOfScript},
 	} {
 		if got, stop := parseOutcome(tc.theirs); got != tc.outcome || stop != tc.stop {
 			t.Errorf("%s: outcome %d stopping at %+v, want %d stopping at %+v", tc.name, got, stop, tc.outcome, tc.stop)
@@ -212,15 +212,15 @@ func TestParseOutcomeComparesUpToAStrayTokenAndDropsOnlyScriptsShellcheckChecked
 func TestSplitAtComparesFindingsUpToTheStopAndLeavesTheRestUnparsed(t *testing.T) {
 	t.Parallel()
 
-	before, sameLine, at, after, below := finding{code: 2086, line: 3, col: 6}, finding{code: 2086, line: 4, col: 2}, finding{code: 1089, line: 4, col: 5}, finding{code: 2086, line: 4, col: 9}, finding{code: 3010, line: 5, col: 1}
-	reached, past := splitAt(map[finding]bool{before: true, sameLine: true, at: true, after: true, below: true}, position{line: 4, col: 5})
-	if want := (map[finding]bool{before: true, sameLine: true, at: true}); !maps.Equal(reached, want) {
+	before, sameLine, at, after, below := observation{code: 2086, line: 3, col: 6}, observation{code: 2086, line: 4, col: 2}, observation{code: 1089, line: 4, col: 5}, observation{code: 2086, line: 4, col: 9}, observation{code: 3010, line: 5, col: 1}
+	reached, past := splitAt(map[observation]bool{before: true, sameLine: true, at: true, after: true, below: true}, position{line: 4, col: 5})
+	if want := (map[observation]bool{before: true, sameLine: true, at: true}); !maps.Equal(reached, want) {
 		t.Errorf("reached = %v, want %v", reached, want)
 	}
-	if want := (map[finding]bool{after: true, below: true}); !maps.Equal(past, want) {
+	if want := (map[observation]bool{after: true, below: true}); !maps.Equal(past, want) {
 		t.Errorf("past = %v, want %v", past, want)
 	}
-	if reached, past := splitAt(map[finding]bool{below: true}, endOfScript); len(reached) != 1 || len(past) != 0 {
+	if reached, past := splitAt(map[observation]bool{below: true}, endOfScript); len(reached) != 1 || len(past) != 0 {
 		t.Errorf("a script checked to its end split into %v and %v, want every finding compared", reached, past)
 	}
 }
@@ -229,8 +229,8 @@ func TestUnparsedScriptsCountOnlyInTheirOwnColumn(t *testing.T) {
 	t.Parallel()
 
 	code := implementedCodes()[0]
-	c := comparison{tallies: map[lint.Code]tally{}}
-	c.addUnparsed(map[finding]bool{{code: code, line: 1, col: 1}: true, {code: code, line: 2, col: 1}: true})
+	c := comparison{tallies: map[finding.Code]tally{}}
+	c.addUnparsed(map[observation]bool{{code: code, line: 1, col: 1}: true, {code: code, line: 2, col: 1}: true})
 	if got := c.tallies[code]; got != (tally{oursUnparsed: 2}) {
 		t.Errorf("tally = %+v, want only the two findings in the unparsed column", got)
 	}

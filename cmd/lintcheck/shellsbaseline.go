@@ -16,7 +16,9 @@ const (
 	runtimeCheck
 	parenAmbiguity
 	stricterByDesign
+	lenient
 	parserGap
+	olderRelease
 )
 
 var categoryNames = [...]string{
@@ -26,7 +28,9 @@ var categoryNames = [...]string{
 	runtimeCheck:     "runtime-check",
 	parenAmbiguity:   "paren-ambiguity",
 	stricterByDesign: "stricter-by-design",
+	lenient:          "lenient",
 	parserGap:        "parser-gap",
+	olderRelease:     "older-release",
 }
 
 func (c category) String() string { return categoryNames[c] }
@@ -41,35 +45,46 @@ type classified struct {
 	category category
 }
 
+type baselineFormat struct {
+	header  string
+	counted string
+}
+
+var shellsFormat = baselineFormat{
+	header: `# Known differences between the parser and the real shells' -n, written by
+# ` + "`just corpus-baseline`" + ` and classified by hand as docs/corpus.md describes.
+# Each line: category shell verdict script[#case]
+`,
+	counted: "parses compared",
+}
+
+func (f baselineFormat) countPrefix() string { return "# " + f.counted + ": " }
+
 type shellsBaseline struct {
-	parses  int
+	count   int
 	entries []classified
 }
 
-const shellsCountPrefix = "# parses compared: "
-
-func renderShellsBaseline(b shellsBaseline) string {
+func (f baselineFormat) render(b shellsBaseline) string {
 	var out strings.Builder
-	out.WriteString("# Known differences between the parser and the real shells' -n, written by\n")
-	out.WriteString("# `just corpus-baseline` and classified by hand as docs/corpus.md describes.\n")
-	out.WriteString("# Each line: category shell verdict script[#case]\n")
-	out.WriteString(shellsCountPrefix + strconv.Itoa(b.parses) + "\n")
+	out.WriteString(f.header)
+	out.WriteString(f.countPrefix() + strconv.Itoa(b.count) + "\n")
 	for _, e := range b.entries {
 		fmt.Fprintf(&out, "%s %s\n", e.category, e.key())
 	}
 	return out.String()
 }
 
-func parseShellsBaseline(text string) (shellsBaseline, error) {
+func (f baselineFormat) parse(text string) (shellsBaseline, error) {
 	var b shellsBaseline
 	counted := false
 	for n, line := range strings.Split(text, "\n") {
-		if rest, ok := strings.CutPrefix(line, shellsCountPrefix); ok {
-			parses, err := strconv.Atoi(rest)
+		if rest, ok := strings.CutPrefix(line, f.countPrefix()); ok {
+			count, err := strconv.Atoi(rest)
 			if err != nil {
-				return shellsBaseline{}, fmt.Errorf("line %d: parse count %q: %w", n+1, rest, err)
+				return shellsBaseline{}, fmt.Errorf("line %d: %s: %w", n+1, f.counted, err)
 			}
-			b.parses, counted = parses, true
+			b.count, counted = count, true
 			continue
 		}
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -82,7 +97,7 @@ func parseShellsBaseline(text string) (shellsBaseline, error) {
 		b.entries = append(b.entries, e)
 	}
 	if !counted {
-		return shellsBaseline{}, fmt.Errorf("no %q line", strings.TrimSpace(shellsCountPrefix))
+		return shellsBaseline{}, fmt.Errorf("no %q line", strings.TrimSpace(f.countPrefix()))
 	}
 	return b, nil
 }
@@ -96,7 +111,8 @@ func parseClassified(line string) (classified, error) {
 	if !ok {
 		return classified{}, fmt.Errorf("unknown category %q in %q", fields[0], line)
 	}
-	shell, ok := named[realShell](realShellNames(), fields[1])
+	name, releases, _ := strings.Cut(fields[1], releasesMark)
+	shell, ok := named[realShell](realShellNames(), name)
 	if !ok {
 		return classified{}, fmt.Errorf("unknown shell %q in %q", fields[1], line)
 	}
@@ -104,25 +120,32 @@ func parseClassified(line string) (classified, error) {
 	if !ok {
 		return classified{}, fmt.Errorf("unknown verdict %q in %q", fields[2], line)
 	}
-	return classified{id: fields[3], shell: shell, verdict: v, category: cat}, nil
+	return classified{id: fields[3], shell: shell, releases: releases, verdict: v, category: cat}, nil
 }
 
-func reclassify(want shellsBaseline, parses int, got []difference) shellsBaseline {
+func reclassify(want shellsBaseline, count int, got []difference) shellsBaseline {
 	known := map[string]category{}
 	for _, e := range want.entries {
-		known[e.key()] = e.category
+		known[e.subject()] = e.category
 	}
-	out := shellsBaseline{parses: parses, entries: make([]classified, 0, len(got))}
+	out := shellsBaseline{count: count, entries: make([]classified, 0, len(got))}
 	for _, d := range got {
-		out.entries = append(out.entries, classified{difference: d, category: known[d.key()]})
+		cat := known[d.subject()]
+		switch {
+		case d.outdated:
+			cat = olderRelease
+		case cat == olderRelease:
+			cat = unclassified
+		}
+		out.entries = append(out.entries, classified{difference: d, category: cat})
 	}
 	return out
 }
 
-func diffShells(want shellsBaseline, parses int, got []difference) []string {
+func (f baselineFormat) diff(want shellsBaseline, count int, got []difference) []string {
 	var out []string
-	if want.parses != parses {
-		out = append(out, fmt.Sprintf("corpus: the baseline compared %d parses, now %d", want.parses, parses))
+	if want.count != count {
+		out = append(out, fmt.Sprintf("%s: %d in the baseline, now %d", f.counted, want.count, count))
 	}
 	expected := map[string]bool{}
 	for _, e := range want.entries {

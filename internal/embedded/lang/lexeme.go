@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/scan"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 type Emitted struct {
@@ -85,20 +85,20 @@ func (o *Operators[K]) Scan(r *Result, src string, at int) (Lexeme[K], bool) {
 }
 
 func StartsNumber(src string, at int) bool {
-	return scan.Digit(src[at]) || (src[at] == '.' && at+1 < len(src) && scan.Digit(src[at+1]))
+	return char.Digit(src[at]) || (src[at] == char.Dot && at+1 < len(src) && char.Digit(src[at+1]))
 }
 
 func ScanNumber(src string, at int) int {
 	at = scanDigits(src, at)
-	if at < len(src) && src[at] == '.' {
+	if at < len(src) && src[at] == char.Dot {
 		at = scanDigits(src, at+1)
 	}
 	if at < len(src) && src[at]|0x20 == 'e' {
 		exponent := at + 1
-		if exponent < len(src) && (src[exponent] == '+' || src[exponent] == '-') {
+		if exponent < len(src) && (src[exponent] == char.Plus || src[exponent] == char.Minus) {
 			exponent++
 		}
-		if exponent < len(src) && scan.Digit(src[exponent]) {
+		if exponent < len(src) && char.Digit(src[exponent]) {
 			at = scanDigits(src, exponent)
 		}
 	}
@@ -106,14 +106,14 @@ func ScanNumber(src string, at int) int {
 }
 
 func scanDigits(src string, at int) int {
-	for at < len(src) && scan.Digit(src[at]) {
+	for at < len(src) && char.Digit(src[at]) {
 		at++
 	}
 	return at
 }
 
 func ScanName(src string, at int) int {
-	for at < len(src) && scan.NameChar(src[at]) {
+	for at < len(src) && char.NameChar(src[at]) {
 		at++
 	}
 	return at
@@ -121,7 +121,7 @@ func ScanName(src string, at int) int {
 
 func ScanQualifiedName(src string, at int) int {
 	at = ScanName(src, at)
-	for strings.HasPrefix(src[at:], "::") && at+2 < len(src) && scan.NameStart(src[at+2]) {
+	for strings.HasPrefix(src[at:], "::") && at+2 < len(src) && char.NameStart(src[at+2]) {
 		at = ScanName(src, at+2)
 	}
 	return at

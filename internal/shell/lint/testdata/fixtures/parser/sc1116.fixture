@@ -1,0 +1,8 @@
+### assignment value starting with double parentheses
+total=((3 + 4))
+>>- SC1116 1:7 -- a syntax error, reported as one
+>>- SC2034 1:1 -- variables are not checked in a script with a syntax error
+
+### nested array with a space between the parentheses
+grid=( (1 2) (3 4) )
+>>- SC2034 1:1 -- variables are not checked in a script with a syntax error

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/gitrepo"
+	"github.com/stubbedev/shell-lsp/internal/files/git/gitrepo"
 )
 
 const (

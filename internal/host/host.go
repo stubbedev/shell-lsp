@@ -9,21 +9,23 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/bake/files"
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/docstore"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/document/projection"
+	"github.com/stubbedev/shell-lsp/internal/files/regularfile"
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile"
 	"github.com/stubbedev/shell-lsp/internal/host/hcl"
+	"github.com/stubbedev/shell-lsp/internal/host/hcl/bake/files"
 	hclformat "github.com/stubbedev/shell-lsp/internal/host/hcl/format"
 	"github.com/stubbedev/shell-lsp/internal/host/justfile"
 	"github.com/stubbedev/shell-lsp/internal/host/makefile"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
 	nixformat "github.com/stubbedev/shell-lsp/internal/host/nix/format"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/projection"
-	"github.com/stubbedev/shell-lsp/internal/regularfile"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/shell/parser"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 type Language uint8
@@ -70,9 +72,9 @@ type analysis struct {
 	index      *model.Index
 	expect     func(offset int) (model.Expect, bool)
 	invocation func(offset int) (model.Invocation, bool)
-	enclosing  func(offset int) []parser.Span
+	enclosing  func(offset int) []textspan.Span
 	format     func() (string, error)
-	together   func() []parser.Span
+	together   func() []textspan.Span
 	dockerfile *dockerfile.File
 	nix        *nix.Document
 }
@@ -82,7 +84,7 @@ func analyzeNix(_, text string) analysis { return analyzeParsedNix(nix.Parse(tex
 func analyzeParsedNix(parsed *nix.Parsed) analysis {
 	text := parsed.Text()
 	a := parsed.Analyze(embedHost)
-	return analysis{projection: a.Map, detection: a.Detection, index: a.Index, expect: a.Expect, invocation: a.Invocation, enclosing: a.Enclosing, format: func() (string, error) { return nixformat.Format(text) }, together: func() []parser.Span { return nixformat.IndentedStrings(text) }, nix: a.Document()}
+	return analysis{projection: a.Map, detection: a.Detection, index: a.Index, expect: a.Expect, invocation: a.Invocation, enclosing: a.Enclosing, format: func() (string, error) { return nixformat.Format(text) }, together: func() []textspan.Span { return nixformat.IndentedStrings(text) }, nix: a.Document()}
 }
 
 func ProjectParsedNix(doc *docstore.Document, parsed *nix.Parsed) Script {
@@ -103,7 +105,7 @@ func embedHost(name string) (func(string) nix.Embedding, bool) {
 	}, true
 }
 
-func embeddedFindings(l Language, ix *model.Index) []lint.Finding {
+func embeddedFindings(l Language, ix *model.Index) []finding.Finding {
 	checks := definitions[l].checks
 	if !checks.Active() {
 		return nil
@@ -133,7 +135,7 @@ func analyzeHCL(name, text string) analysis {
 
 func analyzeJust(_, text string) analysis {
 	a := justfile.Analyze(text)
-	return analysis{projection: a.Map, detection: a.Detection, index: a.Index, expect: a.File.Expect, invocation: a.File.Invocation, enclosing: a.File.Enclosing, format: func() (string, error) { return justfile.Format(a.File) }, together: func() []parser.Span { return justfile.ReindentedRecipes(a.File) }}
+	return analysis{projection: a.Map, detection: a.Detection, index: a.Index, expect: a.File.Expect, invocation: a.File.Invocation, enclosing: a.File.Enclosing, format: func() (string, error) { return justfile.Format(a.File) }, together: func() []textspan.Span { return justfile.ReindentedRecipes(a.File) }}
 }
 
 var definitions = [...]definition{
@@ -281,13 +283,13 @@ type Script struct {
 	Doc       *docstore.Document
 	Detection dialect.Detection
 	Native    *Native
-	scripts   []parser.Span
+	scripts   []textspan.Span
 	Variants  []Variant
 }
 
 type Variant struct {
 	Detection dialect.Detection
-	scripts   []parser.Span
+	scripts   []textspan.Span
 }
 
 type Native struct {
@@ -295,9 +297,9 @@ type Native struct {
 	Index      *model.Index
 	expect     func(offset int) (model.Expect, bool)
 	invocation func(offset int) (model.Invocation, bool)
-	enclosing  func(offset int) []parser.Span
+	enclosing  func(offset int) []textspan.Span
 	format     func() (string, error)
-	together   func() []parser.Span
+	together   func() []textspan.Span
 	dockerfile *dockerfile.File
 	nix        *nix.Document
 }
@@ -318,7 +320,7 @@ func (n *Native) Hosts() int {
 
 func (n *Native) Dockerfile() (*dockerfile.File, bool) { return n.dockerfile, n.dockerfile != nil }
 
-func (n *Native) Enclosing(offset int) []parser.Span { return n.enclosing(offset) }
+func (n *Native) Enclosing(offset int) []textspan.Span { return n.enclosing(offset) }
 
 func (n *Native) Expect(offset int) (model.Expect, bool) { return n.expect(offset) }
 
@@ -333,7 +335,7 @@ func (n *Native) Format() (string, error) {
 	return n.format()
 }
 
-func (n *Native) MoveTogether() []parser.Span {
+func (n *Native) MoveTogether() []textspan.Span {
 	if n.together == nil {
 		return nil
 	}
@@ -390,7 +392,7 @@ func NixStoreFile(path string) bool { return nix.InStore(path) }
 func ProjectDependency(doc *docstore.Document) Script {
 	a := nix.AnalyzeDependency(doc.Text())
 	script := projectedScript(doc, a.Map, a.Detection)
-	script.Native = &Native{Language: Nix, Index: a.Index, expect: a.Expect, invocation: a.Invocation, enclosing: a.Enclosing, format: func() (string, error) { return nixformat.Format(doc.Text()) }, together: func() []parser.Span { return nixformat.IndentedStrings(doc.Text()) }, nix: a.Document()}
+	script.Native = &Native{Language: Nix, Index: a.Index, expect: a.Expect, invocation: a.Invocation, enclosing: a.Enclosing, format: func() (string, error) { return nixformat.Format(doc.Text()) }, together: func() []textspan.Span { return nixformat.IndentedStrings(doc.Text()) }, nix: a.Document()}
 	return script
 }
 
@@ -434,7 +436,7 @@ func ProvenScript(doc *docstore.Document, proven []nix.ProvenString, shells []mo
 	return script, true
 }
 
-func (s *Script) group(scripts []parser.Span, shells []dialect.Detection) {
+func (s *Script) group(scripts []textspan.Span, shells []dialect.Detection) {
 	primary := slices.ContainsFunc(shells, func(d dialect.Detection) bool { return d.Shell == s.Detection.Shell })
 	for i, span := range scripts {
 		d := shells[i]
@@ -454,9 +456,9 @@ func (s *Script) group(scripts []parser.Span, shells []dialect.Detection) {
 	}
 }
 
-func (s Script) Spans() []parser.Span { return s.scripts }
+func (s Script) Spans() []textspan.Span { return s.scripts }
 
-func (v Variant) Spans() []parser.Span { return v.scripts }
+func (v Variant) Spans() []textspan.Span { return v.scripts }
 
 func (s Script) Parse(like *parser.Tree) *parser.Tree {
 	return s.parse(like, s.scripts, s.Detection.Shell)
@@ -466,13 +468,13 @@ func (s Script) ParseVariant(v Variant, like *parser.Tree) *parser.Tree {
 	return s.parse(like, v.scripts, v.Detection.Shell)
 }
 
-func (s Script) parse(like *parser.Tree, scripts []parser.Span, shell dialect.Shell) *parser.Tree {
+func (s Script) parse(like *parser.Tree, scripts []textspan.Span, shell dialect.Shell) *parser.Tree {
 	tree := parser.ParseKept(like, s.Doc.Text(), scripts, shell, s.Doc, s.Doc.Parses())
 	tree.Errors = s.authored(scripts, shell, tree.Errors)
 	return tree
 }
 
-func (s Script) authored(scripts []parser.Span, shell dialect.Shell, errs []parser.Error) []parser.Error {
+func (s Script) authored(scripts []textspan.Span, shell dialect.Shell, errs []parser.Error) []parser.Error {
 	written := func(e parser.Error) bool { return !s.Doc.Synthetic(e.Span.Start) }
 	byScript := make([][]parser.Error, len(scripts))
 	for _, e := range errs {
@@ -494,12 +496,12 @@ func (s Script) authored(scripts []parser.Span, shell dialect.Shell, errs []pars
 	return out
 }
 
-func (s Script) ownErrors(script parser.Span, shell dialect.Shell) []parser.Error {
+func (s Script) ownErrors(script textspan.Span, shell dialect.Shell) []parser.Error {
 	text := []byte(s.Doc.Text())
 	for i := script.Start; i < script.End; i++ {
-		if text[i] != '\n' && s.Doc.Synthetic(i) {
-			text[i] = ' '
+		if text[i] != char.Newline && s.Doc.Synthetic(i) {
+			text[i] = char.Space
 		}
 	}
-	return parser.ParseScripts(nil, string(text), []parser.Span{script}, shell, s.Doc).Errors
+	return parser.ParseScripts(nil, string(text), []textspan.Span{script}, shell, s.Doc).Errors
 }

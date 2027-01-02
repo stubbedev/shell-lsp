@@ -9,7 +9,7 @@ default:
 # Run every release gate in order: vet, format, lint, test, build.
 check: vet fmt-check lint test build
 
-# Static analysis of every package with go vet, the forked parser included.
+# Static analysis of every package with go vet.
 vet:
     go vet ./...
 
@@ -21,7 +21,7 @@ lint:
 lint-fix:
     golangci-lint run --fix
 
-# Run the test suite for every package, the forked parser included.
+# Run the test suite for every package.
 test:
     go test ./...
 
@@ -33,7 +33,7 @@ build:
 fmt:
     gofmt -w .
 
-# Fail when gofmt would change any Go source, the forked parser included, which golangci-lint does not check; hidden directories such as .worktrees are left out.
+# Fail when gofmt would change any Go source, which golangci-lint does not check; hidden directories such as .worktrees are left out.
 fmt-check:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -54,8 +54,8 @@ crosscheck:
 
 # Label new lint fixtures with shellcheck's findings, then check every fixture against it.
 fixtures:
-    go test ./internal/lint -run Shellcheck -update
-    go test ./internal/lint
+    go test ./internal/shell/lint -run Shellcheck -update
+    go test ./internal/shell/lint
 
 # Fetch the pinned SPDX License List and rewrite the license and exception identifiers the Dockerfile label checks accept.
 spdx version="3.27.0":
@@ -64,7 +64,7 @@ spdx version="3.27.0":
     dir="$(mktemp -d)"
     trap 'rm -rf "$dir"' EXIT
     base="https://raw.githubusercontent.com/spdx/license-list-data/v{{ version }}/json"
-    out=internal/hadolint/spdx
+    out=internal/host/dockerfile/hadolint/spdx
     for list in licenses exceptions; do
         curl -fsSL --max-time 60 -o "$dir/$list.json" "$base/$list.json"
     done
@@ -89,6 +89,14 @@ corpus-shellcheck: corpus-fetch
 # Compare the parser with the real shells' -n over the corpus; fails on differences corpus/shells.txt lacks.
 corpus-shells: corpus-fetch
     go run ./cmd/lintcheck shells
+
+# Ask every release of every shell in containers about corpus/probes.txt and the lint fixtures; fails on differences corpus/shell-versions.txt lacks.
+shell-versions:
+    go run ./cmd/lintcheck versions
+
+# Rewrite corpus/shell-versions.txt; classify new entries by hand.
+shell-versions-baseline:
+    go run ./cmd/lintcheck versions -update
 
 # Analyse the corpus justfiles, Makefiles and Dockerfiles, checking them against just, make and BuildKit; fails when corpus/hosts.txt no longer matches.
 corpus-hosts: corpus-fetch
@@ -177,7 +185,7 @@ fuzz-targets:
     set -euo pipefail
     go test -list '^Fuzz' ./... | awk '/^Fuzz/ { names[++n] = $1; next } /^ok/ { for (i = 1; i <= n; i++) print $2, names[i]; n = 0 }'
 
-# Fuzz one target of a package for a while, as in `just fuzz ./internal/parser FuzzParse 5m`; failing inputs land in the package's testdata/fuzz.
+# Fuzz one target of a package for a while, as in `just fuzz ./internal/shell/parser FuzzParse 5m`; failing inputs land in the package's testdata/fuzz.
 fuzz package target time="1m":
     go test -run '^$' -fuzz '^{{ target }}$' -fuzztime '{{ time }}' '{{ package }}'
 

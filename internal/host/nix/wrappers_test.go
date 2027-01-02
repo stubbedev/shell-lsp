@@ -6,11 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 )
 
 func TestWrappersMakeStringsShell(t *testing.T) {
@@ -110,8 +111,8 @@ func TestNixHeredocFindings(t *testing.T) {
 	t.Parallel()
 
 	src := "writeShellScript \"gen\" ''\n  cat > out.nix <<EOF\n  let one = ; in one\n  EOF\n''\n"
-	syntaxErrors := func(text string) []lint.Finding {
-		return slices.DeleteFunc(slices.Clone(Analyze(text).Index.Findings), func(f lint.Finding) bool { return f.Code != lint.CodeNixSyntax })
+	syntaxErrors := func(text string) []finding.Finding {
+		return slices.DeleteFunc(slices.Clone(Analyze(text).Index.Findings), func(f finding.Finding) bool { return f.Code != hostcheck.CodeNixSyntax })
 	}
 	found := syntaxErrors(src)
 	if len(found) == 0 {
@@ -218,7 +219,7 @@ func TestHeredocsComeFromTheShellParser(t *testing.T) {
 	syntaxErrors := func(text string) int {
 		count := 0
 		for _, f := range Analyze(text).Index.Findings {
-			if f.Code == lint.CodeNixSyntax {
+			if f.Code == hostcheck.CodeNixSyntax {
 				count++
 			}
 		}

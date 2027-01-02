@@ -1,0 +1,231 @@
+### echo of a variable in single quotes
+echo 'Hello $USER'
+>>> SC2016 1:6
+
+### dollar digit inside other text
+echo 'Price: $5 total'
+>>> SC2016 1:6
+
+### sed script with a braced variable
+sed -i 's/VERSION/${version}/' setup.cfg
+>>> SC2016 1:8
+
+### sed script with a command substitution
+sed 's/DATE/$(date)/' template.txt
+>>> SC2016 1:5
+
+### sed script with an arithmetic expansion
+sed 's/N/$((n + 1))/' counter.txt
+>>> SC2016 1:5
+
+### sed -n with a dollar and a word starting with p
+sed -n '$prefix' names.txt
+>>> SC2016 1:8
+>>+ SL3002 1:11 -- sed reads the address $, the command p and then refix as extra characters
+
+### find exec echo with a positional parameter
+find . -name '*.c' -exec echo '$1' {} +
+>>> SC2016 1:31
+
+### echo of backticks around a command
+echo 'Run `make` first'
+>>> SC2016 1:6
+
+### git with a variable in single quotes
+git commit -m 'Bump to $release'
+>>> SC2016 1:15
+
+### plain assignment of a single quoted variable
+banner='Welcome $USER'
+>>> SC2016 1:8
+>>> SC2034 1:1
+
+### sed end anchor before a slash is fine
+sed 's/foo$/bar/' input.txt
+>>> none
+
+### awk field reference is fine
+awk '{print $2}' table.txt
+>>> none
+
+### trap handler is fine
+trap 'rm -f "$tmpfile"' EXIT
+>>> SC2154 1:6
+
+### sed print of the last line is fine
+sed -n '$p' history.txt
+>>> none
+
+### sed last line address with a spaced group is fine
+sed -n -e '$ { p; }' history.txt
+>>> none
+
+### sed append with continuation across two scripts is fine
+sed -e '${ a\
+trailer' -e '}' notes.txt
+>>> none
+
+### sed range to the last line with an open brace is fine
+sed -n -e '/start/,${' -e 'p' -e '}' notes.txt
+>>> none
+
+### PS1 assignment is fine
+PS1='$PWD> '
+>>> none
+
+### find exec awk is fine
+find . -name '*.tsv' -exec awk '{print $3}' {} +
+>>> none
+
+### sed last line delete group is fine
+sed '${/^$/d}' notes.txt
+>>> none
+
+### eval with a positional parameter is fine
+eval 'echo $1'
+>>> none
+
+### busybox awk is fine
+busybox awk '{print $1}' table.txt
+>>> none
+
+### test -v on an indexed name is fine
+[ -v 'seen[$key]' ]
+>>> none
+
+### git filter-branch is fine
+git filter-branch --tree-filter 'rm -f $secret' HEAD
+>>> none
+
+### rename perl expression is fine
+rename 's/(.*)\.txt/$1.md/' *.txt
+>>> SC2035 1:29
+
+### two backticks with nothing between are fine
+echo '``'
+>>> none
+
+### three backticks are fine
+echo '```'
+>>> none
+
+### mumps XCMD routine is fine
+mumps -run %XCMD 'write $horolog'
+>>> none
+
+### mumps LOOP XCMD routine is fine
+mumps -run LOOP%XCMD --xec 'write $zversion'
+>>> none
+
+### jq program variable is fine
+jq '$ENV.HOME' config.json
+>>> none
+
+### jq behind command is fine
+command jq '$ENV.HOME' config.json
+>>> none
+
+### jq behind exec is fine
+exec jq '$ENV.HOME' config.json
+>>> none
+
+### jq behind exec with options is fine
+exec -c -a jqtool jq '$ENV.HOME' config.json
+>>> none
+
+### brace glued to the append command leaves an unclosed brace
+sed -e '${a\
+trailer' -e '}' notes.txt
+>>> none
+
+### brace glued to the print command opens a group on the last line
+sed -n '${p}' notes.txt
+>>> none
+
+### escaped dollar stays literal in double quotes too
+grep '\$HOME' notes.txt
+>>- SC2016 1:6 -- \$HOME is literal in double quotes as well, so the single quotes hide no expansion
+
+### braced expansion without its closing brace
+echo 'Usage: ${name'
+>>- SC2016 1:6 -- ${name without } is a syntax error in double quotes, not an expansion
+
+### command substitution without its closing parenthesis
+echo '$(ls'
+>>- SC2016 1:6 -- $( without ) is a syntax error in double quotes, not an expansion
+
+### double dollar before a word
+echo 'pid $$foo'
+>>- SC2016 1:6 -- $$ is the process ID and foo stays literal, so no variable foo is hidden
+
+### special parameters stay quiet
+echo '$# and $@ and $*'
+>>> none
+
+### sed quit on the last line is fine
+sed '$q' notes.txt
+>>- SC2016 1:5 -- sed reads $ as the last line address of q
+
+### sed append glued to its text is fine
+sed '$atext' notes.txt
+>>- SC2016 1:5 -- sed reads $ as the last line address of a, which appends text
+
+### sed last line address continued from a double-quoted first address is fine
+sed -n "$first"',$p' notes.txt
+>>> SC2154 1:9
+
+### sed last line address does not excuse a later expansion
+sed '$!N;s/\n/${sep}/' notes.txt
+>>> SC2016 1:5
+
+### sed rejects a dollar digit so it is reported
+sed '$1' notes.txt
+>>> SC2016 1:5
+>>+ SL3002 1:7 -- sed reads the address $ and then the unknown command 1
+
+### braced sed group on the last line is fine
+sed '${s/a/b/}' notes.txt
+>>> none
+
+### backticks around words that are no command
+echo 'testMirrors `do something bad`'
+>>- SC2016 1:6 -- `do something bad` is no command, so double quotes would not substitute it either
+
+### braced sed group with a space on the last line is fine
+sed -n '${ p; }' notes.txt
+>>> none
+
+### braced sed group spanning expressions is fine
+sed -n -e '/0$/h; 42,${' -e G -e '}' notes.txt
+>>> none
+
+### single-quoted script for a shell run by another command is fine
+runc exec ctr sh -c 'echo $HOME'
+>>> none
+
+### single-quoted script after shell options is fine
+nsenter -t 1 -m /bin/bash -eu -o pipefail -c 'echo $HOME'
+>>> none
+
+### clustered -c flag after -- is fine
+kubectl exec pod -- sh -euc 'echo $HOME'
+>>> none
+
+### second argument after the shell script is reported
+runc exec ctr sh -c 'echo $HOME' 'echo $HOME'
+>>> SC2016 1:34
+
+### shell flag other than -c is reported
+runc exec ctr sh -x 'echo $HOME'
+>>> SC2016 1:21
+
+### yq variable binding is fine
+yq '.a as $x | $x' config.yaml
+>>> none
+
+### single quotes inside a zsh flag expansion in bash
+#!/bin/bash
+echo "${(f)"$(echo '$HOME')"}"
+>>> SC2016 2:20
+>>> SC2116 2:13
+>>> SC2296 2:9

@@ -1,6 +1,10 @@
 package dockerfile
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+)
 
 type Pair struct {
 	Key    Word
@@ -17,9 +21,9 @@ func (f *File) quotedWords(in *Instruction) []Word {
 		for end < len(s) && (quote != 0 || !spaceAt(s, end)) {
 			c := s[end]
 			switch {
-			case c == f.Escape && quote != '\'' && end+1 < len(s):
+			case c == f.Escape && quote != char.SingleQuote && end+1 < len(s):
 				end++
-			case c == '"' || c == '\'':
+			case c == char.DoubleQuote || c == char.SingleQuote:
 				quote = toggleQuote(quote, c)
 			}
 			end++

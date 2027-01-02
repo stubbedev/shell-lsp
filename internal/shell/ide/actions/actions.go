@@ -1,0 +1,721 @@
+package actions
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/shell/format"
+	"github.com/stubbedev/shell-lsp/internal/shell/parser"
+	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
+	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
+)
+
+type Kind string
+
+const (
+	QuickFix         Kind = "quickfix"
+	RefactorExtract  Kind = "refactor.extract"
+	RefactorInline   Kind = "refactor.inline"
+	RefactorMove     Kind = "refactor.move"
+	RefactorRewrite  Kind = "refactor.rewrite"
+	SourceFixAll     Kind = "source.fixAll.shellLsp"
+	SourceStrictMode Kind = "source.strictMode"
+	SourceShebang    Kind = "source.shebang"
+	SourceFlakeInput Kind = "source.updateFlakeInput"
+)
+
+type Diagnostic struct {
+	Index   int
+	Code    finding.Code
+	Message string
+	Span    textspan.Span
+	Fixes   []finding.Fix
+}
+
+type RefactorKind string
+
+const (
+	ExtractVariable  RefactorKind = "extractVariable"
+	ExtractFunction  RefactorKind = "extractFunction"
+	ToggleQuotes     RefactorKind = "toggleQuotes"
+	RemoveQuotes     RefactorKind = "removeQuotes"
+	AddShebang       RefactorKind = "addShebang"
+	DeclareLocal     RefactorKind = "declareLocal"
+	ConvertBackticks RefactorKind = "convertBackticks"
+	DoubleBrackets   RefactorKind = "doubleBrackets"
+	InlineVariable   RefactorKind = "inlineVariable"
+	FunctionKeyword  RefactorKind = "functionKeyword"
+	StrictMode       RefactorKind = "strictMode"
+	IfToCase         RefactorKind = "ifToCase"
+	MoveFunction     RefactorKind = "moveFunction"
+)
+
+type Refactor struct {
+	Kind   RefactorKind `json:"kind"`
+	Start  int          `json:"start"`
+	End    int          `json:"end"`
+	Target string       `json:"target,omitempty"`
+}
+
+type Action struct {
+	Title       string
+	Kind        Kind
+	Diagnostics []int
+	Preferred   bool
+	Edits       []textedit.Edit
+	Others      []FileEdits
+	Refactor    *Refactor
+	FixAllCode  *finding.Code
+	Settings    *SettingsEdit
+}
+
+type SettingsFile struct {
+	URI    string
+	Text   string
+	Exists bool
+}
+
+type SettingsEdit struct {
+	URI    string
+	Create bool
+	Edits  []textedit.Edit
+}
+
+type Source struct {
+	URI     string
+	Name    string
+	Tree    *parser.Tree
+	Command parser.Command
+}
+
+type Document struct {
+	Tree         *parser.Tree
+	Format       format.Options
+	Sources      func() []Source
+	SourcedTrees func() ([]*parser.Tree, bool)
+}
+
+type Input struct {
+	Document
+	Selection      textspan.Span
+	Diagnostics    []Diagnostic
+	AllDiagnostics []Diagnostic
+	Settings       func() (SettingsFile, bool)
+}
+
+type FileEdits struct {
+	URI   string
+	Edits []textedit.Edit
+}
+
+type Change struct {
+	Title  string
+	Edits  []textedit.Edit
+	Others []FileEdits
+}
+
+type refactoring struct {
+	kind    RefactorKind
+	action  Kind
+	compute func(*site) (Change, bool)
+	targets func(*site) []string
+}
+
+var refactorings = []refactoring{
+	{ExtractVariable, RefactorExtract, extractVariable, nil},
+	{ExtractFunction, RefactorExtract, extractFunction, nil},
+	{ToggleQuotes, RefactorRewrite, toggleQuotes, nil},
+	{RemoveQuotes, RefactorRewrite, removeQuotes, nil},
+	{DeclareLocal, RefactorRewrite, declareLocal, nil},
+	{ConvertBackticks, RefactorRewrite, convertBackticks, nil},
+	{DoubleBrackets, RefactorRewrite, doubleBrackets, nil},
+	{InlineVariable, RefactorInline, inlineVariable, nil},
+	{FunctionKeyword, RefactorRewrite, toggleFunctionKeyword, nil},
+	{StrictMode, SourceStrictMode, strictMode, nil},
+	{AddShebang, SourceShebang, addShebang, nil},
+	{IfToCase, RefactorRewrite, ifToCase, nil},
+	{MoveFunction, RefactorMove, moveFunction, moveTargets},
+}
+
+func (r refactoring) targetsAt(s *site) []string {
+	if r.targets == nil {
+		return []string{""}
+	}
+	return r.targets(s)
+}
+
+func Kinds() []Kind {
+	kinds := []Kind{QuickFix, SourceFixAll}
+	for _, r := range refactorings {
+		if !slices.Contains(kinds, r.action) {
+			kinds = append(kinds, r.action)
+		}
+	}
+	return kinds
+}
+
+func Refactorings() []RefactorKind {
+	kinds := make([]RefactorKind, len(refactorings))
+	for i, r := range refactorings {
+		kinds[i] = r.kind
+	}
+	return kinds
+}
+
+func Actions(in Input) []Action {
+	var out []Action
+	for _, d := range in.Diagnostics {
+		out = append(out, quickFixes(in, d)...)
+	}
+	s := newSite(in.Document, in.Selection)
+	for _, ref := range refactorings {
+		for _, target := range ref.targetsAt(s) {
+			s.target = target
+			change, ok := ref.compute(s)
+			if !ok {
+				continue
+			}
+			r := Refactor{Kind: ref.kind, Start: in.Selection.Start, End: in.Selection.End, Target: target}
+			out = append(out, Action{Title: change.Title, Kind: ref.action, Edits: change.Edits, Others: change.Others, Refactor: &r})
+		}
+	}
+	if fixAll := FixAll(in.AllDiagnostics); len(fixAll) > 0 {
+		out = append(out, Action{Title: FixAllTitle, Kind: SourceFixAll, Edits: fixAll})
+	}
+	return out
+}
+
+func FindingDiagnostics(findings []finding.Finding) []Diagnostic {
+	out := make([]Diagnostic, len(findings))
+	for i, f := range findings {
+		out[i] = Diagnostic{Index: i, Code: f.Code, Message: f.Message, Span: f.Span, Fixes: f.Fixes}
+	}
+	return out
+}
+
+const FixAllTitle = "Apply all automatic fixes"
+
+func FixAll(diags []Diagnostic) []textedit.Edit {
+	fixSets := make([][]finding.Fix, len(diags))
+	for i, d := range diags {
+		fixSets[i] = d.Fixes
+	}
+	return finding.SafeEdits(fixSets)
+}
+
+func quickFixes(in Input, d Diagnostic) []Action {
+	out := make([]Action, 0, len(d.Fixes)+4)
+	for i, f := range d.Fixes {
+		out = append(out, Action{Title: f.Title, Kind: QuickFix, Diagnostics: []int{d.Index}, Preferred: i == 0, Edits: f.Edits})
+	}
+	if len(d.Fixes) > 0 {
+		if fixAll, ok := FixAllOf(d.Code, in.AllDiagnostics); ok {
+			out = append(out, Action{Title: fixAll.Title, Kind: QuickFix, Diagnostics: []int{d.Index}, Edits: fixAll.Edits, FixAllCode: &d.Code})
+		}
+	}
+	out = append(out, directiveIgnores(in.Tree, d)...)
+	if edit, ok := DisableForWorkspace(in.Settings, d.Code); ok {
+		out = append(out, Action{Title: WorkspaceDisableTitle(d.Code), Kind: QuickFix, Diagnostics: []int{d.Index}, Settings: &edit})
+	}
+	return out
+}
+
+func directiveIgnores(tree *parser.Tree, d Diagnostic) []Action {
+	if d.Code == finding.ParseFailure {
+		return nil
+	}
+	var out []Action
+	if edit, ok := disableForStatement(tree, d); ok {
+		out = append(out, Action{Title: fmt.Sprintf("Ignore %s for this command", d.Code), Kind: QuickFix, Diagnostics: []int{d.Index}, Edits: []textedit.Edit{edit}})
+	}
+	if edit, ok := disableForFile(tree, d.Code); ok {
+		out = append(out, Action{Title: fmt.Sprintf("Ignore %s in this file", d.Code), Kind: QuickFix, Diagnostics: []int{d.Index}, Edits: []textedit.Edit{edit}})
+	}
+	return out
+}
+
+func FixAllOf(code finding.Code, all []Diagnostic) (Change, bool) {
+	var chosen []finding.Fix
+	safe := true
+	for _, d := range all {
+		if d.Code != code || len(d.Fixes) == 0 {
+			continue
+		}
+		chosen = append(chosen, d.Fixes[0])
+		safe = safe && d.Fixes[0].Safety == finding.Safe
+	}
+	if len(chosen) < 2 {
+		return Change{}, false
+	}
+	title := fmt.Sprintf("Fix all %s in this file (%d)", code, len(chosen))
+	if !safe {
+		title = fmt.Sprintf("Fix all %s in this file (%d, review)", code, len(chosen))
+	}
+	return Change{Title: title, Edits: finding.MergedEdits(chosen)}, true
+}
+
+func WorkspaceDisableTitle(code finding.Code) string {
+	return fmt.Sprintf("Ignore %s in this workspace", code)
+}
+
+func DisableForWorkspace(settings func() (SettingsFile, bool), code finding.Code) (SettingsEdit, bool) {
+	if settings == nil {
+		return SettingsEdit{}, false
+	}
+	file, ok := settings()
+	if !ok {
+		return SettingsEdit{}, false
+	}
+	edit, ok := shellcheckrc.DisableEdit(file.Text, code)
+	if !ok {
+		return SettingsEdit{}, false
+	}
+	if file.Exists {
+		return SettingsEdit{URI: file.URI, Edits: []textedit.Edit{edit}}, true
+	}
+	return SettingsEdit{URI: file.URI, Create: true, Edits: []textedit.Edit{{NewText: textedit.Apply(file.Text, []textedit.Edit{edit})}}}, true
+}
+
+func disableForStatement(tree *parser.Tree, d Diagnostic) (textedit.Edit, bool) {
+	stmt, ok := outermostStmtOnLine(tree, d.Span.Start)
+	if !ok {
+		return textedit.Edit{}, false
+	}
+	text := tree.Text()
+	start := textline.Start(text, stmt.Start)
+	return shellcheckrc.StatementDisableEdit(text, start, leadingSpace(text, start), d.Code)
+}
+
+func disableForFile(tree *parser.Tree, code finding.Code) (textedit.Edit, bool) {
+	return shellcheckrc.HeaderDisableEdit(tree.Text(), code)
+}
+
+type site struct {
+	Document
+	sel     textspan.Span
+	target  string
+	path    []parser.Located
+	walked  bool
+	sourced []Source
+	listed  bool
+}
+
+func newSite(doc Document, sel textspan.Span) *site {
+	return &site{Document: doc, sel: sel}
+}
+
+func (s *site) sources() []Source {
+	if s.Sources != nil && !s.listed {
+		s.sourced, s.listed = s.Sources(), true
+	}
+	return s.sourced
+}
+
+func (s *site) pathAt() []parser.Located {
+	if !s.walked {
+		s.path, s.walked = s.Tree.PathAt(s.sel.Start), true
+	}
+	return s.path
+}
+
+func Compute(doc Document, r Refactor) (Change, bool) {
+	i := slices.IndexFunc(refactorings, func(ref refactoring) bool { return ref.kind == r.Kind })
+	if i < 0 {
+		return Change{}, false
+	}
+	s := newSite(doc, textspan.Span{Start: r.Start, End: r.End})
+	s.target = r.Target
+	return refactorings[i].compute(s)
+}
+
+func extractVariable(s *site) (Change, bool) {
+	tree, sel := s.Tree, s.sel
+	text := tree.Text()
+	if sel.End <= sel.Start || strings.ContainsRune(text[sel.Start:sel.End], char.Newline) || inHeredoc(tree, sel) {
+		return Change{}, false
+	}
+	path := s.pathAt()
+	word, inQuotes, ok := selectedWord(tree, path, sel)
+	if !ok {
+		return Change{}, false
+	}
+	stmt, ok := innermostStmt(path)
+	if !ok || !textline.BlankBefore(text, stmt.Start) {
+		return Change{}, false
+	}
+	selected := text[sel.Start:sel.End]
+	if !inQuotes && (strings.HasPrefix(selected, "(") || strings.HasPrefix(text[sel.End:], "(")) {
+		return Change{}, false
+	}
+	name := uniqueName(tree, "value")
+	rhs, replacement := selected, `"${`+name+`}"`
+	switch {
+	case inQuotes:
+		rhs, replacement = `"`+selected+`"`, "${"+name+"}"
+	case word == sel:
+		replacement = `"$` + name + `"`
+	}
+	lineAt := textline.Start(text, stmt.Start)
+	indent := leadingSpace(text, lineAt)
+	return Change{Title: "Extract to variable " + name, Edits: []textedit.Edit{
+		{Start: lineAt, End: lineAt, NewText: indent + name + "=" + rhs + "\n"},
+		{Start: sel.Start, End: sel.End, NewText: replacement},
+	}}, true
+}
+
+func inHeredoc(tree *parser.Tree, sel textspan.Span) bool {
+	text := tree.Text()
+	for _, h := range tree.Heredocs {
+		region := textspan.Span{Start: h.Span.Start, End: textline.End(text, min(h.Body.End, len(text)))}
+		if sel.Start < region.End && region.Start < sel.End {
+			return true
+		}
+	}
+	return false
+}
+
+func selectedWord(tree *parser.Tree, path []parser.Located, sel textspan.Span) (textspan.Span, bool, bool) {
+	for i, located := range slices.Backward(path) {
+		w, ok := located.Node.(*syntax.Word)
+		if !ok {
+			continue
+		}
+		span := located.Span
+		if sel.End > span.End || (i > 0 && parser.IsArithmetic(path[i-1].Node)) {
+			return textspan.Span{}, false, false
+		}
+		if span == sel {
+			return span, false, !literalGroups(tree, w.Parts, sel)
+		}
+		if i+1 < len(path) {
+			if dq, ok := path[i+1].Node.(*syntax.DblQuoted); ok {
+				dqSpan := path[i+1].Span
+				return span, true, sel.Start > dqSpan.Start && sel.End < dqSpan.End && partsAligned(tree, dq.Parts, sel)
+			}
+		}
+		return span, false, partsAligned(tree, w.Parts, sel) && !literalGroups(tree, w.Parts, sel)
+	}
+	return textspan.Span{}, false, false
+}
+
+func literalGroups(tree *parser.Tree, parts []syntax.WordPart, sel textspan.Span) bool {
+	for _, part := range parts {
+		lit, isLit := part.(*syntax.Lit)
+		span, ok := tree.NodeSpan(part)
+		if isLit && ok && span.Start < sel.End && sel.Start < span.End && strings.ContainsAny(lit.Value, "()<>") {
+			return true
+		}
+	}
+	return false
+}
+
+func partsAligned(tree *parser.Tree, parts []syntax.WordPart, sel textspan.Span) bool {
+	startOK, endOK := false, false
+	for _, part := range parts {
+		span, ok := tree.NodeSpan(part)
+		if !ok {
+			return false
+		}
+		if lit, isLit := part.(*syntax.Lit); isLit && span.Start <= sel.Start && sel.End <= span.End && lit.Value != "" {
+			return !strings.ContainsRune(tree.Text()[sel.Start:sel.End], char.Backslash)
+		}
+		startOK = startOK || span.Start == sel.Start
+		endOK = endOK || span.End == sel.End
+	}
+	return startOK && endOK
+}
+
+func extractFunction(s *site) (Change, bool) {
+	tree, sel := s.Tree, s.sel
+	text := tree.Text()
+	stmts, ok := selectedStatements(tree, sel)
+	if !ok {
+		return Change{}, false
+	}
+	first, last := stmts[0], stmts[len(stmts)-1]
+	body := textspan.Span{Start: textline.Start(text, first.Start), End: textline.End(text, last.End)}
+	if usesControlFlow(tree, textspan.Span{Start: first.Start, End: last.End}) {
+		return Change{}, false
+	}
+	name := uniqueName(tree, "extracted")
+	call := name
+	if usesPositional(tree, textspan.Span{Start: first.Start, End: last.End}) {
+		call += ` "$@"`
+	}
+	indent := leadingSpace(text, textline.Start(text, first.Start))
+	outer := topLevelStart(tree, first.Start)
+	insertAt := textline.Start(text, outer)
+	verbatim := verbatimLinesOf(tree)
+	outerIndent := leadingSpace(text, insertAt)
+	fn := outerIndent + name + "() {\n" + reindent(tree, verbatim, body, outerIndent+indentUnit(tree, verbatim, s.Format.Indent)) + outerIndent + "}\n\n"
+	return Change{Title: "Extract to function " + name, Edits: []textedit.Edit{
+		{Start: insertAt, End: insertAt, NewText: fn},
+		{Start: textline.Start(text, first.Start), End: textline.End(text, last.End), NewText: indent + call},
+	}}, true
+}
+
+func selectedStatements(tree *parser.Tree, sel textspan.Span) ([]textspan.Span, bool) {
+	text := tree.Text()
+	trimmed := trimSpan(text, sel)
+	if trimmed.End <= trimmed.Start {
+		return nil, false
+	}
+	var stmts []textspan.Span
+	var parent syntax.Node
+	var stack []syntax.Node
+	parser.Walk(tree.File, func(node syntax.Node) bool {
+		if node == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		if span, ok := tree.NodeSpan(node); ok && (span.End < trimmed.Start || span.Start > trimmed.End) {
+			if _, isFile := node.(*syntax.File); !isFile {
+				return false
+			}
+		}
+		if stmt, ok := node.(*syntax.Stmt); ok {
+			if span, ok := tree.NodeSpan(stmt); ok && trimmed.Start <= span.Start && span.End <= trimmed.End {
+				owner := stack[len(stack)-1]
+				if parent == nil {
+					parent = owner
+				}
+				if owner == parent {
+					stmts = append(stmts, span)
+				}
+				return false
+			}
+		}
+		stack = append(stack, node)
+		return true
+	})
+	if len(stmts) == 0 || stmts[0].Start != trimmed.Start || stmts[len(stmts)-1].End != trimmed.End {
+		return nil, false
+	}
+	if _, compound := parent.(*syntax.ArrayExpr); compound {
+		return nil, false
+	}
+	if !textline.Owns(text, stmts[0].Start, stmts[len(stmts)-1].End) {
+		return nil, false
+	}
+	return stmts, true
+}
+
+func usesControlFlow(tree *parser.Tree, span textspan.Span) bool {
+	for _, cmd := range tree.Commands {
+		if span.Start <= cmd.Span.Start && cmd.Span.End <= span.End {
+			switch cmd.Name {
+			case "return", "break", "continue", "local", "declare", "typeset", "shift":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func usesPositional(tree *parser.Tree, span textspan.Span) bool {
+	found := false
+	parser.Walk(tree.File, func(node syntax.Node) bool {
+		if node == nil {
+			return !found
+		}
+		if nodeSpan, ok := tree.NodeSpan(node); ok && (nodeSpan.End < span.Start || nodeSpan.Start > span.End) {
+			_, isFile := node.(*syntax.File)
+			return isFile
+		}
+		exp, ok := node.(*syntax.ParamExp)
+		if !ok || exp.Param == nil || !exp.Param.ValuePos.IsValid() {
+			return !found
+		}
+		at := parser.Offset(exp.Param.ValuePos)
+		name := exp.Param.Value
+		if kind, _ := parser.ParamKindOf(name); span.Start <= at && at < span.End && (kind == parser.ParamAll || kind == parser.ParamCount || kind == parser.ParamPositional) {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+func topLevelStart(tree *parser.Tree, offset int) int {
+	for _, stmt := range tree.File.Stmts {
+		if span, ok := tree.NodeSpan(stmt); ok && span.Start <= offset && offset < span.End {
+			return span.Start
+		}
+	}
+	return offset
+}
+
+func toggleQuotes(s *site) (Change, bool) {
+	for _, located := range slices.Backward(s.pathAt()) {
+		span := located.Span
+		switch q := located.Node.(type) {
+		case *syntax.SglQuoted:
+			if q.Dollar || !q.Right.IsValid() {
+				return Change{}, false
+			}
+			return Change{Title: "Convert to double quotes", Edits: []textedit.Edit{{Start: span.Start, End: span.End, NewText: `"` + backslashEscaped(q.Value, doubleQuoteSpecials) + `"`}}}, true
+		case *syntax.DblQuoted:
+			if q.Dollar || !q.Right.IsValid() {
+				return Change{}, false
+			}
+			value, ok := parser.Literal(&syntax.Word{Parts: []syntax.WordPart{q}})
+			if !ok {
+				return Change{}, false
+			}
+			return Change{Title: "Convert to single quotes", Edits: []textedit.Edit{{Start: span.Start, End: span.End, NewText: singleQuoted(value)}}}, true
+		}
+	}
+	return Change{}, false
+}
+
+func removeQuotes(s *site) (Change, bool) {
+	path := s.pathAt()
+	for i, located := range slices.Backward(path) {
+		var value string
+		switch q := located.Node.(type) {
+		case *syntax.SglQuoted:
+			if q.Dollar || !q.Right.IsValid() {
+				return Change{}, false
+			}
+			value = q.Value
+		case *syntax.DblQuoted:
+			literal, ok := parser.Literal(&syntax.Word{Parts: []syntax.WordPart{q}})
+			if q.Dollar || !q.Right.IsValid() || !ok {
+				return Change{}, false
+			}
+			value = literal
+		default:
+			continue
+		}
+		if !plainWord(value) || quotingMatters(path[:i]) {
+			return Change{}, false
+		}
+		return Change{Title: "Remove the quotes", Edits: []textedit.Edit{{Start: located.Span.Start, End: located.Span.End, NewText: value}}}, true
+	}
+	return Change{}, false
+}
+
+func quotingMatters(ancestors []parser.Located) bool {
+	for i, located := range ancestors {
+		switch n := located.Node.(type) {
+		case *syntax.Redirect:
+			if parser.IsHeredoc(n.Op) {
+				return true
+			}
+		case *syntax.CallExpr:
+			if i+1 < len(ancestors) && len(n.Args) > 0 && ancestors[i+1].Node == n.Args[0] {
+				return true
+			}
+		}
+		if parser.IsArithmetic(located.Node) {
+			return true
+		}
+	}
+	return false
+}
+
+func singleQuoted(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+const (
+	doubleQuoteSpecials = "\\\"$`"
+	heredocSpecials     = "\\$`"
+)
+
+func backslashEscaped(s, specials string) string {
+	var sb strings.Builder
+	for _, r := range s {
+		if strings.ContainsRune(specials, r) {
+			sb.WriteByte(char.Backslash)
+		}
+		sb.WriteRune(r)
+	}
+	return sb.String()
+}
+
+func declareLocal(s *site) (Change, bool) {
+	tree, at := s.Tree, s.sel.Start
+	if !tree.Features().Local {
+		return Change{}, false
+	}
+	for _, def := range tree.Definitions {
+		if !def.NameSpan.Covers(at) || def.Kind != parser.DefAssign || def.Local || def.Within == parser.FileScope {
+			continue
+		}
+		if !textline.BlankBefore(tree.Text(), def.Span.Start) {
+			return Change{}, false
+		}
+		return Change{Title: fmt.Sprintf("Declare %s as local", def.Name), Edits: []textedit.Edit{{Start: def.Span.Start, End: def.Span.Start, NewText: "local "}}}, true
+	}
+	return Change{}, false
+}
+
+func innermostStmt(path []parser.Located) (textspan.Span, bool) {
+	for _, located := range slices.Backward(path) {
+		if _, ok := located.Node.(*syntax.Stmt); ok {
+			return located.Span, true
+		}
+	}
+	return textspan.Span{}, false
+}
+
+func outermostStmtOnLine(tree *parser.Tree, offset int) (textspan.Span, bool) {
+	text := tree.Text()
+	line := textline.Start(text, offset)
+	var best textspan.Span
+	found := false
+	for _, located := range tree.PathAt(offset) {
+		if _, ok := located.Node.(*syntax.Stmt); !ok {
+			continue
+		}
+		if textline.Start(text, located.Span.Start) == line {
+			return located.Span, true
+		}
+		best, found = located.Span, true
+	}
+	return best, found
+}
+
+func uniqueName(tree *parser.Tree, base string) string {
+	taken := map[string]bool{}
+	for _, d := range tree.Definitions {
+		taken[d.Name] = true
+	}
+	for _, f := range tree.Functions {
+		taken[f.Name] = true
+	}
+	for _, c := range tree.Commands {
+		taken[c.Name] = true
+	}
+	name := base
+	for i := 2; taken[name]; i++ {
+		name = base + strconv.Itoa(i)
+	}
+	return name
+}
+
+func trimSpan(text string, s textspan.Span) textspan.Span {
+	for s.Start < s.End && strings.ContainsRune(" \t\n", rune(text[s.Start])) {
+		s.Start++
+	}
+	for s.End > s.Start && strings.ContainsRune(" \t\n;", rune(text[s.End-1])) {
+		s.End--
+	}
+	return s
+}
+
+func leadingSpace(text string, lineAt int) string {
+	end := lineAt
+	for end < len(text) && (text[end] == char.Space || text[end] == char.Tab) {
+		end++
+	}
+	return text[lineAt:end]
+}

@@ -4,7 +4,8 @@ import (
 	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/textline"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
 var (
@@ -33,7 +34,7 @@ func (f *File) scopeAt(offset int) model.Scope {
 	return model.Global
 }
 
-func isWordByte(c byte) bool { return isNameByte(c) || c == ':' }
+func isWordByte(c byte) bool { return isNameByte(c) || c == char.Colon }
 
 func (f *File) wordAt(offset int) Span {
 	start := offset
@@ -132,7 +133,7 @@ func (f *File) itemStart(offset int) int {
 	return start
 }
 
-func indented(line string) bool { return line != "" && (line[0] == ' ' || line[0] == '\t') }
+func indented(line string) bool { return line != "" && (line[0] == char.Space || line[0] == char.Tab) }
 
 func (f *File) inComment(offset int) bool {
 	return slices.ContainsFunc(f.Comments, func(c Comment) bool { return c.Span.Start < offset && offset <= c.Span.End })

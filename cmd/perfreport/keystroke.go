@@ -7,11 +7,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 const (
 	keystrokeBenchmark = "BenchmarkKeystroke"
-	keystrokePackage   = "./internal/server"
+	keystrokePackage   = "./internal/editor/server"
 )
 
 func measureKeystrokes(ctx context.Context, repeats int) ([]keystroke, error) {
@@ -61,7 +63,7 @@ func parseBenchmarkLine(line string) (string, int64, bool, error) {
 	if !ok {
 		return "", 0, false, nil
 	}
-	if i := strings.LastIndexByte(name, '-'); i >= 0 && digits(name[i+1:]) {
+	if i := strings.LastIndexByte(name, char.Minus); i >= 0 && digits(name[i+1:]) {
 		name = name[:i]
 	}
 	nanos, err := strconv.ParseFloat(fields[2], 64)
@@ -72,5 +74,5 @@ func parseBenchmarkLine(line string) (string, int64, bool, error) {
 }
 
 func digits(s string) bool {
-	return s != "" && !slices.ContainsFunc([]byte(s), func(c byte) bool { return c < '0' || c > '9' })
+	return s != "" && !slices.ContainsFunc([]byte(s), func(c byte) bool { return !char.Digit(c) })
 }

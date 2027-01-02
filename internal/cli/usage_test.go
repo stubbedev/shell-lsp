@@ -6,8 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/rule"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 )
 
 func TestCheckUsageNamesEveryOptionAndValue(t *testing.T) {
@@ -21,7 +22,7 @@ func TestCheckUsageNamesEveryOptionAndValue(t *testing.T) {
 			t.Errorf("check usage does not mention -%c", o.short)
 		}
 	}
-	for _, values := range [][]string{colorNames[:], formatNames(), lint.ProfileNames(), dialect.Names(), lint.SeverityNames()} {
+	for _, values := range [][]string{colorNames[:], formatNames(), rule.ProfileNames(), dialect.Names(), finding.SeverityNames()} {
 		if !strings.Contains(checkUsage, "("+strings.Join(values, ", ")) {
 			t.Errorf("check usage does not list %v", values)
 		}

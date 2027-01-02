@@ -7,11 +7,12 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/stubbedev/shell-lsp/internal/scan"
-	"github.com/stubbedev/shell-lsp/internal/textline"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/scan"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
-const defaultEscape = '\\'
+const defaultEscape = char.Backslash
 
 var directiveNames = []string{"syntax", "escape", "check"}
 
@@ -65,7 +66,7 @@ func (r *reader) parse() {
 		switch {
 		case trimmed == "":
 			i++
-		case trimmed[0] == '#':
+		case trimmed[0] == char.Hash:
 			r.file.Comments = append(r.file.Comments, Span{Start: l.start + len(content) - len(trimmed), End: l.start + len(content)})
 			i++
 		default:
@@ -168,7 +169,7 @@ func (r *reader) instruction(i, start int) int {
 				i++
 				continue
 			}
-			if inner[0] != '#' {
+			if inner[0] != char.Hash {
 				break
 			}
 			comment := Span{Start: next.start + len(content) - len(inner), End: next.start + len(content)}
@@ -184,7 +185,7 @@ func (r *reader) instruction(i, start int) int {
 	return i
 }
 
-func spaceAt(s string, i int) bool { return s[i] == ' ' || s[i] == '\t' }
+func spaceAt(s string, i int) bool { return s[i] == char.Space || s[i] == char.Tab }
 
 func skipSpace(s string, i int) int {
 	for i < len(s) && spaceAt(s, i) {
@@ -288,12 +289,12 @@ func jsonWords(l logical, at int, rest string) ([]Word, bool) {
 	words := make([]Word, 0, len(values))
 	i := 1
 	for _, v := range values {
-		for i < len(rest) && rest[i] != '"' {
+		for i < len(rest) && rest[i] != char.DoubleQuote {
 			i++
 		}
 		end := i + 1
-		for end < len(rest) && rest[end] != '"' {
-			if rest[end] == '\\' {
+		for end < len(rest) && rest[end] != char.DoubleQuote {
+			if rest[end] == char.Backslash {
 				end++
 			}
 			end++
@@ -365,7 +366,7 @@ func heredocMarker(word string) (name string, chomp, expand, ok bool) {
 		}
 	}
 	if rest == "" || strings.ContainsFunc(rest, func(c rune) bool {
-		return !unicode.IsLetter(c) && !unicode.IsDigit(c) && c != '_' && c != '-' && c != '.'
+		return !unicode.IsLetter(c) && !unicode.IsDigit(c) && c != char.Underscore && c != char.Minus && c != char.Dot
 	}) {
 		return "", false, false, false
 	}

@@ -16,13 +16,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/atomicfile"
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/docstore"
-	"github.com/stubbedev/shell-lsp/internal/fileuri"
-	"github.com/stubbedev/shell-lsp/internal/jsonrpc"
-	"github.com/stubbedev/shell-lsp/internal/lsp"
-	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/files/atomicfile"
+	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 )
 
 const (
@@ -376,7 +376,7 @@ func difference(a, b []string) []string {
 func run() error {
 	oursPath := flag.String("ours", "", "path to the shell-lsp binary")
 	bashls := flag.String("bashls", "bash-language-server start", "command line of bash-language-server")
-	corpus := flag.String("corpus", "internal/parser/testdata/corpus", "corpus directory with one subdirectory per dialect")
+	corpus := flag.String("corpus", "internal/shell/parser/testdata/corpus", "corpus directory with one subdirectory per dialect")
 	out := flag.String("out", "docs/crosscheck.md", "report path")
 	flag.Parse()
 	if *oursPath == "" {

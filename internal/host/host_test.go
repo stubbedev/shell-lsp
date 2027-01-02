@@ -7,14 +7,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/docstore"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
+	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/document/projection"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/lsp"
-	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/projection"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/shell/lint"
+	"github.com/stubbedev/shell-lsp/internal/shell/parser"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 func TestOf(t *testing.T) {
@@ -137,7 +140,7 @@ func TestShellFlagsReachTheLinter(t *testing.T) {
 	} {
 		script := Make.Project(docstore.NewDocument("file:///w/Makefile", "makefile", 1, tt.makefile))
 		report := lint.Run(script.Parse(nil), nil, lint.Options{DialectSource: lint.DialectForced})
-		warned := slices.ContainsFunc(report.Findings, func(f lint.Finding) bool { return f.Code == 2164 })
+		warned := slices.ContainsFunc(report.Findings, func(f finding.Finding) bool { return f.Code == 2164 })
 		if warned != tt.warned {
 			t.Errorf("%q: SC2164 reported = %v, want %v", tt.makefile, warned, tt.warned)
 		}
@@ -186,11 +189,11 @@ func TestLanguageRegistry(t *testing.T) {
 func TestEveryKindHasRulesOfItsOwnLanguage(t *testing.T) {
 	t.Parallel()
 
-	for l, own := range map[Language]func(lint.Code) bool{Make: lint.Code.Make, Just: lint.Code.Just} {
+	for l, own := range map[Language]func(finding.Code) bool{Make: finding.Code.Make, Just: finding.Code.Just} {
 		checks := l.Checks()
 		for kind := range model.Kinds() {
 			r := checks.Of(kind)
-			for _, code := range []lint.Code{r.Unknown, r.Arity, r.Circular, r.Unused} {
+			for _, code := range []finding.Code{r.Unknown, r.Arity, r.Circular, r.Unused} {
 				if code != 0 && !own(code) {
 					t.Errorf("%v rules for %s use %s", l, kind, code)
 				}
@@ -199,7 +202,7 @@ func TestEveryKindHasRulesOfItsOwnLanguage(t *testing.T) {
 				t.Errorf("%v rules for %s set a certainty without an unknown check", l, kind)
 			}
 		}
-		for _, code := range []lint.Code{checks.Deprecated, checks.Missing} {
+		for _, code := range []finding.Code{checks.Deprecated, checks.Missing} {
 			if code != 0 && !own(code) {
 				t.Errorf("%v checks use %s", l, code)
 			}
@@ -242,7 +245,7 @@ func TestEveryRecipeParsesAsItsOwnShell(t *testing.T) {
 	} {
 		script := tt.language.Project(docstore.NewDocument(tt.uri, tt.id, 1, tt.text))
 		trees := map[dialect.Dialect]*parser.Tree{script.Detection.Dialect: script.Parse(nil)}
-		spans := map[dialect.Dialect][]parser.Span{script.Detection.Dialect: script.Spans()}
+		spans := map[dialect.Dialect][]textspan.Span{script.Detection.Dialect: script.Spans()}
 		for _, v := range script.Variants {
 			trees[v.Detection.Dialect] = script.ParseVariant(v, nil)
 			spans[v.Detection.Dialect] = v.Spans()
@@ -274,35 +277,35 @@ func TestNixHoldsOtherHostLanguages(t *testing.T) {
 
 	for _, tt := range []struct {
 		name, nix, shell string
-		code             lint.Code
+		code             finding.Code
 		at               string
 	}{
 		{
 			name:  "a justfile through writeText",
 			nix:   "writeText \"justfile\" ''\n  build: missing\n    echo $HOME\n''\n",
 			shell: "echo $HOME",
-			code:  lint.CodeJustUnknownRecipe,
+			code:  hostcheck.CodeJustUnknownRecipe,
 			at:    "missing",
 		},
 		{
 			name:  "a justfile in a home file",
 			nix:   "{ home.file.\"x/justfile\".text = ''\n  build: missing\n    echo $HOME\n''; }\n",
 			shell: "echo $HOME",
-			code:  lint.CodeJustUnknownRecipe,
+			code:  hostcheck.CodeJustUnknownRecipe,
 			at:    "missing",
 		},
 		{
 			name:  "a Makefile",
 			nix:   "writeText \"Makefile\" ''\n  all:\n  \techo hi\n  bad\n''\n",
 			shell: "echo hi",
-			code:  lint.CodeMakeSyntax,
+			code:  hostcheck.CodeMakeSyntax,
 			at:    "bad",
 		},
 		{
 			name:  "a Dockerfile",
 			nix:   "writeText \"Dockerfile\" ''\n  FROM alpine\n  NOPE x\n  RUN echo hi\n''\n",
 			shell: "echo hi",
-			code:  lint.CodeDockerUnknownInstruction,
+			code:  hostcheck.CodeDockerUnknownInstruction,
 			at:    "NOPE",
 		},
 	} {
@@ -312,7 +315,7 @@ func TestNixHoldsOtherHostLanguages(t *testing.T) {
 			if !strings.Contains(a.projection.Text(), tt.shell) {
 				t.Errorf("projection = %q, want it to hold %q", a.projection.Text(), tt.shell)
 			}
-			i := slices.IndexFunc(a.index.Findings, func(f lint.Finding) bool { return f.Code == tt.code })
+			i := slices.IndexFunc(a.index.Findings, func(f finding.Finding) bool { return f.Code == tt.code })
 			if i < 0 {
 				t.Fatalf("findings = %+v, want %s", a.index.Findings, tt.code)
 			}

@@ -6,9 +6,9 @@ import (
 	"math"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/filecache"
-	"github.com/stubbedev/shell-lsp/internal/platform"
-	"github.com/stubbedev/shell-lsp/internal/shellcheckrc"
+	"github.com/stubbedev/shell-lsp/internal/files/platform"
+	"github.com/stubbedev/shell-lsp/internal/files/watch/filecache"
+	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
 )
 
 type rcFinder struct {

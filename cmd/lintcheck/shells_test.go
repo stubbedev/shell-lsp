@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 )
 
 func sampleDifferences() []difference {
@@ -27,18 +27,18 @@ func TestShellsBaselineRoundTripsAndKeepsCategories(t *testing.T) {
 	}
 	b.entries[0].category = posixExtension
 	b.entries[1].category = parserGap
-	parsed, err := parseShellsBaseline(renderShellsBaseline(b))
+	parsed, err := shellsFormat.parse(shellsFormat.render(b))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.parses != 10 || len(parsed.entries) != 2 || parsed.entries[0].category != posixExtension || parsed.entries[1].key() != got[1].key() {
+	if parsed.count != 10 || len(parsed.entries) != 2 || parsed.entries[0].category != posixExtension || parsed.entries[1].key() != got[1].key() {
 		t.Errorf("parsed %+v", parsed)
 	}
 	again := reclassify(parsed, 10, got)
 	if again.entries[0].category != posixExtension || again.entries[1].category != parserGap {
 		t.Errorf("refreshing lost the categories: %+v", again.entries)
 	}
-	if problems := diffShells(again, 10, got); len(problems) != 0 {
+	if problems := shellsFormat.diff(again, 10, got); len(problems) != 0 {
 		t.Errorf("an up-to-date baseline reports %v", problems)
 	}
 }
@@ -49,9 +49,9 @@ func TestDiffShellsReportsEveryKindOfChange(t *testing.T) {
 	got := sampleDifferences()
 	want := reclassify(shellsBaseline{}, 10, got[:1])
 	want.entries = append(want.entries, classified{id: "gone.sh", shell: bashShell, verdict: parserRejects, category: parserGap})
-	problems := diffShells(want, 11, got)
+	problems := shellsFormat.diff(want, 11, got)
 	joined := strings.Join(problems, "\n")
-	for _, part := range []string{"10 parses, now 11", "unclassified: dash shell-rejects a/x.sh", "NEW: zsh parser-rejects oils/spec/b.test.sh#3: line 1: oops", "gone, refresh the baseline: bash parser-rejects gone.sh"} {
+	for _, part := range []string{"10 in the baseline, now 11", "unclassified: dash shell-rejects a/x.sh", "NEW: zsh parser-rejects oils/spec/b.test.sh#3: line 1: oops", "gone, refresh the baseline: bash parser-rejects gone.sh"} {
 		if !strings.Contains(joined, part) {
 			t.Errorf("problems lack %q:\n%s", part, joined)
 		}
@@ -67,7 +67,7 @@ func TestParseShellsBaselineRejectsUnknownNames(t *testing.T) {
 		"parser-gap dash both-reject a.sh",
 		"parser-gap dash",
 	} {
-		if _, err := parseShellsBaseline(shellsCountPrefix + "1\n" + line + "\n"); err == nil {
+		if _, err := shellsFormat.parse(shellsFormat.countPrefix() + "1\n" + line + "\n"); err == nil {
 			t.Errorf("%q parsed", line)
 		}
 	}

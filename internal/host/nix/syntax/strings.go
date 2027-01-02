@@ -3,6 +3,8 @@ package syntax
 import (
 	"strings"
 	"unicode/utf8"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 func (p *treeParser) antiquote() *Interpolation {
@@ -105,17 +107,17 @@ func (p *treeParser) quoted() *String {
 	i := open.end
 	for i < len(src) {
 		c := src[i]
-		if c != '"' && c != '\\' && c != '$' {
+		if c != char.DoubleQuote && c != char.Backslash && c != char.Dollar {
 			i++
 			continue
 		}
 		switch {
-		case c == '"':
+		case c == char.DoubleQuote:
 			p.flush(b, i)
 			p.emit(TokQuote, i, i+1)
 			p.closeAt(i + 1)
 			return p.arena.strings.put(String{exprNode: exprAt(Span{Start: open.start, End: i + 1}), Kind: Quoted, Content: Span{Start: open.end, End: i}, Parts: b.parts, Closed: true})
-		case c == '\\' && i+1 < len(src):
+		case c == char.Backslash && i+1 < len(src):
 			_, width := utf8.DecodeRuneInString(src[i+1:])
 			i = p.escape(b, i, i+1+width, decodeEscape(src[i+1:i+1+width]))
 		case strings.HasPrefix(src[i:], "${"):
@@ -124,7 +126,7 @@ func (p *treeParser) quoted() *String {
 				return p.unterminated(open, Quoted, b, len(src))
 			}
 			i = next
-		case c == '$' && i+1 < len(src) && src[i+1] != '"' && src[i+1] != '\\':
+		case c == char.Dollar && i+1 < len(src) && src[i+1] != char.DoubleQuote && src[i+1] != char.Backslash:
 			i += 2
 		default:
 			i++
@@ -140,7 +142,7 @@ func (p *treeParser) indented() *String {
 	b := &stringBody{literal: open.end, text: TokStringText}
 	i := open.end
 	for i < len(src) {
-		if src[i] != '\'' && src[i] != '$' {
+		if src[i] != char.SingleQuote && src[i] != char.Dollar {
 			i++
 			continue
 		}
@@ -164,7 +166,7 @@ func (p *treeParser) indented() *String {
 				return p.unterminated(open, Indented, b, len(src))
 			}
 			i = next
-		case rest[0] == '$' && len(rest) > 1 && rest[1] != '\'':
+		case rest[0] == char.Dollar && len(rest) > 1 && rest[1] != char.SingleQuote:
 			i += 2
 		default:
 			i++
@@ -186,7 +188,7 @@ func (p *treeParser) path() *Path {
 	switch {
 	case t.kind == TokHomePath:
 		kind = HomePath
-	case p.src[t.start] == '/':
+	case p.src[t.start] == char.Slash:
 		kind = AbsolutePath
 	}
 	first := p.arena.literals.put(Literal{partNode: partAt(Span{Start: t.start, End: t.end}), Text: p.src[t.start:t.end]})
@@ -195,7 +197,7 @@ func (p *treeParser) path() *Path {
 	if closed {
 		p.closeAt(end)
 	}
-	if closed && p.src[end-1] == '/' {
+	if closed && p.src[end-1] == char.Slash {
 		p.report(Span{Start: t.start, End: end}, "a path cannot end in `/`")
 	}
 	return p.arena.paths.put(Path{exprNode: exprAt(p.span(t.start)), Kind: kind, Parts: b.parts})
@@ -209,7 +211,7 @@ func (p *treeParser) pathBody(b *stringBody, at int) (int, bool) {
 			return 0, false
 		}
 		at = next
-		for at < len(src) && (isPathByte(src[at]) || src[at] == '/') {
+		for at < len(src) && (isPathByte(src[at]) || src[at] == char.Slash) {
 			at++
 		}
 	}

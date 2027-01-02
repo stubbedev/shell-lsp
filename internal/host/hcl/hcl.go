@@ -5,16 +5,17 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/bake/files"
-	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
+	"github.com/stubbedev/shell-lsp/internal/document/projection"
+	"github.com/stubbedev/shell-lsp/internal/host/hcl/bake/files"
 	"github.com/stubbedev/shell-lsp/internal/host/hcl/syntax"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/internal/projection"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
-type Span = parser.Span
+type Span = textspan.Span
 
 const tool = "HCL file"
 
@@ -79,11 +80,11 @@ var Checks = model.Checks{Of: rules}
 func rules(kind model.Kind) model.Rules {
 	switch kind {
 	case model.KindVariable:
-		return model.Rules{Unknown: lint.CodeHCLUnknownVariable, Circular: lint.CodeHCLCircular}
+		return model.Rules{Unknown: hostcheck.CodeHCLUnknownVariable, Circular: hostcheck.CodeHCLCircular}
 	case model.KindTarget:
-		return model.Rules{Unknown: lint.CodeHCLUnknownTarget, Circular: lint.CodeHCLCircular}
+		return model.Rules{Unknown: hostcheck.CodeHCLUnknownTarget, Circular: hostcheck.CodeHCLCircular}
 	case model.KindFunction:
-		return model.Rules{Unknown: lint.CodeHCLUnknownFunction, Arity: lint.CodeHCLFunctionArguments}
+		return model.Rules{Unknown: hostcheck.CodeHCLUnknownFunction, Arity: hostcheck.CodeHCLFunctionArguments}
 	case model.KindRecipe, model.KindAlias, model.KindParameter, model.KindModule, model.KindSetting, model.KindAttribute, model.KindKeyword, model.KindStage:
 		return model.Rules{}
 	}
@@ -104,7 +105,7 @@ func ValidName(kind model.Kind, name string) bool {
 
 func validTargetName(name string) bool {
 	return name != "" && !strings.ContainsFunc(name, func(c rune) bool {
-		return (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_'
+		return !char.Alnum(c) && c != char.Minus && c != char.Underscore
 	})
 }
 

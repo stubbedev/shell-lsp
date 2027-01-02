@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 type report struct {
@@ -86,7 +88,7 @@ func encodeReport(r report) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encoding the report: %w", err)
 	}
-	return append(raw, '\n'), nil
+	return append(raw, char.Newline), nil
 }
 
 func decodeReport(raw []byte) (report, error) {

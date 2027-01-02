@@ -1,0 +1,19 @@
+### acute accents around an escaped quote
+stamp=´echo \"today\"´
+echo "$stamp"
+>>> SC1077 1:22
+>>> SC1077 1:7
+>>- SC2006 1:7 -- an acute accent is a literal character; SC1077 reports it
+>>- SC2116 1:7 -- an acute accent is a literal character; SC1077 reports it
+>>+ SC2154 2:7 -- an acute accent is a literal character, so stamp is never assigned
+
+### backticks around a listing
+files=`ls *.txt`
+echo "$files"
+>>> SC2006 1:7
+>>> SC2035 1:11
+
+### backticks around grep with an escaped quote
+hits=`grep "say \"hi\"" notes.txt`
+echo "$hits"
+>>> SC2006 1:6

@@ -9,6 +9,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/host/nix/builtins"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 const (
@@ -137,7 +138,7 @@ func wordAt(text string, offset int) (syntax.Span, bool) {
 	for start < offset && !syntax.IsNameStart(text[start]) {
 		start++
 	}
-	if start == offset && offset > 0 && syntax.IsDigit(text[offset-1]) {
+	if start == offset && offset > 0 && char.Digit(text[offset-1]) {
 		return syntax.Span{}, false
 	}
 	end := offset

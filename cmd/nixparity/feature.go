@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/lsp"
+	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
 )
 
 type feature uint8

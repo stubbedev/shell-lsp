@@ -8,9 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/shellcheckrc"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/rule"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
 )
 
 const (
@@ -47,7 +48,7 @@ and exit codes. Directories are searched for shell scripts.
 
 Exit status: 0 no findings, 1 findings, 2 unreadable files, 3 bad command
 line, 4 bad option values or configuration.
-`, listed(colorNames[:]), listed(formatNames()), listed(lint.ProfileNames()), lint.ProfileRecommended, listed(dialect.ShellNames()), listed(lint.SeverityNames()))
+`, listed(colorNames[:]), listed(formatNames()), listed(rule.ProfileNames()), rule.ProfileRecommended, listed(dialect.ShellNames()), listed(finding.SeverityNames()))
 
 func listed(names []string) string { return strings.Join(names, ", ") }
 
@@ -78,11 +79,11 @@ type checkOptions struct {
 	format       outputFormat
 	filename     string
 	shell        *dialect.Shell
-	severity     lint.Severity
-	exclude      lint.CodeSet
-	include      *lint.CodeSet
+	severity     finding.Severity
+	exclude      finding.CodeSet
+	include      *finding.CodeSet
 	enable       []string
-	profile      lint.Profile
+	profile      rule.Profile
 	extended     *bool
 	sourcePaths  []string
 	checkSourced bool
@@ -112,7 +113,7 @@ var checkOptionTable = []option[checkOptions]{
 		return nil
 	}},
 	{'i', "include", requiredArg, func(o *checkOptions, v string) error {
-		set, err := lint.ParseCodeSet(v)
+		set, err := finding.ParseCodeSet(v)
 		if err != nil {
 			return badSyntax("--include: %w", err)
 		}
@@ -123,7 +124,7 @@ var checkOptionTable = []option[checkOptions]{
 		return nil
 	}},
 	{'e', "exclude", requiredArg, func(o *checkOptions, v string) error {
-		set, err := lint.ParseCodeSet(v)
+		set, err := finding.ParseCodeSet(v)
 		if err != nil {
 			return badSyntax("--exclude: %w", err)
 		}
@@ -166,9 +167,9 @@ var checkOptionTable = []option[checkOptions]{
 		return nil
 	}},
 	{0, "profile", requiredArg, func(o *checkOptions, v string) error {
-		profile, ok := lint.ProfileNamed(v)
+		profile, ok := rule.ProfileNamed(v)
 		if !ok {
-			return badValue("unknown profile %q; supported profiles are %s", v, listed(lint.ProfileNames()))
+			return badValue("unknown profile %q; supported profiles are %s", v, listed(rule.ProfileNames()))
 		}
 		o.profile = profile
 		return nil
@@ -186,9 +187,9 @@ var checkOptionTable = []option[checkOptions]{
 		return nil
 	}},
 	{'S', "severity", requiredArg, func(o *checkOptions, v string) error {
-		severity, ok := lint.SeverityNamed(v)
+		severity, ok := finding.SeverityNamed(v)
 		if !ok {
-			return badValue("unknown value for --severity: %q. Valid options are: %s", v, listed(lint.SeverityNames()))
+			return badValue("unknown value for --severity: %q. Valid options are: %s", v, listed(finding.SeverityNames()))
 		}
 		o.severity = severity
 		return nil
@@ -207,7 +208,7 @@ var checkOptionTable = []option[checkOptions]{
 }
 
 func parseCheckArgs(args []string) (checkOptions, error) {
-	opts := checkOptions{format: outputFormats[0], severity: lint.SeverityStyle, wikiLinks: defaultWikiLinks}
+	opts := checkOptions{format: outputFormats[0], severity: finding.SeverityStyle, wikiLinks: defaultWikiLinks}
 	operands, err := parseGNU(args, checkOptionTable, &opts)
 	if err != nil {
 		return checkOptions{}, err

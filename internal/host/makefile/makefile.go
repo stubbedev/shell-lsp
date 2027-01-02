@@ -5,16 +5,17 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/dialect"
+	"github.com/stubbedev/shell-lsp/internal/document/projection"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/projection"
-	"github.com/stubbedev/shell-lsp/internal/scan"
-	"github.com/stubbedev/shell-lsp/internal/shelloptions"
-	"github.com/stubbedev/shell-lsp/internal/textline"
+	"github.com/stubbedev/shell-lsp/internal/shell/builtin/shelloptions"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/scan"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
 const (
-	defaultPrefix = '\t'
+	defaultPrefix = char.Tab
 	recipeFlags   = " \t@-+"
 	oneShell      = ".ONESHELL"
 	posixTarget   = ".POSIX"
@@ -86,6 +87,7 @@ func Parse(text string) *File {
 	}
 	p.parse()
 	p.file.ExportAll = p.bareExport || p.exportAllTarget
+	p.file.values.settle()
 	return p.file
 }
 
@@ -170,7 +172,7 @@ func (f *File) settings() *reader {
 }
 
 func encode(_ string, _, _ int, text string) (string, bool) {
-	if strings.ContainsRune(text, '\n') {
+	if strings.ContainsRune(text, char.Newline) {
 		return "", false
 	}
 	return strings.ReplaceAll(text, "$", "$$"), true
@@ -181,7 +183,7 @@ func (p *reader) dialect() (dialect.Detection, bool) {
 		return dialect.Detection{Dialect: dialect.Posix, Source: dialect.SourceHostDefault, Evidence: "make"}, true
 	}
 	found := dialect.Detection{Dialect: dialect.Posix, Source: dialect.SourceHostSetting, Evidence: p.evidence}
-	if strings.ContainsRune(p.shell, '$') {
+	if strings.ContainsRune(p.shell, char.Dollar) {
 		return found, false
 	}
 	d, ok := shellDialect(p.shell)
@@ -337,7 +339,7 @@ func (p *reader) directive(start, end int) {
 	s := skipContinued(body)
 	at := start + len(body) - len(s)
 	from := at
-	if strings.ContainsRune(body[:at-start], '\n') {
+	if strings.ContainsRune(body[:at-start], char.Newline) {
 		from = start
 	}
 	word := firstWord(s)
@@ -399,7 +401,7 @@ func (p *reader) directive(start, end int) {
 		} else {
 			p.ignored = !p.empty(e) || semicolon < len(s)
 		}
-	case wasRule && (body[0] == ' ' || body[0] == '\t'):
+	case wasRule && (body[0] == char.Space || body[0] == char.Tab):
 		p.fail(ErrRecipePrefix, Span{Start: start, End: start + len(body)}, "a recipe line must start with "+prefixName(p.prefix))
 	default:
 		e := p.expr(at, at+len(s))
@@ -431,7 +433,7 @@ func (p *reader) read(a *Assignment) {
 	fragments := make([]Fragment, 0, len(chain)+1)
 	for _, f := range append(chain, a) {
 		if joined.Len() > 0 && f.Value.Span.Start < f.Value.Span.End {
-			joined.WriteByte(' ')
+			joined.WriteByte(char.Space)
 		}
 		fragments = append(fragments, Fragment{Assignment: f, Start: joined.Len()})
 		joined.WriteString(p.text[f.Value.Span.Start:f.Value.Span.End])
@@ -824,7 +826,7 @@ func (p *reader) conditionArgs(d *Directive, word, rest string) bool {
 }
 
 func quoted(s string) (int, string, bool) {
-	if s == "" || s[0] != '"' && s[0] != '\'' {
+	if s == "" || s[0] != char.DoubleQuote && s[0] != char.SingleQuote {
 		return 0, "", false
 	}
 	end := strings.IndexByte(s[1:], s[0])
@@ -835,7 +837,7 @@ func quoted(s string) (int, string, bool) {
 }
 
 func matching(s string, open int) int {
-	closing := map[byte]byte{'(': ')', '{': '}'}[s[open]]
+	closing := map[byte]byte{char.LeftParen: char.RightParen, char.LeftBrace: char.RightBrace}[s[open]]
 	depth := 0
 	for i := open; i < len(s); i++ {
 		switch s[i] {
@@ -908,11 +910,11 @@ func (p *reader) fields(at int, s string) []Word {
 		}
 		end := i
 		for end < len(s) && strings.IndexByte(whitespace+"\n\r", s[end]) < 0 && !continuation(s, end) {
-			if s[end] == '\\' && end+1 < len(s) && (s[end+1] == ' ' || s[end+1] == '\t') {
+			if s[end] == char.Backslash && end+1 < len(s) && (s[end+1] == char.Space || s[end+1] == char.Tab) {
 				end += 2
 				continue
 			}
-			if s[end] == '$' {
+			if s[end] == char.Dollar {
 				end = referenceEnd(s, end, len(s))
 				continue
 			}
@@ -940,7 +942,7 @@ func (p *reader) ruleLine(s string, colon, at, end int, line Span) {
 
 func (p *reader) parseRule(s string, colon, at, end int) {
 	after := colon + 1
-	double := after < len(s) && s[after] == ':'
+	double := after < len(s) && s[after] == char.Colon
 	if double {
 		after++
 	}
@@ -954,7 +956,7 @@ func (p *reader) parseRule(s string, colon, at, end int) {
 	}
 	targets := p.fields(at, targetText)
 	i := topLevel(s, after, "=;")
-	assigns := i < len(s) && s[i] == '=' && targetAssignment(s[after:])
+	assigns := i < len(s) && s[i] == char.Equals && targetAssignment(s[after:])
 	if p.expandedSeparator(targets, ruleText{text: s, at: at, assigns: assigns, hasRecipe: topLevel(s, after, ";") < len(s)}) {
 		for _, w := range slices.Concat(targets, p.fields(at+after, s[after:topLevel(s, after, ";")])) {
 			p.file.Expressions = append(p.file.Expressions, w.Expr)
@@ -1035,7 +1037,7 @@ func (p *reader) parseRule(s string, colon, at, end int) {
 			p.fail(ErrSyntax, w.Span, fmt.Sprintf("make does not support archive symbols such as `%s`; name the member as `archive(member.o)`", w.Text))
 		}
 	}
-	if i < len(s) && s[i] == ';' {
+	if i < len(s) && s[i] == char.Semicolon {
 		first := len(p.file.Errors)
 		rule.Recipe = append(rule.Recipe, RecipeLine{Span: Span{Start: at + i + 1, End: end}, Inline: true, Expr: p.expr(at+i+1, end)})
 		if rule.Pattern() {
@@ -1070,7 +1072,7 @@ func escapesAssignmentName(s string, i int) bool {
 
 func escapesSeparator(name string) bool {
 	for i := 0; i+1 < len(name); i++ {
-		if name[i] == '\\' && (name[i+1] == '#' || name[i+1] == ':') && (i-len(strings.TrimRight(name[:i], "$")))%2 == 0 {
+		if name[i] == char.Backslash && (name[i+1] == char.Hash || name[i+1] == char.Colon) && (i-len(strings.TrimRight(name[:i], "$")))%2 == 0 {
 			return true
 		}
 	}
@@ -1126,7 +1128,7 @@ func (p *reader) assign(s string, i, at int, mods, targets []Word) {
 			return
 		}
 		line := Span{Start: at, End: at + len(s)}
-		if s[opStart] == ':' {
+		if s[opStart] == char.Colon {
 			p.ruleLine(s, opStart, at, line.End, line)
 			return
 		}
@@ -1162,7 +1164,7 @@ func (p *reader) valueEnd(value string, trimmed int) int {
 	if value == "" {
 		return trimmed
 	}
-	return trimmed + scan.While(p.text[trimmed:], scan.Blank)
+	return trimmed + scan.While(p.text[trimmed:], char.Blank)
 }
 
 func (p *reader) namesVariable(a *Assignment) {
@@ -1178,27 +1180,27 @@ func (p *reader) setting(a *Assignment) {
 	switch a.Name.Text {
 	case "SHELL":
 		switch op {
-		case '=', ':':
+		case char.Equals, char.Colon:
 			p.shell, p.shellSet, p.evidence = value, true, setting
-		case '!':
+		case char.Bang:
 			p.shell, p.shellSet, p.evidence = "$(shell)", true, setting
 		}
 	case ".SHELLFLAGS":
-		if op == '=' || op == ':' {
+		if op == char.Equals || op == char.Colon {
 			p.flags = value
 		}
 	case ".RECIPEPREFIX":
 		switch {
 		case value == "":
 			p.prefix = defaultPrefix
-		case !strings.ContainsRune(value, '$'):
+		case !strings.ContainsRune(value, char.Dollar):
 			p.prefix = value[0]
 		}
 	}
 }
 
 func continuation(s string, i int) bool {
-	return s[i] == '\\' && i+1 < len(s) && s[i+1] == '\n'
+	return s[i] == char.Backslash && i+1 < len(s) && s[i+1] == char.Newline
 }
 
 func modifies(rest string) bool {
@@ -1225,7 +1227,7 @@ func operator(s string) (int, bool) {
 	switch {
 	case i == len(s):
 		return -1, false
-	case s[i] == '=':
+	case s[i] == char.Equals:
 		return i, false
 	}
 	rest := strings.TrimLeft(s[i:], ":")
@@ -1241,13 +1243,13 @@ func commentStart(s string) int {
 		case strings.HasPrefix(s[i:], "$$"):
 			i++
 			continue
-		case s[i] == '$' && i+1 < len(s) && (s[i+1] == '(' || s[i+1] == '{'):
+		case s[i] == char.Dollar && i+1 < len(s) && (s[i+1] == char.LeftParen || s[i+1] == char.LeftBrace):
 			if j := balanced(s, i+1, len(s)); j >= 0 {
 				i = j
 				continue
 			}
 			return len(s)
-		case s[i] != '#':
+		case s[i] != char.Hash:
 			continue
 		}
 		slashes := i - len(strings.TrimRight(s[:i], `\`))
@@ -1263,14 +1265,14 @@ func topLevel(s string, from int, stops string) int {
 	found := len(s)
 	scan.Forward(from, len(s), func(i int) int {
 		switch {
-		case s[i] == '\\' && i+1 < len(s) && strings.IndexByte("\\#:\n", s[i+1]) >= 0:
+		case s[i] == char.Backslash && i+1 < len(s) && strings.IndexByte("\\#:\n", s[i+1]) >= 0:
 			return i + 2
-		case s[i] == '$' && i+1 < len(s) && (s[i+1] == '(' || s[i+1] == '{'):
+		case s[i] == char.Dollar && i+1 < len(s) && (s[i+1] == char.LeftParen || s[i+1] == char.LeftBrace):
 			if j := balanced(s, i+1, len(s)); j >= 0 {
 				return j + 1
 			}
 			return len(s)
-		case s[i] == '$':
+		case s[i] == char.Dollar:
 			return i + 2
 		case strings.IndexByte(stops, s[i]) >= 0:
 			found = i
@@ -1287,7 +1289,7 @@ func lineKeyword(word string) bool {
 
 func firstWord(s string) string {
 	for i := range len(s) {
-		if s[i] == ' ' || s[i] == '\t' || continuation(s, i) {
+		if s[i] == char.Space || s[i] == char.Tab || continuation(s, i) {
 			return s[:i]
 		}
 	}
@@ -1312,7 +1314,7 @@ func (p *reader) shellOptions() string {
 	default:
 		flags = defaultFlags
 	}
-	if strings.ContainsRune(flags, '$') {
+	if strings.ContainsRune(flags, char.Dollar) {
 		return ""
 	}
 	return shelloptions.ParseFlags(strings.Fields(flags)).SetCommand()
@@ -1320,7 +1322,7 @@ func (p *reader) shellOptions() string {
 
 func (p *reader) recipeLine(l RecipeLine) projection.RecipeLine {
 	command := l.Span.End - len(strings.TrimLeft(p.text[l.Span.Start:l.Span.End], recipeFlags))
-	comment := command < l.Span.End && p.text[command] == '#' && !strings.Contains(p.text[command:l.Span.End], "\n")
+	comment := command < l.Span.End && p.text[command] == char.Hash && !strings.Contains(p.text[command:l.Span.End], "\n")
 	return projection.RecipeLine{Start: l.Span.Start, Command: command, End: l.Span.End, Comment: comment}
 }
 
@@ -1398,10 +1400,10 @@ func (p *reader) holdsOnlyFlags(n Node, visiting []string) bool {
 func flagsOnly(value string) bool { return strings.Trim(value, recipeFlags) == "" }
 
 func opensCommand(text string, endsLine bool) bool {
-	if text[0] == '(' {
+	if text[0] == char.LeftParen {
 		return true
 	}
-	name := text[:scan.While(text, scan.NameChar)]
+	name := text[:scan.While(text, char.NameChar)]
 	if rest := text[len(name):]; shellName(name) && (strings.HasPrefix(rest, "=") || strings.HasPrefix(rest, "+=")) {
 		return true
 	}
@@ -1444,12 +1446,12 @@ func (p *reader) verbatim(b *projection.Builder, start, end int) {
 	run := start
 	for i := start; i < end; i++ {
 		switch {
-		case p.text[i] == '\\' && i+2 < end && p.text[i+1] == '\n' && p.text[i+2] == p.prefix:
+		case p.text[i] == char.Backslash && i+2 < end && p.text[i+1] == char.Newline && p.text[i+2] == p.prefix:
 			b.Verbatim(run, i+2)
 			b.Opaque(i+2, i+3, "")
 			run = i + 3
 			i += 2
-		case p.text[i] == '$' && i+1 < end && p.text[i+1] == '$':
+		case p.text[i] == char.Dollar && i+1 < end && p.text[i+1] == char.Dollar:
 			b.Verbatim(run, i)
 			b.Escape(i, i+2, "$")
 			run = i + 2

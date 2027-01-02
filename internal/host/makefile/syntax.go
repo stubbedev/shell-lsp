@@ -3,10 +3,11 @@ package makefile
 import (
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
-type Span = parser.Span
+type Span = textspan.Span
 
 type Word struct {
 	Text string
@@ -70,7 +71,7 @@ func (r *Rule) Pattern() bool {
 
 func hasPercent(s string) bool {
 	for i := range len(s) {
-		if s[i] == '%' && (i-len(strings.TrimRight(s[:i], `\`)))%2 == 0 {
+		if s[i] == char.Percent && (i-len(strings.TrimRight(s[:i], `\`)))%2 == 0 {
 			return true
 		}
 	}
@@ -137,4 +138,6 @@ type File struct {
 	Comments     []Span
 	Errors       []Error
 	ExportAll    bool
+
+	values settledValues
 }

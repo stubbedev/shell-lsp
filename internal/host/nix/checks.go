@@ -4,10 +4,11 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
 const (
@@ -39,23 +40,23 @@ type checker struct {
 	flake    bool
 	optional bool
 	tight    map[*syntax.Unary]bool
-	findings []lint.Finding
+	findings []finding.Finding
 }
 
-func check(tree *syntax.File, table *scope.Table, extra []lint.Finding) []lint.Finding {
+func check(tree *syntax.File, table *scope.Table, extra []finding.Finding) []finding.Finding {
 	if len(tree.Errors) > 0 {
 		return nil
 	}
 	kept := unsuppressed(tree, newChecker(tree, table, extra, false).run())
-	lint.SortHostFindings(kept)
+	finding.Sort(kept)
 	return kept
 }
 
-func newChecker(tree *syntax.File, table *scope.Table, extra []lint.Finding, optional bool) *checker {
+func newChecker(tree *syntax.File, table *scope.Table, extra []finding.Finding, optional bool) *checker {
 	return &checker{tree: tree, table: table, parens: map[*syntax.Paren]parenRole{}, names: map[string]bool{}, outputs: flakeOutputs(tree.Root), flake: flakeShaped(tree.Root), optional: optional, findings: extra}
 }
 
-func (c *checker) run() []lint.Finding {
+func (c *checker) run() []finding.Finding {
 	c.uses()
 	c.duplicates()
 	c.unusedLets()
@@ -83,8 +84,8 @@ func flakeOutputs(root syntax.Expr) *syntax.Lambda {
 	return nil
 }
 
-func (c *checker) report(code lint.Code, span syntax.Span, message string, fixes []lint.Fix) {
-	f := lint.HostFinding(code, span, message)
+func (c *checker) report(code finding.Code, span syntax.Span, message string, fixes []finding.Fix) {
+	f := hostcheck.Finding(code, span, message)
 	f.Fixes = fixes
 	c.findings = append(c.findings, f)
 }
@@ -94,17 +95,17 @@ func (c *checker) uses() {
 		c.names[u.Name] = true
 		span := u.Node.Span()
 		if u.Ref.Kind == scope.Undefined {
-			c.report(lint.CodeNixUndefinedVariable, span, fmt.Sprintf("`%s` is not defined here, so Nix rejects the file", u.Name), c.undefinedFixes(u))
+			c.report(hostcheck.CodeNixUndefinedVariable, span, fmt.Sprintf("`%s` is not defined here, so Nix rejects the file", u.Name), c.undefinedFixes(u))
 		}
 		if u.Name == orKeyword && !u.Inherit {
-			c.report(lint.CodeNixOrIdentifier, span, "`or` is read as a variable here, which only this one position still allows and Nix warns will change", nil)
+			c.report(hostcheck.CodeNixOrIdentifier, span, "`or` is read as a variable here, which only this one position still allows and Nix warns will change", nil)
 		}
 	}
 }
 
 func (c *checker) duplicates() {
 	for _, d := range c.table.Duplicates() {
-		c.report(lint.CodeNixDuplicateAttribute, d.Attr.Span(), fmt.Sprintf("attribute `%s` is defined more than once, so Nix rejects the file", d.Path), nil)
+		c.report(hostcheck.CodeNixDuplicateAttribute, d.Attr.Span(), fmt.Sprintf("attribute `%s` is defined more than once, so Nix rejects the file", d.Path), nil)
 	}
 }
 
@@ -195,7 +196,7 @@ func (c *checker) paren(p *syntax.Paren) {
 	if role == parenRequired || role != parenAtExpression && !atomic(p.Inner) || !c.separated(p.Span(), role == parenPrefixed) {
 		return
 	}
-	c.report(lint.CodeNixUselessParens, p.Span(), "these parentheses change nothing", c.offer("Remove the parentheses", lint.Safe, c.withoutParens(p)...))
+	c.report(hostcheck.CodeNixUselessParens, p.Span(), "these parentheses change nothing", c.offer("Remove the parentheses", finding.Safe, c.withoutParens(p)...))
 }
 
 func (c *checker) redundantIf(e *syntax.If) {
@@ -216,7 +217,7 @@ func (c *checker) redundantIf(e *syntax.If) {
 		title = "Negate the condition"
 		replacement.NewText = "!" + c.negatable(e.Cond)
 	}
-	c.report(lint.CodeNixRedundantIf, e.Span(), "this `if` yields its own condition as a Boolean", c.offer(title, lint.Safe, replacement))
+	c.report(hostcheck.CodeNixRedundantIf, e.Span(), "this `if` yields its own condition as a Boolean", c.offer(title, finding.Safe, replacement))
 }
 
 func (c *checker) booleanLiteral(e syntax.Expr) (bool, bool) {
@@ -258,8 +259,8 @@ func (c *checker) redundantRec(set *syntax.AttrSet) {
 	}
 	start := set.Span().Start
 	keyword := syntax.Span{Start: start, End: start + len(recKeyword)}
-	c.report(lint.CodeNixRedundantRec, keyword, "nothing in this set reads one of its own attributes, so `rec` does nothing",
-		c.offer("Remove `rec`", lint.Safe, textedit.Edit{Start: start, End: c.skipBlank(keyword.End)}))
+	c.report(hostcheck.CodeNixRedundantRec, keyword, "nothing in this set reads one of its own attributes, so `rec` does nothing",
+		c.offer("Remove `rec`", finding.Safe, textedit.Edit{Start: start, End: c.skipBlank(keyword.End)}))
 }
 
 func (c *checker) spelledInherit(a *syntax.Assign) {
@@ -278,8 +279,8 @@ func (c *checker) spelledInherit(a *syntax.Assign) {
 	if own, bound := c.table.Binder(attr); bound && ref.Def == own {
 		return
 	}
-	c.report(lint.CodeNixSpelledInherit, a.Span(), fmt.Sprintf("`%s = %s;` is what `inherit %s;` says", attr.Name, attr.Name, attr.Name),
-		c.offer("Use `inherit "+attr.Name+";`", lint.Safe, textedit.Edit{Start: a.Span().Start, End: a.Span().End, NewText: "inherit " + attr.Name + ";"}))
+	c.report(hostcheck.CodeNixSpelledInherit, a.Span(), fmt.Sprintf("`%s = %s;` is what `inherit %s;` says", attr.Name, attr.Name, attr.Name),
+		c.offer("Use `inherit "+attr.Name+";`", finding.Safe, textedit.Edit{Start: a.Span().Start, End: a.Span().End, NewText: "inherit " + attr.Name + ";"}))
 }
 
 func (c *checker) emptyLet(l *syntax.Let) {
@@ -287,15 +288,15 @@ func (c *checker) emptyLet(l *syntax.Let) {
 		return
 	}
 	start := l.Span().Start
-	c.report(lint.CodeNixEmptyBinding, syntax.Span{Start: start, End: start + len(letKeyword)}, "this `let` binds nothing",
-		c.offer("Remove the empty `let`", lint.Safe, textedit.Edit{Start: start, End: l.Body.Span().Start}))
+	c.report(hostcheck.CodeNixEmptyBinding, syntax.Span{Start: start, End: start + len(letKeyword)}, "this `let` binds nothing",
+		c.offer("Remove the empty `let`", finding.Safe, textedit.Edit{Start: start, End: l.Body.Span().Start}))
 }
 
 func (c *checker) emptyInherit(i *syntax.Inherit) {
 	if len(i.Attrs) > 0 {
 		return
 	}
-	c.report(lint.CodeNixEmptyInherit, i.Span(), "this `inherit` binds nothing", c.offer("Remove the empty `inherit`", lint.Safe, c.statementRemoval(i.Span())))
+	c.report(hostcheck.CodeNixEmptyInherit, i.Span(), "this `inherit` binds nothing", c.offer("Remove the empty `inherit`", finding.Safe, c.statementRemoval(i.Span())))
 }
 
 func (c *checker) lambda(l *syntax.Lambda) {
@@ -316,11 +317,11 @@ func (c *checker) unusedArgument(p *syntax.IdentParam) {
 	if !bound || d.Used() || underscored(d.Name) {
 		return
 	}
-	var fixes []lint.Fix
+	var fixes []finding.Fix
 	if renamed := unusedPrefix + d.Name; !c.names[renamed] {
-		fixes = c.offer("Rename to `"+renamed+"`", lint.Review, textedit.Edit{Start: p.Name.Span().Start, End: p.Name.Span().End, NewText: renamed})
+		fixes = c.offer("Rename to `"+renamed+"`", finding.Review, textedit.Edit{Start: p.Name.Span().Start, End: p.Name.Span().End, NewText: renamed})
 	}
-	c.report(lint.CodeNixUnusedArgument, p.Name.Span(), fmt.Sprintf("the function never reads its argument `%s`", d.Name), fixes)
+	c.report(hostcheck.CodeNixUnusedArgument, p.Name.Span(), fmt.Sprintf("the function never reads its argument `%s`", d.Name), fixes)
 }
 
 func (c *checker) pattern(l *syntax.Lambda, p *syntax.PatternParam) {
@@ -347,15 +348,15 @@ func (c *checker) pattern(l *syntax.Lambda, p *syntax.PatternParam) {
 	}
 	if aliasAt >= 0 && dead[aliasAt] {
 		name := defs[aliasAt].Name
-		c.report(unusedCode(name, lint.CodeNixUnusedArgument), p.Alias.Span(), fmt.Sprintf("the function never reads its `@` name `%s`", name),
-			c.offer("Remove `"+name+"@`", lint.Safe, c.aliasRemoval(p)))
+		c.report(unusedCode(name, hostcheck.CodeNixUnusedArgument), p.Alias.Span(), fmt.Sprintf("the function never reads its `@` name `%s`", name),
+			c.offer("Remove `"+name+"@`", finding.Safe, c.aliasRemoval(p)))
 	}
 	if l == c.outputs && !p.Ellipsis {
 		return
 	}
-	safety := lint.Review
+	safety := finding.Review
 	if p.Ellipsis && (aliasAt < 0 || dead[aliasAt]) {
-		safety = lint.Safe
+		safety = finding.Safe
 	}
 	for i, f := range p.Formals {
 		d, bound := c.table.Binder(f.Name)
@@ -365,11 +366,11 @@ func (c *checker) pattern(l *syntax.Lambda, p *syntax.PatternParam) {
 		if at := slices.Index(defs, d); !dead[at] {
 			continue
 		}
-		var fixes []lint.Fix
+		var fixes []finding.Fix
 		if len(d.Uses()) == 0 {
 			fixes = c.offer("Remove `"+d.Name+"` from the pattern", safety, c.formalRemoval(p, i))
 		}
-		c.report(unusedCode(d.Name, lint.CodeNixUnusedFormal), f.Name.Span(), fmt.Sprintf("the function never reads its argument `%s`", d.Name), fixes)
+		c.report(unusedCode(d.Name, hostcheck.CodeNixUnusedFormal), f.Name.Span(), fmt.Sprintf("the function never reads its argument `%s`", d.Name), fixes)
 	}
 }
 
@@ -379,20 +380,20 @@ func (c *checker) duplicateFormals(p *syntax.PatternParam) {
 		if !bound || d.Binders[0] == syntax.Node(f.Name) {
 			continue
 		}
-		var fixes []lint.Fix
+		var fixes []finding.Fix
 		if d.Kind == scope.FormalDef {
-			safety := lint.Safe
+			safety := finding.Safe
 			if f.Default != nil {
-				safety = lint.Review
+				safety = finding.Review
 			}
 			fixes = c.offer("Remove this `"+d.Name+"`", safety, c.formalRemoval(p, i))
 		}
-		c.report(lint.CodeNixDuplicateFormal, f.Name.Span(), fmt.Sprintf("the pattern already names `%s`, so Nix rejects the file", d.Name), fixes)
+		c.report(hostcheck.CodeNixDuplicateFormal, f.Name.Span(), fmt.Sprintf("the pattern already names `%s`, so Nix rejects the file", d.Name), fixes)
 	}
 	if p.Alias == nil || p.AliasFirst {
 		return
 	}
 	if d, bound := c.table.Binder(p.Alias); bound && d.Binders[0] != syntax.Node(p.Alias) {
-		c.report(lint.CodeNixDuplicateFormal, p.Alias.Span(), fmt.Sprintf("the pattern already names `%s`, so Nix rejects the file", d.Name), nil)
+		c.report(hostcheck.CodeNixDuplicateFormal, p.Alias.Span(), fmt.Sprintf("the pattern already names `%s`, so Nix rejects the file", d.Name), nil)
 	}
 }

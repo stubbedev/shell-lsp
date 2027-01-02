@@ -6,7 +6,8 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/shell/parser"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 var phaseStages = []string{"Unpack", "Patch", "Configure", "Build", "Check", "Install", "Fixup", "InstallCheck", "Dist"}
@@ -128,9 +129,9 @@ func (f *file) spacelessReads(str *syntax.String, known func(string) bool, names
 }
 
 func appendExpansions(text string, known func(string) bool, names []string) []string {
-	for at := strings.IndexByte(text, '$'); at >= 0; {
+	for at := strings.IndexByte(text, char.Dollar); at >= 0; {
 		names = appendName(text, at+1, known, names)
-		next := strings.IndexByte(text[at+1:], '$')
+		next := strings.IndexByte(text[at+1:], char.Dollar)
 		if next < 0 {
 			break
 		}
@@ -140,7 +141,7 @@ func appendExpansions(text string, known func(string) bool, names []string) []st
 }
 
 func appendName(text string, start int, known func(string) bool, names []string) []string {
-	if start < len(text) && text[start] == '{' {
+	if start < len(text) && text[start] == char.LeftBrace {
 		start++
 	}
 	end := start
@@ -154,7 +155,7 @@ func appendName(text string, start int, known func(string) bool, names []string)
 }
 
 func isNameByte(c byte) bool {
-	return c == '_' || isASCIIAlnum(rune(c))
+	return c == char.Underscore || char.Alnum(rune(c))
 }
 
 var spacelessBuilderVariables = map[string]bool{
@@ -275,7 +276,7 @@ func (f *file) holeReads(group []shellString) string {
 	for _, name := range slices.Compact(names) {
 		sb.WriteString("\n: \"$")
 		sb.WriteString(name)
-		sb.WriteByte('"')
+		sb.WriteByte(char.DoubleQuote)
 	}
 	return sb.String()
 }

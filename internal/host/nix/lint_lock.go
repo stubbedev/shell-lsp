@@ -6,10 +6,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/diskwatch"
-	"github.com/stubbedev/shell-lsp/internal/filecache"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
+	"github.com/stubbedev/shell-lsp/internal/files/watch/diskwatch"
+	"github.com/stubbedev/shell-lsp/internal/files/watch/filecache"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/lint"
 )
 
 type LockFiles struct {
@@ -41,7 +42,7 @@ func (l *LockFiles) SourceOf(flakeDir, input string) (string, bool) {
 	return lock.sourceOf(input)
 }
 
-func (l *LockFiles) FindingsFor(path, text string, enabled lint.CodeSet) ([]lint.Finding, error) {
+func (l *LockFiles) FindingsFor(path, text string, enabled finding.CodeSet) ([]finding.Finding, error) {
 	if filepath.Base(path) != FlakeFile {
 		return nil, nil
 	}
@@ -54,12 +55,12 @@ func (l *LockFiles) FindingsFor(path, text string, enabled lint.CodeSet) ([]lint
 		return nil, err
 	}
 	kept := unsuppressed(tree, lockFindings(tree, lock, enabled))
-	lint.SortHostFindings(kept)
+	finding.Sort(kept)
 	return kept, nil
 }
 
-func lockFindings(tree *syntax.File, lock flakeLock, enabled lint.CodeSet) []lint.Finding {
-	var out []lint.Finding
+func lockFindings(tree *syntax.File, lock flakeLock, enabled finding.CodeSet) []finding.Finding {
+	var out []finding.Finding
 	root := lock.Nodes[lock.Root]
 	overridden := map[string]map[string]bool{}
 	reported := map[syntax.Attr]bool{}
@@ -87,10 +88,10 @@ func lockFindings(tree *syntax.File, lock flakeLock, enabled lint.CodeSet) []lin
 		}
 		if _, has := node.Inputs[target]; !has {
 			reported[path[2]] = true
-			out = append(out, lint.HostFinding(lint.CodeNixFollowsMissingInput, path[2].Span(), fmt.Sprintf("the locked `%s` has no input `%s`, so this override does nothing and Nix warns about it", name, target)))
+			out = append(out, hostcheck.Finding(hostcheck.CodeNixFollowsMissingInput, path[2].Span(), fmt.Sprintf("the locked `%s` has no input `%s`, so this override does nothing and Nix warns about it", name, target)))
 		}
 	})
-	if !enabled.Has(lint.CodeNixMissingNixpkgsFollows) {
+	if !enabled.Has(hostcheck.CodeNixMissingNixpkgsFollows) {
 		return out
 	}
 	shared, sharedKnown := root.Inputs[mainInput]
@@ -114,7 +115,7 @@ func lockFindings(tree *syntax.File, lock flakeLock, enabled lint.CodeSet) []lin
 		if !has || lock.sameNode(own, shared) {
 			continue
 		}
-		out = append(out, lint.HostFinding(lint.CodeNixMissingNixpkgsFollows, input.attr.Span(), fmt.Sprintf("`%s` locks its own nixpkgs; `inputs.%s.inputs.nixpkgs.follows = \"nixpkgs\"` would share this flake's", input.name, input.name)))
+		out = append(out, hostcheck.Finding(hostcheck.CodeNixMissingNixpkgsFollows, input.attr.Span(), fmt.Sprintf("`%s` locks its own nixpkgs; `inputs.%s.inputs.nixpkgs.follows = \"nixpkgs\"` would share this flake's", input.name, input.name)))
 	}
 	return out
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/embedded/lang"
 	"github.com/stubbedev/shell-lsp/internal/embedded/regex"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 type context uint8
@@ -524,7 +525,7 @@ func (p *parser) match(ctx context) value {
 }
 
 var stringEscapes = map[byte]string{
-	'\\': `\`, '"': `"`, '/': "/", 'a': "\a", 'b': "\b", 'f': "\f", 'n': "\n", 'r': "\r", 't': "\t", 'v': "\v",
+	char.Backslash: `\`, char.DoubleQuote: `"`, char.Slash: "/", 'a': "\a", 'b': "\b", 'f': "\f", 'n': "\n", 'r': "\r", 't': "\t", 'v': "\v",
 }
 
 func (p *parser) dynamicRegex(t token) {
@@ -535,7 +536,7 @@ func (p *parser) dynamicRegex(t token) {
 	}
 	b := lang.NewExcerptBuilder(end - start)
 	for i := start; i < end; i++ {
-		if src[i] != '\\' {
+		if src[i] != char.Backslash {
 			b.Add(src[i:i+1], i, i+1)
 			continue
 		}

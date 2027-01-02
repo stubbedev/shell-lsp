@@ -6,8 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/scan"
-	"github.com/stubbedev/shell-lsp/internal/textline"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/scan"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
 const maxBlankLines = 2
@@ -29,7 +30,7 @@ func Format(f *File) (string, error) {
 		e := f.Errors[0]
 		return "", fmt.Errorf("%w: line %d does not parse: %s", ErrUnformattable, f.line(e.Span.Start), e.Message)
 	}
-	if at := strings.IndexByte(f.Text, '\r'); at >= 0 {
+	if at := strings.IndexByte(f.Text, char.CarriageReturn); at >= 0 {
 		return "", fmt.Errorf("%w: line %d has a carriage return", ErrUnformattable, f.line(at))
 	}
 	fm, err := newFormatter(f)
@@ -60,7 +61,7 @@ func Format(f *File) (string, error) {
 		}
 		sb.WriteString(line)
 		if end < len(f.Text) || !strings.HasSuffix(line, "\n") && !scan.Continued(line) {
-			sb.WriteByte('\n')
+			sb.WriteByte(char.Newline)
 		}
 		return end + 1
 	})
@@ -113,7 +114,7 @@ func newFormatter(f *File) (*formatter, error) {
 }
 
 func lineStart(text string, offset int) int {
-	return strings.LastIndexByte(text[:offset], '\n') + 1
+	return strings.LastIndexByte(text[:offset], char.Newline) + 1
 }
 
 func spaces(s string) bool { return strings.Trim(s, " \t") == "" }
@@ -145,7 +146,7 @@ func (fm *formatter) line(pos, end int) string {
 }
 
 func trimLine(text string) string {
-	if strings.ContainsRune(text, '\n') {
+	if strings.ContainsRune(text, char.Newline) {
 		return text
 	}
 	trimmed := trimTrailing(text)
@@ -188,7 +189,7 @@ func (fm *formatter) assignment(a *Assignment, pos, end int) string {
 
 func (fm *formatter) rule(r *Rule, pos, end int) string {
 	text := fm.f.Text
-	if strings.ContainsRune(text[pos:r.Header.End], '\n') {
+	if strings.ContainsRune(text[pos:r.Header.End], char.Newline) {
 		return text[pos:end]
 	}
 	start, stop := r.Colon, r.Colon+1
@@ -229,14 +230,14 @@ func (fm *formatter) rule(r *Rule, pos, end int) string {
 }
 
 func spaceable(rest string) bool {
-	if rest == "" || rest[0] == ' ' || rest[0] == '\t' {
+	if rest == "" || rest[0] == char.Space || rest[0] == char.Tab {
 		return true
 	}
 	if strings.HasPrefix(rest, "$(") || strings.HasPrefix(rest, "${") {
 		return true
 	}
 	c := rest[0]
-	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte("._%/-", c) >= 0
+	return char.Alnum(c) || strings.IndexByte("._%/-", c) >= 0
 }
 
 func (fm *formatter) dependencies(r *Rule, from int) (string, bool) {
@@ -245,7 +246,7 @@ func (fm *formatter) dependencies(r *Rule, from int) (string, bool) {
 	at := from
 	if len(r.Patterns) > 0 {
 		last := r.Patterns[len(r.Patterns)-1].Span.End
-		second := strings.IndexByte(text[last:r.Header.End], ':')
+		second := strings.IndexByte(text[last:r.Header.End], char.Colon)
 		if second < 0 {
 			return "", false
 		}
@@ -258,7 +259,7 @@ func (fm *formatter) dependencies(r *Rule, from int) (string, bool) {
 		at = second + 1
 	}
 	orderOnly := r.Header.End
-	if bar := strings.IndexByte(text[at:r.Header.End], '|'); bar >= 0 {
+	if bar := strings.IndexByte(text[at:r.Header.End], char.VerticalBar); bar >= 0 {
 		orderOnly = at + bar
 	}
 	prereqs, ok := fm.joined(at, orderOnly, r.Prereqs)

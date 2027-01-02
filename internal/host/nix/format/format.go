@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 type RefusalError struct {
@@ -20,7 +21,7 @@ func (e *RefusalError) Error() string {
 
 func refusal(src string, offset int, message string) *RefusalError {
 	before := src[:offset]
-	start := strings.LastIndexByte(before, '\n') + 1
+	start := strings.LastIndexByte(before, char.Newline) + 1
 	return &RefusalError{Line: strings.Count(before, "\n") + 1, Column: utf8.RuneCountInString(before[start:]) + 1, Message: message}
 }
 
@@ -55,7 +56,7 @@ func IndentedStrings(src string) []syntax.Span {
 			return true
 		}
 		span := s.Span()
-		if strings.IndexByte(src[span.Start:span.End], '\n') < 0 {
+		if strings.IndexByte(src[span.Start:span.End], char.Newline) < 0 {
 			return true
 		}
 		out = append(out, span)

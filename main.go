@@ -8,13 +8,19 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/cli"
-	"github.com/stubbedev/shell-lsp/internal/jsonrpc"
-	"github.com/stubbedev/shell-lsp/internal/server"
+	"github.com/stubbedev/shell-lsp/internal/editor/server"
+	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
 )
 
 var version = ""
 
+const (
+	batchGCPercent  = 200
+	serverGCPercent = 100
+)
+
 func main() {
+	paceCollector(batchGCPercent)
 	version = resolvedVersion(version, debug.ReadBuildInfo)
 	dir, err := os.Getwd()
 	if err != nil {
@@ -38,8 +44,15 @@ func environment(dir string, process server.Process) cli.Env {
 		PathDirs:   process.PathDirs(),
 		Terminal:   terminal(os.Stdout) && os.Getenv("TERM") != "dumb",
 		Serve: func() error {
+			paceCollector(serverGCPercent)
 			return server.New(jsonrpc.NewConn(os.Stdin, os.Stdout), version, process).Run(context.Background())
 		},
+	}
+}
+
+func paceCollector(percent int) {
+	if _, chosen := os.LookupEnv("GOGC"); !chosen {
+		debug.SetGCPercent(percent)
 	}
 }
 

@@ -1,0 +1,105 @@
+### exit with a negative number
+exit -1
+>>> SC2340 1:6
+
+### exit with a value above 255
+exit 1000
+>>> SC2340 1:6
+
+### exit with a quoted phrase
+exit 'bad input'
+>>> SC2242 1:6
+
+### bare exit
+exit
+>>> none
+
+### exit with one
+exit 1
+>>> none
+
+### exit with a variable
+exit $rc
+>>> SC2086 1:6
+>>> SC2154 1:6
+
+### exit with an arithmetic expansion
+exit $((a | b))
+>>> SC2154 1:13
+>>> SC2154 1:9
+
+### exit negative in sh
+#!/bin/sh
+exit -1
+>>> SC3426 2:6
+
+### exit above 255 in sh
+#!/bin/sh
+exit 1000
+>>> SC3426 2:6
+
+### exit negative in bash
+#!/bin/bash
+exit -1
+>>> SC2340 2:6
+
+### exit above 255 in bash
+#!/bin/bash
+exit 1000
+>>> SC2340 2:6
+
+### exit negative in dash
+#!/bin/dash
+exit -1
+>>> SC2339 2:6
+
+### exit above 255 in dash
+#!/bin/dash
+exit 1000
+>>> SC2340 2:6
+
+### exit negative in ksh
+#!/bin/ksh
+exit -1
+>>> SC2340 2:6
+
+### exit above 255 in ksh
+#!/bin/ksh
+exit 1000
+>>> SC2340 2:6
+
+### exit negative in mksh
+#!/bin/mksh
+exit -1
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh
+>>> SC2340 2:6
+
+### exit above 255 in mksh
+#!/bin/mksh
+exit 1000
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh
+>>> SC2340 2:6
+
+### exit negative in zsh
+#!/bin/zsh
+exit -1
+>>- SC1071 1:1 -- ShellCheck refuses zsh
+>>+ SC2340 2:6 -- zsh wraps an exit status to 0 to 255 like every other shell
+
+### exit above 255 in zsh
+#!/bin/zsh
+exit 1000
+>>- SC1071 1:1 -- ShellCheck refuses zsh
+>>+ SC2340 2:6 -- zsh wraps an exit status to 0 to 255 like every other shell
+
+### exit negative in busybox
+#!/bin/busybox sh
+# shellcheck shell=busybox
+exit -1
+>>> SC2339 3:6
+
+### exit above 255 in busybox
+#!/bin/busybox sh
+# shellcheck shell=busybox
+exit 1000
+>>> SC2340 3:6

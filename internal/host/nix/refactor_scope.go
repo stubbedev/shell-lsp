@@ -8,7 +8,8 @@ import (
 	nixformat "github.com/stubbedev/shell-lsp/internal/host/nix/format"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
-	"github.com/stubbedev/shell-lsp/internal/textedit"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
 const optionTypeAttr = "type"
@@ -103,7 +104,7 @@ func (d *Document) extractToFile(selection model.Span) (Refactoring, bool) {
 }
 
 func plainFileName(name string) bool {
-	if name == "" || name[0] == '.' || strings.IndexByte(name, '/') >= 0 {
+	if name == "" || name[0] == char.Dot || strings.IndexByte(name, char.Slash) >= 0 {
 		return false
 	}
 	file := syntax.Parse("./" + name)

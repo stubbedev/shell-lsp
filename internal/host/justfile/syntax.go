@@ -4,11 +4,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
-type Span = parser.Span
+type Span = textspan.Span
 
 type Name struct {
 	Text string
@@ -87,7 +88,7 @@ func (s *StringLit) Interps() []*Expr {
 
 func (s *StringLit) Indented() bool { return len(s.Quote) == 3 }
 
-func (s *StringLit) Raw() bool { return s.Quote[0] == '\'' }
+func (s *StringLit) Raw() bool { return s.Quote[0] == char.SingleQuote }
 
 type Attribute struct {
 	Name    Name
@@ -346,7 +347,7 @@ type RecipeHeader struct {
 }
 
 type Error struct {
-	Code    lint.Code
+	Code    finding.Code
 	Span    Span
 	Message string
 }

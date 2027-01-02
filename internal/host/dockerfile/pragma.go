@@ -4,7 +4,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/internal/lint"
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 const pragmaTool = "hadolint"
@@ -20,15 +21,15 @@ const (
 type Pragma struct {
 	Kind  PragmaKind
 	Span  Span
-	Codes []lint.Code
+	Codes []finding.Code
 	Shell string
 }
 
-func blankRune(r rune) bool { return r == ' ' || r == '\t' }
+func blankRune(r rune) bool { return r == char.Space || r == char.Tab }
 
 func cutWord(s, word string) (string, bool) {
 	rest, ok := strings.CutPrefix(s, word)
-	if !ok || rest != "" && !blankRune(rune(rest[0])) && rest[0] != '=' {
+	if !ok || rest != "" && !blankRune(rune(rest[0])) && rest[0] != char.Equals {
 		return s, false
 	}
 	return strings.TrimLeftFunc(rest, blankRune), true
@@ -67,9 +68,9 @@ func ParsePragma(comment string) (Pragma, bool) {
 	if i := strings.Index(list, "#"); i >= 0 {
 		list = list[:i]
 	}
-	var codes []lint.Code
+	var codes []finding.Code
 	for item := range strings.SplitSeq(list, ",") {
-		code, err := lint.ParseCode(strings.TrimFunc(item, blankRune))
+		code, err := finding.ParseCode(strings.TrimFunc(item, blankRune))
 		if err != nil {
 			return Pragma{}, false
 		}

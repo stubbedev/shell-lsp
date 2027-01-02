@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/host/model"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 const (
@@ -313,16 +314,25 @@ func (p *reader) referenceValue(n Node, before int, expanding []expansion) value
 		return knownValue("")
 	}
 	name, ok := p.resolvedName(n.Name, before, expanding)
-	inherited := FromEnvironment(name)
-	program, known := programDefaults[name]
-	if n.Unterminated || !ok || defaulted(name) && !inherited && !known {
+	if n.Unterminated || !ok {
 		return value{}
 	}
 	self := expansion{name: name, before: before}
 	if slices.Contains(expanding, self) {
+		p.file.values.cyclesCut.Add(1)
 		return value{}
 	}
-	expanding = append(slices.Clip(expanding), self)
+	return p.file.values.of(self, func() value {
+		return p.expandedValue(name, before, append(slices.Clip(expanding), self))
+	})
+}
+
+func (p *reader) expandedValue(name string, before int, expanding []expansion) value {
+	inherited := FromEnvironment(name)
+	program, known := programDefaults[name]
+	if defaulted(name) && !inherited && !known {
+		return value{}
+	}
 	v, defined, immediate, unwritten := knownValue(""), false, false, false
 	switch {
 	case inherited:
@@ -399,7 +409,7 @@ func (p *reader) substitutionValue(n Node, before int, expanding []expansion) va
 	from := p.exprValue(n.Args[0], before, expanding)
 	to := p.exprValue(n.Args[1], before, expanding)
 	switch {
-	case !from.known || !to.known || strings.ContainsRune(from.text, '\\') || strings.ContainsRune(to.text, '\\'):
+	case !from.known || !to.known || strings.ContainsRune(from.text, char.Backslash) || strings.ContainsRune(to.text, char.Backslash):
 		return value{}
 	case !v.known:
 		return value{existing: v.existing, blank: v.blank}
@@ -503,7 +513,7 @@ var textFunctions = map[string]textFunction{
 	}},
 	"dir": {args: 1, directories: true, apply: func(a []string) (string, bool) {
 		return eachWord(a[0], func(w string) string {
-			if slash := strings.LastIndexByte(w, '/'); slash >= 0 {
+			if slash := strings.LastIndexByte(w, char.Slash); slash >= 0 {
 				return w[:slash+1]
 			}
 			return "./"
@@ -526,10 +536,10 @@ var textFunctions = map[string]textFunction{
 		return words[len(words)-1], true
 	}},
 	"notdir": {args: 1, apply: func(a []string) (string, bool) {
-		return eachWord(a[0], func(w string) string { return w[strings.LastIndexByte(w, '/')+1:] }), true
+		return eachWord(a[0], func(w string) string { return w[strings.LastIndexByte(w, char.Slash)+1:] }), true
 	}},
 	"patsubst": {args: 3, apply: func(a []string) (string, bool) {
-		return patsubst(a[0], a[1], a[2]), !strings.ContainsRune(a[0], '\\') && !strings.ContainsRune(a[1], '\\')
+		return patsubst(a[0], a[1], a[2]), !strings.ContainsRune(a[0], char.Backslash) && !strings.ContainsRune(a[1], char.Backslash)
 	}},
 	"sort": {args: 1, keeps: true, apply: func(a []string) (string, bool) {
 		words := fileWords(a[0])
@@ -582,14 +592,14 @@ func eachWord(list string, f func(string) string) string {
 }
 
 func extension(w string) int {
-	if dot := strings.LastIndexByte(w, '.'); dot > strings.LastIndexByte(w, '/') {
+	if dot := strings.LastIndexByte(w, char.Dot); dot > strings.LastIndexByte(w, char.Slash) {
 		return dot
 	}
 	return len(w)
 }
 
 func filtered(a []string, keep bool) (string, bool) {
-	if strings.ContainsRune(a[0], '\\') {
+	if strings.ContainsRune(a[0], char.Backslash) {
 		return "", false
 	}
 	patterns := fileWords(a[0])

@@ -10,14 +10,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stubbedev/shell-lsp/internal/atomicfile"
-	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/internal/editorconfig"
-	"github.com/stubbedev/shell-lsp/internal/format"
+	"github.com/stubbedev/shell-lsp/internal/files/atomicfile"
+	"github.com/stubbedev/shell-lsp/internal/files/editorconfig"
+	"github.com/stubbedev/shell-lsp/internal/files/regularfile"
 	"github.com/stubbedev/shell-lsp/internal/host"
-	"github.com/stubbedev/shell-lsp/internal/parallel"
+	"github.com/stubbedev/shell-lsp/internal/process/parallel"
 	"github.com/stubbedev/shell-lsp/internal/project"
-	"github.com/stubbedev/shell-lsp/internal/regularfile"
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/shell/format"
+	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 )
 
 var fmtUsage = fmt.Sprintf(`usage: shell-lsp fmt [flags] [path ...]
@@ -311,7 +312,7 @@ func (f *formatter) format(t target, raw string) formatted {
 	if f.opts.language != nil {
 		forced = dialect.Forced(*f.opts.language, dialect.SourceOverride)
 	}
-	file, resolved, err := parseText(t.path, raw, func(in dialect.Input) (project.Resolution, error) {
+	doc, resolved, err := openText(t.path, raw, func(in dialect.Input) (project.Resolution, error) {
 		resolved, err := project.Resolve(f.editor, t.path, forced, in)
 		if forced == nil && f.opts.styleFlags {
 			resolved.Detection = dialect.Resolve(nil, in)
@@ -326,16 +327,17 @@ func (f *formatter) format(t target, raw string) formatted {
 		out.skip = true
 		return out
 	}
-	if len(file.Tree.Errors) > 0 {
-		e := file.Tree.Errors[0]
-		out.err = &scriptError{at: placeOf(file.Doc, e.Span.Start), message: e.Message}
+	script := parser.ParseOnly(doc.Text(), resolved.Shell)
+	if len(script.Errors) > 0 {
+		e := script.Errors[0]
+		out.err = &scriptError{at: placeOf(doc, e.Span.Start), message: e.Message}
 		return out
 	}
 	style := resolved.Settings.Style.Options()
 	if f.opts.styleFlags {
 		style = f.opts.style
 	}
-	out.after, out.err = format.Format(file.Tree, style)
+	out.after, out.err = format.Format(script, style)
 	return out
 }
 

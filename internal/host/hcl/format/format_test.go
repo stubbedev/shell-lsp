@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
-	"github.com/stubbedev/shell-lsp/internal/referencetest"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/hosttest"
+	"github.com/stubbedev/shell-lsp/internal/testkit/referencetest"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from what the real hclfmt prints")

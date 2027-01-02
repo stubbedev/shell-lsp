@@ -8,7 +8,7 @@ import (
 
 const benchOutput = `goos: linux
 goarch: amd64
-pkg: github.com/stubbedev/shell-lsp/internal/server
+pkg: github.com/stubbedev/shell-lsp/internal/editor/server
 cpu: Some CPU
 BenchmarkKeystroke/nix-12         	      10	 170000000 ns/op
 BenchmarkKeystroke/nix-shell-typing-12         	      50	  20500000 ns/op
@@ -17,7 +17,7 @@ BenchmarkKeystroke/nix-shell-typing-12         	      50	  21500000 ns/op
 BenchmarkKeystroke/nix-12         	      10	 190000000 ns/op
 BenchmarkKeystroke/nix-shell-typing-12         	      50	  20000000 ns/op
 PASS
-ok  	github.com/stubbedev/shell-lsp/internal/server	12.3s
+ok  	github.com/stubbedev/shell-lsp/internal/editor/server	12.3s
 `
 
 func TestParseKeystrokesKeepsTheMedianOfEachCase(t *testing.T) {

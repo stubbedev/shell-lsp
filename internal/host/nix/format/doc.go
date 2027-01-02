@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 const (
@@ -290,7 +292,7 @@ func (r *renderer) spaces(n int, emit bool) {
 		return
 	}
 	for range n {
-		r.out = append(r.out, ' ')
+		r.out = append(r.out, char.Space)
 	}
 }
 
@@ -315,7 +317,7 @@ func (r *renderer) write(it *item, o outcome, register, emit bool) outcome {
 		r.out = append(r.out, it.text...)
 	}
 	if o.head == noHead {
-		if at := strings.IndexByte(it.text, '\n'); at >= 0 {
+		if at := strings.IndexByte(it.text, char.Newline); at >= 0 {
 			o.head = st.column + utf8.RuneCountInString(it.text[:at])
 		}
 	}
@@ -351,7 +353,7 @@ func (r *renderer) newline(o outcome, count int, emit bool) outcome {
 	}
 	if emit {
 		for range count {
-			r.out = append(r.out, '\n')
+			r.out = append(r.out, char.Newline)
 		}
 	}
 	st.lineStart = true
@@ -364,7 +366,7 @@ func (r *renderer) blank(o outcome, emit bool) outcome {
 		return o
 	}
 	if emit {
-		r.out = append(r.out, ' ')
+		r.out = append(r.out, char.Space)
 	}
 	o.state.column = advance(o.state.column, 1)
 	return o

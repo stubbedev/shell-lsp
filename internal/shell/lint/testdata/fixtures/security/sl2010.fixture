@@ -1,0 +1,18 @@
+### a NUL escape truncates the string
+#!/bin/bash
+a=$'ab\x00cd'
+b=$'\0'
+c=$'x\u0000y'
+d=$'\c@'
+e=$'\x0a\101\\0'
+echo "$a$b$c$d$e"
+>>+ SL2010 2:7 -- a check of its own
+>>+ SL2010 3:5 -- a check of its own
+>>+ SL2010 4:6 -- a check of its own
+>>+ SL2010 5:5 -- a check of its own
+
+### zsh strings hold NUL bytes
+#!/bin/zsh
+a=$'ab\x00cd'
+print -r -- "$a"
+>>- SC1071 1:1 -- ShellCheck refuses zsh; zsh keeps NUL bytes in strings

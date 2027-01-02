@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 var (
@@ -62,8 +64,8 @@ func (r *regexChecker) space() {
 		switch c := r.peek(); {
 		case unicode.IsSpace(c):
 			r.pos++
-		case c == '#':
-			for r.more() && r.peek() != '\n' {
+		case c == char.Hash:
+			for r.more() && r.peek() != char.Newline {
 				r.pos++
 			}
 		default:
@@ -79,22 +81,22 @@ func (r *regexChecker) alternation(depth int) error {
 		r.pos++
 		var err error
 		switch c {
-		case '|':
+		case char.VerticalBar:
 			repeatable = false
-		case ')':
+		case char.RightParen:
 			if depth == 0 {
 				return errors.New("`)` closes no group")
 			}
 			return nil
-		case '(':
+		case char.LeftParen:
 			repeatable, err = r.group(depth)
-		case '[':
+		case char.LeftBracket:
 			repeatable, err = true, r.class()
-		case '*', '+', '?':
+		case char.Asterisk, char.Plus, char.Question:
 			err = r.repetition(repeatable)
-		case '{':
+		case char.LeftBrace:
 			err = r.counted(repeatable)
-		case '\\':
+		case char.Backslash:
 			repeatable, err = true, r.escape(false)
 		default:
 			repeatable = true
@@ -114,7 +116,7 @@ func (r *regexChecker) repetition(repeatable bool) error {
 		return errors.New("a repetition operator has no expression to repeat")
 	}
 	r.space()
-	if r.more() && r.peek() == '?' {
+	if r.more() && r.peek() == char.Question {
 		r.pos++
 	}
 	return nil
@@ -129,15 +131,15 @@ func (r *regexChecker) counted(repeatable bool) error {
 		return err
 	}
 	highest := lowest
-	if r.blank(); r.more() && r.peek() == ',' {
+	if r.blank(); r.more() && r.peek() == char.Comma {
 		r.pos++
-		if r.more() && r.peek() != '}' {
+		if r.more() && r.peek() != char.RightBrace {
 			if highest, err = r.decimal(); err != nil {
 				return err
 			}
 		}
 	}
-	if r.blank(); !r.more() || r.peek() != '}' {
+	if r.blank(); !r.more() || r.peek() != char.RightBrace {
 		return errors.New("a counted repetition is not closed with `}`")
 	}
 	r.pos++
@@ -157,7 +159,7 @@ func (r *regexChecker) blank() {
 func (r *regexChecker) decimal() (uint64, error) {
 	r.blank()
 	start := r.pos
-	for r.more() && r.peek() >= '0' && r.peek() <= '9' {
+	for r.more() && char.Digit(r.peek()) {
 		r.pos++
 	}
 	n, err := strconv.ParseUint(string(r.src[start:r.pos]), 10, 32)
@@ -169,11 +171,11 @@ func (r *regexChecker) decimal() (uint64, error) {
 
 func (r *regexChecker) group(depth int) (bool, error) {
 	extended := r.extended[len(r.extended)-1]
-	if !r.more() || r.peek() != '?' {
+	if !r.more() || r.peek() != char.Question {
 		return true, r.scoped(extended, depth)
 	}
 	r.pos++
-	if r.more() && (r.peek() == 'P' || r.peek() == '<') {
+	if r.more() && (r.peek() == 'P' || r.peek() == char.LessThan) {
 		return true, r.capture(extended, depth)
 	}
 	scoped, flags, err := r.flags()
@@ -202,14 +204,14 @@ func (r *regexChecker) scoped(extended bool, depth int) error {
 func (r *regexChecker) capture(extended bool, depth int) error {
 	if r.peek() == 'P' {
 		r.pos++
-		if !r.more() || r.peek() != '<' {
+		if !r.more() || r.peek() != char.LessThan {
 			return errors.New("`(?P` starts no named group; backreferences are not supported")
 		}
 	}
 	r.pos++
 	start := r.pos
-	for r.more() && r.peek() != '>' {
-		if c := r.peek(); !unicode.IsLetter(c) && c != '_' && (r.pos == start || !unicode.IsDigit(c) && c != '.' && c != '[' && c != ']') {
+	for r.more() && r.peek() != char.GreaterThan {
+		if c := r.peek(); !unicode.IsLetter(c) && c != char.Underscore && (r.pos == start || !unicode.IsDigit(c) && c != char.Dot && c != char.LeftBracket && c != char.RightBracket) {
 			return fmt.Errorf("`%c` cannot appear in a group name there", c)
 		}
 		r.pos++
@@ -241,15 +243,15 @@ func (r *regexChecker) flags() (bool, regexFlagSet, error) {
 		c := r.peek()
 		r.pos++
 		switch {
-		case c == ':' || c == ')':
+		case c == char.Colon || c == char.RightParen:
 			if negated && empty {
 				return false, set, errors.New("a flag group ends right after `-`")
 			}
-			if c == ')' && set.on == "" && set.off == "" {
+			if c == char.RightParen && set.on == "" && set.off == "" {
 				return false, set, errors.New("a flag group sets no flags")
 			}
-			return c == ':', set, nil
-		case c == '-':
+			return c == char.Colon, set, nil
+		case c == char.Minus:
 			if negated {
 				return false, set, errors.New("a flag group negates twice")
 			}
@@ -290,7 +292,7 @@ func (r *regexChecker) escaped(inClass bool) (regexItem, rune, error) {
 	c := r.peek()
 	r.pos++
 	switch {
-	case c >= '0' && c <= '9':
+	case char.Digit(c):
 		return 0, 0, errors.New("backreferences and octal escapes are not supported")
 	case regexHexDigits[c] > 0:
 		value, err := r.hex(regexHexDigits[c])
@@ -318,8 +320,8 @@ func (r *regexChecker) escaped(inClass bool) (regexItem, rune, error) {
 func (r *regexChecker) hex(digits int) (rune, error) {
 	var text []rune
 	switch {
-	case r.more() && r.peek() == '{':
-		end := slices.Index(r.src[r.pos:], '}')
+	case r.more() && r.peek() == char.LeftBrace:
+		end := slices.Index(r.src[r.pos:], char.RightBrace)
 		if end < 0 {
 			return 0, errRegexEnd
 		}
@@ -346,10 +348,10 @@ func (r *regexChecker) unicodeClass() error {
 	r.pos++
 	name := string(c)
 	switch c {
-	case '\\':
+	case char.Backslash:
 		return errors.New("a Unicode class cannot be named by an escape")
-	case '{':
-		end := slices.Index(r.src[r.pos:], '}')
+	case char.LeftBrace:
+		end := slices.Index(r.src[r.pos:], char.RightBrace)
 		if end < 0 {
 			return errRegexEnd
 		}
@@ -397,8 +399,8 @@ func normalizeUnicodeName(name string) string {
 	var sb strings.Builder
 	for _, b := range []byte(name) {
 		switch {
-		case b == ' ' || b == '_' || b == '-' || b >= utf8.RuneSelf:
-		case b >= 'A' && b <= 'Z':
+		case b == char.Space || b == char.Underscore || b == char.Minus || b >= utf8.RuneSelf:
+		case char.Upper(b):
 			sb.WriteByte(b + 'a' - 'A')
 		default:
 			sb.WriteByte(b)
@@ -411,18 +413,18 @@ func normalizeUnicodeName(name string) string {
 }
 
 func (r *regexChecker) wordBoundary() error {
-	if !r.more() || r.peek() != '{' {
+	if !r.more() || r.peek() != char.LeftBrace {
 		return nil
 	}
 	start := r.pos + 1
 	end := start
-	for end < len(r.src) && (unicode.IsLetter(r.src[end]) || r.src[end] == '-') {
+	for end < len(r.src) && (unicode.IsLetter(r.src[end]) || r.src[end] == char.Minus) {
 		end++
 	}
 	if end == start {
 		return nil
 	}
-	if end == len(r.src) || r.src[end] != '}' || !slices.Contains(strings.Fields(regexWordBoundaries), string(r.src[start:end])) {
+	if end == len(r.src) || r.src[end] != char.RightBrace || !slices.Contains(strings.Fields(regexWordBoundaries), string(r.src[start:end])) {
 		return fmt.Errorf("`\\b{%s` names no word boundary", string(r.src[start:end]))
 	}
 	r.pos = end + 1
@@ -431,7 +433,7 @@ func (r *regexChecker) wordBoundary() error {
 
 func (r *regexChecker) class() error {
 	r.space()
-	if r.more() && r.peek() == '^' {
+	if r.more() && r.peek() == char.Caret {
 		r.pos++
 	}
 	first := true
@@ -442,10 +444,10 @@ func (r *regexChecker) class() error {
 		}
 		c := r.peek()
 		switch {
-		case c == ']' && !first:
+		case c == char.RightBracket && !first:
 			r.pos++
 			return nil
-		case c == '[':
+		case c == char.LeftBracket:
 			r.pos++
 			if r.posix() {
 				break
@@ -469,7 +471,7 @@ func (r *regexChecker) operator() bool {
 		return false
 	}
 	c := r.src[r.pos]
-	return (c == '&' || c == '-' || c == '~') && r.src[r.pos+1] == c
+	return (c == char.Ampersand || c == char.Minus || c == char.Tilde) && r.src[r.pos+1] == c
 }
 
 func (r *regexChecker) posix() bool {
@@ -499,7 +501,7 @@ func (r *regexChecker) classRange() error {
 		return err
 	}
 	r.space()
-	if r.pos+1 >= len(r.src) || r.peek() != '-' || r.src[r.pos+1] == ']' || r.src[r.pos+1] == '-' {
+	if r.pos+1 >= len(r.src) || r.peek() != char.Minus || r.src[r.pos+1] == char.RightBracket || r.src[r.pos+1] == char.Minus {
 		return nil
 	}
 	r.pos++
@@ -520,7 +522,7 @@ func (r *regexChecker) classAtom() (regexItem, rune, error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	if c == '\\' {
+	if c == char.Backslash {
 		return r.escaped(true)
 	}
 	return regexItemLiteral, c, nil

@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/stubbedev/shell-lsp/internal/host/hosttest"
-	"github.com/stubbedev/shell-lsp/internal/host/oracle"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/hosttest"
+	"github.com/stubbedev/shell-lsp/internal/host/testkit/oracle"
 )
 
 func seeds(f *testing.F) {
@@ -25,7 +25,7 @@ func seeds(f *testing.F) {
 		}
 		f.Add(string(raw))
 	}
-	for _, c := range hosttest.Sections(f, filepath.Join("..", "..", "hostnav", "testdata", "check", "docker.txt")) {
+	for _, c := range hosttest.Sections(f, filepath.Join("..", "..", "project", "hostnav", "testdata", "check", "docker.txt")) {
 		f.Add(c.Text)
 	}
 }

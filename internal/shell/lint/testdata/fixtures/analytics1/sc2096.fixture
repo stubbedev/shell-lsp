@@ -1,0 +1,45 @@
+### env with an interpreter and an extra flag
+#!/usr/bin/env bash -e
+echo "starting"
+>>> SC2096 1:1
+
+### shell directive does not suppress it
+#!/usr/bin/env bash -x
+# shellcheck shell=bash
+echo "tracing"
+>>> SC2096 1:1
+
+### absolute sh with one option and trailing space is fine
+#!/bin/sh -e 
+echo "strict"
+>>> none
+
+### env -S splits the line so it is fine
+#!/usr/bin/env -S bash -e
+echo "split"
+>>> none
+
+### env --split-string with a separate argument is still one word
+#!/usr/bin/env --split-string bash -e
+echo "split long"
+>>+ SC2096 1:1 -- env takes "--split-string bash -e" as one unknown option
+
+### env --split-string with an attached argument is fine
+#!/usr/bin/env --split-string=bash -e
+echo "split long"
+>>> none
+
+### env -S clustered behind another option is fine
+#!/usr/bin/env -vS bash -e
+echo "split verbosely"
+>>- SC2096 1:1 -- env splits after the cluster -vS too
+
+### env -S behind a separate option is still one word
+#!/usr/bin/env -i -S bash -e
+echo "split late"
+>>> SC2096 1:1
+
+### an interpreter merely ending in env does not split
+#!/usr/local/bin/myenv -S bash -e
+echo "not env"
+>>+ SC2096 1:1 -- myenv is not env, so nothing splits its argument

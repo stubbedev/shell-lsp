@@ -1,0 +1,38 @@
+name: "shell versions"
+
+on:
+  pull_request:
+    paths:
+      - "internal/shell/syntax/**"
+      - "internal/shell/parser/**"
+      - "internal/shell/dialect/**"
+      - "internal/shell/lint/testdata/fixtures/**"
+      - "cmd/lintcheck/**"
+      - "corpus/probes.txt"
+      - "corpus/shell-versions.txt"
+      - ".github/workflows/shell-versions.yml"
+  schedule:
+    - cron: "23 4 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shell-versions-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go run ./cmd/lintcheck versions

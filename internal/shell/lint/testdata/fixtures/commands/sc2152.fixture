@@ -1,0 +1,137 @@
+### return of a negative number
+abort() {
+  return -1
+}
+>>> SC2341 2:10
+
+### return of a value above 255
+overflow() {
+  return 1000
+}
+>>> SC2341 2:10
+
+### return of a quoted phrase
+explain() {
+  return 'not found'
+}
+>>> SC2152 2:10
+
+### return with too many leading zeros
+padded() {
+  return 000001
+}
+>>> none
+
+### bare return
+noop() {
+  return
+}
+>>> none
+
+### return of one
+fail() {
+  return 1
+}
+>>> none
+
+### return of a variable
+relay() {
+  return $status_code
+}
+>>> SC2086 2:10
+>>> SC2154 2:10
+
+### return of an arithmetic expansion
+combine() {
+  return $((a | b))
+}
+>>> SC2154 2:13
+>>> SC2154 2:17
+
+### return negative in sh
+#!/bin/sh
+f() { return -1; }
+f
+>>> SC3426 2:14
+
+### return above 255 in sh
+#!/bin/sh
+f() { return 1000; }
+f
+>>> SC3426 2:14
+
+### return negative in bash
+#!/bin/bash
+f() { return -1; }
+f
+>>> SC2341 2:14
+
+### return above 255 in bash
+#!/bin/bash
+f() { return 1000; }
+f
+>>> SC2341 2:14
+
+### return negative in dash
+#!/bin/dash
+f() { return -1; }
+f
+>>> SC2339 2:14
+
+### return above 255 in dash
+#!/bin/dash
+f() { return 1000; }
+f
+>>> none
+
+### return negative in ksh
+#!/bin/ksh
+f() { return -1; }
+f
+>>> none
+
+### return above 255 in ksh
+#!/bin/ksh
+f() { return 1000; }
+f
+>>> none
+
+### return negative in mksh
+#!/bin/mksh
+f() { return -1; }
+f
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh
+>>> SC2341 2:14
+
+### return above 255 in mksh
+#!/bin/mksh
+f() { return 1000; }
+f
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh
+>>> SC2341 2:14
+
+### return negative in zsh
+#!/bin/zsh
+f() { return -1; }
+f
+>>- SC1071 1:1 -- ShellCheck refuses zsh
+
+### return above 255 in zsh
+#!/bin/zsh
+f() { return 1000; }
+f
+>>- SC1071 1:1 -- ShellCheck refuses zsh
+
+### return negative in busybox
+#!/bin/busybox sh
+# shellcheck shell=busybox
+f() { return -1; }
+f
+>>> SC2339 3:14
+
+### return above 255 in busybox
+#!/bin/busybox sh
+# shellcheck shell=busybox
+f() { return 1000; }
+f
+>>> SC2341 3:14
