@@ -41,8 +41,7 @@ func checkUnreachable(p *pass, stmt *syntax.Stmt) {
 		p.statements = make([]nestedStmt, 0, p.tree.Statements)
 		p.withFlow(p.reportUnreachable)
 	}
-	outer, _ := p.enclosingStmt()
-	p.statements = append(p.statements, nestedStmt{stmt: stmt, outer: outer})
+	p.statements = append(p.statements, nestedStmt{stmt: stmt, outer: p.enclosing[*syntax.Stmt]()})
 }
 
 type nestedStmt struct {
@@ -56,17 +55,6 @@ func (p *pass) reportUnreachable(flow *flowResult) {
 			continue
 		}
 		p.reportNode(2317, s.stmt, "This command can never run, because every path to it exits, returns or loops forever first.")
-	}
-}
-
-func (sc *script) enclosingStmt() (*syntax.Stmt, bool) {
-	for depth := 0; ; depth++ {
-		switch n := sc.ancestor(depth).(type) {
-		case nil:
-			return nil, false
-		case *syntax.Stmt:
-			return n, true
-		}
 	}
 }
 

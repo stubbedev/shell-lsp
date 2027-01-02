@@ -268,7 +268,7 @@ func checkStatusComparison(p *pass, n syntax.Node) {
 		if !xok || !yok || !isComparisonArithm(n.Op) {
 			return
 		}
-		negated, ok := p.soleArithmetic(0)
+		negated, ok := p.soleArithmetic()
 		if !ok {
 			return
 		}
@@ -278,7 +278,7 @@ func checkStatusComparison(p *pass, n syntax.Node) {
 		if !ok || n.Op != syntax.Not || !isStatusWord(w) {
 			return
 		}
-		if negated, ok := p.soleArithmetic(0); ok {
+		if negated, ok := p.soleArithmetic(); ok {
 			p.reportStatus(w, negated)
 		}
 	case *syntax.ArithmCmd:
@@ -343,9 +343,9 @@ func (sc *script) soleTest(depth int) (bool, bool) {
 	}
 }
 
-func (sc *script) soleArithmetic(depth int) (bool, bool) {
+func (sc *script) soleArithmetic() (bool, bool) {
 	negated := false
-	for ; ; depth++ {
+	for depth := 0; ; depth++ {
 		switch n := sc.ancestor(depth).(type) {
 		case *syntax.ParenArithm:
 		case *syntax.UnaryArithm:
@@ -362,12 +362,8 @@ func (sc *script) soleArithmetic(depth int) (bool, bool) {
 }
 
 func (sc *script) firstInFunction(cmd syntax.Command) bool {
-	for _, n := range slices.Backward(sc.stack) {
-		if fn, ok := n.(*syntax.FuncDecl); ok {
-			return fn.Body != nil && firstCommand(fn.Body) == cmd
-		}
-	}
-	return false
+	fn := sc.enclosing[*syntax.FuncDecl]()
+	return fn != nil && fn.Body != nil && firstCommand(fn.Body) == cmd
 }
 
 func firstCommand(s *syntax.Stmt) syntax.Command {

@@ -249,10 +249,7 @@ func (p *pass) record(r variableRead) {
 }
 
 func (sc *script) insideUnparsedExpansion() bool {
-	return slices.ContainsFunc(sc.stack, func(n syntax.Node) bool {
-		_, lit := n.(*syntax.Lit)
-		return lit
-	})
+	return sc.enclosing[*syntax.Lit]() != nil
 }
 
 func (sc *script) hoistedRedirect() (int, bool) {

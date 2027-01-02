@@ -99,17 +99,14 @@ func (sc *script) localToSourcedFunction(part syntax.WordPart) bool {
 	if !ok || pe.Param == nil || !sc.inSourcedFragment(part) {
 		return false
 	}
-	for _, n := range slices.Backward(sc.stack) {
-		decl, isFunction := n.(*syntax.FuncDecl)
-		if !isFunction {
-			continue
-		}
-		body, spanned := sc.span(decl)
-		return spanned && slices.ContainsFunc(sc.tree.Definitions, func(d parser.Definition) bool {
-			return d.Local && d.Name == pe.Param.Value && body.Start <= d.NameSpan.Start && d.NameSpan.End <= body.End
-		})
+	decl := sc.enclosing[*syntax.FuncDecl]()
+	if decl == nil {
+		return false
 	}
-	return false
+	body, spanned := sc.span(decl)
+	return spanned && slices.ContainsFunc(sc.tree.Definitions, func(d parser.Definition) bool {
+		return d.Local && d.Name == pe.Param.Value && body.Start <= d.NameSpan.Start && d.NameSpan.End <= body.End
+	})
 }
 
 func checkSSHExpansion(p *pass, c command) {

@@ -303,7 +303,7 @@ func (sc *script) nothingFollows(stmt *syntax.Stmt) bool {
 			if returns, ends := functionEnds(owner.Stmts, child); !ends {
 				return false
 			} else if returns {
-				return !sc.invoked(sc.enclosingFunction())
+				return !sc.invoked(sc.enclosing[*syntax.FuncDecl]())
 			}
 		case *syntax.IfClause:
 			if child == syntax.Node(owner.Else) {
@@ -312,13 +312,13 @@ func (sc *script) nothingFollows(stmt *syntax.Stmt) bool {
 			if returns, ends := functionEnds(owner.Then, child); !ends {
 				return false
 			} else if returns {
-				return !sc.invoked(sc.enclosingFunction())
+				return !sc.invoked(sc.enclosing[*syntax.FuncDecl]())
 			}
 		case *syntax.CaseItem:
 			if returns, ends := functionEnds(owner.Stmts, child); !ends {
 				return false
 			} else if returns {
-				return !sc.invoked(sc.enclosingFunction())
+				return !sc.invoked(sc.enclosing[*syntax.FuncDecl]())
 			}
 		case *syntax.CaseClause:
 		default:
@@ -326,15 +326,6 @@ func (sc *script) nothingFollows(stmt *syntax.Stmt) bool {
 		}
 		child = sc.ancestor(depth)
 	}
-}
-
-func (sc *script) enclosingFunction() *syntax.FuncDecl {
-	for _, n := range slices.Backward(sc.stack) {
-		if decl, ok := n.(*syntax.FuncDecl); ok {
-			return decl
-		}
-	}
-	return nil
 }
 
 func (sc *script) invoked(decl *syntax.FuncDecl) bool {
@@ -373,7 +364,7 @@ func (sc *script) leaveOnFailure(stmt *syntax.Stmt) []finding.Fix {
 	leave := func(keyword string) finding.Fix {
 		return finding.ReviewFix("Add || "+keyword, textedit.Edit{Start: at, End: at, NewText: " || " + keyword})
 	}
-	if sc.bats || slices.ContainsFunc(sc.stack, func(n syntax.Node) bool { _, ok := n.(*syntax.FuncDecl); return ok }) {
+	if sc.bats || sc.enclosing[*syntax.FuncDecl]() != nil {
 		return []finding.Fix{leave("return"), leave("exit")}
 	}
 	return []finding.Fix{leave("exit")}

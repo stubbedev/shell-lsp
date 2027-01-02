@@ -298,7 +298,7 @@ func (l *lexer) word(mode wordMode, arrays bool) Token {
 		case c == char.Backtick:
 			parts = append(parts, l.backquote())
 		case mode == modeCommand && l.atProcessSubstitution():
-			parts = append(parts, l.substitution(ProcessSubst, 2))
+			parts = append(parts, l.substitution(ProcessSubst))
 		case mode == modeCommand && c == char.LeftParen && arrays && l.assignedSoFar(start):
 			parts = append(parts, l.array())
 		case mode == modeCommand && l.atExtGlob():
@@ -425,9 +425,9 @@ func (l *lexer) assignedSoFar(start int) bool {
 	return ok && start+n == l.pos
 }
 
-func (l *lexer) closeWith(p Part, closer string) Part {
-	if l.err == nil && strings.HasPrefix(l.src[l.pos:l.limit], closer) {
-		l.pos += len(closer)
+func (l *lexer) closeParen(p Part) Part {
+	if l.err == nil && l.pos < l.limit && l.src[l.pos] == char.RightParen {
+		l.pos++
 	} else {
 		p.Unterminated = true
 	}
@@ -438,13 +438,13 @@ func (l *lexer) closeWith(p Part, closer string) Part {
 func (l *lexer) array() Part {
 	start := l.pos
 	l.pos++
-	return l.closeWith(Part{Kind: Array, Start: start, Tokens: l.list(frameArray)}, ")")
+	return l.closeParen(Part{Kind: Array, Start: start, Tokens: l.list(frameArray)})
 }
 
-func (l *lexer) substitution(kind PartKind, opener int) Part {
+func (l *lexer) substitution(kind PartKind) Part {
 	start := l.pos
-	l.pos += opener
-	return l.closeWith(Part{Kind: kind, Start: start, Tokens: l.list(frameSubst)}, ")")
+	l.pos += 2
+	return l.closeParen(Part{Kind: kind, Start: start, Tokens: l.list(frameSubst)})
 }
 
 func (l *lexer) escape() Part {
@@ -562,7 +562,7 @@ func (l *lexer) dollar(parts []Part, quoted bool) []Part {
 		tokens, closed := l.arithmetic(nil)
 		return append(parts, Part{Kind: ArithmeticExpansion, Unterminated: closed != closedDouble, Start: start, End: l.pos, Tokens: tokens})
 	case next == char.LeftParen:
-		return append(parts, l.substitution(CommandSubst, 2))
+		return append(parts, l.substitution(CommandSubst))
 	case next == char.LeftBrace:
 		return append(parts, l.braced())
 	case next == char.SingleQuote && !quoted:

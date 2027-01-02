@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"slices"
 	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/analysis/glob"
@@ -58,6 +59,16 @@ func (sc *script) ancestor(depth int) syntax.Node {
 		return nil
 	}
 	return sc.stack[i]
+}
+
+func (sc *script) enclosing[T syntax.Node]() T {
+	for _, n := range slices.Backward(sc.stack) {
+		if found, ok := n.(T); ok {
+			return found
+		}
+	}
+	var none T
+	return none
 }
 
 func (sc *script) span(n syntax.Node) (textspan.Span, bool) { return sc.tree.NodeSpan(n) }
