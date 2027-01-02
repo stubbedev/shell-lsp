@@ -472,6 +472,8 @@ var arithmeticOperators = []Entry{
 	{Name: "?", shells: every, Doc: "Conditional: `cond ? a : b` is `a` when `cond` is non-zero, `b` otherwise."},
 	{Name: ":", shells: every, Doc: "Separates the branches of a `? :` conditional."},
 	{Name: ",", shells: bashZshKsh, Doc: "Evaluates both sides and yields the right one."},
+	{Name: "#", shells: zshOnly | mksh, Doc: "In zsh, `#name` is the character code of the first character of the value of `name`. In mksh, a leading `#` evaluates the whole expression as unsigned."},
+	{Name: "##", shells: zshOnly, Doc: "Character code: `##x` is the code of the character `x` itself, and `##$name` that of the character `$name` expands to."},
 }
 
 var listOperators = []Entry{

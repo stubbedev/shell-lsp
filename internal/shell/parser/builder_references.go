@@ -48,7 +48,7 @@ func (b *builder) literalArithmetic(w *syntax.Word) {
 
 func (b *builder) arithmeticWord(w *syntax.Word) {
 	if name, array, ok := ArithmeticWordRead(b.stack, w); ok {
-		b.namesRead([]NameRead{{Name: name, Span: b.span(w), Array: array}})
+		b.namesRead([]NameRead{{Name: name.Value, Span: b.span(name), Array: array}})
 	}
 }
 

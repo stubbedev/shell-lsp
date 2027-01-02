@@ -300,6 +300,8 @@ const (
 	Plus        = UnAritOperator(plus)            // +
 	Minus       = UnAritOperator(minus)           // -
 	CharCode    = UnAritOperator(hash)            // # with [dialect.LangZsh]
+	Unsigned    = UnAritOperator(hash)            // # before a whole slice offset or length with [dialect.LangMirBSDKorn]
+	LitCharCode = UnAritOperator(dblHash)         // ## before an expansion with [dialect.LangZsh]
 )
 
 type BinAritOperator token

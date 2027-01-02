@@ -30,7 +30,7 @@ func checkArithmeticDollar(p *pass, pe *syntax.ParamExp) {
 		return
 	}
 	word, ok := p.parent().(*syntax.Word)
-	if !ok || len(word.Parts) != 1 || !isArithmeticOperandOf(p.ancestor(1), word) || !p.inArithmeticContext(1) {
+	if !ok || len(word.Parts) != 1 || readsCharCode(p.ancestor(1)) || !isArithmeticOperandOf(p.ancestor(1), word) || !p.inArithmeticContext(1) {
 		return
 	}
 	span, ok := p.span(pe)
@@ -47,6 +47,13 @@ func checkArithmeticDollar(p *pass, pe *syntax.ParamExp) {
 	}
 	p.report(2004, span, "Arithmetic already expands variable names, so the $ in "+text+" is unnecessary; write "+inner+" instead.",
 		finding.ReviewFix("Write "+inner, textedit.Edit{Start: span.Start, End: span.End, NewText: inner}))
+}
+
+// readsCharCode reports whether n is the # or ## of zsh, which applies to the
+// text its operand expands to, so that ##$c is not ##c.
+func readsCharCode(n syntax.Node) bool {
+	unary, ok := n.(*syntax.UnaryArithm)
+	return ok && (unary.Op == syntax.CharCode || unary.Op == syntax.LitCharCode)
 }
 
 func (sc *script) inArithmeticContext(depth int) bool {

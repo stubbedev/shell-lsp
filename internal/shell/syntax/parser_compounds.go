@@ -50,10 +50,7 @@ func (p *Parser) arithmExpCmd(s *Stmt) {
 	ar := &ArithmCmd{Left: p.pos}
 	old := p.preNested(arithmExprCmd)
 	p.next()
-	if p.got(hash) {
-		p.require(ar.Pos(), dialect.UnsignedExpressions)
-		ar.Unsigned = true
-	}
+	ar.Unsigned = p.unsignedPrefix(ar.Left)
 	ar.X = p.followArithm(dblLeftParen, ar.Left)
 	ar.Right = p.arithmEnd(dblLeftParen, ar.Left, old)
 	s.Cmd = ar

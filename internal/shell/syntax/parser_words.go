@@ -326,10 +326,7 @@ func (p *Parser) arithmExp(left token) *ArithmExp {
 	ar := &ArithmExp{Left: p.pos, Bracket: left == dollBrack, Bare: left == dblLeftParen}
 	old := p.preNested(arithmExpr)
 	p.next()
-	if !p.lang.In(dialect.LangZsh) && p.got(hash) {
-		p.require(ar.Pos(), dialect.UnsignedExpressions)
-		ar.Unsigned = true
-	}
+	ar.Unsigned = p.unsignedPrefix(ar.Left)
 	ar.X = p.followArithm(left, ar.Left)
 	if ar.Bracket {
 		if p.tok != rightBrack {

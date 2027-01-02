@@ -39,12 +39,14 @@ func (p *Parser) kshNamePrefix(pe *ParamExp, val string) bool {
 
 // validVarName reports whether val is a valid variable name in the language
 // variant. With [dialect.LangKsh93], it may be a vname: identifiers separated by
-// dots and optionally starting with one, like a.b or .sh.version.
+// dots and optionally starting with one, like a.b or .sh.version. With
+// [dialect.LangZsh], it may be a name in a namespace, like .space.name.
 func (p *Parser) validVarName(val string) bool {
-	if !p.lang.In(dialect.LangKsh93) {
+	rest, dotted := strings.CutPrefix(val, TextDot)
+	namespaced := dotted && p.lang.In(dialect.LangZsh) && strings.Count(rest, TextDot) == 1
+	if !namespaced && !p.lang.In(dialect.LangKsh93) {
 		return ValidName(val)
 	}
-	rest := strings.TrimPrefix(val, TextDot)
 	for {
 		ident, after, found := strings.Cut(rest, TextDot)
 		if !ValidName(ident) {

@@ -321,11 +321,11 @@ zshPrefixLoop:
 		colonPos := p.pos
 		p.quote = paramExpSlice
 		if p.next(); p.tok != colon {
-			pe.Slice.Offset = p.followArithm(colon, colonPos)
+			pe.Slice.Offset = p.sliceArithm(colonPos)
 		}
 		colonPos = p.pos
 		if p.got(colon) {
-			pe.Slice.Length = p.followArithm(colon, colonPos)
+			pe.Slice.Length = p.sliceArithm(colonPos)
 		}
 		// Need to use a different matched style so arithm errors
 		// get reported correctly
@@ -419,11 +419,11 @@ func (p *Parser) nestedParameterStart(pe *ParamExp) (left token, quotePos Pos) {
 			return illegalTok, Pos{}
 		}
 		p.rune()
-		p.rune()
 		if p1 == char.LeftBrace {
+			p.rune()
 			left = dollBrace
 		} else { // '('
-			left = dollParen
+			left = p.dollParenToken()
 		}
 	}
 	return left, quotePos
@@ -440,6 +440,8 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 			p.leaveNode()
 		case dollParen: // ${#$(nested command)}
 			wp = p.cmdSubst()
+		case dollDblParen: // ${(#)$((nested arithmetic))}
+			wp = p.arithmExp(p.tok)
 		default: // dollar
 			p.paramTextErr(pe.Pos(), msgNestedParam)
 		}

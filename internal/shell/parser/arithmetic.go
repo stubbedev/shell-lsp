@@ -107,7 +107,7 @@ func arithmeticNames(text string, base int) (ArithmeticNames, bool) {
 		switch n := n.(type) {
 		case *syntax.Word:
 			if name, array, ok := ArithmeticWordRead(stack, n); ok {
-				names.Reads = append(names.Reads, NameRead{Name: name, Span: at(n.Pos(), len(name)), Array: array})
+				names.Reads = append(names.Reads, NameRead{Name: name.Value, Span: at(name.Pos(), len(name.Value)), Array: array})
 			}
 		case *syntax.ParamExp:
 			if n.Param != nil && IsName(n.Param.Value) && !AssignedElement(n, stack) {
@@ -194,37 +194,37 @@ func arithmeticDigit(c byte, base int) (int64, bool) {
 	return d, d < int64(base)
 }
 
-func ArithmeticWordRead(ancestors []syntax.Node, w *syntax.Word) (name, array string, ok bool) {
+func ArithmeticWordRead(ancestors []syntax.Node, w *syntax.Word) (name *syntax.Lit, array string, ok bool) {
 	if len(ancestors) == 0 {
-		return "", "", false
+		return nil, "", false
 	}
 	parent := ancestors[len(ancestors)-1]
-	name, ok = ArithmeticRead(parent, w)
+	name, ok = arithmeticReadLit(parent, w)
 	if !ok {
 		name, ok = subscriptRead(parent, w)
 	}
 	if !ok {
-		return "", "", false
+		return nil, "", false
 	}
 	return name, SubscriptOwner(ancestors, w), true
 }
 
-func subscriptRead(parent syntax.Node, w *syntax.Word) (string, bool) {
+func subscriptRead(parent syntax.Node, w *syntax.Word) (*syntax.Lit, bool) {
 	switch n := parent.(type) {
 	case *syntax.ParamExp:
 		if n.Index == w && n.Param != nil || n.Slice != nil && (n.Slice.Offset == w || n.Slice.Length == w) {
-			return ArithmeticName(w)
+			return arithmeticNameLit(w)
 		}
 	case *syntax.Assign:
 		if n.Index == w {
-			return ArithmeticName(w)
+			return arithmeticNameLit(w)
 		}
 	case *syntax.ArrayElem:
 		if n.Index == w {
-			return ArithmeticName(w)
+			return arithmeticNameLit(w)
 		}
 	}
-	return "", false
+	return nil, false
 }
 
 func SubscriptOwner(ancestors []syntax.Node, w *syntax.Word) string {
@@ -256,13 +256,25 @@ func SubscriptOwner(ancestors []syntax.Node, w *syntax.Word) string {
 }
 
 func ArithmeticRead(parent syntax.Node, w *syntax.Word) (string, bool) {
-	if !IsArithmetic(parent) {
+	lit, ok := arithmeticReadLit(parent, w)
+	if !ok {
 		return "", false
+	}
+	return lit.Value, true
+}
+
+func arithmeticReadLit(parent syntax.Node, w *syntax.Word) (*syntax.Lit, bool) {
+	if !IsArithmetic(parent) {
+		return nil, false
 	}
 	if bin, ok := parent.(*syntax.BinaryArithm); ok && bin.Op == syntax.Assgn && bin.X == w {
-		return "", false
+		return nil, false
 	}
-	return ArithmeticName(w)
+	if _, ok := parent.(*syntax.LetClause); ok {
+		// A whole argument in quotes is read by [QuotedArithmetic].
+		return arithmeticNameLit(w)
+	}
+	return operandNameLit(w)
 }
 
 func IsArithmetic(node syntax.Node) bool {
@@ -293,8 +305,33 @@ func arithmeticNameLit(expr syntax.ArithmExpr) (*syntax.Lit, bool) {
 	return lit, ok && IsName(lit.Value)
 }
 
-func ArithmeticElement(expr syntax.ArithmExpr) (*syntax.ParamExp, bool) {
+// operandNameLit returns the name which is the whole of expr, be it in double
+// quotes, which the shells remove before they evaluate an expression.
+func operandNameLit(expr syntax.ArithmExpr) (*syntax.Lit, bool) {
 	w, ok := expr.(*syntax.Word)
+	if !ok || len(w.Parts) != 1 {
+		return nil, false
+	}
+	quoted, ok := w.Parts[0].(*syntax.DblQuoted)
+	if !ok || quoted.Dollar || len(quoted.Parts) != 1 {
+		return arithmeticNameLit(w)
+	}
+	lit, ok := quoted.Parts[0].(*syntax.Lit)
+	return lit, ok && IsName(lit.Value)
+}
+
+func unparenthesized(expr syntax.ArithmExpr) syntax.ArithmExpr {
+	for {
+		paren, ok := expr.(*syntax.ParenArithm)
+		if !ok {
+			return expr
+		}
+		expr = paren.X
+	}
+}
+
+func ArithmeticElement(expr syntax.ArithmExpr) (*syntax.ParamExp, bool) {
+	w, ok := unparenthesized(expr).(*syntax.Word)
 	if !ok || len(w.Parts) != 1 {
 		return nil, false
 	}
@@ -313,7 +350,7 @@ func ArithmeticTarget(expr syntax.ArithmExpr) (*syntax.Lit, bool) {
 	if pe, ok := ArithmeticElement(expr); ok {
 		return pe.Param, true
 	}
-	return arithmeticNameLit(expr)
+	return operandNameLit(unparenthesized(expr))
 }
 
 func AssignedElement(pe *syntax.ParamExp, ancestors []syntax.Node) bool {

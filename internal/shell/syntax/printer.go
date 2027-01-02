@@ -1221,6 +1221,13 @@ func (p *Printer) arithmSpace(x ArithmExpr) {
 	}
 }
 
+// startsLikeOperator reports whether w starts with zsh's ? or # operand, which
+// would read as the operator :? or :# right after the colon of a slice.
+func (w *Word) startsLikeOperator() bool {
+	lit, ok := w.Parts[0].(*Lit)
+	return ok && (strings.HasPrefix(lit.Value, TextHash) || lit.Value == quest.String())
+}
+
 func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus bool) {
 	// A binary expression starts with its X operand,
 	// whose own call starts any new line.
@@ -1233,6 +1240,9 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 	}
 	switch expr := expr.(type) {
 	case *Word:
+		if spacePlusMinus && expr.startsLikeOperator() {
+			p.space()
+		}
 		p.word(expr)
 	case *BinaryArithm:
 		if compact {
@@ -1265,7 +1275,7 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 		} else {
 			if spacePlusMinus {
 				switch expr.Op {
-				case Plus, Minus:
+				case Plus, Minus, CharCode, LitCharCode:
 					p.space()
 				}
 			}

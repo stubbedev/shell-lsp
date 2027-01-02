@@ -480,11 +480,8 @@ skipSpace:
 		// Like a blank, a shell metacharacter ends a let argument.
 		p.spaced = true
 		p.tok = p.regToken(r)
-	case p.quote&allArithmExpr != 0 && r == char.Dot && p.lang.In(dialect.LangKsh93) && paramNameStartRune(p.peek()):
-		// A ksh93 vname like .sh.value, or a float like .5.
-		p.advanceLitOther(r)
-	case p.quote&allArithmExpr != 0 && r == char.Dot && p.lang.In(dialect.LangZsh) && char.Digit(p.peek()):
-		// A zsh float like .5.
+	case p.quote&allArithmExpr != 0 && r == char.Dot && p.has(dialect.FloatArithmetic) && (paramNameRune(p.peek()) || p.peek() == char.Dollar):
+		// A dotted name like .sh.value, or a float like .5.
 		p.advanceLitOther(r)
 	case p.quote&allArithmExpr != 0 && arithmOps(r):
 		p.tok = p.arithmToken(r)
@@ -581,6 +578,16 @@ func (p *Parser) dblParenArithm(left token) bool {
 	body := p.bs[p.bsp : int(p.bsp)+n]
 	probe := p.probeParser()
 	return probe.parsesArithm(body, left) || !probe.parsesStmts(body)
+}
+
+// dollParenToken returns the token which starts with a '$' and the '(' that is
+// the current rune: "$((" if it opens arithmetic, and "$(" otherwise.
+func (p *Parser) dollParenToken() token {
+	if p.rune() == char.LeftParen && !p.anonFuncAhead() && p.dblParenArithm(dollDblParen) {
+		p.rune()
+		return dollDblParen
+	}
+	return dollParen
 }
 
 // closingParenAhead finds the ')' which closes the '(' that is the current
@@ -802,11 +809,7 @@ func (p *Parser) regToken(r rune) token {
 			p.rune()
 			return dollBrack
 		case char.LeftParen:
-			if p.rune() == char.LeftParen && !p.anonFuncAhead() && p.dblParenArithm(dollDblParen) {
-				p.rune()
-				return dollDblParen
-			}
-			return dollParen
+			return p.dollParenToken()
 		}
 		return dollar
 	case char.LeftParen:
@@ -974,11 +977,7 @@ func (p *Parser) dqToken(r rune) token {
 			p.rune()
 			return dollBrack
 		case char.LeftParen:
-			if p.rune() == char.LeftParen && !p.anonFuncAhead() && p.dblParenArithm(dollDblParen) {
-				p.rune()
-				return dollDblParen
-			}
-			return dollParen
+			return p.dollParenToken()
 		}
 		return dollar
 	}
@@ -1243,9 +1242,16 @@ func (p *Parser) arithmToken(r rune) token {
 		p.rune()
 		return colon
 	case char.Hash:
-		if p.lang.In(dialect.LangZsh) && p.peek() == char.Hash {
-			p.val = p.arithmCharCode()
-			return _LitWord
+		if p.lang.In(dialect.LangZsh) {
+			switch next, after := p.peekTwo(); {
+			case next == char.Hash && (after == char.Dollar || after == char.Backtick):
+				p.rune()
+				p.rune()
+				return dblHash
+			case next == char.Hash || next == char.Backslash:
+				p.val = p.arithmCharCode()
+				return _LitWord
+			}
 		}
 		p.rune()
 		return hash
@@ -1257,13 +1263,15 @@ func (p *Parser) arithmToken(r rune) token {
 }
 
 // arithmCharCode lexes a zsh character code constant in an arithmetic
-// expression, like ##a, starting at its first '#'. The character may be
+// expression, like ##a or #\a, starting at its first '#'. The character may be
 // written as an escape sequence like \n or \M-\C-x, or as ^x for a control
 // character.
 func (p *Parser) arithmCharCode() string {
 	p.newLit(p.r)
-	p.rune() // the second '#'
 	r := p.rune()
+	if r == char.Hash {
+		r = p.rune()
+	}
 	for r == char.Backslash {
 		if n1, n2 := p.peekTwo(); (n1 != zshMetaEscape && n1 != zshControlEscape) || n2 != char.Minus {
 			p.rune() // the escaped character

@@ -1025,7 +1025,8 @@ func (b *BinaryArithm) End() Pos { return b.Y.End() }
 // may come before or after the sub-expression.
 //
 // If Op is [Inc] or [Dec], X will be a word with a single [*Lit] whose value is a
-// valid name.
+// valid name, or one holding an expansion which may expand to a name, either of
+// them in double quotes or in parentheses.
 type UnaryArithm struct {
 	OpPos Pos
 	Op    UnAritOperator

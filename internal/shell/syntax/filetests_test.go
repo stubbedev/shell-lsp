@@ -5478,6 +5478,125 @@ var fileTests = []fileTestCase{
 		langFile(arithmExp(&UnaryArithm{Op: BitNegation, X: litWord("i")})),
 	),
 	fileTest(
+		[]string{`((? ? 1 : ?))`, `((??1:?))`},
+		langFile(arithmCmd(&BinaryArithm{
+			Op: TernQuest,
+			X:  litWord("?"),
+			Y:  &BinaryArithm{Op: TernColon, X: litWord("1"), Y: litWord("?")},
+		}), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`((x = ?))`, `((x=?))`},
+		langFile(arithmCmd(&BinaryArithm{
+			Op: Assgn, X: litWord("x"), Y: litWord("?"),
+		}), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`((# > 2))`, `((#>2))`, `(( # > 2 ))`},
+		langFile(arithmCmd(&BinaryArithm{
+			Op: Gtr, X: litWord("#"), Y: litWord("2"),
+		}), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`((! #))`, `((!#))`, `(( ! # ))`},
+		langFile(arithmCmd(&UnaryArithm{Op: Not, X: litWord("#")}), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`((#x == #_x))`, `((#x==#_x))`},
+		langFile(arithmCmd(&BinaryArithm{
+			Op: Eql,
+			X:  &UnaryArithm{Op: CharCode, X: litWord("x")},
+			Y:  &UnaryArithm{Op: CharCode, X: litWord("_x")},
+		}), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`((##$c + #$c))`, `((##$c+#$c))`},
+		langFile(arithmCmd(&BinaryArithm{
+			Op: Add,
+			X:  &UnaryArithm{Op: LitCharCode, X: word(litParamExp("c"))},
+			Y:  &UnaryArithm{Op: CharCode, X: word(litParamExp("c"))},
+		}), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`((##x + #\C-a))`, `((##x+#\C-a))`},
+		langFile(arithmCmd(&BinaryArithm{
+			Op: Add, X: litWord("##x"), Y: litWord(`#\C-a`),
+		}), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`((++_X_$n))`},
+		langFile(arithmCmd(&UnaryArithm{
+			Op: Inc, X: word(lit("_X_"), litParamExp("n")),
+		}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`let --$a`},
+		langFile(letClause(&UnaryArithm{
+			Op: Dec, X: word(litParamExp("a")),
+		}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`((++"y"))`},
+		langFile(arithmCmd(&UnaryArithm{
+			Op: Inc, X: word(dblQuoted(lit("y"))),
+		}), dialect.LangBash|dialect.LangKsh93|dialect.LangMirBSDKorn|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`let "y"=3`},
+		langFile(letClause(&BinaryArithm{
+			Op: Assgn, X: word(dblQuoted(lit("y"))), Y: litWord("3"),
+		}), dialect.LangBash|dialect.LangKsh93|dialect.LangMirBSDKorn|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`((++(y)))`},
+		langFile(arithmCmd(&UnaryArithm{
+			Op: Inc, X: parenArit(litWord("y")),
+		}), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`(((y) = 3))`, `(((y)=3))`},
+		langFile(arithmCmd(&BinaryArithm{
+			Op: Assgn, X: parenArit(litWord("y")), Y: litWord("3"),
+		}), dialect.LangMirBSDKorn|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`((# y))`, `((##y))`, `(( # #y ))`},
+		langFile(&ArithmCmd{Unsigned: true, X: litWord("y")}, dialect.LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`${x: #y:#z+1}`, `${x: # y:##z+1}`},
+		langFile(&ParamExp{
+			Param: lit("x"),
+			Slice: &Slice{
+				Offset: &UnaryArithm{Op: Unsigned, X: litWord("y")},
+				Length: &UnaryArithm{Op: Unsigned, X: &BinaryArithm{
+					Op: Add, X: litWord("z"), Y: litWord("1"),
+				}},
+			},
+		}, dialect.LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{`${x: #:1} ${x: ?:1}`, `${x: # :1} ${x: ? :1}`},
+		langFile(call(
+			word(&ParamExp{Param: lit("x"), Slice: &Slice{Offset: litWord("#"), Length: litWord("1")}}),
+			word(&ParamExp{Param: lit("x"), Slice: &Slice{Offset: litWord("?"), Length: litWord("1")}}),
+		), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`((.shadow.depth++))`},
+		langFile(arithmCmd(&UnaryArithm{
+			Op: Inc, Post: true, X: litWord(".shadow.depth"),
+		}), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`${$((#p + 1))}`, `${$((#p+1))}`},
+		langFile(&ParamExp{Extras: &ParamExtras{NestedParam: arithmExp(&BinaryArithm{
+			Op: Add,
+			X:  &UnaryArithm{Op: CharCode, X: litWord("p")},
+			Y:  litWord("1"),
+		})}}, dialect.LangZsh),
+	),
+	fileTest(
 		[]string{`$((-! +i))`, `$((-!+i))`},
 		langFile(arithmExp(&UnaryArithm{
 			Op: Minus,

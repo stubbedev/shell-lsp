@@ -182,11 +182,10 @@ func (p *Parser) arithmExprUnary(compact bool) ArithmExpr {
 	}
 
 	switch op := UnAritOperator(p.tok); op {
-	case CharCode:
-		if !p.lang.In(dialect.LangZsh) {
+	case CharCode, LitCharCode:
+		if !p.charCodeOperand() {
 			break
 		}
-		// Zsh's #name is the code of the first character of the value of name.
 		ue := &UnaryArithm{OpPos: p.pos, Op: op}
 		p.nextArith(compact)
 		p.enterNode()
@@ -197,7 +196,7 @@ func (p *Parser) arithmExprUnary(compact bool) ArithmExpr {
 		}
 		return ue
 	case Not, BitNegation, Plus, Minus:
-		ue := &UnaryArithm{OpPos: p.pos, Op: UnAritOperator(p.tok)}
+		ue := &UnaryArithm{OpPos: p.pos, Op: op}
 		p.nextArithOp(compact)
 		p.enterNode()
 		ue.X = p.arithmExprUnary(compact)
@@ -210,16 +209,29 @@ func (p *Parser) arithmExprUnary(compact bool) ArithmExpr {
 	return p.arithmExprValue(compact)
 }
 
+// charCodeOperand reports whether the current '#' or "##" token applies to a
+// name or an expansion which directly follows it, as in zsh's #name, the code
+// of the first character of the value of name. Any other '#' where an operand
+// is due is the number of arguments.
+func (p *Parser) charCodeOperand() bool {
+	return p.lang.In(dialect.LangZsh) &&
+		(paramNameRune(p.r) || p.r == char.Dollar || p.r == char.Backtick && !p.backquoteEnd())
+}
+
 func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 	var x ArithmExpr
 	switch p.tok {
 	case addAdd, subSub:
 		ue := &UnaryArithm{OpPos: p.pos, Op: UnAritOperator(p.tok)}
 		p.nextArith(compact)
-		if p.tok != _LitWord {
+		literal := p.tok == _LitWord
+		p.enterNode()
+		ue.X = p.arithmExprValue(compact)
+		p.leaveNode()
+		_, paren := ue.X.(*ParenArithm)
+		if !literal && (paren && !p.lang.In(dialect.LangZsh) || !p.isArithName(ue.X)) {
 			p.followErr(ue.OpPos, ue.Op, noQuote(descLiteral))
 		}
-		ue.X = p.arithmExprValue(compact)
 		return ue
 	case leftParen:
 		pe := &ParenArithm{Lparen: p.pos}
@@ -236,6 +248,13 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 			return p.zshOutputBase(compact)
 		}
 		p.curErr(msgFollowIndexName, p.tok)
+	case quest, hash:
+		if !p.lang.In(dialect.LangZsh) {
+			return nil
+		}
+		// Where an operand is due, zsh reads ? as $? and # as $#.
+		x = p.wordOne(p.lit(p.pos, p.tok.String()))
+		p.next()
 	case colon:
 		p.curErr(msgTernaryBefore, quest, colon)
 	case period:
@@ -411,13 +430,23 @@ func (p *Parser) arithmExprBinary(compact bool, nextOp func(bool) ArithmExpr, op
 	}
 }
 
+// isArithName reports whether left can be assigned to: a name or an element,
+// text which may expand to one, either of these in double quotes, which the
+// shells remove first, or, in zsh and mksh, in parentheses.
 func (p *Parser) isArithName(left ArithmExpr) bool {
+	if paren, ok := left.(*ParenArithm); ok {
+		return p.lang.In(dialect.LangZsh|dialect.LangMirBSDKorn) && p.quote != arithmExprLet && p.isArithName(paren.X)
+	}
 	w, ok := left.(*Word)
 	if !ok || len(w.Parts) == 0 {
 		return false
 	}
-	if len(w.Parts) == 1 {
-		switch wp := w.Parts[0].(type) {
+	parts := w.Parts
+	if quoted, ok := parts[0].(*DblQuoted); ok && len(parts) == 1 && !quoted.Dollar {
+		parts = quoted.Parts
+	}
+	if len(parts) == 1 {
+		switch wp := parts[0].(type) {
 		case *Lit:
 			return p.validVarName(wp.Value)
 		case *ParamExp:
@@ -426,15 +455,15 @@ func (p *Parser) isArithName(left ArithmExpr) bool {
 			}
 		}
 	}
-	return runtimeName(w)
+	return runtimeName(parts)
 }
 
-// runtimeName reports whether w holds an expansion and may expand to a name,
+// runtimeName reports whether parts hold an expansion and may expand to a name,
 // like x$i in $(( x$i = 1 )) or $ref in $(( $ref++ )), as the shells expand
 // the words of an arithmetic expression before evaluating it.
-func runtimeName(w *Word) bool {
+func runtimeName(parts []WordPart) bool {
 	expands := false
-	for i, part := range w.Parts {
+	for i, part := range parts {
 		switch part := part.(type) {
 		case *Lit:
 			if part.Value == textNone || (i == 0 && char.Digit(part.Value[0])) {
@@ -457,6 +486,28 @@ func runtimeName(w *Word) bool {
 		}
 	}
 	return expands
+}
+
+// unsignedPrefix consumes the '#' with which mksh reads the expression opened
+// at left as unsigned, and reports whether there is one. Repeating it has no
+// effect. In zsh, a leading '#' belongs to the first operand.
+func (p *Parser) unsignedPrefix(left Pos) bool {
+	if p.lang.In(dialect.LangZsh) || p.tok != hash {
+		return false
+	}
+	p.require(left, dialect.UnsignedExpressions)
+	for p.got(hash) {
+	}
+	return true
+}
+
+// sliceArithm parses the offset or the length of a slice, after its colon.
+func (p *Parser) sliceArithm(colonPos Pos) ArithmExpr {
+	pos := p.pos
+	if !p.unsignedPrefix(pos) {
+		return p.followArithm(colon, colonPos)
+	}
+	return &UnaryArithm{OpPos: pos, Op: Unsigned, X: p.followArithm(colon, colonPos)}
 }
 
 func (p *Parser) followArithm(ftok token, fpos Pos) ArithmExpr {
@@ -539,9 +590,7 @@ func (p *Parser) parsesArithm(src []byte, left token) bool {
 		p.quote = arithmExprCmd
 	}
 	p.next()
-	if p.got(hash) {
-		p.require(p.pos, dialect.UnsignedExpressions)
-	}
+	p.unsignedPrefix(p.pos)
 	expr := p.arithmExpr(false)
 	if p.err == nil && p.tok != _EOF {
 		p.arithmMatchingErr(p.pos, left, dblRightParen)

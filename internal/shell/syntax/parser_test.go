@@ -1442,8 +1442,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo $(((a)+=b))",
-		langErr("1:12: `+=` must follow a name"),
-		flipConfirm(dialect.LangMirBSDKorn),
+		langErr("1:12: `+=` must follow a name", dialect.LangBash|dialect.LangPOSIX),
 	),
 	errCase(
 		"echo $((1=2))",
@@ -1774,8 +1773,32 @@ var errorCases = []errorCase{
 		langErr("1:5: `--` must be followed by a literal", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	errCase(
-		"let --$a",
+		"let --$a++",
 		langErr("1:5: `--` must be followed by a literal", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+	),
+	errCase(
+		"((++?))",
+		langErr("1:3: `++` must be followed by a literal", dialect.LangZsh),
+	),
+	errCase(
+		"((?++))",
+		langErr("1:4: `++` must follow a name", dialect.LangZsh),
+	),
+	errCase(
+		"((# x))",
+		langErr("1:5: not a valid arithmetic operator: `x`", dialect.LangZsh),
+	),
+	errCase(
+		"((## x))",
+		langErr("1:6: not a valid arithmetic operator: `x`", dialect.LangZsh),
+	),
+	errCase(
+		"((! # ))",
+		langErr("1:3: `!` must be followed by an expression", dialect.LangMirBSDKorn),
+	),
+	errCase(
+		"((.a=1))",
+		langErr("1:5: `=` must follow a name", dialect.LangZsh),
 	),
 	errCase(
 		"let a+\n",
@@ -2186,7 +2209,7 @@ var errorCases = []errorCase{
 	errCase(
 		// A slice is always arithmetic, unlike a subscript such as ${foo[1,#]}.
 		"echo ${foo:1:#2}",
-		langErr("1:13: `:` must be followed by an expression", dialect.LangBash|dialect.LangMirBSDKorn), // zsh reads #2 as a character code
+		langErr("1:14: unsigned expressions are a mksh feature; tried parsing as bash", dialect.LangBash),
 		flipConfirmAll, // the shells only fail at expansion time
 	),
 	errCase(
