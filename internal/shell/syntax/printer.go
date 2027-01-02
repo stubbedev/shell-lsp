@@ -904,7 +904,7 @@ func (p *Printer) wordPart(wp, next WordPart) {
 		p.advanceLine(wp.Pos().Line())
 		p.holdHeredocs(func() { p.cmdSubst(wp) })
 	case *ParamExp:
-		after, litCont := "", TextSemicolon
+		after, litCont := textNone, TextSemicolon
 		if nextLit, ok := next.(*Lit); ok && nextLit.Value != textNone {
 			after, litCont = nextLit.Value, nextLit.Value[:1]
 		}
