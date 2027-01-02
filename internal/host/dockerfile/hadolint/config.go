@@ -1,7 +1,6 @@
 package hadolint
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 
@@ -219,12 +218,6 @@ func (cfg *Config) labels(n *yaml.Node) error {
 		cfg.LabelSchema = append(cfg.LabelSchema, Label{Name: p.Key.Value, Format: format})
 	}
 	return nil
-}
-
-func IsConfigError(err error) bool {
-	var ce *configError
-	var ye *yaml.Error
-	return errors.As(err, &ce) || errors.As(err, &ye)
 }
 
 func (cfg Config) Enables(code finding.Code) bool {

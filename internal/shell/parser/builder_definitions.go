@@ -30,7 +30,7 @@ func (b *builder) builtinAssignments(call *syntax.CallExpr, name string, args []
 	if !assigns {
 		return
 	}
-	parsed := getopt.Parse(getopt.Commands[name], args, Literal)
+	parsed := getopt.Commands[name].Parse(args, Literal)
 	for _, opt := range parsed.Options {
 		if attrs, assigns := targets[opt.Name]; assigns && opt.Argument != nil {
 			b.argumentDefinition(call, *opt.Argument, attrs)

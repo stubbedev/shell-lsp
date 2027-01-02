@@ -124,8 +124,6 @@ func (c Code) Just() bool { return c > JustBase && c < MakeBase }
 
 func (c Code) Make() bool { return c > MakeBase && c < DockerBase }
 
-func (c Code) Docker() bool { return c > DockerBase && c < NixBase }
-
 func (c Code) Nix() bool { return c > NixBase && c < HCLBase }
 
 func (c Code) HCL() bool { return c > HCLBase && c < HostEnd }

@@ -39,7 +39,7 @@ var ln = getopt.Grammar{Short: "bdfFinLPrsS:t:Tv", Long: merged(
 )}
 
 func parse(g getopt.Grammar, c Command) getopt.Parsed[Word] {
-	return getopt.Parse(g, c.Args(), literal)
+	return g.Parse(c.Args(), literal)
 }
 
 func (c *checker) runShell() {

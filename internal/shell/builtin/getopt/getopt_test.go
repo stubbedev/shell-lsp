@@ -101,7 +101,7 @@ func TestParse(t *testing.T) {
 		{Grammar{Short: "o:c", StopAtOperand: true}, "+o x -c y", "[+o] [x] [-c] [y]"},
 		{Grammar{Short: "o:c", StopAtOperand: true, Plus: true}, "+o x -c y", "+o=x -c [y]"},
 	} {
-		got := render(Parse(tc.grammar, strings.Fields(tc.args), func(s string) (string, bool) { return s, true }))
+		got := render(tc.grammar.Parse(strings.Fields(tc.args), func(s string) (string, bool) { return s, true }))
 		if got != tc.want {
 			t.Errorf("%+v Parse(%q) = %q, want %q", tc.grammar, tc.args, got, tc.want)
 		}
@@ -112,7 +112,7 @@ func TestParseTakesUnliteralWordsAsOperands(t *testing.T) {
 	t.Parallel()
 
 	literal := func(s string) (string, bool) { return s, !strings.HasPrefix(s, "$") }
-	got := render(Parse(Grammar{Short: "a:", StopAtOperand: true}, []string{"-a", "$x", "$y", "-b"}, literal))
+	got := render(Grammar{Short: "a:", StopAtOperand: true}.Parse([]string{"-a", "$x", "$y", "-b"}, literal))
 	if want := "-a=$x [$y] [-b]"; got != want {
 		t.Errorf("Parse = %q, want %q", got, want)
 	}

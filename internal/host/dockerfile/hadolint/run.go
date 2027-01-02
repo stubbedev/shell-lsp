@@ -36,8 +36,6 @@ func (c Command) Name() string {
 
 func (c Command) Args() []Word { return c.Words[c.Start+1:] }
 
-func (c Command) Wrappers() []Word { return c.Words[:c.Start] }
-
 type Run struct {
 	Instruction *dockerfile.Instruction
 	Trigger     *dockerfile.Instruction

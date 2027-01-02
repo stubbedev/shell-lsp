@@ -583,7 +583,7 @@ func (w *Workspace) parseDisk(path string, doc *docstore.Document, parsed *nix.P
 func fileOf(path, uri string, script host.Script, previous *parser.Tree) *File {
 	file := &File{Path: path, URI: uri, Doc: script.Doc, Tree: script.Parse(previous), Detection: script.Detection, Native: script.Native, Scripts: script.Spans()}
 	for _, v := range script.Variants {
-		file.Others = append(file.Others, &File{Path: path, URI: uri, Doc: script.Doc, Tree: script.ParseVariant(v, nil), Detection: v.Detection, Native: script.Native, Scripts: v.Spans()})
+		file.Others = append(file.Others, &File{Path: path, URI: uri, Doc: script.Doc, Tree: script.ParseVariant(v), Detection: v.Detection, Native: script.Native, Scripts: v.Spans()})
 	}
 	script.Doc.Mapping().Reuse(nil)
 	return file

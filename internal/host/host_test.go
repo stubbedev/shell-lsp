@@ -247,7 +247,7 @@ func TestEveryRecipeParsesAsItsOwnShell(t *testing.T) {
 		trees := map[dialect.Dialect]*parser.Tree{script.Detection.Dialect: script.Parse(nil)}
 		spans := map[dialect.Dialect][]textspan.Span{script.Detection.Dialect: script.Spans()}
 		for _, v := range script.Variants {
-			trees[v.Detection.Dialect] = script.ParseVariant(v, nil)
+			trees[v.Detection.Dialect] = script.ParseVariant(v)
 			spans[v.Detection.Dialect] = v.Spans()
 		}
 		if len(trees) != 3 {

@@ -4,7 +4,6 @@ import (
 	"iter"
 	"slices"
 
-	"github.com/stubbedev/shell-lsp/internal/shell/builtin/getopt"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 )
 
@@ -96,7 +95,7 @@ func findActionEnd(args []*syntax.Word, from int) (int, bool) {
 
 func (s wrapper) placeholder(options []*syntax.Word) (string, bool) {
 	placeholder := ""
-	for _, opt := range getopt.Parse(s.grammar, options, Literal).Options {
+	for _, opt := range s.grammar.Parse(options, Literal).Options {
 		if !slices.Contains(s.replace, opt.Name) {
 			continue
 		}

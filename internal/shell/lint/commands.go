@@ -138,7 +138,7 @@ func literalIn(w *syntax.Word, set map[string]bool) bool {
 type options = getopt.Parsed[*syntax.Word]
 
 func parseOptions(name string, args []*syntax.Word) options {
-	return getopt.Parse(getopt.Commands[path.Base(name)], args, parser.Literal)
+	return getopt.Commands[path.Base(name)].Parse(args, parser.Literal)
 }
 
 func (c command) options() options { return parseOptions(c.name, c.args) }

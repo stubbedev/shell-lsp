@@ -65,7 +65,7 @@ func Project(text string) (*projection.Map, dialect.Detection) {
 func (f *File) project() (*projection.Map, dialect.Detection, []*Recipe) {
 	p := projector{file: f, text: f.Text}
 	scripts := p.scripts()
-	detection, _ := dialect.Choose(scripts, func(s script) dialect.Detection { return s.detection }, tool)
+	detection := dialect.Choose(scripts, func(s script) dialect.Detection { return s.detection }, tool)
 	b := projection.NewBuilder(f.Text)
 	b.Shell(detection)
 	shells := make([]*Recipe, len(scripts))

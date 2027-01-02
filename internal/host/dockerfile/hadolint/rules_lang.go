@@ -138,7 +138,7 @@ func (c *checker) unpinned(run *Run, packages []Word, pinned func(string) bool, 
 }
 
 func (c *checker) pip(run *Run, cmd Command, args []Word) {
-	parsed := getopt.Parse(pip, args, literal)
+	parsed := pip.Parse(args, literal)
 	sub, packages, ok := subcommand(parsed)
 	if !ok || sub.Text != "install" {
 		return
@@ -220,7 +220,7 @@ func (c *checker) gem(run *Run, cmd Command) {
 	if end := slices.IndexFunc(args, func(w Word) bool { return w.Literal && w.Text == getopt.EndOfOptions }); end >= 0 {
 		args = args[:end]
 	}
-	parsed := getopt.Parse(gem, args, literal)
+	parsed := gem.Parse(args, literal)
 	sub, gems, ok := subcommand(parsed)
 	if !ok || sub.Text != "install" && sub.Text != "i" || parsed.Has("-v", "--version") {
 		return

@@ -131,7 +131,7 @@ func (p Parsed[W]) Has(names ...string) bool {
 	return slices.ContainsFunc(p.Options, func(o Option[W]) bool { return slices.Contains(names, o.Name) })
 }
 
-func Parse[W any](g Grammar, words []W, literal func(W) (string, bool)) Parsed[W] {
+func (g Grammar) Parse[W any](words []W, literal func(W) (string, bool)) Parsed[W] {
 	out := Parsed[W]{Complete: true}
 	for i := 0; i < len(words); i++ {
 		lit, ok := literal(words[i])

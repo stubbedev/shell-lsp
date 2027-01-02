@@ -100,7 +100,7 @@ func invoke(c Command) (invocation, bool) {
 	if !ok {
 		return invocation{}, false
 	}
-	parsed := getopt.Parse(g, c.Args(), literal)
+	parsed := g.Parse(c.Args(), literal)
 	inv := invocation{Command: c, tool: name, options: parsed.Options, operands: parsed.Operands}
 	if len(inv.operands) > 0 && inv.operands[0].Literal {
 		inv.subcommand, inv.operands = &inv.operands[0], inv.operands[1:]

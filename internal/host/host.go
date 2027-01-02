@@ -464,8 +464,8 @@ func (s Script) Parse(like *parser.Tree) *parser.Tree {
 	return s.parse(like, s.scripts, s.Detection.Shell)
 }
 
-func (s Script) ParseVariant(v Variant, like *parser.Tree) *parser.Tree {
-	return s.parse(like, v.scripts, v.Detection.Shell)
+func (s Script) ParseVariant(v Variant) *parser.Tree {
+	return s.parse(nil, v.scripts, v.Detection.Shell)
 }
 
 func (s Script) parse(like *parser.Tree, scripts []textspan.Span, shell dialect.Shell) *parser.Tree {

@@ -93,10 +93,6 @@ type golden struct {
 
 type Reports func(text string, v oracle.Verdict, findings []finding.Finding) []finding.Finding
 
-func AsFound(_ string, _ oracle.Verdict, findings []finding.Finding) []finding.Finding {
-	return findings
-}
-
 func Check(t *testing.T, path string, analyze Analyze, tool Oracle, reports Reports, update bool) {
 	t.Helper()
 	cases := Sections(t, path)

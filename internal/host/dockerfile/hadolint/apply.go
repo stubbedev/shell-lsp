@@ -34,8 +34,6 @@ var aliases = map[finding.Code][]finding.Code{
 	mustCode("DL4004"): {hostcheck.CodeDockerMultipleInstructions},
 }
 
-func Covered(code finding.Code) []finding.Code { return slices.Clone(aliases[code]) }
-
 func expand(codes []finding.Code) []finding.Code {
 	out := slices.Clone(codes)
 	for _, code := range codes {

@@ -167,7 +167,7 @@ func Wrapped(file *workspace.File, proven []nix.ProvenString, shells []model.She
 	}
 	out := variant(script.Parse(nil), script.Detection, script.Spans())
 	for _, v := range script.Variants {
-		out.Others = append(out.Others, variant(script.ParseVariant(v, nil), v.Detection, v.Spans()))
+		out.Others = append(out.Others, variant(script.ParseVariant(v), v.Detection, v.Spans()))
 	}
 	return out
 }

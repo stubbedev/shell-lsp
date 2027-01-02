@@ -163,7 +163,7 @@ func AnalyzeDependency(src string) Analysis {
 func InStore(path string) bool { return strings.HasPrefix(path, storeDirectory+"/") }
 
 func (f *file) projection() (*projection.Map, dialect.Detection) {
-	detection, _ := dialect.Choose(f.found, func(s shellString) dialect.Detection { return s.detection }, tool)
+	detection := dialect.Choose(f.found, func(s shellString) dialect.Detection { return s.detection }, tool)
 	b := projection.NewBuilder(f.src)
 	b.Reuse(f.earlier.Map)
 	b.Shell(detection)

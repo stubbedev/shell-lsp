@@ -14,11 +14,11 @@ func ImportedFunction(imports []Import, name string) (Import, Function, bool) {
 	return Import{}, Function{}, false
 }
 
-func ImportedGlobal(imports []Import, name string) (Import, Definitions, bool) {
+func ImportedGlobal(imports []Import, name string) (Import, bool) {
 	for _, imp := range imports {
-		if defs := imp.Tree.Visible(name, FileScope); defs.Len() > 0 {
-			return imp, defs, true
+		if imp.Tree.Visible(name, FileScope).Len() > 0 {
+			return imp, true
 		}
 	}
-	return Import{}, Definitions{}, false
+	return Import{}, false
 }

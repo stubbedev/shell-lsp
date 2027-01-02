@@ -49,7 +49,7 @@ func shellInvocationOf(name string, args []*syntax.Word) (shellInvocation, bool)
 	if !ok {
 		return shellInvocation{}, false
 	}
-	parsed := getopt.Parse(invocationGrammar(shell), args, parser.Literal)
+	parsed := invocationGrammar(shell).Parse(args, parser.Literal)
 	switch {
 	case parsed.Has("-c"):
 		if len(parsed.Operands) == 0 {

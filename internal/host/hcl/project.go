@@ -67,7 +67,7 @@ func (d *Document) project() (*projection.Map, dialect.Detection, []model.Shell)
 		shells = append(shells, model.Shell{Span: Span{Start: first.At.Start, End: last.At.End}, Scope: model.Global})
 		detections = append(detections, s.shell.detection)
 	}
-	detection, _ := dialect.Choose(detections, func(d dialect.Detection) dialect.Detection { return d }, tool)
+	detection := dialect.Choose(detections, func(d dialect.Detection) dialect.Detection { return d }, tool)
 	return b.Map(), detection, shells
 }
 

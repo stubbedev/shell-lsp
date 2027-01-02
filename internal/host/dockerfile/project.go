@@ -86,7 +86,7 @@ func (f *File) project() (*projection.Map, dialect.Detection, []model.Shell) {
 		}
 		ends[i] = shell
 	}
-	detection, _ := dialect.Choose(detections, func(d dialect.Detection) dialect.Detection { return d }, tool)
+	detection := dialect.Choose(detections, func(d dialect.Detection) dialect.Detection { return d }, tool)
 	return p.b.Map(), detection, p.shells
 }
 

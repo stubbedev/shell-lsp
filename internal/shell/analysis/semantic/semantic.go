@@ -198,7 +198,7 @@ func (g *generator) commentGap(base int, gap string, at int) {
 func (g *generator) referenceModifiers(ref parser.Reference) Modifier {
 	attrs := g.tree.VisibleAttrs(ref.Name, ref.Within)
 	if g.tree.Visible(ref.Name, ref.Within).Len() == 0 {
-		imp, _, ok := parser.ImportedGlobal(g.imports, ref.Name)
+		imp, ok := parser.ImportedGlobal(g.imports, ref.Name)
 		if !ok {
 			if shelldocs.KnownParameters(g.tree.Shell).Has(ref.Name) {
 				return ModDefaultLibrary

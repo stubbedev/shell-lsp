@@ -341,7 +341,7 @@ func envCommand(arguments []string) ([]string, bool) {
 }
 
 func envSplitString(option []string) (string, bool) {
-	for _, o := range getopt.Parse(envGrammar, option, verbatim).Options {
+	for _, o := range envGrammar.Parse(option, verbatim).Options {
 		if o.Name == "-S" || o.Name == "--split-string" {
 			return o.Argument.Text(verbatim)
 		}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -182,10 +181,6 @@ func (s *Server) watchDisk() {
 	s.disk = disk
 	disk.TrustImmutable(host.NixStoreFile)
 	s.configs.watch(disk)
-}
-
-func (s *Server) SetLogger(logger *slog.Logger) {
-	s.logger = logger
 }
 
 func (s *Server) registerHandlers() {

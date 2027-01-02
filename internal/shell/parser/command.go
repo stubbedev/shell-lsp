@@ -134,7 +134,7 @@ func (w Wrappers) step(args []*syntax.Word, i int) (wrapper, int, bool) {
 }
 
 func (s wrapper) skip[W any](words []W, literal func(W) (string, bool)) Wrap {
-	parsed := getopt.Parse(s.grammar, words, literal)
+	parsed := s.grammar.Parse(words, literal)
 	query := parsed.Has(s.queries...)
 	if parsed.Missing {
 		return Wrap{Command: len(words), Pending: true, Query: query}

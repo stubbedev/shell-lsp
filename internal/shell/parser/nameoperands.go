@@ -81,7 +81,7 @@ func parameterAt(value string, start int, attrs Attr) (namedParameter, bool) {
 type zshOptions = getopt.Parsed[*syntax.Word]
 
 func parseZsh(short string, args []*syntax.Word) zshOptions {
-	return getopt.Parse(getopt.Grammar{Short: short, StopAtOperand: true}, args, Literal)
+	return getopt.Grammar{Short: short, StopAtOperand: true}.Parse(args, Literal)
 }
 
 func operandAt(words []*syntax.Word, i int) *syntax.Word {
