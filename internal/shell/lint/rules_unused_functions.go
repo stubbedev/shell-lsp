@@ -61,11 +61,18 @@ func checkUnusedFunctions(p *pass) {
 		return
 	}
 	for _, fn := range p.tree.Functions {
-		if fn.Decl == nil || used[fn.Decl] || shellHooks[fn.Name] || strings.HasPrefix(fn.Name, "TRAP") || kshDiscipline(fn.Name) {
+		if fn.Decl == nil || used[fn.Decl] || p.callableByAnyName(fn) || shellHooks[fn.Name] || strings.HasPrefix(fn.Name, "TRAP") || kshDiscipline(fn.Name) {
 			continue
 		}
 		p.report(codeUnusedFunction, fn.NameSpan, fn.Name+" is never called: nothing in this script, or in the files it sources, runs it.")
 	}
+}
+
+// callableByAnyName reports whether the name of fn says nothing about what
+// calls it: an expansion computes another of its names, or zsh expands the
+// name itself, as in `function {start,stop}_it { ...; }`.
+func (sc *script) callableByAnyName(fn parser.Function) bool {
+	return parser.ComputedName(fn.Decl) || sc.dialect == dialect.Zsh && strings.ContainsAny(fn.Name, "{*?[")
 }
 
 func (sc *script) executedScript() bool {
@@ -247,6 +254,9 @@ func (sc *script) collectUsage(root syntax.Node, attributeBodies bool) functionU
 			current().words[n.Name.Value] = true
 			current().words[kshMathFunctions+n.Name.Value] = true
 		case *syntax.Word:
+			if text, ok := parser.Literal(n); ok {
+				current().words[text] = true
+			}
 			for token := range literalTokens(n) {
 				current().words[token] = true
 			}

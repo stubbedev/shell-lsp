@@ -652,8 +652,11 @@ type FuncDecl struct {
 
 	// Only one of these is set at a time.
 	// Neither is set when declaring an anonymous func with [dialect.LangZsh].
-	Name  *Lit
-	Names []*Lit // When declaring many func names with [dialect.LangZsh].
+	Name *Lit
+	// Names holds the names which are not one plain literal: the quoted name
+	// of `"f"() { ... }` with zsh and the Korn shells, and with
+	// [dialect.LangZsh] many names, or any computed by expansions.
+	Names []*Word
 
 	// Params name the arguments of a ksh93 arithmetic function with
 	// [dialect.LangKsh93], such as x and y in `function .sh.math.hypot x y { ... }`.
@@ -663,6 +666,9 @@ type FuncDecl struct {
 	// [dialect.LangZsh], which reads any words before it as more names.
 	Separated bool
 
+	// Body has neither a command nor redirects if the declaration ends without
+	// one, as `f()` may with [dialect.LangMirBSDKorn] and `function f` with
+	// [dialect.LangZsh].
 	Body *Stmt
 
 	// Args are the arguments to an anonymous func with [dialect.LangZsh],
@@ -671,6 +677,11 @@ type FuncDecl struct {
 }
 
 func (f *FuncDecl) Pos() Pos { return f.Position }
+
+func (f *FuncDecl) anonymous() bool { return f.Name == nil && len(f.Names) == 0 }
+
+func (f *FuncDecl) bodyless() bool { return f.Body.Cmd == nil && len(f.Body.Redirs) == 0 }
+
 func (f *FuncDecl) End() Pos {
 	if len(f.Args) > 0 {
 		return f.Args[len(f.Args)-1].End()

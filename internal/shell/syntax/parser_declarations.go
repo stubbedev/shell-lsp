@@ -28,9 +28,42 @@ func (p *Parser) declClause(s *Stmt, assigns []*Assign) {
 	p.nakedIndex = true
 	p.next()
 	p.declArgs(ds)
-	p.recordKshTypes(ds)
 	p.nakedIndex = false
+	if p.tok == leftParen {
+		p.declaredFuncs(s, ds)
+		return
+	}
+	p.recordKshTypes(ds)
 	s.Cmd = ds
+}
+
+// declaredFuncs parses a function declaration which started out as a
+// declaration clause. Its first word may name a function in any shell, as in
+// `export() { ...; }`, and with zsh it is just one name of several in
+// `local f() { ...; }`.
+func (p *Parser) declaredFuncs(s *Stmt, ds *DeclClause) {
+	words := make([]*Word, 1, 1+len(ds.Args))
+	words[0] = p.wordOne(ds.Variant)
+	for _, as := range ds.Args {
+		switch {
+		case as == nil || !as.Naked || as.Index != nil || !p.lang.In(dialect.LangZsh):
+			p.declArgErr(ds)
+			return
+		case as.Name != nil:
+			words = append(words, p.wordOne(as.Name))
+		default:
+			words = append(words, as.Value)
+		}
+	}
+	if len(ds.Assigns) > 0 || !p.emptyParens() {
+		p.declArgErr(ds)
+		return
+	}
+	p.wordsFuncDecl(s, words)
+}
+
+func (p *Parser) declArgErr(ds *DeclClause) {
+	p.followErr(p.pos, ds.Variant.Value, noQuote(descAssignments))
 }
 
 func (p *Parser) letClause(s *Stmt) {
@@ -75,22 +108,25 @@ func (p *Parser) kshTypeDecl(s *Stmt, ce *CallExpr) bool {
 	if !p.lang.In(dialect.LangKsh93) || len(ce.Assigns) > 0 || len(ce.Args) == 0 {
 		return false
 	}
-	names, ok := funcNames(ce.Args[:1])
+	variant, ok := singleLit(ce.Args[:1])
 	if !ok {
 		return false
 	}
-	if !p.kshTypes[names[0].Value] && (p.r != char.LeftParen || p.eqlOffs != len(p.val)-1 || !p.hasValidIdent()) {
+	if !p.kshTypes[variant.Value] && (p.r != char.LeftParen || p.eqlOffs != len(p.val)-1 || !p.hasValidIdent()) {
 		return false
 	}
-	ds := &DeclClause{Variant: names[0]}
+	ds := &DeclClause{Variant: variant}
 	for _, w := range ce.Args[1:] {
-		if lits, ok := funcNames([]*Word{w}); ok && p.validVarName(lits[0].Value) {
-			ds.Args = append(ds.Args, &Assign{Naked: true, Name: lits[0]})
+		if name, ok := singleLit([]*Word{w}); ok && p.validVarName(name.Value) {
+			ds.Args = append(ds.Args, &Assign{Naked: true, Name: name})
 		} else {
 			ds.Args = append(ds.Args, &Assign{Naked: true, Value: w})
 		}
 	}
 	p.declArgs(ds)
+	if p.tok == leftParen {
+		p.declArgErr(ds)
+	}
 	p.recordKshTypes(ds)
 	s.Cmd = ds
 	return true
@@ -140,7 +176,11 @@ func (p *Parser) declArgs(ds *DeclClause) {
 			if assoc {
 				p.recordAssocArray(p.assignedName())
 			}
-			ds.Args = append(ds.Args, p.getAssign(false))
+			as := p.getAssign(false)
+			if as != nil && as.Array != nil {
+				p.require(as.Array.Pos(), dialect.DeclaredArrays)
+			}
+			ds.Args = append(ds.Args, as)
 		} else if p.tok == _LitWord && p.validVarName(p.val) {
 			if assoc {
 				p.recordAssocArray(p.val)
@@ -157,8 +197,10 @@ func (p *Parser) declArgs(ds *DeclClause) {
 				Naked: true,
 				Value: w,
 			})
+		} else if p.tok == leftParen {
+			return // the caller knows whether the words name functions
 		} else {
-			p.followErr(p.pos, ds.Variant.Value, noQuote(descAssignments))
+			p.declArgErr(ds)
 		}
 	}
 }

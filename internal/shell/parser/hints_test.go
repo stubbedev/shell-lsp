@@ -28,6 +28,7 @@ func TestSyntaxErrorsExplainTheLikelyMistake(t *testing.T) {
 		{src: "if [ ( a = b ) ]; then :; fi\n", message: "inside `[ ]`, parentheses must be escaped as `\\(` and `\\)`", at: "["},
 		{src: "sort << (ls)\n", message: "`<<` starts a here-document; to read from a process substitution write `< <(...)` with a space between the two `<`", at: "(ls)"},
 		{src: "$fruits=(apple pear)\n", message: "remove the `$` from `$fruits`: an assignment names the variable without expanding it", at: "=(apple"},
+		{src: "declare $name=\"${value@Q}\"\n", dialect: dialect.Zsh, message: "this expansion operator is a bash/mksh feature, not available in zsh", at: "@Q}\""},
 		{src: "if[ -d /tmp ]; then :; fi\n", message: "put a space between `if` and `[`; glued together they form one word instead of a keyword and a test", at: "["},
 		{src: "if [[ $1 = x ]; then :; fi\n", message: "a test opened with `[[` must be closed with `]]`, not `]`", at: "];"},
 		{src: "if [[ $1 = x]]; then :; fi\n", message: "put a space before `]]`; glued to `x` it does not close the test", at: ";"},

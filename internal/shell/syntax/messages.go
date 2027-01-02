@@ -1,6 +1,10 @@
 package syntax
 
 const (
+	// MsgFunctionBody is the error for a body which bash does not take.
+	MsgFunctionBody        = "a function body must be a compound command, such as `{ ...; }`"
+	msgKeywordFuncBody     = "the body of a function declared with `function` must be in braces"
+	msgLoopName            = "invalid loop variable name"
 	msgInvalidUTF8         = "invalid UTF-8 encoding"
 	msgFollowName          = "%#q must follow a name"
 	msgFollowExpr          = "%#q must follow an expression"

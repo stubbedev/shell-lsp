@@ -51,6 +51,9 @@ func TestToggleFunctionKeyword(t *testing.T) {
 		{dialect.Bash, "greet() { echo «hi»; }\n"},
 		{dialect.Bash, "«greet»() ( echo hi )\n"},
 		{dialect.Zsh, "function «a» b {\n\techo hi\n}\n"},
+		{dialect.Zsh, "function «a»\n"},
+		{dialect.Zsh, "«$a»() {\n\techo hi\n}\n"},
+		{dialect.Zsh, "function «a»$b {\n\techo hi\n}\n"},
 		{dialect.Bash, "«echo» hi\n"},
 	} {
 		if got, _, ok := refactorIn(t, tc.d, FunctionKeyword, tc.src); ok {

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 	"github.com/stubbedev/shell-lsp/internal/text/textline"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
@@ -23,6 +24,7 @@ var hints = []hint{
 	heredocBeforeProcessSubstitution,
 	dollarOnAssignedName,
 	doubleBracketOperand,
+	bareFunctionBody,
 }
 
 func refine(e Error, text string, d dialect.Dialect) Error {
@@ -57,6 +59,12 @@ func quotedToken(message, prefix string) (string, bool) {
 	}
 	token, err := strconv.Unquote(rest)
 	return token, err == nil
+}
+
+// bareFunctionBody keeps the message about a body without braces as it is, as
+// a separator before the body, which the generic hint suggests, is no help.
+func bareFunctionBody(e Error, _ string) (Error, bool) {
+	return e, e.Message == syntax.MsgFunctionBody
 }
 
 var bracketKeywords = []string{"if", "elif", "while", "until"}
@@ -212,7 +220,9 @@ func dollarOnAssignedName(e Error, text string) (Error, bool) {
 		}
 		rest = rest[closing+1:]
 	}
-	if !strings.HasPrefix(strings.TrimPrefix(rest, "+"), "=") {
+	rest = strings.TrimPrefix(rest, "+")
+	operator := wordStart + len(word) - len(rest)
+	if !strings.HasPrefix(rest, "=") || e.Span.Start > operator+len("=") {
 		return Error{}, false
 	}
 	return Error{Span: e.Span, Kind: ErrSyntax, Message: fmt.Sprintf("remove the `$` from `%s`: an assignment names the variable without expanding it", word[:end])}, true

@@ -78,11 +78,11 @@ func (p *Parser) assign(needEqual bool) *Assign {
 			}
 		}
 		if p.tok == assgnParen {
-			if !p.lang.In(dialect.LangZsh) {
+			if !p.has(dialect.ElementLists) {
 				p.curErr(msgNestedArray)
 				return nil
 			}
-			// zsh allows a[i]=(values...).
+			// zsh and ksh93 allow a[i]=(values...).
 			// assgnParen consumed both '=' and '(',
 			// so rewrite as leftParen for array parsing below.
 			p.tok = leftParen
@@ -108,14 +108,15 @@ func (p *Parser) assign(needEqual bool) *Assign {
 			}
 		}
 	}
-	if p.spaced || p.stopToken() {
+	spacedArray := as.Value == nil && p.tok == leftParen && p.has(dialect.SpacedArrayAssignment)
+	if (p.spaced && !spacedArray) || p.stopToken() {
 		return as
 	}
 	if as.Value == nil && p.tok == leftParen {
 		p.require(p.pos, dialect.Arrays)
 		name := as.Name
 		if as.Index != nil {
-			name = nil // zsh's a[i]=(values...)
+			name = nil // a[i]=(values...)
 		}
 		if as.Array = p.arrayExpr(name); as.Array == nil {
 			return nil
@@ -222,7 +223,12 @@ func (p *Parser) kshCompoundStart() bool {
 	return false
 }
 
+// checkInlineAssigns rejects arrays and elements in the assignments before a
+// command, but for zsh, where they apply for the command's duration.
 func (p *Parser) checkInlineAssigns(assigns []*Assign) {
+	if p.lang.In(dialect.LangZsh) {
+		return
+	}
 	for _, asgn := range assigns {
 		if asgn.Index != nil || asgn.Array != nil {
 			p.posErr(asgn.Pos(), msgInlineArray)

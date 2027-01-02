@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"iter"
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
@@ -11,17 +13,16 @@ func (b *builder) function(n *syntax.FuncDecl) {
 	within := b.scope()
 	body := ScopeID(len(b.index.Scopes))
 	b.index.Scopes = append(b.index.Scopes, Scope{Span: textspan.Span{Start: offset(n.Pos()), End: b.span(n.Body).End}, Parent: within})
-	names := n.Names
-	if n.Name != nil {
-		names = []*syntax.Lit{n.Name}
+	if ComputedName(n) {
+		b.index.ComputedFunctions = append(b.index.ComputedFunctions, n)
 	}
-	if b.compounds > 0 {
-		names = nil
-	}
-	for _, name := range names {
+	for node, name := range FunctionNames(n) {
+		if b.compounds > 0 {
+			break
+		}
 		b.index.Functions = append(b.index.Functions, Function{
-			Name:      name.Value,
-			NameSpan:  b.span(name),
+			Name:      name,
+			NameSpan:  b.span(node),
 			Span:      b.span(n),
 			Body:      body,
 			Within:    within,
@@ -43,6 +44,31 @@ func (b *builder) function(n *syntax.FuncDecl) {
 			Node:     n,
 		})
 	}
+}
+
+// FunctionNames yields the names which decl declares, but for those which
+// only the run of the script computes.
+func FunctionNames(decl *syntax.FuncDecl) iter.Seq2[syntax.Node, string] {
+	return func(yield func(syntax.Node, string) bool) {
+		if decl.Name != nil {
+			yield(decl.Name, decl.Name.Value)
+			return
+		}
+		for _, w := range decl.Names {
+			if name, ok := Literal(w); ok && !yield(w, name) {
+				return
+			}
+		}
+	}
+}
+
+// ComputedName reports whether an expansion computes a name of decl, which
+// may then be called by any name.
+func ComputedName(decl *syntax.FuncDecl) bool {
+	return slices.ContainsFunc(decl.Names, func(w *syntax.Word) bool {
+		_, ok := Literal(w)
+		return !ok
+	})
 }
 
 func (b *builder) test(n *syntax.TestDecl) {

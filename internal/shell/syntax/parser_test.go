@@ -269,7 +269,7 @@ func TestParseNestingLimit(t *testing.T) {
 		in   func(n int) string
 	}{
 		{"Subshell", func(n int) string { return nest(n, "(\n", ":", ")\n") }},
-		{"FuncBody", func(n int) string { return nest(n, "f() ", "{ :; }", "") }},
+		{"FuncBody", func(n int) string { return nest(n, "f() {\n", ":\n", "}\n") }},
 		{"CmdSubst", func(n int) string { return nest(n, "$(", ":", ")") }},
 		{"ParamExp", func(n int) string { return nest(n, "${a:-", "x", "}") }},
 		{"AndChain", func(n int) string { return nest(n, ":&&\n", ":", "") }},
@@ -729,6 +729,7 @@ var errorCases = []errorCase{
 	errCase(
 		"a=b { foo; }",
 		langErr("1:12: `}` can only be used to close a block"),
+		langErr("1:5: "+msgSeparateStmts, dialect.LangZsh),
 	),
 	errCase(
 		"a=b foo() { bar; }",
@@ -737,6 +738,7 @@ var errorCases = []errorCase{
 	errCase(
 		"a=b if foo; then bar; fi",
 		langErr("1:13: `then` can only be used in an `if`"),
+		langErr("1:5: "+msgSeparateStmts, dialect.LangZsh),
 	),
 	errCase(
 		">f { foo; }",
@@ -780,12 +782,11 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		`"foo"(){ :; }`,
-		langErr("1:1: invalid func name"),
-		flipConfirm(dialect.LangMirBSDKorn), // TODO: support non-literal func names
+		langErr("1:1: invalid func name", dialect.LangPOSIX|dialect.LangBashLike),
 	),
 	errCase(
 		`foo$bar(){ :; }`,
-		langErr("1:1: invalid func name"),
+		langErr("1:1: invalid func name", dialect.LangAll&^dialect.LangZsh),
 	),
 	errCase(
 		"{",
@@ -889,8 +890,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"foo()",
-		langErr("1:1: `foo()` must be followed by a statement"),
-		flipConfirm(dialect.LangMirBSDKorn), // TODO: some variants allow a missing body
+		langErr("1:1: `foo()` must be followed by a statement", dialect.LangAll&^dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"foo() {",
@@ -1460,7 +1460,8 @@ var errorCases = []errorCase{
 	errCase(
 		"<<EOF\n$(()a",
 		langErr("2:1: `$((` must be followed by an expression", dialect.LangPOSIX),
-		langErr("2:1: reached EOF without matching `$(` with `)`", dialect.LangBashLike|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr("2:1: reached EOF without matching `$(` with `)`", dialect.LangZsh),
+		langErr("2:3: anonymous functions are a zsh feature; tried parsing as LANG", dialect.LangBashLike|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"<<EOF\n`))",
@@ -1708,8 +1709,8 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		`""()`,
-		langErr("1:1: invalid func name"),
-		flipConfirm(dialect.LangMirBSDKorn), // TODO: support non-literal func names, even empty ones?
+		langErr("1:1: invalid func name", dialect.LangPOSIX|dialect.LangBashLike),
+		langErr("1:1: `foo()` must be followed by a statement", dialect.LangKsh93|dialect.LangZsh),
 	),
 	errCase(
 		"]] )",
@@ -2018,26 +2019,61 @@ var errorCases = []errorCase{
 	errCase(
 		"function",
 		langErr("1:1: `function` must be followed by a name", dialect.LangBash|dialect.LangMirBSDKorn),
-		langErr("1:1: `foo()` must be followed by a statement", dialect.LangZsh),
 	),
 	errCase(
 		"function foo(",
-		langErr("1:1: `function foo(` must be followed by `)`", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr("1:1: `function foo(` must be followed by `)`", dialect.LangKshLike),
+		langErr("1:13: `(` must be followed by a statement list", dialect.LangBash),
+		langErr("1:13: reached EOF without matching `(` with `)`", dialect.LangZsh),
 	),
 	errCase(
 		"function `function",
-		langErr("1:1: `function` must be followed by a name", dialect.LangBash|dialect.LangMirBSDKorn),
-		langErr("1:11: `foo()` must be followed by a statement", dialect.LangZsh),
+		langErr("1:1: `function` must be followed by a name", dialect.LangBash),
+		langErr("1:11: `function` must be followed by a name", dialect.LangMirBSDKorn),
+		langErr("1:10: reached EOF without closing quote \"`\"", dialect.LangZsh),
 	),
 	errCase(
 		`function "foo"(){}`,
-		langErr("1:1: `function` must be followed by a name", dialect.LangBash|dialect.LangMirBSDKorn),
-		langErr("1:10: invalid func name", dialect.LangZsh),
+		langErr("1:1: `function` must be followed by a name", dialect.LangBash),
+		langErr("1:17: "+msgKeywordFuncBody, dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"function foo()",
-		langErr("1:1: `foo()` must be followed by a statement", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr("1:1: `foo()` must be followed by a statement", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
+	errCase("f() a", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike)),
+	errCase("f() >a", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike|dialect.LangKsh93)),
+	errCase("f() x=1", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike)),
+	errCase("f() g() { :; }", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike)),
+	errCase("f() ! { :; }", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike|dialect.LangKsh93|dialect.LangZsh)),
+	errCase("f() time { a; }", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike|dialect.LangKsh93)),
+	errCase("f() coproc a", langErr("1:5: "+MsgFunctionBody, dialect.LangBashLike|dialect.LangZsh)),
+	errCase("function f ((1))", langErr("1:12: "+msgKeywordFuncBody, dialect.LangKshLike)),
+	errCase("function f\na b", langErr("2:1: "+msgKeywordFuncBody, dialect.LangKshLike), langErr("2:1: "+MsgFunctionBody, dialect.LangBashLike)),
+	errCase("function f &", langErr("1:1: `foo()` must be followed by a statement", dialect.LangBashLike|dialect.LangKshLike|dialect.LangZsh)),
+	errCase("f() &", langErr("1:1: `foo()` must be followed by a statement", dialect.LangAll&^dialect.LangMirBSDKorn)),
+	errCase("a#b() { :; }", langErr("1:1: invalid func name", dialect.LangMirBSDKorn)),
+	errCase("function a=b { :; }", langErr("1:10: invalid func name", dialect.LangMirBSDKorn)),
+	errCase("f\\ g() { :; }", langErr("1:1: invalid func name", dialect.LangMirBSDKorn)),
+	errCase("'a b'() { :; }", langErr("1:1: invalid func name", dialect.LangMirBSDKorn)),
+	errCase("%() { :; }", langErr("1:2: a command can only contain words and redirects; encountered `(`", dialect.LangKsh93)),
+	errCase("local a=1 f() { :; }", langErr("1:12: `local` must be followed by names or assignments", dialect.LangBashLike|dialect.LangMirBSDKorn|dialect.LangZsh)),
+	errCase("x=1 local f() { :; }", langErr("1:12: `local` must be followed by names or assignments", dialect.LangBashLike|dialect.LangMirBSDKorn|dialect.LangZsh)),
+	errCase("FOO=b (( 1 ))", langErr("1:7: `((` can only be used to open an arithmetic cmd", dialect.LangBashLike|dialect.LangKshLike|dialect.LangZsh)),
+	errCase("FOO=b (a)", langErr("1:7: a command can only contain words and redirects; encountered `(`", dialect.LangBashLike|dialect.LangZsh)),
+	errCase("FOO=b [[ a ]]", langErr("1:7: "+msgSeparateStmts, dialect.LangZsh)),
+	errCase("FOO=b >x for", langErr("1:10: "+msgSeparateStmts, dialect.LangZsh)),
+	errCase("FOO=b {a,b}", langErr("1:7: "+msgSeparateStmts, dialect.LangZsh)),
+	errCase("for - in a; do b; done", langErr("1:5: "+msgLoopName, dialect.LangMirBSDKorn|dialect.LangZsh)),
+	errCase("for i.j in a; do b; done", langErr("1:5: "+msgLoopName, dialect.LangMirBSDKorn|dialect.LangZsh)),
+	errCase("for 1a in a; do b; done", langErr("1:5: "+msgLoopName, dialect.LangMirBSDKorn|dialect.LangZsh)),
+	errCase("for 1 in a; do b; done", langErr("1:5: "+msgLoopName, dialect.LangMirBSDKorn)),
+	errCase("select a-b in a; do b; done", langErr("1:8: "+msgLoopName, dialect.LangMirBSDKorn|dialect.LangZsh)),
+	errCase("typeset a=(x y)", langErr("1:11: arrays in declarations are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
+	errCase("local -a a=(1 2)", langErr("1:12: arrays in declarations are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
+	errCase("x=1 a=(1 2)", langErr("1:7: arrays beside other assignments are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
+	errCase("a=(1 2) b=1", langErr("1:3: arrays beside other assignments are a bash/zsh/ksh93 feature; tried parsing as LANG", dialect.LangMirBSDKorn)),
+	errCase("a= (b)", langErr("1:4: a command can only contain words and redirects; encountered `(`", dialect.LangBashLike|dialect.LangZsh)),
 	errCase(
 		">f function foo { a; }",
 		langErr("1:22: `}` can only be used to close a block", dialect.LangPOSIX),

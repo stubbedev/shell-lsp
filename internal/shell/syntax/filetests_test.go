@@ -1553,7 +1553,7 @@ var fileTests = []fileTestCase{
 		langFile(&FuncDecl{
 			RsrvWord: true,
 			Parens:   true,
-			Names:    lits("f1", "f2", "f3"),
+			Names:    litWords("f1", "f2", "f3"),
 			Body:     stmt(block(litStmt("a"))),
 		}, dialect.LangZsh),
 	),
@@ -1562,7 +1562,7 @@ var fileTests = []fileTestCase{
 		langFile(&FuncDecl{
 			RsrvWord: true,
 			Parens:   true,
-			Names:    lits("f1", "f2", "f3"),
+			Names:    litWords("f1", "f2", "f3"),
 			Body:     stmt(block(litStmt("a"))),
 		}, dialect.LangZsh),
 		langErr2("1:1: multi-name functions are a zsh feature; tried parsing as LANG", dialect.LangBash|dialect.LangMirBSDKorn),
@@ -1579,15 +1579,191 @@ var fileTests = []fileTestCase{
 		[]string{"f1 f2 f3() {\n\ta\n}", "f1 f2 f3 () {\n\ta\n}"},
 		langFile(&FuncDecl{
 			Parens: true,
-			Names:  lits("f1", "f2", "f3"),
+			Names:  litWords("f1", "f2", "f3"),
 			Body:   stmt(block(litStmt("a"))),
 		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"$a() { b; }", "$a () { b }"},
+		printsAs("$a() { b; }"),
+		langFile(&FuncDecl{
+			Parens: true,
+			Names:  []*Word{word(litParamExp("a"))},
+			Body:   stmt(block(litStmt("b"))),
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"foo$a b() { c; }"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Names:  []*Word{word(lit("foo"), litParamExp("a")), litWord("b")},
+			Body:   stmt(block(litStmt("c"))),
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"f$(a)() { b; }"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Names:  []*Word{word(lit("f"), cmdSubst(litStmt("a")))},
+			Body:   stmt(block(litStmt("b"))),
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"a || _x_$b() { c; }"},
+		langFile(&BinaryCmd{
+			Op: OrStmt,
+			X:  litStmt("a"),
+			Y: stmt(&FuncDecl{
+				Parens: true,
+				Names:  []*Word{word(lit("_x_"), litParamExp("b"))},
+				Body:   stmt(block(litStmt("c"))),
+			}),
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"_x_$b()\n{ c; }"},
+		printsAs("_x_$b() { c; }"),
+		langFile(&FuncDecl{
+			Parens:    true,
+			Names:     []*Word{word(lit("_x_"), litParamExp("b"))},
+			Separated: true,
+			Body:      stmt(block(litStmt("c"))),
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{`function x"$a"() { b; }`},
+		langFile(&FuncDecl{
+			RsrvWord: true,
+			Parens:   true,
+			Names:    []*Word{word(lit("x"), dblQuoted(litParamExp("a")))},
+			Body:     stmt(block(litStmt("b"))),
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"function f $a g { b; }"},
+		langFile(&FuncDecl{
+			RsrvWord: true,
+			Names:    []*Word{litWord("f"), word(litParamExp("a")), litWord("g")},
+			Body:     stmt(block(litStmt("b"))),
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"function f (a)"},
+		langFile(&FuncDecl{
+			RsrvWord: true,
+			Name:     lit("f"),
+			Body:     stmt(subshell(litStmt("a"))),
+		}, dialect.LangBash),
+	),
+	fileTest(
+		[]string{`"f"() { a; }`},
+		langFile(&FuncDecl{
+			Parens: true,
+			Names:  []*Word{word(dblQuoted(lit("f")))},
+			Body:   stmt(block(litStmt("a"))),
+		}, dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"function f'x' { a; }"},
+		langFile(&FuncDecl{
+			RsrvWord: true,
+			Names:    []*Word{word(lit("f"), sglQuoted("x"))},
+			Body:     stmt(block(litStmt("a"))),
+		}, dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"local f() { a; }", "local f () { a }"},
+		printsAs("local f() { a; }"),
+		langFile(&FuncDecl{
+			Parens: true,
+			Names:  litWords("local", "f"),
+			Body:   stmt(block(litStmt("a"))),
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"typeset -f f $a g() { b; }"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Names:  []*Word{litWord("typeset"), litWord("-f"), litWord("f"), word(litParamExp("a")), litWord("g")},
+			Body:   stmt(block(litStmt("b"))),
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"export() { a; }"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("export"),
+			Body:   stmt(block(litStmt("a"))),
+		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"let() { a; }"},
+		langFile(&FuncDecl{
+			Parens: true,
+			Name:   lit("let"),
+			Body:   stmt(block(litStmt("a"))),
+		}, dialect.LangPOSIX|dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93|dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"f()"},
+		langFile(&FuncDecl{Parens: true, Name: lit("f"), Body: &Stmt{}}, dialect.LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"f() && a"},
+		langFile(&BinaryCmd{
+			Op: AndStmt,
+			X:  stmt(&FuncDecl{Parens: true, Name: lit("f"), Body: &Stmt{}}),
+			Y:  litStmt("a"),
+		}, dialect.LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"f(); a", "f();\na"},
+		printsAs("f();\na"),
+		langFile([]Command{
+			&FuncDecl{Parens: true, Name: lit("f"), Body: &Stmt{}},
+			litCall("a"),
+		}, dialect.LangMirBSDKorn),
+	),
+	fileTest(
+		[]string{"function f"},
+		langFile(&FuncDecl{RsrvWord: true, Name: lit("f"), Body: &Stmt{}}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"function f $a | b"},
+		langFile(&BinaryCmd{
+			Op: Pipe,
+			X:  stmt(&FuncDecl{RsrvWord: true, Names: []*Word{litWord("f"), word(litParamExp("a"))}, Body: &Stmt{}}),
+			Y:  litStmt("b"),
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"{ function f }"},
+		printsAs("{ function f; }"),
+		langFile(block(stmt(&FuncDecl{RsrvWord: true, Name: lit("f"), Body: &Stmt{}})), dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"if a=b then c; fi", "if a=b; then c; fi"},
+		printsAs("if a=b; then c; fi"),
+		langFile(&IfClause{
+			Cond: []*Stmt{stmt(&CallExpr{Assigns: litAssigns("a=b")})},
+			Then: litStmts("c"),
+		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"a= (b c)", "a=\t(b c)", "a=(b c)"},
+		printsAs("a=(b c)"),
+		langFile(&CallExpr{Assigns: []*Assign{{Name: lit("a"), Array: arrValues(litWords("b", "c")...)}}}, dialect.LangMirBSDKorn|dialect.LangKsh93),
+	),
+	fileTest(
+		[]string{"a[1]=(b c)"},
+		langFile(&CallExpr{Assigns: []*Assign{{Name: lit("a"), Index: litWord("1"), Array: arrValues(litWords("b", "c")...)}}}, dialect.LangKsh93),
+		langErr2("1:5: "+msgNestedArray, dialect.LangBash),
 	),
 	fileTest(
 		[]string{"f1 f2() a b"},
 		langFile(&FuncDecl{
 			Parens: true,
-			Names:  lits("f1", "f2"),
+			Names:  litWords("f1", "f2"),
 			Body:   litStmt("a", "b"),
 		}, dialect.LangZsh),
 	),
@@ -1596,7 +1772,7 @@ var fileTests = []fileTestCase{
 		langFile(&FuncDecl{
 			RsrvWord:  true,
 			Separated: true,
-			Names:     lits("f1", "f2"),
+			Names:     litWords("f1", "f2"),
 			Body:      litStmt("a", "b"),
 		}, dialect.LangZsh),
 	),
@@ -8007,21 +8183,11 @@ var fileTests = []fileTestCase{
 	),
 	fileTest(
 		[]string{"@() { a; }", "@(){ a; }"},
-		langFile(&FuncDecl{
-			Parens: true,
-			Name:   lit("@"),
-			Body:   stmt(block(litStmt("a"))),
-		}, dialect.LangBash|dialect.LangMirBSDKorn),
-		flipConfirm2(dialect.LangBash|dialect.LangMirBSDKorn),
+		langErr2("1:1: invalid func name", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{"*() (a)"},
-		langFile(&FuncDecl{
-			Parens: true,
-			Name:   lit("*"),
-			Body:   stmt(subshell(litStmt("a"))),
-		}, dialect.LangBash),
-		flipConfirm2(dialect.LangBash),
+		langErr2("1:1: invalid func name", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
 	),
 	fileTest(
 		[]string{`"^$1[[:space:]]"`},
@@ -8723,6 +8889,9 @@ func (c sanityChecker) visit(node Node) bool {
 				c.tb.Errorf("Unexpected Stmt.End() %d %q in %q",
 					endOff, end, c.src)
 			}
+		}
+		if node.Cmd == nil && len(node.Redirs) == 0 && !node.Negated {
+			break // stands for the missing body of a function, right after its header
 		}
 		if c.src[node.Position.Offset()] == '#' {
 			c.tb.Errorf("Stmt.Pos() should not be a comment")

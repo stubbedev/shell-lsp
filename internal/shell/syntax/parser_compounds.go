@@ -351,7 +351,7 @@ func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string, 
 			// Comments before the body go before the implied `do`, as with the long form.
 			s.Comments, stmt.Comments = append(s.Comments, stmt.Comments...), nil
 			body = []*Stmt{stmt}
-		case p.tok == and || p.tok == andPipe || p.tok == andBang:
+		case p.tok.runsInBackground():
 			// Unlike `|` or `&&`, zsh does not allow backgrounding an empty body.
 			p.invalidStmtStart()
 		}
@@ -390,6 +390,8 @@ func (p *Parser) wordIter(ftok string, fpos Pos) *WordIter {
 	wi := &WordIter{}
 	if wi.Name = p.getLit(); wi.Name == nil {
 		p.followErr(fpos, ftok, noQuote(descLiteral))
+	} else if !p.validLoopName(wi.Name.Value) {
+		p.posErr(wi.Name.Pos(), msgLoopName)
 	}
 	for ftok != TextSelect && p.iterName() {
 		// Zsh assigns the words to any number of names in turn, like
@@ -456,7 +458,7 @@ func (p *Parser) iterName() bool {
 	case TextIn, TextLeftBrace, TextRightBrace, TextThen, TextElif, TextElse, TextFi, TextDo, TextDone, TextEsac, TextEnd:
 		return false
 	}
-	if !p.lang.In(dialect.LangZsh) && !ValidName(p.val) {
+	if !p.lang.In(dialect.LangZsh) && !ValidName(p.val) || !p.validLoopName(p.val) {
 		return false
 	}
 	return !isKeyword(p.val, p.lang, true)

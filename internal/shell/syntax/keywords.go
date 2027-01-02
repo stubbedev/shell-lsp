@@ -5,6 +5,7 @@ package syntax
 
 import (
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 // isPOSIXOrBashKeyword returns true if the given word is a language keyword
@@ -60,6 +61,21 @@ func isKeyword(word string, lang dialect.Language, decl bool) bool {
 		}
 	}
 	return false
+}
+
+// zshReserved reports whether the current word, right after the assignments of
+// a command, is one which zsh reserves there, as it looks for reserved words
+// until the command has its name. So `a=b if` is an error, and the assignment
+// needs no separator before the `then` of `if a=b then`.
+func (p *Parser) zshReserved() bool {
+	if !p.lang.In(dialect.LangZsh) {
+		return false
+	}
+	switch p.val {
+	case TextIn, TextDoubleRightBracket, TextNocorrect:
+		return false
+	}
+	return p.val[0] == char.LeftBrace || p.tok == _LitWord && isKeyword(p.val, p.lang, false)
 }
 
 func isBashCompoundCommand(tok token, val string) bool {

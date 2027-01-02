@@ -44,7 +44,7 @@ func toggleFunctionKeyword(s *site) (Change, bool) {
 	if s.sel.Start < header.Start || s.sel.End > header.End {
 		return Change{}, false
 	}
-	if fn.RsrvWord {
+	if fn.RsrvWord && fn.Body.Cmd != nil {
 		return Change{Title: "Declare " + fn.Name.Value + "() without the function keyword", Edits: lint.FunctionKeywordRemoval(fn)}, true
 	}
 	keyword, known := shelldocs.Keyword("function")

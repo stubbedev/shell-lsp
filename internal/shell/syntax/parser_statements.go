@@ -5,7 +5,6 @@ package syntax
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
@@ -130,15 +129,13 @@ func (p *Parser) invalidStmtStart() {
 	}
 }
 
+// emptyGlobStmt parses a command which starts with an empty pattern group. A
+// function body after it would make it the name `@`, which no shell with these
+// patterns takes.
 func (p *Parser) emptyGlobStmt(s *Stmt) {
 	eg := p.extGlob()
 	if p.compoundAhead() {
-		value := strings.TrimSuffix(eg.Op.String(), TextLeftParen)
-		name := &Lit{ValuePos: eg.OpPos, ValueEnd: posAddCol(eg.OpPos, len(value)), Value: value}
-		if !p.validFuncName(name.Value) {
-			p.posErr(name.Pos(), msgFuncName)
-		}
-		p.funcDecl(s, name.ValuePos, false, true, name)
+		p.posErr(eg.Pos(), msgFuncName)
 		return
 	}
 	w := &Word{Parts: []WordPart{eg}}
@@ -335,12 +332,12 @@ func (p *Parser) command(s *Stmt) *Stmt {
 				p.curErr(msgClosesTest, dblRightBrack)
 			}
 		case TextLet:
-			if p.has(dialect.LetClause) {
+			if p.has(dialect.LetClause) && p.r != char.LeftParen {
 				p.letClause(s)
 			}
 		case TextFunction:
 			if p.has(dialect.FunctionKeyword) {
-				p.bashFuncDecl(s)
+				p.keywordFuncDecl(s)
 			} else {
 				reserved = dialect.FunctionKeyword
 			}
@@ -387,13 +384,13 @@ func (p *Parser) command(s *Stmt) *Stmt {
 		p.next()
 		// In zsh, ( after a word is a glob qualifier unless followed
 		// immediately by ), which is the func declaration syntax.
-		if p.tok == leftParen && (!p.lang.In(dialect.LangZsh) || p.r == char.RightParen) {
-			p.next()
-			p.follow(name.ValuePos, descFuncStart, rightParen)
+		if p.tok == leftParen && !p.kshPatternGroup() && (!p.lang.In(dialect.LangZsh) || p.r == char.RightParen) {
+			fd := &FuncDecl{Position: name.ValuePos, Name: name}
+			header := p.funcParens(fd, descFuncStart)
 			if !p.validFuncName(name.Value) {
 				p.posErr(name.Pos(), msgFuncName)
 			}
-			p.funcDecl(s, name.ValuePos, false, true, name)
+			p.funcDecl(s, fd, header)
 		} else {
 			if reserved != dialect.NoConstruct {
 				p.posixReserved(s, name.ValuePos, reserved)
@@ -424,19 +421,21 @@ func (p *Parser) command(s *Stmt) *Stmt {
 			break
 		}
 		w := p.wordAnyNumber()
-		if p.got(leftParen) {
-			p.posErr(w.Pos(), msgFuncName)
+		if p.tok == leftParen && p.emptyParens() {
+			if !p.validFuncWord(w) {
+				p.posErr(w.Pos(), msgFuncName)
+			}
+			p.wordsFuncDecl(s, []*Word{w})
+			break
 		}
 		p.callExpr(s, w, false)
 	case leftParen:
 		if p.r == char.RightParen {
 			p.rune()
-			fpos := p.pos
+			fd := &FuncDecl{Position: p.pos, Parens: true}
 			p.next()
-			if p.tok == _LitWord && p.val == TextLeftBrace {
-				p.require(fpos, dialect.AnonymousFunctions)
-			}
-			p.funcDecl(s, fpos, false, true)
+			p.require(fd.Position, dialect.AnonymousFunctions)
+			p.funcDecl(s, fd, posAddCol(fd.Position, 1))
 			break
 		}
 		p.subshell(s)
@@ -538,7 +537,7 @@ loop:
 				p.declClause(s, ce.Assigns)
 				return
 			}
-			if p.stopToken() || p.funsubEnd() {
+			if p.stopToken() || p.funsubEnd() || len(ce.Args) == 0 && p.zshReserved() {
 				break loop
 			}
 			w := p.wordOne(p.lit(p.pos, p.val))
@@ -552,6 +551,9 @@ loop:
 				ce.Assigns = append(ce.Assigns, p.getAssign(true))
 				break
 			}
+			if len(ce.Args) == 0 && p.zshReserved() {
+				break loop
+			}
 			ce.Args = append(ce.Args, p.wordAnyNumber())
 		case bckQuote:
 			if p.backquoteEnd() {
@@ -563,24 +565,20 @@ loop:
 			globQuest, globStar, globPlus, globAt, globExcl:
 			ce.Args = append(ce.Args, p.wordAnyNumber())
 		case dblLeftParen:
-			if p.lang.In(dialect.LangZsh) {
+			if len(ce.Args) > 0 && p.lang.In(dialect.LangZsh) {
 				ce.Args = append(ce.Args, p.wordAnyNumber())
 				break
 			}
 			p.curErr(msgOpensArithm, p.tok)
 		case leftParen:
-			if p.lang.In(dialect.LangZsh) && p.r != char.RightParen {
+			if len(ce.Args) > 0 && p.lang.In(dialect.LangZsh) && p.r != char.RightParen {
 				ce.Args = append(ce.Args, p.wordAnyNumber())
 				break
 			}
-			if p.lang.In(dialect.LangZsh) && len(ce.Assigns) == 0 {
+			if p.lang.In(dialect.LangZsh) && len(ce.Args) > 0 && len(ce.Assigns) == 0 {
 				// Zsh defines many functions at once with `foo bar () { ... }`.
-				if names, ok := funcNames(ce.Args); ok {
-					p.next()
-					p.follow(names[0].ValuePos, descFuncStart, rightParen)
-					p.funcDecl(s, names[0].ValuePos, false, true, names...)
-					return
-				}
+				p.wordsFuncDecl(s, ce.Args)
+				return
 			}
 			p.unexpectedInCallExpr(ce)
 		case rightParen:
@@ -598,10 +596,15 @@ loop:
 	}
 	if len(ce.Args) == 0 {
 		ce.Args = nil
-	} else if !p.lang.In(dialect.LangZsh) {
-		// Zsh allows arrays and elements in assignments before a command,
-		// like `a=(1 2) cmd`, which apply for the command's duration.
+	} else {
 		p.checkInlineAssigns(ce.Assigns)
+	}
+	if len(ce.Assigns) > 1 && !p.has(dialect.ArrayBesideAssignment) {
+		for _, as := range ce.Assigns {
+			if as != nil && as.Array != nil {
+				p.require(as.Array.Pos(), dialect.ArrayBesideAssignment)
+			}
+		}
 	}
 	s.Cmd = ce
 }

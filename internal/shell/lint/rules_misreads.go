@@ -29,7 +29,7 @@ var misreadsFamily = family{
 		onNode(checkPositionalAboveNine),
 		onNode(checkFunctionBody),
 	},
-	finish: []func(*pass){checkUnknownInterpreter},
+	finish: []func(*pass){checkUnknownInterpreter, checkRejectedFunctionBody},
 }
 
 type closingKeyword struct {
@@ -182,7 +182,21 @@ func checkFunctionBody(p *pass, fn *syntax.FuncDecl) {
 	if !ok {
 		return
 	}
-	p.report(1064, textspan.Span{Start: span.Start, End: span.Start}, "The body of "+fn.Name.Value+" must be a compound command; wrap it in { ...; }.")
+	p.reportFunctionBody(span.Start, fn.Name.Value)
+}
+
+// checkRejectedFunctionBody reports the bodies which the parser rejects. After
+// `function f{` the braces are there, but the first one is part of the name.
+func checkRejectedFunctionBody(p *pass) {
+	for _, e := range p.tree.Errors {
+		if e.Message == syntax.MsgFunctionBody && !strings.HasSuffix(strings.TrimRight(p.text[:e.Span.Start], " \t\n"), "{") {
+			p.reportFunctionBody(e.Span.Start, "a function")
+		}
+	}
+}
+
+func (p *pass) reportFunctionBody(at int, function string) {
+	p.report(1064, textspan.Span{Start: at, End: at}, "The body of "+function+" must be a compound command; wrap it in { ...; }.")
 }
 
 func checkUnknownInterpreter(p *pass) {

@@ -5,6 +5,7 @@ package syntax
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
@@ -71,14 +72,70 @@ func numberLiteral[T string | []byte](val T) bool {
 	return true
 }
 
+// funcNameRules lists the characters which no function name holds in the
+// languages which restrict them by more than a name of variables.
+var funcNameRules = [...]struct {
+	languages dialect.Language
+	excluded  string
+}{
+	{dialect.LangMirBSDKorn, textPatternChars + "#= \t\n"},
+	{dialect.LangKsh93, textPatternChars},
+}
+
 // validFuncName reports whether name is a valid function name.
 // Bash allows names like `a[i]`, unlike mksh.
 func (p *Parser) validFuncName(name string) bool {
-	switch {
-	case p.lang.In(dialect.LangPOSIX):
+	if p.lang.In(dialect.LangPOSIX) {
 		return ValidName(name)
-	case p.has(dialect.RestrictedFuncNames):
-		return !strings.ContainsAny(name, textPatternChars)
+	}
+	for _, rule := range funcNameRules {
+		if p.lang.In(rule.languages) {
+			return !strings.ContainsAny(name, rule.excluded)
+		}
 	}
 	return true
+}
+
+// validFuncWord reports whether w, which is not a plain literal, may name a
+// function.
+func (p *Parser) validFuncWord(w *Word) bool {
+	if p.has(dialect.ComputedFuncNames) {
+		return true
+	}
+	if !p.has(dialect.QuotedFuncNames) || !quotedLiteral(w.Parts) {
+		return false
+	}
+	name, _ := unquotedWordBytes(w)
+	return p.validFuncName(string(name))
+}
+
+// quotedLiteral reports whether parts hold text and quotes only.
+func quotedLiteral(parts []WordPart) bool {
+	for _, part := range parts {
+		switch part := part.(type) {
+		case *Lit, *SglQuoted:
+		case *DblQuoted:
+			if !quotedLiteral(part.Parts) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validLoopName reports whether a loop may assign to name. Zsh also assigns to
+// the positional parameters, as in `for 1 2 in words`, and takes any letter of
+// the locale. Bash and ksh93 only look at the name when the loop runs.
+func (p *Parser) validLoopName(name string) bool {
+	switch {
+	case !p.has(dialect.CheckedLoopNames):
+		return true
+	case !p.lang.In(dialect.LangZsh):
+		return ValidName(name)
+	}
+	return numberLiteral(name) || !strings.ContainsFunc(name, func(r rune) bool {
+		return r < utf8.RuneSelf && r != char.Underscore && !char.Letter(r) && !char.Digit(r)
+	}) && !char.Digit(rune(name[0]))
 }

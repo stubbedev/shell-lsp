@@ -81,7 +81,7 @@ func checkUninvokedFunction(p *pass, decl *syntax.FuncDecl) {
 		}
 	}
 	p.withFlow(func(flow *flowResult) {
-		if !flow.deadFunctions[decl] || slices.ContainsFunc(outers, func(outer *syntax.FuncDecl) bool { return flow.deadFunctions[outer] }) {
+		if !flow.deadFunctions[decl] || slices.ContainsFunc(outers, func(outer *syntax.FuncDecl) bool { return flow.deadFunctions[outer] || parser.ComputedName(outer) }) {
 			return
 		}
 		p.reportNode(2329, decl, "This function is never invoked, and the script cannot be sourced to call it later because it always exits first.")

@@ -159,6 +159,10 @@ type Index struct {
 	Tests       []Test
 	Statements  int
 
+	// ComputedFunctions are the declarations with a name that an expansion
+	// computes, whether or not Functions lists them under another one.
+	ComputedFunctions []*syntax.FuncDecl
+
 	expansionWords map[*syntax.Lit]*syntax.Word
 
 	bindings             map[binding]uint32

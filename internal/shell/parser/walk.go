@@ -90,9 +90,7 @@ func Walk(node syntax.Node, f func(syntax.Node) bool) {
 		Walk(n.Y, f)
 	case *syntax.FuncDecl:
 		walkLit(n.Name, f)
-		for _, name := range n.Names {
-			Walk(name, f)
-		}
+		walkWords(n.Names, f)
 		for _, param := range n.Params {
 			Walk(param, f)
 		}

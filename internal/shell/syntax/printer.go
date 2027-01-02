@@ -1572,7 +1572,12 @@ func (p *Printer) stmt(s *Stmt) {
 		}
 	}
 	sep := s.Semicolon.IsValid() && s.Semicolon.Line() > p.line
-	if sep || s.Background || s.Coprocess || s.Disown {
+	if fn, ok := s.Cmd.(*FuncDecl); ok && fn.bodyless() && s.Semicolon.IsValid() && !s.Background && !s.Coprocess && !s.Disown {
+		// A newline alone would make the next command the body.
+		p.w.WriteString(TextSemicolon)
+		p.wroteSemi = true
+		p.wantSpace = spaceRequired
+	} else if sep || s.Background || s.Coprocess || s.Disown {
 		if sep {
 			p.bslashNewl()
 		} else if !p.minify {
@@ -1782,9 +1787,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		if cmd.Name != nil {
 			p.spacedString(cmd.Name.Value, Pos{})
 		} else {
-			for _, name := range cmd.Names {
-				p.spacedString(name.Value, Pos{})
-			}
+			p.wordJoin(cmd.Names)
 		}
 		for _, param := range cmd.Params {
 			p.spacedString(param.Value, Pos{})
@@ -1792,7 +1795,12 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		if !cmd.RsrvWord || cmd.Parens {
 			p.w.WriteString(TextParens)
 			p.wantSpace = spaceNotRequired
-		} else if cmd.Separated && startsWithWord(cmd.Body) {
+		}
+		if cmd.bodyless() {
+			p.wantSpace = spaceRequired
+			return startRedirs
+		}
+		if cmd.RsrvWord && !cmd.Parens && cmd.Separated && startsWithWord(cmd.Body) {
 			// With zsh's `function f; cmd`, a body which starts with a word
 			// would otherwise be read as one more function name.
 			p.w.WriteByte(char.Semicolon)

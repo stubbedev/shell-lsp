@@ -42,7 +42,12 @@ func checkUnbalancedPush(p *pass, c command) {
 	if !ok || p.callsCommand(fn.Body, "popd") || p.popsElsewhere() {
 		return
 	}
-	p.reportNode(codeUnbalancedPush, c.word, fn.Name.Value+" runs pushd but never popd, so every call leaves its caller in another directory with one more entry on the directory stack.")
+	name := "This function"
+	for _, known := range parser.FunctionNames(fn) {
+		name = known
+		break
+	}
+	p.reportNode(codeUnbalancedPush, c.word, name+" runs pushd but never popd, so every call leaves its caller in another directory with one more entry on the directory stack.")
 }
 
 func changesDirectory(args []*syntax.Word) bool {

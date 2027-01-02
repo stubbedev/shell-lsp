@@ -2,6 +2,7 @@ package lint
 
 import (
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -420,7 +421,7 @@ func analyzeFlow(tree *parser.Tree, imports []parser.Import, bats bool, sourced 
 		}
 	}
 	in.trackStatus = readsStatus(tree.Text())
-	in.trackCalls = len(tree.Functions) > 0
+	in.trackCalls = len(tree.Functions)+len(tree.ComputedFunctions) > 0
 	in.trackReadonly = declaresReadonly(tree.Definitions) || slices.ContainsFunc(imports, func(imp parser.Import) bool { return declaresReadonly(imp.Tree.Definitions) })
 	in.definitions = map[*syntax.FuncDecl]bool{}
 	in.record = true
@@ -437,44 +438,54 @@ func (in *interpreter) runFunctionBodies() {
 	done := make(map[*syntax.FuncDecl]bool, len(in.tree.Functions))
 	for progress := true; progress; {
 		progress = false
-		for _, fn := range in.tree.Functions {
-			if fn.Decl == nil || fn.Decl.Body == nil || done[fn.Decl] || !in.invokable(fn.Decl) {
+		for decl := range in.functionDecls() {
+			if done[decl] || !in.invokable(decl) {
 				continue
 			}
-			done[fn.Decl] = true
+			done[decl] = true
 			progress = true
-			in.runBody(fn.Decl, in.entryOf(fn.Decl))
+			in.runBody(decl, in.entryOf(decl))
 		}
 	}
 	in.unreachable = true
-	for _, fn := range in.tree.Functions {
-		if fn.Decl == nil || fn.Decl.Body == nil || done[fn.Decl] {
+	for decl := range in.functionDecls() {
+		if done[decl] {
 			continue
 		}
-		in.result.deadFunctions[fn.Decl] = true
-		in.runBody(fn.Decl, in.entryOf(fn.Decl))
+		in.result.deadFunctions[decl] = !parser.ComputedName(decl)
+		in.runBody(decl, in.entryOf(decl))
 	}
 	in.unreachable = false
 }
 
+func (in *interpreter) functionDecls() iter.Seq[*syntax.FuncDecl] {
+	return func(yield func(*syntax.FuncDecl) bool) {
+		for _, fn := range in.tree.Functions {
+			if fn.Decl != nil && fn.Decl.Body != nil && !yield(fn.Decl) {
+				return
+			}
+		}
+		for _, decl := range in.tree.ComputedFunctions {
+			if decl.Body != nil && !yield(decl) {
+				return
+			}
+		}
+	}
+}
+
 func (in *interpreter) invokable(decl *syntax.FuncDecl) bool {
-	if in.result.called[decl] {
+	if in.result.called[decl] || in.definitions[decl] && parser.ComputedName(decl) {
 		return true
 	}
 	if !in.final.live {
 		return false
 	}
-	return slices.ContainsFunc(declaredNames(decl), func(name *syntax.Lit) bool {
-		ref, ok := in.final.funcs.get(name.Value)
-		return ok && (ref.decl == decl || (ref.maybe && in.definitions[decl]))
-	})
-}
-
-func declaredNames(decl *syntax.FuncDecl) []*syntax.Lit {
-	if decl.Name != nil {
-		return []*syntax.Lit{decl.Name}
+	for _, name := range parser.FunctionNames(decl) {
+		if ref, ok := in.final.funcs.get(name); ok && (ref.decl == decl || (ref.maybe && in.definitions[decl])) {
+			return true
+		}
 	}
-	return decl.Names
+	return false
 }
 
 func importedGlobals(imports []parser.Import) map[string]value {
@@ -676,7 +687,7 @@ func (in *interpreter) command(stmt *syntax.Stmt, s *state) *state {
 	case *syntax.BinaryCmd:
 		s = in.binary(cmd, s)
 	case *syntax.FuncDecl:
-		if len(declaredNames(cmd)) == 0 {
+		if cmd.Name == nil && len(cmd.Names) == 0 {
 			s = in.anonymousFunction(stmt, cmd, s)
 		} else {
 			s = in.define(cmd, s)
@@ -1240,9 +1251,12 @@ func (in *interpreter) runBody(decl *syntax.FuncDecl, entry *state) *state {
 }
 
 func (in *interpreter) define(decl *syntax.FuncDecl, s *state) *state {
-	for _, name := range declaredNames(decl) {
-		s.funcs = s.funcs.set(name.Value, funcRef{decl: decl})
-		s.pending = s.pending.remove(name.Value)
+	for _, name := range decl.Names {
+		s = in.evaluate(name, s)
+	}
+	for _, name := range parser.FunctionNames(decl) {
+		s.funcs = s.funcs.set(name, funcRef{decl: decl})
+		s.pending = s.pending.remove(name)
 	}
 	if in.record && !s.symbolic && !in.unreachable {
 		in.definitions[decl] = true

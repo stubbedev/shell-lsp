@@ -4,6 +4,7 @@
 package syntax
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
@@ -12,8 +13,12 @@ import (
 
 // funcBody parses the body of a function. A compound command is all of it,
 // so that in `f() { foo; } && bar`, bar is not part of the function.
-func (p *Parser) funcBody() *Stmt {
+func (p *Parser) funcBody(fd *FuncDecl) *Stmt {
 	if p.tok == _LitWord && p.val == TextBang {
+		if !p.has(dialect.PrefixedFuncBody) {
+			p.curErr(MsgFunctionBody)
+			return nil
+		}
 		return p.getStmt(false, false, true)
 	}
 	defer func(n int) { p.openNodes = n }(p.openNodes)
@@ -22,8 +27,16 @@ func (p *Parser) funcBody() *Stmt {
 	if s == nil || p.err != nil {
 		return nil
 	}
+	if _, block := s.Cmd.(*Block); !block && fd.RsrvWord && !p.has(dialect.KeywordFuncBody) {
+		p.posErr(s.Pos(), msgKeywordFuncBody)
+		return nil
+	}
 	if IsCompound(s.Cmd) {
 		return s
+	}
+	if !p.has(simpleBodyConstruct(s)) {
+		p.posErr(s.Pos(), MsgFunctionBody)
+		return nil
 	}
 	if s = p.pipelineFrom(s); p.err != nil {
 		return nil
@@ -31,46 +44,143 @@ func (p *Parser) funcBody() *Stmt {
 	return p.listFrom(s)
 }
 
-func (p *Parser) bashFuncDecl(s *Stmt) {
-	fpos := p.pos
+// simpleBodyConstruct returns what a shell must have to take s, which is not a
+// compound command, as the body of a function.
+func simpleBodyConstruct(s *Stmt) dialect.Construct {
+	switch s.Cmd.(type) {
+	case nil:
+		return dialect.RedirectFuncBody
+	case *TimeClause:
+		return dialect.TimedFuncBody
+	case *CoprocClause:
+		return dialect.PrefixedFuncBody
+	}
+	return dialect.SimpleFuncBody
+}
+
+// missingFuncBody reports whether the function ends without a body, where the
+// shell takes that.
+func (p *Parser) missingFuncBody(fd *FuncDecl) bool {
+	construct := dialect.BodylessFunctions
+	if fd.RsrvWord {
+		construct = dialect.BodylessFunctionKeyword
+	}
+	if !p.has(construct) || !fd.RsrvWord && fd.anonymous() {
+		return false
+	}
+	if p.tok == _LitWord && slices.Contains(p.stops[:], p.val) {
+		return true
+	}
+	return p.stopToken() && (p.has(dialect.BodylessFunctions) || !p.tok.runsInBackground())
+}
+
+// keywordFuncDecl parses a function declared with the function keyword.
+func (p *Parser) keywordFuncDecl(s *Stmt) {
+	fd := &FuncDecl{Position: p.pos, RsrvWord: true}
+	header := posAddCol(p.pos, len(TextFunction))
 	p.next()
-	names := make([]*Lit, 0, 1)
-	var params []*Lit
-	for p.tok == _LitWord && p.val != TextLeftBrace {
-		if len(names) == 1 && p.lang.In(dialect.LangBash|dialect.LangBats) && p.compoundAhead() {
+	for !p.stopToken() && (p.tok != _LitWord || p.val != TextLeftBrace) {
+		if fd.Name != nil && p.lang.In(dialect.LangBashLike) && p.compoundAhead() {
 			break // as in `function f if foo; then bar; fi`
 		}
-		if !p.validFuncName(p.val) {
-			p.curErr(msgFuncName)
-			return
-		}
-		names = append(names, p.lit(p.pos, p.val))
-		p.next()
-	}
-	hasParens := p.got(leftParen)
-	switch len(names) {
-	case 0:
-		if hasParens || (p.tok == _LitWord && p.val == TextLeftBrace) {
-			p.require(fpos, dialect.AnonymousFunctions)
-		} else if !p.lang.In(dialect.LangZsh) {
-			p.followErr(fpos, TextFunction, noQuote(descName))
-		}
-		names = nil // avoid non-nil zero-length slices
-	case 1:
-		// allowed in all variants
-	default:
-		if p.lang.In(dialect.LangKsh93) && strings.HasPrefix(names[0].Value, textMathPrefix) {
+		if fd.Name != nil && p.lang.In(dialect.LangKsh93) && p.tok == _LitWord && strings.HasPrefix(fd.Name.Value, textMathPrefix) {
 			// The other words name the arguments of an arithmetic function.
-			params = names[1:]
-			names = names[:1]
+			fd.Params = append(fd.Params, p.getLit())
+			continue
+		}
+		end := p.funcName(fd)
+		if !end.IsValid() {
 			break
 		}
-		p.require(fpos, dialect.MultiNameFunctions)
+		header = end
 	}
-	if hasParens {
-		p.follow(fpos, TextFunction+textSpace+descFuncStart, rightParen)
+	if len(fd.Names) > 1 {
+		p.require(fd.Position, dialect.MultiNameFunctions)
 	}
-	p.funcDecl(s, fpos, true, hasParens, names...).Params = params
+	if p.tok == leftParen && (p.emptyParens() || !p.has(dialect.KeywordFuncBody)) {
+		header = p.funcParens(fd, TextFunction+textSpace+descFuncStart)
+	}
+	if fd.anonymous() {
+		if fd.Parens || (p.tok == _LitWord && p.val == TextLeftBrace) {
+			p.require(fd.Position, dialect.AnonymousFunctions)
+		} else if !p.lang.In(dialect.LangZsh) {
+			p.followErr(fd.Position, TextFunction, noQuote(descName))
+		}
+	}
+	p.funcDecl(s, fd, header)
+}
+
+// funcName parses one more name after the function keyword and returns where
+// it ends, or an invalid position if the current token is not a name.
+func (p *Parser) funcName(fd *FuncDecl) Pos {
+	var w *Word
+	if p.tok == _LitWord {
+		if !p.validFuncName(p.val) {
+			p.curErr(msgFuncName)
+			return Pos{}
+		}
+		name := p.lit(p.pos, p.val)
+		p.next()
+		var rest []WordPart
+		if p.lang.In(dialect.LangZsh) && !p.spaced {
+			rest = p.wordParts(nil)
+		}
+		if fd.anonymous() && len(rest) == 0 {
+			fd.Name = name
+			return name.End()
+		}
+		w = p.wordOne(name)
+		w.Parts = append(w.Parts, rest...)
+	} else {
+		if !p.has(dialect.QuotedFuncNames) {
+			return Pos{}
+		}
+		if w = p.getWord(); w == nil {
+			return Pos{}
+		}
+		if !p.validFuncWord(w) {
+			p.posErr(w.Pos(), msgFuncName)
+		}
+	}
+	if fd.Name != nil {
+		fd.Names = []*Word{p.wordOne(fd.Name)}
+		fd.Name = nil
+	}
+	fd.Names = append(fd.Names, w)
+	return w.End()
+}
+
+// emptyParens reports whether the current "(" opens the parentheses after the
+// name of a function, rather than a subshell which is its body. Only zsh wants
+// them as one token.
+func (p *Parser) emptyParens() bool {
+	r := p.r
+	for i := 0; !p.lang.In(dialect.LangZsh) && (r == char.Space || r == char.Tab); i++ {
+		r = rune(p.byteAhead(i))
+	}
+	return r == char.RightParen
+}
+
+// funcParens consumes the parentheses after the name of a function, starting
+// at the current "(", and returns where they end.
+func (p *Parser) funcParens(fd *FuncDecl, left string) Pos {
+	p.next()
+	end := posAddCol(p.pos, 1)
+	p.follow(fd.Position, left, rightParen)
+	fd.Parens = true
+	return end
+}
+
+// wordsFuncDecl parses the rest of a function declaration from its
+// parentheses on, which follow the words that name it.
+func (p *Parser) wordsFuncDecl(s *Stmt, words []*Word) {
+	fd := &FuncDecl{Position: words[0].Pos()}
+	if name, ok := singleLit(words); ok {
+		fd.Name = name
+	} else {
+		fd.Names = words
+	}
+	p.funcDecl(s, fd, p.funcParens(fd, descFuncStart))
 }
 
 func (p *Parser) testDecl(s *Stmt) {
@@ -118,17 +228,9 @@ func (p *Parser) testBodyStart() bool {
 	}
 }
 
-func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit) *FuncDecl {
-	fd := &FuncDecl{
-		Position: pos,
-		RsrvWord: long,
-		Parens:   withParens,
-	}
-	if len(names) == 1 {
-		fd.Name = names[0]
-	} else {
-		fd.Names = names
-	}
+// funcDecl parses the body of a function, whose header ends at the given
+// position, and the arguments of an anonymous one.
+func (p *Parser) funcDecl(s *Stmt, fd *FuncDecl, header Pos) {
 	if p.lang.In(dialect.LangZsh) {
 		// Zsh allows a separator before the body, as in `function f; cmd`.
 		fd.Separated = p.got(semicolon)
@@ -136,18 +238,21 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 	} else {
 		p.got(_Newl)
 	}
-	// TODO: reject any body which isn't a compound command, like a quoted word
-	if fd.Body = p.funcBody(); fd.Body == nil {
+	if p.missingFuncBody(fd) {
+		fd.Body = p.stmtAt(header)
+		s.Cmd = fd
+		return
+	}
+	if fd.Body = p.funcBody(fd); fd.Body == nil {
 		p.followErr(fd.Pos(), descFunc, noQuote(descStmt))
 	} else if tc, ok := fd.Body.Cmd.(*TryClause); ok {
 		// Zsh only allows `always` after a block which is a statement by itself.
 		p.posErr(tc.AlwaysPos, msgAlwaysAfterFunc)
 	}
-	if len(names) == 0 && p.lang.In(dialect.LangZsh) {
+	if fd.anonymous() && p.lang.In(dialect.LangZsh) {
 		p.anonFuncArgs(s, fd)
 	}
 	s.Cmd = fd
-	return fd
 }
 
 // anonFuncArgs parses the words following a zsh anonymous function body,
@@ -169,19 +274,11 @@ func (p *Parser) anonFuncArgs(s *Stmt, fd *FuncDecl) {
 	}
 }
 
-// funcNames returns the names of the words before `()` in a zsh function
-// declaration such as `foo bar () { ... }`, if they are all literal.
-func funcNames(words []*Word) ([]*Lit, bool) {
-	names := make([]*Lit, 0, len(words))
-	for _, w := range words {
-		if len(w.Parts) != 1 {
-			return nil, false
-		}
-		lit, ok := w.Parts[0].(*Lit)
-		if !ok {
-			return nil, false
-		}
-		names = append(names, lit)
+// singleLit returns the literal which words consist of, if that is all of it.
+func singleLit(words []*Word) (*Lit, bool) {
+	if len(words) != 1 || len(words[0].Parts) != 1 {
+		return nil, false
 	}
-	return names, true
+	lit, ok := words[0].Parts[0].(*Lit)
+	return lit, ok
 }

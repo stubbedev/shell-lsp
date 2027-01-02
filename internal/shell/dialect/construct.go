@@ -27,7 +27,18 @@ const (
 	KeySubscripts
 	AppendAssignment
 	ArrayElementIndexes
-	RestrictedFuncNames
+	QuotedFuncNames
+	ComputedFuncNames
+	SimpleFuncBody
+	RedirectFuncBody
+	TimedFuncBody
+	PrefixedFuncBody
+	KeywordFuncBody
+	BodylessFunctions
+	BodylessFunctionKeyword
+	CheckedLoopNames
+	SpacedArrayAssignment
+	ElementLists
 	LetClause
 	TimeClause
 	CoprocClause
@@ -55,6 +66,8 @@ const (
 	ParamIsSet
 	NamesPrefix
 	Arrays
+	DeclaredArrays
+	ArrayBesideAssignment
 	MultipleSubscripts
 	SearchReplace
 	Slicing
@@ -111,7 +124,18 @@ var constructs = [...]constructSpec{
 	KeySubscripts:            {languages: LangBashLike | LangKshLike},
 	AppendAssignment:         {languages: LangBashLike | LangKshLike | LangZsh},
 	ArrayElementIndexes:      {languages: LangBashLike | LangZsh | LangKsh93},
-	RestrictedFuncNames:      {languages: LangKshLike},
+	QuotedFuncNames:          {languages: LangKshLike | LangZsh},
+	ComputedFuncNames:        {languages: LangZsh},
+	SimpleFuncBody:           {languages: LangPOSIX | LangKshLike | LangZsh},
+	RedirectFuncBody:         {languages: LangPOSIX | LangMirBSDKorn | LangZsh},
+	TimedFuncBody:            {languages: LangPOSIX | LangMirBSDKorn | LangZsh},
+	PrefixedFuncBody:         {languages: LangPOSIX | LangMirBSDKorn},
+	KeywordFuncBody:          {languages: LangBashLike | LangZsh},
+	BodylessFunctions:        {languages: LangMirBSDKorn},
+	BodylessFunctionKeyword:  {languages: LangZsh},
+	CheckedLoopNames:         {languages: LangMirBSDKorn | LangZsh},
+	SpacedArrayAssignment:    {languages: LangKshLike},
+	ElementLists:             {languages: LangZsh | LangKsh93},
 	LetClause:                {languages: LangBashLike | LangKshLike | LangZsh},
 	TimeClause:               {languages: LangBashLike | LangKshLike | LangZsh},
 	CoprocClause:             {languages: LangBashLike},
@@ -139,6 +163,8 @@ var constructs = [...]constructSpec{
 	ParamIsSet:               {name: featureIsSet, languages: LangZsh},
 	NamesPrefix:              {name: featureNamesPrefix, languages: LangBashLike | LangKsh93},
 	Arrays:                   {name: featureArrays, languages: LangBashLike | LangKshLike | LangZsh},
+	DeclaredArrays:           {name: featureDeclaredArrays, languages: LangBashLike | LangKsh93 | LangZsh},
+	ArrayBesideAssignment:    {name: featureArrayBeside, languages: LangBashLike | LangKsh93 | LangZsh},
 	MultipleSubscripts:       {name: featureSubscripts, languages: LangZsh},
 	SearchReplace:            {name: featureReplace, languages: LangBashLike | LangKshLike | LangZsh},
 	Slicing:                  {name: featureSlicing, languages: LangBashLike | LangKshLike | LangZsh},
@@ -186,6 +212,8 @@ const (
 	featureIsSet           = "`${+foo}`"
 	featureNamesPrefix     = "`${!foo%s}`"
 	featureArrays          = "arrays"
+	featureDeclaredArrays  = "arrays in declarations"
+	featureArrayBeside     = "arrays beside other assignments"
 	featureSubscripts      = "multiple subscripts"
 	featureReplace         = "search and replace"
 	featureSlicing         = "slicing"
