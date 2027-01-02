@@ -25,7 +25,7 @@ func seeds(f *testing.F) {
 		}
 		f.Add(string(raw))
 	}
-	for _, c := range hosttest.Sections(f, filepath.Join("..", "hostnav", "testdata", "check", "docker.txt")) {
+	for _, c := range hosttest.Sections(f, filepath.Join("..", "..", "project", "hostnav", "testdata", "check", "docker.txt")) {
 		f.Add(c.Text)
 	}
 }
