@@ -174,12 +174,12 @@ func (p *pass) checkPatternOperand(style bracketStyle, c comparison) {
 	}
 }
 
-func (p *pass) globbedOperand(part syntax.WordPart) bool {
+func (sc *script) globbedOperand(part syntax.WordPart) bool {
 	switch part := part.(type) {
 	case *syntax.ParamExp:
-		return p.implicitlyGlobbed(part)
+		return sc.implicitlyGlobbed(part)
 	case *syntax.Lit:
-		return p.tree.Unexpandable(part) && p.globSubstituted(part)
+		return sc.tree.Unexpandable(part) && sc.globSubstituted(part)
 	}
 	return false
 }
@@ -236,8 +236,8 @@ func soleComparison(stmt *syntax.Stmt) (comparison, bool) {
 	return comparisonOf(t.expr)
 }
 
-func (p *pass) constantOnRight(c comparison) (comparison, bool) {
-	leftConstant, rightConstant := p.isConstantWord(c.left, true), p.isConstantWord(c.right, true)
+func (sc *script) constantOnRight(c comparison) (comparison, bool) {
+	leftConstant, rightConstant := sc.isConstantWord(c.left, true), sc.isConstantWord(c.right, true)
 	switch {
 	case leftConstant == rightConstant:
 		return comparison{}, false
@@ -264,28 +264,28 @@ func (p *pass) checkContradiction(and, doubleBracket bool, at parser.Span, left,
 	}
 }
 
-func (p *pass) alwaysTrueOr(a, b comparison) bool {
+func (sc *script) alwaysTrueOr(a, b comparison) bool {
 	return a.op == b.op && (a.op == "-ne" || a.op == "!=") &&
-		p.sameText(a.left, b.left) && !p.sameText(a.right, b.right) &&
-		!p.isGlob(a.right) && !p.isGlob(b.right)
+		sc.sameText(a.left, b.left) && !sc.sameText(a.right, b.right) &&
+		!sc.isGlob(a.right) && !sc.isGlob(b.right)
 }
 
-func (p *pass) alwaysFalseAnd(a, b comparison) bool {
-	if a.op != b.op || !p.sameText(a.left, b.left) || p.sameText(a.right, b.right) {
+func (sc *script) alwaysFalseAnd(a, b comparison) bool {
+	if a.op != b.op || !sc.sameText(a.left, b.left) || sc.sameText(a.right, b.right) {
 		return false
 	}
 	switch a.op {
 	case "-eq":
 		return isDigitWord(a.right) && isDigitWord(b.right)
 	case "=", "==":
-		return p.isPlainLiteral(a.right) && p.isPlainLiteral(b.right)
+		return sc.isPlainLiteral(a.right) && sc.isPlainLiteral(b.right)
 	}
 	return false
 }
 
-func (p *pass) isPlainLiteral(w *syntax.Word) bool {
+func (sc *script) isPlainLiteral(w *syntax.Word) bool {
 	_, ok := parser.Literal(w)
-	return ok && !p.isGlob(w)
+	return ok && !sc.isGlob(w)
 }
 
 func isDigitWord(w *syntax.Word) bool {
@@ -293,8 +293,8 @@ func isDigitWord(w *syntax.Word) bool {
 	return ok && parser.IsDigits(lit)
 }
 
-func (p *pass) sameText(a, b syntax.Node) bool {
-	return p.nodeText(a) == p.nodeText(b)
+func (sc *script) sameText(a, b syntax.Node) bool {
+	return sc.nodeText(a) == sc.nodeText(b)
 }
 
 func checkArithmeticContradiction(p *pass, bin *syntax.BinaryArithm) {

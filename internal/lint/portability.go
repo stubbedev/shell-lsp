@@ -28,15 +28,15 @@ type portabilityIssue struct {
 	dashSince   string
 }
 
-func (p *pass) replacementFix(issue portabilityIssue, span parser.Span) []finding.Fix {
+func (sc *script) replacementFix(issue portabilityIssue, span parser.Span) []finding.Fix {
 	if issue.replacement == "" {
 		return nil
 	}
-	return []finding.Fix{finding.SafeFix("Replace "+p.spanText(span)+" with "+issue.replacement, textedit.Edit{Start: span.Start, End: span.End, NewText: issue.replacement})}
+	return []finding.Fix{finding.SafeFix("Replace "+sc.spanText(span)+" with "+issue.replacement, textedit.Edit{Start: span.Start, End: span.End, NewText: issue.replacement})}
 }
 
 func (p *pass) nonPortable(issue portabilityIssue, span parser.Span, fixes ...finding.Fix) {
-	if !p.meta(issue.code).Shells.Has(p.dialect) {
+	if !specOf(issue.code).Shells.Has(p.dialect) {
 		return
 	}
 	severity, message := finding.SeverityError, issue.feature+" is not supported in "+unsupportedShell(p.dialect, issue.dashSince)+"."
@@ -50,7 +50,7 @@ func (p *pass) nonPortable(issue portabilityIssue, span parser.Span, fixes ...fi
 }
 
 func (p *pass) nonPortableNode(issue portabilityIssue, n syntax.Node, fixes ...finding.Fix) {
-	if !p.meta(issue.code).Shells.Has(p.dialect) {
+	if !specOf(issue.code).Shells.Has(p.dialect) {
 		return
 	}
 	if span, ok := p.span(n); ok {
@@ -58,8 +58,8 @@ func (p *pass) nonPortableNode(issue portabilityIssue, n syntax.Node, fixes ...f
 	}
 }
 
-func (p *pass) busyboxProvides(provided map[string]bool, name string) bool {
-	return p.dialect == dialect.Busybox && provided[name]
+func (sc *script) busyboxProvides(provided map[string]bool, name string) bool {
+	return sc.dialect == dialect.Busybox && provided[name]
 }
 
 func unsupportedShell(d dialect.Dialect, dashSince string) string {

@@ -54,25 +54,25 @@ func placeDirectivesInGaps(p *pass, n syntax.Node) {
 	}
 }
 
-func (p *pass) directivesBetween(start, end int) []directiveComment {
-	from := sort.Search(len(p.directives), func(i int) bool { return p.directives[i].span.Start >= start })
-	to := sort.Search(len(p.directives), func(i int) bool { return p.directives[i].span.Start >= end })
-	return p.directives[from:max(from, to)]
+func (sc *script) directivesBetween(start, end int) []directiveComment {
+	from := sort.Search(len(sc.directives), func(i int) bool { return sc.directives[i].span.Start >= start })
+	to := sort.Search(len(sc.directives), func(i int) bool { return sc.directives[i].span.Start >= end })
+	return sc.directives[from:max(from, to)]
 }
 
-func (p *pass) placeBeforeCaseBranch(start, end int) {
-	gap := p.directivesBetween(start, end)
+func (sc *script) placeBeforeCaseBranch(start, end int) {
+	gap := sc.directivesBetween(start, end)
 	for i := range gap {
 		gap[i].placement = placedBeforeCaseBranch
 	}
 }
 
-func (p *pass) placeInContinuation(stmt *syntax.Stmt, start, end int) {
-	gap := p.directivesBetween(start, end)
+func (sc *script) placeInContinuation(stmt *syntax.Stmt, start, end int) {
+	gap := sc.directivesBetween(start, end)
 	if len(gap) == 0 {
 		return
 	}
-	list, ok := p.span(p.outermostJoined(stmt, anyOperator))
+	list, ok := sc.span(sc.outermostJoined(stmt, anyOperator))
 	if !ok {
 		return
 	}
@@ -117,43 +117,43 @@ var (
 	knownKeys   = prose.List(directive.KeyNames(), "and")
 )
 
-func (p *pass) checkDirectivePair(d directiveComment, pair directive.Pair) {
+func (r *reporter) checkDirectivePair(d directiveComment, pair directive.Pair) {
 	value := d.valueSpan(pair)
 	key, _ := pair.Key()
 	switch key {
 	case directive.Disable:
-		p.checkDisabledCodes(value, pair.Value)
+		r.checkDisabledCodes(value, pair.Value)
 	case directive.Shell:
 		if _, ok := dialect.FromName(pair.Value); !ok {
-			p.report(1103, value, fmt.Sprintf("%q is not a shell this linter knows, so the directive is ignored; use %s.", pair.Value, knownShells))
+			r.report(1103, value, fmt.Sprintf("%q is not a shell this linter knows, so the directive is ignored; use %s.", pair.Value, knownShells))
 		}
 	case directive.ExternalSources:
 		switch pair.Value {
 		case "true":
-			p.report(1144, value, "external-sources=true is only honoured in a .shellcheckrc file; in a script it is ignored.")
+			r.report(1144, value, "external-sources=true is only honoured in a .shellcheckrc file; in a script it is ignored.")
 		case "false":
 		default:
-			p.report(1145, value, fmt.Sprintf("external-sources must be true or false, not %q; the setting is ignored.", pair.Value))
+			r.report(1145, value, fmt.Sprintf("external-sources must be true or false, not %q; the setting is ignored.", pair.Value))
 		}
 	case directive.ExtendedAnalysis:
 		if _, ok := parseBool(pair.Value); !ok {
-			p.report(1146, value, fmt.Sprintf("extended-analysis must be true or false, not %q; the setting is ignored.", pair.Value))
+			r.report(1146, value, fmt.Sprintf("extended-analysis must be true or false, not %q; the setting is ignored.", pair.Value))
 		}
 	default:
 		if !pair.Known() {
 			span := parser.Span{Start: d.at(pair.KeyOffset), End: d.at(pair.KeyOffset) + len(pair.Name)}
-			p.report(1107, span, fmt.Sprintf("%q is not a directive key, so it is ignored; known keys are %s.", pair.Name, knownKeys))
+			r.report(1107, span, fmt.Sprintf("%q is not a directive key, so it is ignored; known keys are %s.", pair.Name, knownKeys))
 		}
 	}
 }
 
-func (p *pass) checkDisabledCodes(span parser.Span, value string) {
+func (r *reporter) checkDisabledCodes(span parser.Span, value string) {
 	if value == "" {
 		return
 	}
 	for item := range strings.SplitSeq(value, ",") {
 		if _, err := finding.ParseCodeItem(item); err != nil {
-			p.report(rule.CodeBadDisabledCode, span, fmt.Sprintf("%q is not a check code or range, so this disable list is ignored from here on; write codes like SC2086 or ranges like SC2000-SC2099.", item))
+			r.report(rule.CodeBadDisabledCode, span, fmt.Sprintf("%q is not a check code or range, so this disable list is ignored from here on; write codes like SC2086 or ranges like SC2000-SC2099.", item))
 			return
 		}
 	}

@@ -64,12 +64,12 @@ func checkDeclarationPrefix(p *pass, decl *syntax.DeclClause) {
 	}
 }
 
-func (p *pass) checkUtilityValue(assign *syntax.Assign, span parser.Span) {
+func (r *reporter) checkUtilityValue(assign *syntax.Assign, span parser.Span) {
 	if assign.Value == nil || len(assign.Value.Parts) != 1 {
 		return
 	}
 	if lit, ok := assign.Value.Parts[0].(*syntax.Lit); ok && namesUtility(lit.Value) {
-		p.report(2209, span, "To assign the output of "+lit.Value+", use "+assign.Name.Value+"=$("+lit.Value+"); quote it if the string itself is intended.")
+		r.report(2209, span, "To assign the output of "+lit.Value+", use "+assign.Name.Value+"=$("+lit.Value+"); quote it if the string itself is intended.")
 	}
 }
 
@@ -141,8 +141,8 @@ func checkMixedArrayArgument(p *pass, w *syntax.Word) {
 	}
 }
 
-func (p *pass) isArgumentWord(w *syntax.Word) bool {
-	switch parent := p.parent().(type) {
+func (sc *script) isArgumentWord(w *syntax.Word) bool {
+	switch parent := sc.parent().(type) {
 	case *syntax.CallExpr:
 		return true
 	case *syntax.Redirect:

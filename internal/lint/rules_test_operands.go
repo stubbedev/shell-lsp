@@ -43,12 +43,12 @@ var kshFirstMatchOperators = setOf(
 
 var grepCommands = []string{"grep", "egrep", "fgrep", "bz3grep", "bzgrep", "xzgrep", "zgrep", "zipgrep", "zstdgrep"}
 
-func (p *pass) bracketTail(call *syntax.CallExpr) (testCommand, bool) {
+func (sc *script) bracketTail(call *syntax.CallExpr) (testCommand, bool) {
 	tail, ok := bracketTailWords(call)
 	if !ok || len(tail) == 0 {
 		return testCommand{}, false
 	}
-	previous, ok := p.previousStatement()
+	previous, ok := sc.previousStatement()
 	if !ok {
 		return testCommand{}, false
 	}
@@ -56,7 +56,7 @@ func (p *pass) bracketTail(call *syntax.CallExpr) (testCommand, bool) {
 	if !ok || endsWithBracket(opener) {
 		return testCommand{}, false
 	}
-	list, joined := p.ancestor(1).(*syntax.BinaryCmd)
+	list, joined := sc.ancestor(1).(*syntax.BinaryCmd)
 	if joined && list.Op != syntax.AndStmt && list.Op != syntax.OrStmt {
 		return testCommand{}, false
 	}
@@ -73,7 +73,7 @@ func checkTestOperands(p *pass, n syntax.Node) {
 	}
 }
 
-func (p *pass) operandTest(n syntax.Node) (testCommand, bool) {
+func (sc *script) operandTest(n syntax.Node) (testCommand, bool) {
 	cmd, ok := n.(syntax.Command)
 	if !ok {
 		return testCommand{}, false
@@ -83,7 +83,7 @@ func (p *pass) operandTest(n syntax.Node) (testCommand, bool) {
 		return testCommand{}, false
 	}
 	call, isCall := cmd.(*syntax.CallExpr)
-	return t, !isCall || !p.redirectInside(call)
+	return t, !isCall || !sc.redirectInside(call)
 }
 
 func (p *pass) checkTestOperand(o testOperand) {
@@ -145,15 +145,15 @@ func (p *pass) unaryGlob(o testOperand, span parser.Span) {
 	}
 }
 
-func (p *pass) arrayOperand(o testOperand, span parser.Span) {
+func (r *reporter) arrayOperand(o testOperand, span parser.Span) {
 	if !hasElementsExpansion(o.word) {
 		return
 	}
 	if o.double {
-		p.report(2199, span, "[[ ]] joins this array expansion into one string; loop over the elements, or use ${array[*]} if joining is intended.")
+		r.report(2199, span, "[[ ]] joins this array expansion into one string; loop over the elements, or use ${array[*]} if joining is intended.")
 		return
 	}
-	p.report(2198, span, "[ ] receives each element of this array as a separate word, which breaks the test; loop over the elements or join them with ${array[*]}.")
+	r.report(2198, span, "[ ] receives each element of this array as a separate word, which breaks the test; loop over the elements or join them with ${array[*]}.")
 }
 
 func hasElementsExpansion(w *syntax.Word) bool {
@@ -173,15 +173,15 @@ func expandsAllElements(part syntax.WordPart) bool {
 	return ok && kindOf(pe) == expandsElements
 }
 
-func (p *pass) braceOperand(o testOperand, span parser.Span) {
+func (r *reporter) braceOperand(o testOperand, span parser.Span) {
 	if !hasBraceExpansion(o.word) {
 		return
 	}
 	if o.double {
-		p.report(2201, span, "Brace expansion does not happen inside [[ ]]; compare against each alternative or use a pattern.")
+		r.report(2201, span, "Brace expansion does not happen inside [[ ]]; compare against each alternative or use a pattern.")
 		return
 	}
-	p.report(2200, span, "Brace expansion turns this operand into several words, which breaks [ ]; compare against each alternative separately.")
+	r.report(2200, span, "Brace expansion turns this operand into several words, which breaks [ ]; compare against each alternative separately.")
 }
 
 func (p *pass) globOperand(o testOperand, span parser.Span) {
@@ -193,7 +193,7 @@ func (p *pass) globOperand(o testOperand, span parser.Span) {
 	p.report(2202, span, "The glob "+text+" can expand to several words and break [ ]; loop over the matches instead.")
 }
 
-func (p *pass) grepOutputTest(o testOperand, span parser.Span) {
+func (r *reporter) grepOutputTest(o testOperand, span parser.Span) {
 	if o.op != "" && o.op != "-n" && o.op != "-z" {
 		return
 	}
@@ -212,10 +212,10 @@ func (p *pass) grepOutputTest(o testOperand, span parser.Span) {
 	}
 	at := parser.Span{Start: o.start, End: span.End}
 	if o.op == "-z" {
-		p.report(2143, at, "Test for no match with ! "+c.name+" -q instead of checking that its output is empty.")
+		r.report(2143, at, "Test for no match with ! "+c.name+" -q instead of checking that its output is empty.")
 		return
 	}
-	p.report(2143, at, "Test for a match with "+c.name+" -q instead of checking that its output is non-empty.")
+	r.report(2143, at, "Test for a match with "+c.name+" -q instead of checking that its output is non-empty.")
 }
 
 func isStatusWord(w *syntax.Word) bool {
@@ -324,10 +324,10 @@ func (p *pass) reportStatus(w *syntax.Word, failure bool) {
 	p.report(2181, span, "Test the command directly with 'if mycmd;' instead of inspecting $? afterwards.")
 }
 
-func (p *pass) soleTest(depth int) (bool, bool) {
+func (sc *script) soleTest(depth int) (bool, bool) {
 	negated := false
 	for ; ; depth++ {
-		switch n := p.ancestor(depth).(type) {
+		switch n := sc.ancestor(depth).(type) {
 		case *syntax.ParenTest:
 		case *syntax.UnaryTest:
 			if n.Op != syntax.TsNot {
@@ -335,17 +335,17 @@ func (p *pass) soleTest(depth int) (bool, bool) {
 			}
 			negated = !negated
 		case *syntax.TestClause:
-			return negated, !p.firstInFunction(n)
+			return negated, !sc.firstInFunction(n)
 		default:
 			return false, false
 		}
 	}
 }
 
-func (p *pass) soleArithmetic(depth int) (bool, bool) {
+func (sc *script) soleArithmetic(depth int) (bool, bool) {
 	negated := false
 	for ; ; depth++ {
-		switch n := p.ancestor(depth).(type) {
+		switch n := sc.ancestor(depth).(type) {
 		case *syntax.ParenArithm:
 		case *syntax.UnaryArithm:
 			if n.Op != syntax.Not {
@@ -353,15 +353,15 @@ func (p *pass) soleArithmetic(depth int) (bool, bool) {
 			}
 			negated = !negated
 		case *syntax.ArithmCmd:
-			return negated, !p.firstInFunction(n)
+			return negated, !sc.firstInFunction(n)
 		default:
 			return false, false
 		}
 	}
 }
 
-func (p *pass) firstInFunction(cmd syntax.Command) bool {
-	for _, n := range slices.Backward(p.stack) {
+func (sc *script) firstInFunction(cmd syntax.Command) bool {
+	for _, n := range slices.Backward(sc.stack) {
 		if fn, ok := n.(*syntax.FuncDecl); ok {
 			return fn.Body != nil && firstCommand(fn.Body) == cmd
 		}

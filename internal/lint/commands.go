@@ -148,8 +148,8 @@ func argumentIs(opt getopt.Option[*syntax.Word], values ...string) bool {
 	return ok && slices.Contains(values, value)
 }
 
-func (p *pass) mayExpandToSeveralWords(w *syntax.Word) bool {
-	if p.isGlob(w) || qualifiedGlob(w, true) || hasBraceExpansion(w) {
+func (sc *script) mayExpandToSeveralWords(w *syntax.Word) bool {
+	if sc.isGlob(w) || qualifiedGlob(w, true) || hasBraceExpansion(w) {
 		return true
 	}
 	for _, part := range w.Parts {
@@ -157,11 +157,11 @@ func (p *pass) mayExpandToSeveralWords(w *syntax.Word) bool {
 		case *syntax.ParamExp:
 			return true
 		case *syntax.Lit:
-			if p.tree.Unexpandable(part) {
+			if sc.tree.Unexpandable(part) {
 				return true
 			}
 		case *syntax.DblQuoted:
-			if slices.ContainsFunc(part.Parts, p.isSeveralWordsInQuotes) {
+			if slices.ContainsFunc(part.Parts, sc.isSeveralWordsInQuotes) {
 				return true
 			}
 		}
@@ -169,12 +169,12 @@ func (p *pass) mayExpandToSeveralWords(w *syntax.Word) bool {
 	return false
 }
 
-func (p *pass) isSeveralWordsInQuotes(part syntax.WordPart) bool {
+func (sc *script) isSeveralWordsInQuotes(part syntax.WordPart) bool {
 	switch part := part.(type) {
 	case *syntax.ParamExp:
 		return kindOf(part) == expandsElements || part.Excl || keepsElementsApart(part)
 	case *syntax.Lit:
-		e, ok := unparsedExpansionOf(p.tree, part)
+		e, ok := unparsedExpansionOf(sc.tree, part)
 		return ok && e.kind() == expandsElements
 	}
 	return false
@@ -234,22 +234,22 @@ type resolvedCall struct {
 	resolved bool
 }
 
-func (p *pass) resolved(call *syntax.CallExpr) (resolvedCommand, bool) {
-	if p.lastResolved.call != call {
-		command, ok := resolveThrough(parser.Wrappers{Bats: p.bats}, call.Args)
-		p.lastResolved = resolvedCall{call: call, command: command, resolved: ok}
+func (sc *script) resolved(call *syntax.CallExpr) (resolvedCommand, bool) {
+	if sc.lastResolved.call != call {
+		command, ok := resolveThrough(parser.Wrappers{Bats: sc.bats}, call.Args)
+		sc.lastResolved = resolvedCall{call: call, command: command, resolved: ok}
 	}
-	return p.lastResolved.command, p.lastResolved.resolved
+	return sc.lastResolved.command, sc.lastResolved.resolved
 }
 
-func (p *pass) runs(words []*syntax.Word) (resolvedCommand, bool) {
-	command, ok := resolveThrough(p.tree.Runners(), words)
+func (sc *script) runs(words []*syntax.Word) (resolvedCommand, bool) {
+	command, ok := resolveThrough(sc.tree.Runners(), words)
 	return command, ok && command.literal
 }
 
-func (p *pass) isGlob(w *syntax.Word) bool { return scanGlob(p.expandableWord(w), true) }
+func (sc *script) isGlob(w *syntax.Word) bool { return scanGlob(sc.expandableWord(w), true) }
 
-func (p *pass) hasBracketGlob(w *syntax.Word) bool { return scanGlob(p.expandableWord(w), false) }
+func (sc *script) hasBracketGlob(w *syntax.Word) bool { return scanGlob(sc.expandableWord(w), false) }
 
 func isLiteralGlob(w *syntax.Word) bool {
 	return parser.HasLiteralGlob(w.Parts[:parser.GlobQualifiers(w, true)])
@@ -272,22 +272,22 @@ func pipelineStages(stmt *syntax.Stmt, into []*syntax.Stmt) []*syntax.Stmt {
 
 func pipes(op syntax.BinCmdOperator) bool { return op == syntax.Pipe || op == syntax.PipeAll }
 
-func (p *pass) enclosingPipeline() ([]*syntax.Stmt, int) {
-	stmt, ok := p.parent().(*syntax.Stmt)
+func (sc *script) enclosingPipeline() ([]*syntax.Stmt, int) {
+	stmt, ok := sc.parent().(*syntax.Stmt)
 	if !ok {
 		return nil, -1
 	}
-	stages := pipelineStages(p.outermostJoined(stmt, pipes), nil)
+	stages := pipelineStages(sc.outermostJoined(stmt, pipes), nil)
 	return stages, slices.Index(stages, stmt)
 }
 
-func (p *pass) outermostJoined(stmt *syntax.Stmt, joins func(syntax.BinCmdOperator) bool) *syntax.Stmt {
+func (sc *script) outermostJoined(stmt *syntax.Stmt, joins func(syntax.BinCmdOperator) bool) *syntax.Stmt {
 	for depth := 1; ; depth += 2 {
-		bin, ok := p.ancestor(depth).(*syntax.BinaryCmd)
+		bin, ok := sc.ancestor(depth).(*syntax.BinaryCmd)
 		if !ok || !joins(bin.Op) {
 			return stmt
 		}
-		next, ok := p.ancestor(depth + 1).(*syntax.Stmt)
+		next, ok := sc.ancestor(depth + 1).(*syntax.Stmt)
 		if !ok {
 			return stmt
 		}

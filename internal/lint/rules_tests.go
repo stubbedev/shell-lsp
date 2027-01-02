@@ -119,7 +119,7 @@ func (p *pass) checkNegatedOperand(t testCommand, e *syntax.UnaryTest) {
 	}
 }
 
-func (p *pass) negationFix(t testCommand, negation parser.Span, test syntax.TestExpr) []finding.Fix {
+func (sc *script) negationFix(t testCommand, negation parser.Span, test syntax.TestExpr) []finding.Fix {
 	if t.malformed() {
 		return nil
 	}
@@ -143,7 +143,7 @@ func (p *pass) negationFix(t testCommand, negation parser.Span, test syntax.Test
 		return nil
 	}
 	start := parser.Offset(at)
-	if !strings.HasPrefix(p.text[start:], from) || (t.style != doubleBracket && slices.ContainsFunc(operands, mayVanish)) {
+	if !strings.HasPrefix(sc.text[start:], from) || (t.style != doubleBracket && slices.ContainsFunc(operands, mayVanish)) {
 		return nil
 	}
 	return []finding.Fix{finding.SafeFix("Replace ! "+from+" with "+to,

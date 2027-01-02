@@ -68,19 +68,19 @@ func checkUnusedFunctions(p *pass) {
 	}
 }
 
-func (p *pass) executedScript() bool {
-	if p.executed == nil {
-		executed := p.runsAsScript()
-		p.executed = &executed
+func (sc *script) executedScript() bool {
+	if sc.executed == nil {
+		executed := sc.runsAsScript()
+		sc.executed = &executed
 	}
-	return *p.executed
+	return *sc.executed
 }
 
-func (p *pass) runsAsScript() bool {
-	if p.bats || p.sourcedByConvention || p.sourceable() || p.libraryShaped() || p.configuresInteractiveShell() {
+func (sc *script) runsAsScript() bool {
+	if sc.bats || sc.sourcedByConvention || sc.sourceable() || sc.libraryShaped() || sc.configuresInteractiveShell() {
 		return false
 	}
-	_, executable := dialect.Interpreter(p.text)
+	_, executable := dialect.Interpreter(sc.text)
 	return executable
 }
 
@@ -90,18 +90,18 @@ func kshDiscipline(name string) bool {
 
 var sourcedMarkers = []string{"BASH_SOURCE", "ZSH_EVAL_CONTEXT", "zsh_eval_context", "(%):-%N", "(%):-%x"}
 
-func (p *pass) sourceable() bool {
-	if slices.ContainsFunc(sourcedMarkers, func(marker string) bool { return strings.Contains(p.text, marker) }) {
+func (sc *script) sourceable() bool {
+	if slices.ContainsFunc(sourcedMarkers, func(marker string) bool { return strings.Contains(sc.text, marker) }) {
 		return true
 	}
-	for _, stmt := range p.tree.File.Stmts {
+	for _, stmt := range sc.tree.File.Stmts {
 		if call, ok := stmt.Cmd.(*syntax.CallExpr); ok {
 			if name, _ := parser.CallName(call); name == "return" {
 				return true
 			}
 		}
 	}
-	return mentionsScriptName(p.text) && comparesScriptName(p.tree.File)
+	return mentionsScriptName(sc.text) && comparesScriptName(sc.tree.File)
 }
 
 var scriptNameSpellings = []string{"$0", "${0", "${!0", "${#0", "${("}
@@ -110,8 +110,8 @@ func mentionsScriptName(text string) bool {
 	return slices.ContainsFunc(scriptNameSpellings, func(spelling string) bool { return strings.Contains(text, spelling) })
 }
 
-func (p *pass) configuresInteractiveShell() bool {
-	return slices.ContainsFunc(p.tree.Commands, func(c parser.Command) bool { return interactiveCommands[c.Name] })
+func (sc *script) configuresInteractiveShell() bool {
+	return slices.ContainsFunc(sc.tree.Commands, func(c parser.Command) bool { return interactiveCommands[c.Name] })
 }
 
 func comparesScriptName(root syntax.Node) bool {
@@ -146,44 +146,44 @@ func isScriptName(w *syntax.Word) bool {
 var setupCommands = setOf(":", "true", "export", "readonly", "declare", "typeset", "local", "set", "shopt", "unset",
 	"trap", "alias", "umask", "source", ".", "test", "[", "return", "hash", "builtin", "command", "setopt", "autoload", "zmodload")
 
-func (p *pass) libraryShaped() bool {
-	return !slices.ContainsFunc(p.tree.File.Stmts, func(stmt *syntax.Stmt) bool { return !p.setupStatement(stmt) })
+func (sc *script) libraryShaped() bool {
+	return !slices.ContainsFunc(sc.tree.File.Stmts, func(stmt *syntax.Stmt) bool { return !sc.setupStatement(stmt) })
 }
 
-func (p *pass) setupStatement(stmt *syntax.Stmt) bool {
+func (sc *script) setupStatement(stmt *syntax.Stmt) bool {
 	switch cmd := stmt.Cmd.(type) {
 	case *syntax.FuncDecl, *syntax.DeclClause, *syntax.TestClause, *syntax.ArithmCmd:
 		return true
 	case *syntax.CallExpr:
-		return p.setupCall(cmd)
+		return sc.setupCall(cmd)
 	case *syntax.BinaryCmd:
-		return p.setupStatement(cmd.X) && p.setupStatement(cmd.Y)
+		return sc.setupStatement(cmd.X) && sc.setupStatement(cmd.Y)
 	case *syntax.Block:
-		return p.setupStatements(cmd.Stmts)
+		return sc.setupStatements(cmd.Stmts)
 	case *syntax.IfClause:
 		for clause := cmd; clause != nil; clause = clause.Else {
-			if !p.setupStatements(clause.Cond) || !p.setupStatements(clause.Then) {
+			if !sc.setupStatements(clause.Cond) || !sc.setupStatements(clause.Then) {
 				return false
 			}
 		}
 		return true
 	case *syntax.ForClause:
-		return p.setupStatements(cmd.Do)
+		return sc.setupStatements(cmd.Do)
 	case *syntax.RepeatClause:
-		return p.setupStatements(cmd.Do)
+		return sc.setupStatements(cmd.Do)
 	case *syntax.TryClause:
-		return p.setupStatements(cmd.Try.Stmts) && p.setupStatements(cmd.Always.Stmts)
+		return sc.setupStatements(cmd.Try.Stmts) && sc.setupStatements(cmd.Always.Stmts)
 	case *syntax.CaseClause:
-		return !slices.ContainsFunc(cmd.Items, func(item *syntax.CaseItem) bool { return !p.setupStatements(item.Stmts) })
+		return !slices.ContainsFunc(cmd.Items, func(item *syntax.CaseItem) bool { return !sc.setupStatements(item.Stmts) })
 	}
 	return false
 }
 
-func (p *pass) setupStatements(stmts []*syntax.Stmt) bool {
-	return !slices.ContainsFunc(stmts, func(stmt *syntax.Stmt) bool { return !p.setupStatement(stmt) })
+func (sc *script) setupStatements(stmts []*syntax.Stmt) bool {
+	return !slices.ContainsFunc(stmts, func(stmt *syntax.Stmt) bool { return !sc.setupStatement(stmt) })
 }
 
-func (p *pass) setupCall(call *syntax.CallExpr) bool {
+func (sc *script) setupCall(call *syntax.CallExpr) bool {
 	if len(call.Args) == 0 {
 		return true
 	}
@@ -194,7 +194,7 @@ func (p *pass) setupCall(call *syntax.CallExpr) bool {
 	if setupCommands[name] {
 		return true
 	}
-	if _, own := p.tree.FunctionNamed(name); !own {
+	if _, own := sc.tree.FunctionNamed(name); !own {
 		return false
 	}
 	return !slices.ContainsFunc(call.Args[1:], forwardsArguments)
@@ -215,7 +215,7 @@ func (r *usageRegion) merge(o *usageRegion) {
 	r.dynamic = r.dynamic || o.dynamic
 }
 
-func (p *pass) collectUsage(root syntax.Node, attributeBodies bool) functionUsage {
+func (sc *script) collectUsage(root syntax.Node, attributeBodies bool) functionUsage {
 	usage := functionUsage{top: newRegion(), bodies: map[*syntax.FuncDecl]*usageRegion{}}
 	var regions []*usageRegion
 	current := func() *usageRegion {
@@ -242,7 +242,7 @@ func (p *pass) collectUsage(root syntax.Node, attributeBodies bool) functionUsag
 				regions = append(regions, region)
 			}
 		case *syntax.CallExpr:
-			p.noteCommand(current(), n)
+			sc.noteCommand(current(), n)
 		case *syntax.CallArithm:
 			current().words[n.Name.Value] = true
 			current().words[kshMathFunctions+n.Name.Value] = true
@@ -256,11 +256,11 @@ func (p *pass) collectUsage(root syntax.Node, attributeBodies bool) functionUsag
 	return usage
 }
 
-func (p *pass) noteCommand(region *usageRegion, call *syntax.CallExpr) {
+func (sc *script) noteCommand(region *usageRegion, call *syntax.CallExpr) {
 	if len(call.Args) == 0 {
 		return
 	}
-	command, ok := p.resolved(call)
+	command, ok := sc.resolved(call)
 	if !ok {
 		return
 	}

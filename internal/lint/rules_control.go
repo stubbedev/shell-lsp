@@ -104,7 +104,7 @@ func (p *pass) checkRepeatedAppends(list []*syntax.Stmt) {
 	flush()
 }
 
-func (p *pass) appendTarget(stmt *syntax.Stmt) (*syntax.Stmt, string) {
+func (sc *script) appendTarget(stmt *syntax.Stmt) (*syntax.Stmt, string) {
 	if list, ok := stmt.Cmd.(*syntax.BinaryCmd); ok && !pipes(list.Op) {
 		return nil, ""
 	}
@@ -114,8 +114,8 @@ func (p *pass) appendTarget(stmt *syntax.Stmt) (*syntax.Stmt, string) {
 		if r.Op != syntax.AppOut || r.Word == nil {
 			continue
 		}
-		if span, ok := p.span(r.Word); ok {
-			return last, p.spanText(span)
+		if span, ok := sc.span(r.Word); ok {
+			return last, sc.spanText(span)
 		}
 	}
 	return nil, ""
@@ -145,14 +145,14 @@ func checkLoopJump(p *pass, call *syntax.CallExpr) {
 	}
 }
 
-func (p *pass) jumpScopes() (bool, subshellKind, bool) {
+func (sc *script) jumpScopes() (bool, subshellKind, bool) {
 	inFunction, subshell, looped := false, notSubshell, false
 	first, decided := true, false
-	for depth := 0; p.ancestor(depth) != nil; depth++ {
-		n := p.ancestor(depth)
+	for depth := 0; sc.ancestor(depth) != nil; depth++ {
+		n := sc.ancestor(depth)
 		_, function := n.(*syntax.FuncDecl)
 		loop := isLoop(n)
-		kind := p.subshellKind(n, depth)
+		kind := sc.subshellKind(n, depth)
 		if !function && !loop && kind == notSubshell {
 			continue
 		}
@@ -175,7 +175,7 @@ func isLoop(n syntax.Node) bool {
 	return false
 }
 
-func (p *pass) subshellKind(n syntax.Node, depth int) subshellKind {
+func (sc *script) subshellKind(n syntax.Node, depth int) subshellKind {
 	switch n := n.(type) {
 	case *syntax.CmdSubst:
 		if n.Backquotes {
@@ -192,24 +192,24 @@ func (p *pass) subshellKind(n syntax.Node, depth int) subshellKind {
 		if n.Background {
 			return subshellBackground
 		}
-		if p.pipedStatement(depth) {
+		if sc.pipedStatement(depth) {
 			return subshellPipeline
 		}
 	}
 	return notSubshell
 }
 
-func (p *pass) pipedStatement(depth int) bool {
-	stmt, _ := p.ancestor(depth).(*syntax.Stmt)
-	pipe, ok := p.ancestor(depth + 1).(*syntax.BinaryCmd)
+func (sc *script) pipedStatement(depth int) bool {
+	stmt, _ := sc.ancestor(depth).(*syntax.Stmt)
+	pipe, ok := sc.ancestor(depth + 1).(*syntax.BinaryCmd)
 	if !ok || !pipes(pipe.Op) {
 		return false
 	}
-	if pipe.X == stmt || !runsLastPipeInShell(p.tree.Shell, p.optionsAt(pipe)) {
+	if pipe.X == stmt || !runsLastPipeInShell(sc.tree.Shell, sc.optionsAt(pipe)) {
 		return true
 	}
-	outer, ok := p.ancestor(depth + 3).(*syntax.BinaryCmd)
-	return ok && pipes(outer.Op) && outer.X == p.ancestor(depth+2)
+	outer, ok := sc.ancestor(depth + 3).(*syntax.BinaryCmd)
+	return ok && pipes(outer.Op) && outer.X == sc.ancestor(depth+2)
 }
 
 func safeDirectory(path string) bool {
@@ -247,17 +247,17 @@ func checkUncheckedDirectoryChange(p *pass, call *syntax.CallExpr) {
 	}
 }
 
-func (p *pass) functionReturnsItsStatus() bool {
-	for depth := 0; p.ancestor(depth+3) != nil; depth++ {
-		decl, ok := p.ancestor(depth + 3).(*syntax.FuncDecl)
-		if !ok || p.ancestor(depth+2) != syntax.Node(decl.Body) {
+func (sc *script) functionReturnsItsStatus() bool {
+	for depth := 0; sc.ancestor(depth+3) != nil; depth++ {
+		decl, ok := sc.ancestor(depth + 3).(*syntax.FuncDecl)
+		if !ok || sc.ancestor(depth+2) != syntax.Node(decl.Body) {
 			continue
 		}
-		body, ok := p.ancestor(depth + 1).(*syntax.Block)
+		body, ok := sc.ancestor(depth + 1).(*syntax.Block)
 		if !ok {
 			continue
 		}
-		child, _ := p.ancestor(depth).(*syntax.Stmt)
+		child, _ := sc.ancestor(depth).(*syntax.Stmt)
 		i := slices.Index(body.Stmts, child)
 		switch {
 		case i < 0:
@@ -287,12 +287,12 @@ func passesStatusOn(stmt *syntax.Stmt) bool {
 	return ok && pe.Short && pe.Param.Value == "?"
 }
 
-func (p *pass) nothingFollows(stmt *syntax.Stmt) bool {
+func (sc *script) nothingFollows(stmt *syntax.Stmt) bool {
 	var child syntax.Node = stmt
 	for depth := 0; ; depth++ {
-		switch owner := p.ancestor(depth).(type) {
+		switch owner := sc.ancestor(depth).(type) {
 		case *syntax.FuncDecl:
-			return !p.invoked(owner)
+			return !sc.invoked(owner)
 		case *syntax.Stmt:
 		case *syntax.BinaryCmd:
 			if owner.Y != child {
@@ -302,7 +302,7 @@ func (p *pass) nothingFollows(stmt *syntax.Stmt) bool {
 			if returns, ends := functionEnds(owner.Stmts, child); !ends {
 				return false
 			} else if returns {
-				return !p.invoked(p.enclosingFunction())
+				return !sc.invoked(sc.enclosingFunction())
 			}
 		case *syntax.IfClause:
 			if child == syntax.Node(owner.Else) {
@@ -311,24 +311,24 @@ func (p *pass) nothingFollows(stmt *syntax.Stmt) bool {
 			if returns, ends := functionEnds(owner.Then, child); !ends {
 				return false
 			} else if returns {
-				return !p.invoked(p.enclosingFunction())
+				return !sc.invoked(sc.enclosingFunction())
 			}
 		case *syntax.CaseItem:
 			if returns, ends := functionEnds(owner.Stmts, child); !ends {
 				return false
 			} else if returns {
-				return !p.invoked(p.enclosingFunction())
+				return !sc.invoked(sc.enclosingFunction())
 			}
 		case *syntax.CaseClause:
 		default:
 			return false
 		}
-		child = p.ancestor(depth)
+		child = sc.ancestor(depth)
 	}
 }
 
-func (p *pass) enclosingFunction() *syntax.FuncDecl {
-	for _, n := range slices.Backward(p.stack) {
+func (sc *script) enclosingFunction() *syntax.FuncDecl {
+	for _, n := range slices.Backward(sc.stack) {
 		if decl, ok := n.(*syntax.FuncDecl); ok {
 			return decl
 		}
@@ -336,8 +336,8 @@ func (p *pass) enclosingFunction() *syntax.FuncDecl {
 	return nil
 }
 
-func (p *pass) invoked(decl *syntax.FuncDecl) bool {
-	return decl == nil || decl.Name == nil || slices.ContainsFunc(p.tree.Commands, func(c parser.Command) bool { return c.Name == decl.Name.Value })
+func (sc *script) invoked(decl *syntax.FuncDecl) bool {
+	return decl == nil || decl.Name == nil || slices.ContainsFunc(sc.tree.Commands, func(c parser.Command) bool { return c.Name == decl.Name.Value })
 }
 
 func functionEnds(list []*syntax.Stmt, child syntax.Node) (bool, bool) {
@@ -364,7 +364,7 @@ func plainReturn(stmt *syntax.Stmt) bool {
 	return ok && name == "return"
 }
 
-func (p *pass) leaveOnFailure(stmt *syntax.Stmt) []finding.Fix {
+func (sc *script) leaveOnFailure(stmt *syntax.Stmt) []finding.Fix {
 	if stmt.Negated || stmt.Background || stmt.Coprocess || stmt.Disown {
 		return nil
 	}
@@ -372,7 +372,7 @@ func (p *pass) leaveOnFailure(stmt *syntax.Stmt) []finding.Fix {
 	leave := func(keyword string) finding.Fix {
 		return finding.ReviewFix("Add || "+keyword, textedit.Edit{Start: at, End: at, NewText: " || " + keyword})
 	}
-	if p.bats || slices.ContainsFunc(p.stack, func(n syntax.Node) bool { _, ok := n.(*syntax.FuncDecl); return ok }) {
+	if sc.bats || slices.ContainsFunc(sc.stack, func(n syntax.Node) bool { _, ok := n.(*syntax.FuncDecl); return ok }) {
 		return []finding.Fix{leave("return"), leave("exit")}
 	}
 	return []finding.Fix{leave("exit")}
@@ -603,7 +603,7 @@ func checkFunctionArguments(p *pass) {
 	}
 }
 
-func (p *pass) readsPositionals(fn *syntax.FuncDecl) bool {
+func (sc *script) readsPositionals(fn *syntax.FuncDecl) bool {
 	if fn == nil || fn.Body == nil {
 		return false
 	}
@@ -615,7 +615,7 @@ func (p *pass) readsPositionals(fn *syntax.FuncDecl) bool {
 		case *syntax.ParamExp:
 			reads = reads || readsPositional(n)
 		case *syntax.Lit:
-			e, ok := unparsedExpansionOf(p.tree, n)
+			e, ok := unparsedExpansionOf(sc.tree, n)
 			reads = reads || ok && e.readsPositional()
 		case *syntax.CallExpr:
 			assigns = assigns || setsPositionals(n)

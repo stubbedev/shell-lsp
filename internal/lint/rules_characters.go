@@ -92,15 +92,15 @@ func checkCarriageReturns(p *pass) {
 	}
 }
 
-func (p *pass) carriageReturnOffsets() []int {
-	raw := strings.IndexByte(p.text, char.CarriageReturn)
+func (sc *script) carriageReturnOffsets() []int {
+	raw := strings.IndexByte(sc.text, char.CarriageReturn)
 	if raw < 0 {
-		return p.normalized.CarriageReturns
+		return sc.normalized.CarriageReturns
 	}
-	offsets := slices.Clone(p.normalized.CarriageReturns)
+	offsets := slices.Clone(sc.normalized.CarriageReturns)
 	for raw >= 0 {
 		offsets = append(offsets, raw)
-		next := strings.IndexByte(p.text[raw+1:], char.CarriageReturn)
+		next := strings.IndexByte(sc.text[raw+1:], char.CarriageReturn)
 		if next < 0 {
 			break
 		}
@@ -110,24 +110,24 @@ func (p *pass) carriageReturnOffsets() []int {
 	return slices.Compact(offsets)
 }
 
-func (p *pass) verbatimRegions() []parser.Span {
+func (sc *script) verbatimRegions() []parser.Span {
 	var out []parser.Span
-	p.tree.WalkExpanding(p.tree.File, func(n syntax.Node) bool {
+	sc.tree.WalkExpanding(sc.tree.File, func(n syntax.Node) bool {
 		switch n.(type) {
 		case *syntax.SglQuoted, *syntax.DblQuoted:
-			if span, ok := p.span(n); ok {
+			if span, ok := sc.span(n); ok {
 				out = append(out, span)
 			}
 			return false
 		}
 		return true
 	})
-	for _, h := range p.tree.Heredocs {
+	for _, h := range sc.tree.Heredocs {
 		start := h.Body.Start
 		if h.Body.End == h.Body.Start {
-			start = textline.Next(p.text, h.Span.End)
+			start = textline.Next(sc.text, h.Span.End)
 		}
-		out = append(out, parser.Span{Start: start, End: textline.End(p.text, max(start, h.Body.End))})
+		out = append(out, parser.Span{Start: start, End: textline.End(sc.text, max(start, h.Body.End))})
 	}
 	slices.SortFunc(out, func(a, b parser.Span) int { return a.Start - b.Start })
 	return out
@@ -173,29 +173,29 @@ func (p *pass) checkLitCharacters(lit *syntax.Lit) {
 	}
 }
 
-func (p *pass) heredocOf(w *syntax.Word) (*syntax.Redirect, bool) {
-	r, ok := p.ancestor(1).(*syntax.Redirect)
+func (sc *script) heredocOf(w *syntax.Word) (*syntax.Redirect, bool) {
+	r, ok := sc.ancestor(1).(*syntax.Redirect)
 	return r, ok && r.Hdoc == w
 }
 
-func (p *pass) quotedHeredoc(r *syntax.Redirect) bool {
-	if p.quotedHeredocs == nil {
-		p.quotedHeredocs = make(map[int]bool, len(p.tree.Heredocs))
-		for _, h := range p.tree.Heredocs {
-			p.quotedHeredocs[h.Span.Start] = h.Quoted
+func (sc *script) quotedHeredoc(r *syntax.Redirect) bool {
+	if sc.quotedHeredocs == nil {
+		sc.quotedHeredocs = make(map[int]bool, len(sc.tree.Heredocs))
+		for _, h := range sc.tree.Heredocs {
+			sc.quotedHeredocs[h.Span.Start] = h.Quoted
 		}
 	}
-	return p.quotedHeredocs[parser.Offset(r.OpPos)]
+	return sc.quotedHeredocs[parser.Offset(r.OpPos)]
 }
 
-func (p *pass) reportCharacters(code finding.Code, start int, value, set, message string) {
+func (r *reporter) reportCharacters(code finding.Code, start int, value, set, message string) {
 	if isASCII(value) {
 		return
 	}
 	for i := 0; i < len(value); {
-		r, size := utf8.DecodeRuneInString(value[i:])
-		if strings.ContainsRune(set, r) {
-			p.report(code, parser.Span{Start: start + i, End: start + i + size}, message)
+		char, size := utf8.DecodeRuneInString(value[i:])
+		if strings.ContainsRune(set, char) {
+			r.report(code, parser.Span{Start: start + i, End: start + i + size}, message)
 		}
 		i += size
 	}
@@ -297,24 +297,24 @@ func checkLiteralBraces(p *pass, w *syntax.Word) {
 	}
 }
 
-func (p *pass) hasLiteralBrace(w *syntax.Word) bool {
+func (sc *script) hasLiteralBrace(w *syntax.Word) bool {
 	for _, part := range w.Parts {
 		lit, ok := part.(*syntax.Lit)
-		if ok && (strings.IndexByte(lit.Value, char.LeftBrace) >= 0 || strings.IndexByte(lit.Value, char.RightBrace) >= 0) && !p.tree.Unexpandable(lit) {
+		if ok && (strings.IndexByte(lit.Value, char.LeftBrace) >= 0 || strings.IndexByte(lit.Value, char.RightBrace) >= 0) && !sc.tree.Unexpandable(lit) {
 			return true
 		}
 	}
 	return false
 }
 
-func (p *pass) literalPart(part syntax.WordPart) (*syntax.Lit, bool) {
+func (sc *script) literalPart(part syntax.WordPart) (*syntax.Lit, bool) {
 	lit, ok := part.(*syntax.Lit)
-	return lit, ok && !p.tree.Unexpandable(lit)
+	return lit, ok && !sc.tree.Unexpandable(lit)
 }
 
-func (p *pass) onBatsTestLine(w *syntax.Word) bool {
+func (sc *script) onBatsTestLine(w *syntax.Word) bool {
 	start := parser.Offset(w.Pos())
-	return strings.HasPrefix(strings.TrimLeft(p.text[textline.Start(p.text, start):start], " \t"), batsTest+" ")
+	return strings.HasPrefix(strings.TrimLeft(sc.text[textline.Start(sc.text, start):start], " \t"), batsTest+" ")
 }
 
 func (p *pass) reportLiteralBrace(at int) {

@@ -36,12 +36,12 @@ var patternsFamily = family{
 	finish: []func(*pass){checkPatterns, checkUnsetCaptures},
 }
 
-func (p *pass) patternSites() []glob.Site {
-	if p.sites == nil {
-		sites := glob.For(p.tree, p.shellOptions()).All()
-		p.sites = &sites
+func (sc *script) patternSites() []glob.Site {
+	if sc.sites == nil {
+		sites := glob.For(sc.tree, sc.shellOptions()).All()
+		sc.sites = &sites
 	}
-	return *p.sites
+	return *sc.sites
 }
 
 func checkPatterns(p *pass) {
@@ -68,11 +68,11 @@ func (p *pass) checkBadPattern(site glob.Site) {
 	}
 }
 
-func (p *pass) script() bool { return strings.HasPrefix(p.tree.Text(), "#!") }
+func (sc *script) hasShebang() bool { return strings.HasPrefix(sc.tree.Text(), "#!") }
 
 func (p *pass) reportNeed(need glob.Need, message, standalone, sourced, enable string) {
-	severity := p.meta(codePatternNeedsOption).Severity
-	if p.script() {
+	severity := specOf(codePatternNeedsOption).Severity
+	if p.hasShebang() {
 		message += standalone
 	} else {
 		message += sourced
@@ -134,14 +134,14 @@ func (p *pass) checkParsedExtglob(need glob.Need, text, enable string) bool {
 	return true
 }
 
-func (p *pass) topLevelStatement(offset int) (parser.Span, bool) {
+func (sc *script) topLevelStatement(offset int) (parser.Span, bool) {
 	unit, previousEnd := -1, -1
-	for _, stmt := range p.tree.WrittenStmts() {
-		span, ok := p.span(stmt)
+	for _, stmt := range sc.tree.WrittenStmts() {
+		span, ok := sc.span(stmt)
 		if !ok {
 			continue
 		}
-		if unit < 0 || p.tree.Line(span.Start) > p.tree.Line(previousEnd) {
+		if unit < 0 || sc.tree.Line(span.Start) > sc.tree.Line(previousEnd) {
 			unit = span.Start
 		}
 		previousEnd = max(span.End-1, span.Start)
@@ -152,23 +152,23 @@ func (p *pass) topLevelStatement(offset int) (parser.Span, bool) {
 	return parser.Span{}, false
 }
 
-func (p *pass) enableOptionFix(need glob.Need, enable string) []finding.Fix {
-	at, ok := p.topLevelStatement(need.Span.Start)
-	if p.dialect == dialect.Zsh {
-		if fn, inFunction := p.tree.EnclosingFunction(p.tree.ScopeAt(need.Span.Start)); inFunction {
-			at, ok = p.firstStatementOf(fn.Decl)
+func (sc *script) enableOptionFix(need glob.Need, enable string) []finding.Fix {
+	at, ok := sc.topLevelStatement(need.Span.Start)
+	if sc.dialect == dialect.Zsh {
+		if fn, inFunction := sc.tree.EnclosingFunction(sc.tree.ScopeAt(need.Span.Start)); inFunction {
+			at, ok = sc.firstStatementOf(fn.Decl)
 			enable = "setopt local_options " + need.Option.String()
 		}
 	}
-	if !ok || p.tree.Synthetic(at.Start) || !textline.BlankBefore(p.tree.Text(), at.Start) {
+	if !ok || sc.tree.Synthetic(at.Start) || !textline.BlankBefore(sc.tree.Text(), at.Start) {
 		return nil
 	}
-	start := textline.Start(p.tree.Text(), at.Start)
-	indent := textline.Indent(p.tree.Text(), at.Start)
+	start := textline.Start(sc.tree.Text(), at.Start)
+	indent := textline.Indent(sc.tree.Text(), at.Start)
 	return []finding.Fix{finding.ReviewFix("Run `"+enable+"` first", textedit.Edit{Start: start, End: start, NewText: indent + enable + "\n"})}
 }
 
-func (p *pass) firstStatementOf(fn *syntax.FuncDecl) (parser.Span, bool) {
+func (sc *script) firstStatementOf(fn *syntax.FuncDecl) (parser.Span, bool) {
 	if fn.Body == nil {
 		return parser.Span{}, false
 	}
@@ -176,7 +176,7 @@ func (p *pass) firstStatementOf(fn *syntax.FuncDecl) (parser.Span, bool) {
 	if !ok || len(block.Stmts) == 0 {
 		return parser.Span{}, false
 	}
-	return p.span(block.Stmts[0])
+	return sc.span(block.Stmts[0])
 }
 
 var captureProducers = map[dialect.Dialect]map[string]func(glob.Pattern) bool{
@@ -226,9 +226,9 @@ func captureMessage(d dialect.Dialect, name string) string {
 	return "$" + name + " is only set by a pattern with (#b) or by =~, and nothing in this file uses either."
 }
 
-func (p *pass) matchesRegex() bool {
+func (sc *script) matchesRegex() bool {
 	found := false
-	p.tree.WalkExpanding(p.tree.File, func(n syntax.Node) bool {
+	sc.tree.WalkExpanding(sc.tree.File, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.BinaryTest:
 			found = found || n.Op == syntax.TsReMatch

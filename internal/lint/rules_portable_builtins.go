@@ -180,7 +180,7 @@ func checkResolvedBuiltin(p *pass, call *syntax.CallExpr) {
 	}
 }
 
-func (p *pass) followsSource(call *syntax.CallExpr, word *syntax.Word) bool {
+func (sc *script) followsSource(call *syntax.CallExpr, word *syntax.Word) bool {
 	i := slices.Index(call.Args, word)
 	if i < 0 || i+1 >= len(call.Args) {
 		return false
@@ -189,7 +189,7 @@ func (p *pass) followsSource(call *syntax.CallExpr, word *syntax.Word) bool {
 	if !ok {
 		return false
 	}
-	return target == "/dev/null" || slices.ContainsFunc(p.imports, func(imp parser.Import) bool {
+	return target == "/dev/null" || slices.ContainsFunc(sc.imports, func(imp parser.Import) bool {
 		return path.Clean(imp.Name) == path.Clean(target)
 	})
 }

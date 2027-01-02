@@ -47,12 +47,12 @@ func commandEnd(stmt *syntax.Stmt) int {
 	return end
 }
 
-func (p *pass) statusIgnored(stmt *syntax.Stmt) bool {
-	switch owner := p.parent().(type) {
+func (sc *script) statusIgnored(stmt *syntax.Stmt) bool {
+	switch owner := sc.parent().(type) {
 	case *syntax.File:
 		return !isLast(owner.Stmts, stmt)
 	case *syntax.Block:
-		_, function := p.ancestor(2).(*syntax.FuncDecl)
+		_, function := sc.ancestor(2).(*syntax.FuncDecl)
 		return !function || !isLast(owner.Stmts, stmt)
 	case *syntax.Subshell:
 		return !isLast(owner.Stmts, stmt)
@@ -70,10 +70,10 @@ func isLast(list []*syntax.Stmt, stmt *syntax.Stmt) bool {
 	return len(list) > 0 && list[len(list)-1] == stmt
 }
 
-func (p *pass) inCondition(stmt *syntax.Stmt) bool {
+func (sc *script) inCondition(stmt *syntax.Stmt) bool {
 	var child syntax.Node = stmt
 	for depth := 0; ; depth++ {
-		switch owner := p.ancestor(depth).(type) {
+		switch owner := sc.ancestor(depth).(type) {
 		case nil:
 			return false
 		case *syntax.BinaryCmd:
@@ -91,7 +91,7 @@ func (p *pass) inCondition(stmt *syntax.Stmt) bool {
 		case *syntax.TestDecl:
 			return true
 		}
-		child = p.ancestor(depth)
+		child = sc.ancestor(depth)
 	}
 }
 
@@ -119,7 +119,7 @@ func checkSuppressedErrexit(p *pass, call *syntax.CallExpr) {
 	}
 	var child syntax.Node = call
 	for depth := 0; p.ancestor(depth) != nil; depth++ {
-		if context, ok := p.errexitSuppression(p.ancestor(depth), child); ok {
+		if context, ok := errexitSuppression(p.ancestor(depth), child); ok {
 			p.reportNode(2310, name, "set -e has no effect inside "+lit.Value+" because it is invoked as "+context+"; check its status explicitly if that matters.")
 		}
 		if cs, ok := p.ancestor(depth).(*syntax.CmdSubst); ok && p.losesErrexit(cs) {
@@ -129,7 +129,7 @@ func checkSuppressedErrexit(p *pass, call *syntax.CallExpr) {
 	}
 }
 
-func (p *pass) errexitSuppression(owner, child syntax.Node) (string, bool) {
+func errexitSuppression(owner, child syntax.Node) (string, bool) {
 	switch owner := owner.(type) {
 	case *syntax.Stmt:
 		return "a negated command", owner.Negated
@@ -152,15 +152,15 @@ func (p *pass) errexitSuppression(owner, child syntax.Node) (string, bool) {
 	return "", false
 }
 
-func (p *pass) errexitInheritance() string {
-	if p.dialect == dialect.Bash {
+func (sc *script) errexitInheritance() string {
+	if sc.dialect == dialect.Bash {
 		return "enable shopt -s inherit_errexit or call set -e inside"
 	}
 	return "call set -e inside"
 }
 
-func (p *pass) losesErrexit(cs *syntax.CmdSubst) bool {
-	if !p.tree.Features().ClearsErrexitInSubstitutions || cs.TempFile || cs.ReplyVar || p.optionsAt(cs).InheritErrexit {
+func (sc *script) losesErrexit(cs *syntax.CmdSubst) bool {
+	if !sc.tree.Features().ClearsErrexitInSubstitutions || cs.TempFile || cs.ReplyVar || sc.optionsAt(cs).InheritErrexit {
 		return false
 	}
 	return !parser.Any(cs, func(n syntax.Node) bool {
@@ -169,7 +169,7 @@ func (p *pass) losesErrexit(cs *syntax.CmdSubst) bool {
 			return false
 		}
 		c, ok := commandOf(call)
-		return ok && shelloptions.StrictModeSetBy(c.name, c.args, p.tree.Shell).Errexit
+		return ok && shelloptions.StrictModeSetBy(c.name, c.args, sc.tree.Shell).Errexit
 	})
 }
 
@@ -184,7 +184,7 @@ func checkMaskedReturns(p *pass, n syntax.Node) {
 	}
 }
 
-func (p *pass) maskedUnits(n syntax.Node) []syntax.Node {
+func (sc *script) maskedUnits(n syntax.Node) []syntax.Node {
 	switch n := n.(type) {
 	case *syntax.ArithmCmd:
 		return []syntax.Node{n.X}
@@ -210,11 +210,11 @@ func (p *pass) maskedUnits(n syntax.Node) []syntax.Node {
 			return []syntax.Node{n.Word}
 		}
 	case *syntax.BinaryCmd:
-		if pipes(n.Op) && !p.optionsAt(n).Pipefail && !p.insidePipeline() {
+		if pipes(n.Op) && !sc.optionsAt(n).Pipefail && !sc.insidePipeline() {
 			return allButLastWithCommand(pipelineStages(&syntax.Stmt{Cmd: n}, nil), func(s *syntax.Stmt) syntax.Node { return s })
 		}
 	case *syntax.CallExpr:
-		return p.commandOperands(n)
+		return commandOperands(n)
 	case *syntax.DeclClause:
 		units := make([]syntax.Node, 0, len(n.Args))
 		for _, a := range n.Args {
@@ -225,12 +225,12 @@ func (p *pass) maskedUnits(n syntax.Node) []syntax.Node {
 	return nil
 }
 
-func (p *pass) insidePipeline() bool {
-	bin, ok := p.ancestor(1).(*syntax.BinaryCmd)
+func (sc *script) insidePipeline() bool {
+	bin, ok := sc.ancestor(1).(*syntax.BinaryCmd)
 	return ok && pipes(bin.Op)
 }
 
-func (p *pass) commandOperands(call *syntax.CallExpr) []syntax.Node {
+func commandOperands(call *syntax.CallExpr) []syntax.Node {
 	words := timelessWords(call)
 	if len(words) == 0 {
 		return allButLastWithCommand(call.Assigns, func(a *syntax.Assign) syntax.Node { return a })

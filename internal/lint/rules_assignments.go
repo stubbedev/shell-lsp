@@ -60,8 +60,8 @@ func checkPrefixAssignmentUse(p *pass, pe *syntax.ParamExp) {
 	}
 }
 
-func (p *pass) enclosingPrefixAssigns() []*syntax.Assign {
-	for _, n := range slices.Backward(p.stack) {
+func (sc *script) enclosingPrefixAssigns() []*syntax.Assign {
+	for _, n := range slices.Backward(sc.stack) {
 		switch n := n.(type) {
 		case *syntax.CallExpr:
 			if len(n.Args) > 0 {
@@ -240,8 +240,8 @@ func (p *pass) checkPairCount(arr *syntax.ArrayExpr) {
 	p.report(codeOddPairList, span, "This key value list has an odd number of elements, so bash gives this last key an empty value; add its value, or write '' if empty is intended.")
 }
 
-func (p *pass) uncountedPairElement(elem *syntax.ArrayElem) bool {
-	return elem.Index != nil || elem.Value == nil || p.canWordSplit(elem.Value)
+func (sc *script) uncountedPairElement(elem *syntax.ArrayElem) bool {
+	return elem.Index != nil || elem.Value == nil || sc.canWordSplit(elem.Value)
 }
 
 func (p *pass) checkIndexedElement(elem *syntax.ArrayElem) {

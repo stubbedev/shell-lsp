@@ -66,11 +66,11 @@ type untrustedValues struct {
 	validated map[scopedName][]int
 }
 
-func (p *pass) untrusted() *untrustedValues {
-	if p.untrustedValues == nil {
-		p.untrustedValues = analyzeUntrusted(p.tree)
+func (sc *script) untrusted() *untrustedValues {
+	if sc.untrustedValues == nil {
+		sc.untrustedValues = analyzeUntrusted(sc.tree)
 	}
-	return p.untrustedValues
+	return sc.untrustedValues
 }
 
 func analyzeUntrusted(tree *parser.Tree) *untrustedValues {
@@ -377,13 +377,13 @@ func (p *pass) reportInjection(code finding.Code, w *syntax.Word, scope parser.S
 	p.report(code, span, text+" comes from "+src.String()+" and "+sink+"; whoever controls it can run arbitrary commands. Check it against a fixed set of values first, or pass it as an argument instead of building code from it.")
 }
 
-func (p *pass) restrictedByCase(pe *syntax.ParamExp) bool {
-	for depth := 0; p.ancestor(depth) != nil; depth++ {
-		item, ok := p.ancestor(depth).(*syntax.CaseItem)
+func (sc *script) restrictedByCase(pe *syntax.ParamExp) bool {
+	for depth := 0; sc.ancestor(depth) != nil; depth++ {
+		item, ok := sc.ancestor(depth).(*syntax.CaseItem)
 		if !ok {
 			continue
 		}
-		clause, ok := p.ancestor(depth + 1).(*syntax.CaseClause)
+		clause, ok := sc.ancestor(depth + 1).(*syntax.CaseClause)
 		if !ok {
 			continue
 		}
@@ -458,8 +458,8 @@ var arithmeticTestOperators = map[syntax.BinTestOperator]bool{
 	syntax.TsEql: true, syntax.TsNeq: true, syntax.TsLss: true, syntax.TsLeq: true, syntax.TsGtr: true, syntax.TsGeq: true,
 }
 
-func (p *pass) arithmeticRisk() string {
-	return " is evaluated as an arithmetic expression, and " + p.dialect.String() + " runs any command substitution inside an array subscript such as a[$(cmd)]; check that it is a plain number first."
+func (sc *script) arithmeticRisk() string {
+	return " is evaluated as an arithmetic expression, and " + sc.dialect.String() + " runs any command substitution inside an array subscript such as a[$(cmd)]; check that it is a plain number first."
 }
 
 func (p *pass) reportArithmeticInjection(pe *syntax.ParamExp, src untrustedSource) {

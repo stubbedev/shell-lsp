@@ -94,10 +94,10 @@ func leadingLetters(s string) string {
 	return s[:end]
 }
 
-func (p *pass) checkKeywordSpelling(name string, span parser.Span) {
+func (r *reporter) checkKeywordSpelling(name string, span parser.Span) {
 	for _, keyword := range spelledKeywords {
 		if strings.EqualFold(name, keyword) && name != keyword {
-			p.report(1081, span, "Keywords are case sensitive, so "+name+" runs as a command; write "+keyword+".")
+			r.report(1081, span, "Keywords are case sensitive, so "+name+" runs as a command; write "+keyword+".")
 			return
 		}
 		rest, ok := strings.CutPrefix(name, keyword)
@@ -106,7 +106,7 @@ func (p *pass) checkKeywordSpelling(name string, span parser.Span) {
 		}
 		if code, glued := gluedKeywordCodes[rest[0]]; glued {
 			at := span.Start + len(keyword)
-			p.report(code, parser.Span{Start: at, End: at + 1}, "Put a space between "+keyword+" and "+rest[:1]+"; glued together they form one word, so "+keyword+" is not a keyword here.")
+			r.report(code, parser.Span{Start: at, End: at + 1}, "Put a space between "+keyword+" and "+rest[:1]+"; glued together they form one word, so "+keyword+" is not a keyword here.")
 			return
 		}
 	}

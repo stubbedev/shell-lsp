@@ -65,14 +65,14 @@ func checkRemoval(p *pass, c command) {
 	}
 }
 
-func (p *pass) emptyGuardFix(arg *syntax.Word) []finding.Fix {
+func (sc *script) emptyGuardFix(arg *syntax.Word) []finding.Fix {
 	var edits []textedit.Edit
 	syntax.Walk(arg, func(n syntax.Node) bool {
 		pe, ok := n.(*syntax.ParamExp)
 		if !ok {
 			return true
 		}
-		if span, ok := p.span(pe); ok && pe.Param != nil && parser.IsName(pe.Param.Value) && parser.IsPlainParam(pe) {
+		if span, ok := sc.span(pe); ok && pe.Param != nil && parser.IsName(pe.Param.Value) && parser.IsPlainParam(pe) {
 			edits = append(edits, textedit.Edit{Start: span.Start, End: span.End, NewText: "${" + pe.Param.Value + ":?}"})
 		}
 		return false

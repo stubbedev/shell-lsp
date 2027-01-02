@@ -33,17 +33,17 @@ var quotingFamily = family{
 
 var spacelessSpecials = setOf("-", "$", "?", "!", "#")
 
-func (p *pass) quoteFix(span parser.Span, safety finding.Safety) finding.Fix {
-	return finding.Fix{Title: "Double-quote " + snippet(p.spanText(span)), Safety: safety, Edits: []textedit.Edit{
+func (sc *script) quoteFix(span parser.Span, safety finding.Safety) finding.Fix {
+	return finding.Fix{Title: "Double-quote " + snippet(sc.spanText(span)), Safety: safety, Edits: []textedit.Edit{
 		{Start: span.Start, End: span.Start, NewText: `"`},
 		{Start: span.End, End: span.End, NewText: `"`},
 	}}
 }
 
-func (p *pass) soleExpansionQuoteFix(w *syntax.Word, span parser.Span) []finding.Fix {
+func (sc *script) soleExpansionQuoteFix(w *syntax.Word, span parser.Span) []finding.Fix {
 	switch parser.SolePart(w).(type) {
 	case *syntax.ParamExp, *syntax.CmdSubst:
-		return []finding.Fix{p.quoteFix(span, finding.Review)}
+		return []finding.Fix{sc.quoteFix(span, finding.Review)}
 	}
 	return nil
 }
@@ -145,12 +145,12 @@ func checkUnquotedUnparsedExpansion(p *pass, lit *syntax.Lit) {
 	p.withFlow(func(flow *flowResult) { p.reportUnquotedScalar(span, flow.unparsedExpansion(lit)) })
 }
 
-func (p *pass) arrayPart(part syntax.WordPart) bool {
+func (sc *script) arrayPart(part syntax.WordPart) bool {
 	switch part := part.(type) {
 	case *syntax.ParamExp:
 		return isArrayExpansion(part)
 	case *syntax.Lit:
-		e, ok := unparsedExpansionOf(p.tree, part)
+		e, ok := unparsedExpansionOf(sc.tree, part)
 		return ok && e.kind() == expandsElements && !e.alternative()
 	}
 	return false
@@ -165,30 +165,30 @@ func (p *pass) reportUnquotedScalar(span parser.Span, value space) {
 	p.report(2086, span, "Unquoted "+text+" is split on whitespace and expanded as a glob; double-quote it.", p.quoteFix(span, finding.Review))
 }
 
-func (p *pass) firstArrayPart(part syntax.WordPart) bool {
-	word, ok := p.parent().(*syntax.Word)
+func (sc *script) firstArrayPart(part syntax.WordPart) bool {
+	word, ok := sc.parent().(*syntax.Word)
 	if !ok {
 		return false
 	}
 	for _, other := range word.Parts {
-		if p.arrayPart(other) {
+		if sc.arrayPart(other) {
 			return other == part
 		}
 	}
 	return false
 }
 
-func (p *pass) soleWordPart(part syntax.WordPart) bool {
-	word, ok := p.parent().(*syntax.Word)
+func (sc *script) soleWordPart(part syntax.WordPart) bool {
+	word, ok := sc.parent().(*syntax.Word)
 	return ok && len(word.Parts) == 1 && word.Parts[0] == part
 }
 
-func (p *pass) namesAssignment(part syntax.WordPart) bool {
-	word, ok := p.parent().(*syntax.Word)
+func (sc *script) namesAssignment(part syntax.WordPart) bool {
+	word, ok := sc.parent().(*syntax.Word)
 	if !ok || len(word.Parts) < 2 || word.Parts[0] != part {
 		return false
 	}
-	if call, ok := p.ancestor(1).(*syntax.CallExpr); !ok || call.Args[0] != word {
+	if call, ok := sc.ancestor(1).(*syntax.CallExpr); !ok || call.Args[0] != word {
 		return false
 	}
 	lit, ok := word.Parts[1].(*syntax.Lit)
@@ -229,35 +229,35 @@ func checkUnquotedSubstitution(p *pass, cs *syntax.CmdSubst) {
 	}
 }
 
-func (p *pass) lineArrayFix(cs *syntax.CmdSubst, span parser.Span) []finding.Fix {
-	word, ok := p.parent().(*syntax.Word)
+func (sc *script) lineArrayFix(cs *syntax.CmdSubst, span parser.Span) []finding.Fix {
+	word, ok := sc.parent().(*syntax.Word)
 	if !ok || len(word.Parts) != 1 || cs.Backquotes || cs.TempFile || cs.ReplyVar || !cs.Right.IsValid() {
 		return nil
 	}
-	elem, ok := p.ancestor(1).(*syntax.ArrayElem)
-	array, arrayOK := p.ancestor(2).(*syntax.ArrayExpr)
-	assign, assignOK := p.ancestor(3).(*syntax.Assign)
-	call, callOK := p.ancestor(4).(*syntax.CallExpr)
+	elem, ok := sc.ancestor(1).(*syntax.ArrayElem)
+	array, arrayOK := sc.ancestor(2).(*syntax.ArrayExpr)
+	assign, assignOK := sc.ancestor(3).(*syntax.Assign)
+	call, callOK := sc.ancestor(4).(*syntax.CallExpr)
 	if !ok || !arrayOK || !assignOK || !callOK || elem.Index != nil || len(array.Elems) != 1 || assign.Append || assign.Index != nil || len(call.Args) > 0 || len(call.Assigns) != 1 {
 		return nil
 	}
-	inner := p.text[parser.Offset(cs.Left)+len("$(") : parser.Offset(cs.Right)]
-	switch p.dialect {
+	inner := sc.text[parser.Offset(cs.Left)+len("$(") : parser.Offset(cs.Right)]
+	switch sc.dialect {
 	case dialect.Bash:
-		callSpan, ok := p.span(call)
+		callSpan, ok := sc.span(call)
 		if !ok {
 			return nil
 		}
 		return []finding.Fix{finding.ReviewFix("Read the lines with mapfile", textedit.Edit{Start: callSpan.Start, End: callSpan.End, NewText: "mapfile -t " + assign.Name.Value + " < <(" + inner + ")"})}
 	case dialect.Zsh:
-		return []finding.Fix{finding.ReviewFix("Split the output into lines", textedit.Edit{Start: span.Start, End: span.End, NewText: `${(f)"` + p.spanText(span) + `"}`})}
+		return []finding.Fix{finding.ReviewFix("Split the output into lines", textedit.Edit{Start: span.Start, End: span.End, NewText: `${(f)"` + sc.spanText(span) + `"}`})}
 	default:
 	}
 	return nil
 }
 
-func (p *pass) substitutionFate(cs *syntax.CmdSubst, split string) string {
-	if p.globSubstituted(cs) {
+func (sc *script) substitutionFate(cs *syntax.CmdSubst, split string) string {
+	if sc.globSubstituted(cs) {
 		return split + " and globbed"
 	}
 	return split
@@ -339,9 +339,9 @@ func backtickFix(p *pass, cs *syntax.CmdSubst, span parser.Span) []finding.Fix {
 	return []finding.Fix{finding.SafeFix("Replace the backticks with $(...)", textedit.Edit{Start: span.Start, End: span.End, NewText: replacement})}
 }
 
-func (p *pass) isArgumentOf(name string) bool {
+func (sc *script) isArgumentOf(name string) bool {
 	for depth := 1; ; depth++ {
-		switch n := p.ancestor(depth).(type) {
+		switch n := sc.ancestor(depth).(type) {
 		case *syntax.Word, *syntax.DblQuoted:
 			continue
 		case *syntax.CallExpr:

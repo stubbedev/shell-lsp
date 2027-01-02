@@ -213,15 +213,15 @@ func outermostHeredocs(all []parser.Heredoc) []parser.Heredoc {
 	return out
 }
 
-func (p *pass) silenced(s *suppressions, f finding.Finding) bool {
-	p.probes = append(p.probes, f)
+func (r *reporter) silenced(s *suppressions, f finding.Finding) bool {
+	r.probes = append(r.probes, f)
 	return s.covers(f)
 }
 
-func (p *pass) suppressions() *suppressions {
+func (sc *script) suppressions() *suppressions {
 	out := &suppressions{}
-	for di, d := range p.directives {
-		scope, ok := p.directiveScope(d)
+	for di, d := range sc.directives {
+		scope, ok := sc.directiveScope(d)
 		if !ok {
 			continue
 		}
@@ -232,7 +232,7 @@ func (p *pass) suppressions() *suppressions {
 		}
 	}
 	if len(out.items) > 0 {
-		out.heredocs = outermostHeredocs(p.tree.Heredocs)
+		out.heredocs = outermostHeredocs(sc.tree.Heredocs)
 	}
 	return out
 }
@@ -326,20 +326,20 @@ func firstCommandStart(tree *parser.Tree) int {
 	return len(tree.Text())
 }
 
-func (p *pass) directiveScope(d directiveComment) (parser.Span, bool) {
+func (sc *script) directiveScope(d directiveComment) (parser.Span, bool) {
 	switch {
 	case d.placement.inert():
 		return parser.Span{}, false
-	case d.span.End <= p.firstCommand:
-		return parser.Span{Start: 0, End: len(p.text)}, true
+	case d.span.End <= sc.firstCommand:
+		return parser.Span{Start: 0, End: len(sc.text)}, true
 	case d.placement == placedAfterCommand:
-		return parser.Span{Start: logicalLineStart(p.tree, d.span.Start), End: d.span.Start}, true
+		return parser.Span{Start: logicalLineStart(sc.tree, d.span.Start), End: d.span.Start}, true
 	case d.placement == placedInContinuation:
 		return d.interrupted, true
 	}
-	i := sort.Search(len(p.stmts), func(i int) bool { return p.stmts[i].Start >= d.span.End })
-	if i == len(p.stmts) {
+	i := sort.Search(len(sc.stmts), func(i int) bool { return sc.stmts[i].Start >= d.span.End })
+	if i == len(sc.stmts) {
 		return parser.Span{}, false
 	}
-	return p.stmts[i], true
+	return sc.stmts[i], true
 }

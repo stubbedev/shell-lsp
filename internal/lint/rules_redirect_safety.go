@@ -45,10 +45,10 @@ func checkRedirectOrder(p *pass, stmt *syntax.Stmt) {
 			textedit.Edit{Start: target.Start, End: target.End, NewText: p.spanText(span)}))
 }
 
-func (p *pass) outputCaptured(stmt *syntax.Stmt) bool {
+func (sc *script) outputCaptured(stmt *syntax.Stmt) bool {
 	var child syntax.Node = stmt
 	for depth := 0; ; depth++ {
-		switch a := p.ancestor(depth).(type) {
+		switch a := sc.ancestor(depth).(type) {
 		case nil:
 			return false
 		case *syntax.CmdSubst, *syntax.ProcSubst:
@@ -58,7 +58,7 @@ func (p *pass) outputCaptured(stmt *syntax.Stmt) bool {
 				return true
 			}
 		}
-		child = p.ancestor(depth)
+		child = sc.ancestor(depth)
 	}
 }
 
@@ -126,7 +126,7 @@ func sameDirection(a, b fileReference) bool {
 	return (a.redirect.Op == syntax.RdrIn) == (b.redirect.Op == syntax.RdrIn)
 }
 
-func (p *pass) collectFileReferences(stage *syntax.Stmt, refs []fileReference) []fileReference {
+func (sc *script) collectFileReferences(stage *syntax.Stmt, refs []fileReference) []fileReference {
 	var stack []syntax.Node
 	parser.Walk(stage, func(n syntax.Node) bool {
 		if n == nil {
@@ -134,8 +134,8 @@ func (p *pass) collectFileReferences(stage *syntax.Stmt, refs []fileReference) [
 			return true
 		}
 		if w, ok := n.(*syntax.Word); ok {
-			if span, ok := p.span(w); ok {
-				ref := fileReference{word: w, text: p.spanText(span), command: nearestCommand(stack)}
+			if span, ok := sc.span(w); ok {
+				ref := fileReference{word: w, text: sc.spanText(span), command: nearestCommand(stack)}
 				if r, ok := stack[len(stack)-1].(*syntax.Redirect); ok && r.Word == w {
 					ref.redirect = r
 				}

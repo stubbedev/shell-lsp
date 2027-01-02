@@ -7,32 +7,32 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
-func (p *pass) shellOptions() shelloptions.PerShell {
-	if p.perShell == nil {
-		options := shelloptions.Scan(p.tree, p.sourcedOptions)
-		p.perShell = &options
+func (sc *script) shellOptions() shelloptions.PerShell {
+	if sc.perShell == nil {
+		options := shelloptions.Scan(sc.tree, sc.sourcedOptions)
+		sc.perShell = &options
 	}
-	return *p.perShell
+	return *sc.perShell
 }
 
-func (p *pass) optionsAt(n syntax.Node) shelloptions.Options {
-	return p.shellOptions().At(parser.Offset(n.Pos()))
+func (sc *script) optionsAt(n syntax.Node) shelloptions.Options {
+	return sc.shellOptions().At(parser.Offset(n.Pos()))
 }
 
 func runsLastPipeInShell(s dialect.Shell, opts shelloptions.Options) bool {
 	return s.Features().LastPipeInShell || s.Dialect == dialect.Bash && opts.Lastpipe
 }
 
-func (p *pass) implicitlySplit(pe *syntax.ParamExp) bool {
-	return p.tree.Features().SplitsUnquoted || pe.Split == syntax.OptUnset && p.optionsAt(pe).ShWordSplit
+func (sc *script) implicitlySplit(pe *syntax.ParamExp) bool {
+	return sc.tree.Features().SplitsUnquoted || pe.Split == syntax.OptUnset && sc.optionsAt(pe).ShWordSplit
 }
 
-func (p *pass) implicitlyGlobbed(pe *syntax.ParamExp) bool {
-	return p.tree.Features().GlobsUnquoted || pe.GlobSubst == syntax.OptUnset && p.optionsAt(pe).GlobSubst
+func (sc *script) implicitlyGlobbed(pe *syntax.ParamExp) bool {
+	return sc.tree.Features().GlobsUnquoted || pe.GlobSubst == syntax.OptUnset && sc.optionsAt(pe).GlobSubst
 }
 
-func (p *pass) globSubstituted(n syntax.Node) bool {
-	return p.tree.Features().GlobsUnquoted || p.optionsAt(n).GlobSubst
+func (sc *script) globSubstituted(n syntax.Node) bool {
+	return sc.tree.Features().GlobsUnquoted || sc.optionsAt(n).GlobSubst
 }
 
 func sourcedOptions(sources []Source) map[parser.Span]shelloptions.Effect {

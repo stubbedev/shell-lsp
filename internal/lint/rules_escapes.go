@@ -69,8 +69,8 @@ func checkUnquotedEscapes(p *pass, lit *syntax.Lit) {
 	}
 }
 
-func (p *pass) isCommandName(word *syntax.Word) bool {
-	call, ok := p.ancestor(1).(*syntax.CallExpr)
+func (sc *script) isCommandName(word *syntax.Word) bool {
+	call, ok := sc.ancestor(1).(*syntax.CallExpr)
 	return ok && len(call.Args) > 0 && call.Args[0] == word
 }
 
@@ -119,8 +119,8 @@ func checkTruncatingNul(p *pass, sq *syntax.SglQuoted) {
 		"A shell string cannot hold a NUL byte, so "+escape+" ends this $'...' string and everything after it is dropped; write NUL bytes with printf '\\0' into a file or pipe instead.")
 }
 
-func (p *pass) nextWordPart(part syntax.WordPart) syntax.WordPart {
-	word, ok := p.parent().(*syntax.Word)
+func (sc *script) nextWordPart(part syntax.WordPart) syntax.WordPart {
+	word, ok := sc.parent().(*syntax.Word)
 	if !ok {
 		return nil
 	}

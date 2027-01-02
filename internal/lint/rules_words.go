@@ -112,12 +112,12 @@ func isSoleExpansion(part syntax.WordPart) bool {
 	return false
 }
 
-func (p *pass) insideExpansionOrRegex(word *syntax.Word) bool {
-	if bin, ok := p.parent().(*syntax.BinaryTest); ok && bin.Op == syntax.TsReMatch && bin.Y == word {
+func (sc *script) insideExpansionOrRegex(word *syntax.Word) bool {
+	if bin, ok := sc.parent().(*syntax.BinaryTest); ok && bin.Op == syntax.TsReMatch && bin.Y == word {
 		return true
 	}
 	for depth := 0; ; depth++ {
-		switch p.ancestor(depth).(type) {
+		switch sc.ancestor(depth).(type) {
 		case nil, *syntax.Stmt:
 			return false
 		case *syntax.ParamExp:

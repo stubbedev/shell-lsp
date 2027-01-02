@@ -72,12 +72,12 @@ func startsWithParenthesizedAt(stmts []*syntax.Stmt, offset int) bool {
 	return false
 }
 
-func (p *pass) isFunctionBody(depth int) bool {
-	stmt, ok := p.ancestor(depth).(*syntax.Stmt)
+func (sc *script) isFunctionBody(depth int) bool {
+	stmt, ok := sc.ancestor(depth).(*syntax.Stmt)
 	if !ok {
 		return false
 	}
-	fn, ok := p.ancestor(depth + 1).(*syntax.FuncDecl)
+	fn, ok := sc.ancestor(depth + 1).(*syntax.FuncDecl)
 	return ok && fn.Body == stmt
 }
 
@@ -88,11 +88,11 @@ func checkTestOperatorInArithmetic(p *pass, bin *syntax.BinaryArithm) {
 	p.reportTestOperator(parser.Offset(bin.OpPos))
 }
 
-func (p *pass) inFunctionBodyArithmetic() bool {
+func (sc *script) inFunctionBodyArithmetic() bool {
 	for depth := 0; ; depth++ {
-		switch p.ancestor(depth).(type) {
+		switch sc.ancestor(depth).(type) {
 		case *syntax.ArithmCmd:
-			return p.isFunctionBody(depth + 1)
+			return sc.isFunctionBody(depth + 1)
 		case nil, *syntax.ArithmExp, *syntax.CStyleLoop, *syntax.Assign:
 			return false
 		}

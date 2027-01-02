@@ -62,32 +62,32 @@ func (p *pass) checkSource(cmd parser.Command) {
 	}
 }
 
-func (p *pass) sourceDirective(at int) (string, bool) {
+func (sc *script) sourceDirective(at int) (string, bool) {
 	name, found := "", false
-	for _, d := range p.directives {
+	for _, d := range sc.directives {
 		value, ok := d.parsed.Value(directive.Source)
 		if !ok {
 			continue
 		}
-		if scope, ok := p.directiveScope(d); ok && scope.Touches(at) {
+		if scope, ok := sc.directiveScope(d); ok && scope.Touches(at) {
 			name, found = value, true
 		}
 	}
 	return name, found
 }
 
-func (p *pass) staticSourceName(word *syntax.Word) (string, bool) {
-	if name, ok := parser.Literal(word); ok && !p.holdsUnexpandable(word.Parts) {
+func (sc *script) staticSourceName(word *syntax.Word) (string, bool) {
+	if name, ok := parser.Literal(word); ok && !sc.holdsUnexpandable(word.Parts) {
 		return name, true
 	}
 	parts := slices.Collect(unquotedParts(word))
-	if len(parts) < 2 || !p.expands(parts[0]) {
+	if len(parts) < 2 || !sc.expands(parts[0]) {
 		return "", false
 	}
 	var rest strings.Builder
 	for _, part := range parts[1:] {
 		lit, ok := part.(*syntax.Lit)
-		if !ok || p.unexpandable(lit) {
+		if !ok || sc.unexpandable(lit) {
 			return "", false
 		}
 		rest.WriteString(lit.Value)

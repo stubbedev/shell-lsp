@@ -122,13 +122,13 @@ func redirectedOperator(r *syntax.Redirect) string {
 	return op
 }
 
-func (p *pass) reportNegatedConnective(op testOperand) {
+func (r *reporter) reportNegatedConnective(op testOperand) {
 	span := op.negation
 	if op.op == "-o" {
-		p.report(2332, span, "With three arguments, [ ! -o name ] treats -o as the binary or, so it is always true; use [[ ! -o name ]] or ! [ -o name ].")
+		r.report(2332, span, "With three arguments, [ ! -o name ] treats -o as the binary or, so it is always true; use [[ ! -o name ]] or ! [ -o name ].")
 		return
 	}
-	p.report(2332, span, "With three arguments, [ ! -a file ] treats -a as the binary and, so it is always true; use [ ! -e file ].")
+	r.report(2332, span, "With three arguments, [ ! -a file ] treats -a as the binary and, so it is always true; use [ ! -e file ].")
 }
 
 func checkTestArguments(p *pass, call *syntax.CallExpr) {

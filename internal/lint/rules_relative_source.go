@@ -82,26 +82,26 @@ func relativePath(target string) bool {
 	return target != "" && !strings.HasPrefix(target, "/") && !strings.HasPrefix(target, "~") && !strings.HasPrefix(target, directive.ScriptDir)
 }
 
-func (p *pass) sourceLookup(name, target string) string {
+func (sc *script) sourceLookup(name, target string) string {
 	switch {
 	case strings.Contains(target, "/"):
 		return "is resolved against the directory the script is run from, so running it from anywhere else loads another file or none"
-	case p.dialect == dialect.Bash || name == "source" && p.dialect == dialect.Zsh:
+	case sc.dialect == dialect.Bash || name == "source" && sc.dialect == dialect.Zsh:
 		return "is looked up in PATH and then in the directory the script is run from, so running it from anywhere else loads another file or none"
 	}
 	return "is looked up only in PATH, so it is not found next to the script unless that directory is in PATH"
 }
 
-func (p *pass) anchoredSource(rest string) string {
-	if p.dialect == dialect.Bash {
+func (sc *script) anchoredSource(rest string) string {
+	if sc.dialect == dialect.Bash {
 		return `"$(dirname "${BASH_SOURCE[0]}")/` + rest + `"`
 	}
 	return `"$(dirname "$0")/` + rest + `"`
 }
 
-func (p *pass) firstDirectoryChange() int {
-	first := len(p.text)
-	for _, cmd := range p.tree.Commands {
+func (sc *script) firstDirectoryChange() int {
+	first := len(sc.text)
+	for _, cmd := range sc.tree.Commands {
 		if (cmd.Name == "cd" || cmd.Name == "pushd") && cmd.Span.Start < first {
 			first = cmd.Span.Start
 		}

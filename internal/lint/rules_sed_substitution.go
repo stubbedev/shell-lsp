@@ -44,12 +44,12 @@ func checkSedSubstitution(p *pass, n syntax.Node) {
 	}
 }
 
-func (p *pass) sedSubstitutionFix(node syntax.Node) []finding.Fix {
+func (sc *script) sedSubstitutionFix(node syntax.Node) []finding.Fix {
 	stmt, ok := node.(*syntax.Stmt)
 	if !ok {
 		return nil
 	}
-	cs, ok := p.enclosingSubstitution(stmt)
+	cs, ok := sc.enclosingSubstitution(stmt)
 	if !ok {
 		return nil
 	}
@@ -61,17 +61,17 @@ func (p *pass) sedSubstitutionFix(node syntax.Node) []finding.Fix {
 	if !ok {
 		return nil
 	}
-	span, ok := p.span(cs)
+	span, ok := sc.span(cs)
 	if !ok {
 		return nil
 	}
-	rewrite := sub.expansion(f.name, p.dialect)
+	rewrite := sub.expansion(f.name, sc.dialect)
 	return []finding.Fix{finding.ReviewFix("Rewrite as "+rewrite, textedit.Edit{Start: span.Start, End: span.End, NewText: rewrite})}
 }
 
-func (p *pass) enclosingSubstitution(stmt *syntax.Stmt) (*syntax.CmdSubst, bool) {
+func (sc *script) enclosingSubstitution(stmt *syntax.Stmt) (*syntax.CmdSubst, bool) {
 	for depth := 0; ; depth++ {
-		switch n := p.ancestor(depth).(type) {
+		switch n := sc.ancestor(depth).(type) {
 		case *syntax.CmdSubst:
 			sole, ok := soleStatement(n)
 			return n, ok && sole == stmt
@@ -177,11 +177,11 @@ func (s sedSubstitution) expansion(name string, d dialect.Dialect) string {
 	return "${" + name + op + pattern.String() + "/" + replacement.String() + "}"
 }
 
-func (p *pass) isTwoStageEchoSed(bin *syntax.BinaryCmd) bool {
+func (sc *script) isTwoStageEchoSed(bin *syntax.BinaryCmd) bool {
 	if !pipes(bin.Op) {
 		return false
 	}
-	if outer, ok := p.ancestor(1).(*syntax.BinaryCmd); ok && pipes(outer.Op) {
+	if outer, ok := sc.ancestor(1).(*syntax.BinaryCmd); ok && pipes(outer.Op) {
 		return false
 	}
 	echo, ok := bin.X.Cmd.(*syntax.CallExpr)

@@ -120,21 +120,21 @@ func checkAliasesInParsingUnit(p *pass) {
 	}
 }
 
-func (p *pass) alias(name string) (aliasDefinition, bool) {
-	if p.aliases == nil {
-		p.aliases = map[string]aliasDefinition{}
-		for _, c := range p.tree.Commands {
+func (sc *script) alias(name string) (aliasDefinition, bool) {
+	if sc.aliases == nil {
+		sc.aliases = map[string]aliasDefinition{}
+		for _, c := range sc.tree.Commands {
 			if c.Name == "alias" {
-				registerAliases(c.Args, p.aliases)
+				registerAliases(c.Args, sc.aliases)
 			}
 		}
 	}
-	def, ok := p.aliases[name]
+	def, ok := sc.aliases[name]
 	return def, ok
 }
 
-func (p *pass) hasCommand(name string) bool {
-	for _, c := range p.tree.Commands {
+func (sc *script) hasCommand(name string) bool {
+	for _, c := range sc.tree.Commands {
 		if c.Name == name {
 			return true
 		}
@@ -142,8 +142,8 @@ func (p *pass) hasCommand(name string) bool {
 	return false
 }
 
-func (p *pass) sameLine(a, b syntax.Pos) bool {
-	return p.tree.Line(parser.Offset(a)) == p.tree.Line(parser.Offset(b))
+func (sc *script) sameLine(a, b syntax.Pos) bool {
+	return sc.tree.Line(parser.Offset(a)) == sc.tree.Line(parser.Offset(b))
 }
 
 func aliasUsesIn(unit []*syntax.Stmt) []aliasUse {

@@ -82,20 +82,20 @@ func (p *pass) reportDownloaded(at syntax.Node, downloader, runner string) {
 	p.reportNode(codeDownloadedScript, at, "Code fetched by "+downloader+" goes straight to "+runner+", so whatever the server sends runs unchecked; save it to a file and verify its checksum or signature before running it.")
 }
 
-func (p *pass) downloadedOutput(w *syntax.Word) (string, bool) {
+func (sc *script) downloadedOutput(w *syntax.Word) (string, bool) {
 	cs, ok := parser.SolePart(w).(*syntax.CmdSubst)
 	if !ok || len(cs.Stmts) != 1 {
 		return "", false
 	}
-	return p.downloadingStmt(cs.Stmts[0])
+	return sc.downloadingStmt(cs.Stmts[0])
 }
 
-func (p *pass) downloadingStmt(stmt *syntax.Stmt) (string, bool) {
+func (sc *script) downloadingStmt(stmt *syntax.Stmt) (string, bool) {
 	call, ok := stmt.Cmd.(*syntax.CallExpr)
 	if !ok || len(stmt.Redirs) > 0 {
 		return "", false
 	}
-	command, ok := p.runs(call.Args)
+	command, ok := sc.runs(call.Args)
 	if !ok {
 		return "", false
 	}

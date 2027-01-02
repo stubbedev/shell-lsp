@@ -45,28 +45,28 @@ func checkExprOutdated(p *pass, c command) {
 
 var exprArithmetic = setOf("+", "-", "*", "/", "%")
 
-func (p *pass) arithmeticExpansionFix(c command) []finding.Fix {
-	stmt, ok := p.parent().(*syntax.Stmt)
-	cs, csOK := p.ancestor(1).(*syntax.CmdSubst)
+func (sc *script) arithmeticExpansionFix(c command) []finding.Fix {
+	stmt, ok := sc.parent().(*syntax.Stmt)
+	cs, csOK := sc.ancestor(1).(*syntax.CmdSubst)
 	if !ok || !csOK || len(cs.Stmts) != 1 || c.call == nil || stmt.Cmd != c.call || c.call.Args[0] != c.word || len(c.call.Assigns) > 0 || len(stmt.Redirs) > 0 || stmt.Negated || len(c.args)%2 == 0 {
 		return nil
 	}
 	terms := make([]string, len(c.args))
 	for i, arg := range c.args {
-		term, ok := p.exprTerm(arg, i%2 == 1)
+		term, ok := exprTerm(arg, i%2 == 1)
 		if !ok {
 			return nil
 		}
 		terms[i] = term
 	}
-	span, ok := p.span(cs)
+	span, ok := sc.span(cs)
 	if !ok {
 		return nil
 	}
 	return []finding.Fix{finding.ReviewFix("Rewrite as $(( ))", textedit.Edit{Start: span.Start, End: span.End, NewText: "$((" + strings.Join(terms, " ") + "))"})}
 }
 
-func (p *pass) exprTerm(w *syntax.Word, operator bool) (string, bool) {
+func exprTerm(w *syntax.Word, operator bool) (string, bool) {
 	if lit, ok := parser.Literal(w); ok {
 		if operator {
 			return lit, exprArithmetic[lit]
@@ -123,8 +123,8 @@ func isUnquotedLiteral(w *syntax.Word, text string) bool {
 	return ok && lit.Value == text
 }
 
-func (p *pass) canWordSplit(w *syntax.Word) bool {
-	return p.mayExpandToSeveralWords(w) || slices.ContainsFunc(w.Parts, func(part syntax.WordPart) bool {
+func (sc *script) canWordSplit(w *syntax.Word) bool {
+	return sc.mayExpandToSeveralWords(w) || slices.ContainsFunc(w.Parts, func(part syntax.WordPart) bool {
 		_, ok := part.(*syntax.CmdSubst)
 		return ok
 	})

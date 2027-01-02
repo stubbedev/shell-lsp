@@ -17,14 +17,14 @@ const (
 	contextLoopItems
 )
 
-func (p *pass) contextOf(part syntax.WordPart) expansionContext {
-	word, ok := p.parent().(*syntax.Word)
+func (sc *script) contextOf(part syntax.WordPart) expansionContext {
+	word, ok := sc.parent().(*syntax.Word)
 	if !ok {
 		return contextQuoted
 	}
-	switch owner := p.ancestor(1).(type) {
+	switch owner := sc.ancestor(1).(type) {
 	case *syntax.CallExpr:
-		if command, ok := p.resolved(owner); ok && command.word == word && len(word.Parts) == 1 && word.Parts[0] == part {
+		if command, ok := sc.resolved(owner); ok && command.word == word && len(word.Parts) == 1 && word.Parts[0] == part {
 			return contextCommandName
 		}
 		if slices.Contains(owner.Args, word) {
@@ -39,7 +39,7 @@ func (p *pass) contextOf(part syntax.WordPart) expansionContext {
 		if owner.Naked && owner.Name == nil {
 			return contextSplit
 		}
-		if _, declared := p.ancestor(2).(*syntax.DeclClause); declared && !p.tree.Features().DeclarationAssigns {
+		if _, declared := sc.ancestor(2).(*syntax.DeclClause); declared && !sc.tree.Features().DeclarationAssigns {
 			return contextSplit
 		}
 	case *syntax.ArrayElem:
@@ -50,17 +50,17 @@ func (p *pass) contextOf(part syntax.WordPart) expansionContext {
 	case *syntax.WordIter:
 		return contextLoopItems
 	case *syntax.BraceExp:
-		return p.braceContext()
+		return sc.braceContext()
 	}
 	return contextQuoted
 }
 
-func (p *pass) enclosingShellWord() (*syntax.Word, bool) {
-	word, ok := p.parent().(*syntax.Word)
+func (sc *script) enclosingShellWord() (*syntax.Word, bool) {
+	word, ok := sc.parent().(*syntax.Word)
 	if !ok {
 		return nil, false
 	}
-	switch owner := p.ancestor(1).(type) {
+	switch owner := sc.ancestor(1).(type) {
 	case *syntax.CallExpr, *syntax.CaseClause, *syntax.CaseItem, *syntax.WordIter,
 		*syntax.TestClause, *syntax.UnaryTest, *syntax.ParenTest:
 		return word, true
@@ -76,9 +76,9 @@ func (p *pass) enclosingShellWord() (*syntax.Word, bool) {
 	return nil, false
 }
 
-func (p *pass) braceContext() expansionContext {
+func (sc *script) braceContext() expansionContext {
 	for depth := 2; ; depth++ {
-		switch p.ancestor(depth).(type) {
+		switch sc.ancestor(depth).(type) {
 		case *syntax.BraceExp, *syntax.Word:
 			continue
 		case *syntax.CallExpr, *syntax.Redirect:
@@ -135,8 +135,8 @@ func assignsParameter(pe *syntax.ParamExp) bool {
 	return false
 }
 
-func (p *pass) parsesGlobs(w *syntax.Word) bool {
-	switch parent := p.parent().(type) {
+func (sc *script) parsesGlobs(w *syntax.Word) bool {
+	switch parent := sc.parent().(type) {
 	case *syntax.CallExpr, *syntax.CaseItem, *syntax.WordIter:
 		return true
 	case *syntax.BinaryTest:

@@ -87,8 +87,8 @@ func reportUnhandledOptions(p *pass, cc *syntax.CaseClause, letters string, patt
 	}
 }
 
-func (p *pass) enclosingWhile() *syntax.WhileClause {
-	for _, n := range slices.Backward(p.stack) {
+func (sc *script) enclosingWhile() *syntax.WhileClause {
+	for _, n := range slices.Backward(sc.stack) {
 		if loop, ok := n.(*syntax.WhileClause); ok && !loop.Until {
 			return loop
 		}
@@ -110,28 +110,28 @@ func examines(w *syntax.Word, variable string) bool {
 	return ok && pe.Param.Value == variable
 }
 
-func (p *pass) assignsWithin(variable string, body []*syntax.Stmt) bool {
+func (sc *script) assignsWithin(variable string, body []*syntax.Stmt) bool {
 	if len(body) == 0 {
 		return false
 	}
 	start, end := parser.Offset(body[0].Pos()), parser.Offset(body[len(body)-1].End())
-	return slices.ContainsFunc(p.tree.Definitions, func(d parser.Definition) bool {
+	return slices.ContainsFunc(sc.tree.Definitions, func(d parser.Definition) bool {
 		return d.Name == variable && d.Span.Start >= start && d.Span.Start < end
 	})
 }
 
-func (p *pass) caseItemPatterns(cc *syntax.CaseClause) []casePattern {
+func (sc *script) caseItemPatterns(cc *syntax.CaseClause) []casePattern {
 	var out []casePattern
 	for _, item := range cc.Items {
 		for _, w := range item.Patterns {
-			kind, value := p.classifyPattern(w)
+			kind, value := sc.classifyPattern(w)
 			out = append(out, casePattern{word: w, kind: kind, value: value})
 		}
 	}
 	return out
 }
 
-func (p *pass) classifyPattern(w *syntax.Word) (patternKind, string) {
+func (sc *script) classifyPattern(w *syntax.Word) (patternKind, string) {
 	if isUnquotedLiteral(w, "*") || isUnquotedLiteral(w, "?") {
 		return patternWildcard, ""
 	}
@@ -140,7 +140,7 @@ func (p *pass) classifyPattern(w *syntax.Word) (patternKind, string) {
 			return patternLiteral, lit.Value[1:2]
 		}
 	}
-	if p.isGlob(w) {
+	if sc.isGlob(w) {
 		return patternUnknown, ""
 	}
 	if lit, ok := parser.Literal(w); ok {

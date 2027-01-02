@@ -131,12 +131,12 @@ func (p *pass) reportShadowed(earlier, later *syntax.Word) {
 	p.report(2222, second, "This pattern never matches because the pattern on line "+strconv.Itoa(p.tree.SourceLine(first.Start))+" catches everything it would.")
 }
 
-func (p *pass) globOf(w *syntax.Word) globPattern {
+func (sc *script) globOf(w *syntax.Word) globPattern {
 	var out globPattern
 	for i, part := range w.Parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
-			if p.tree.Unexpandable(part) {
+			if sc.tree.Unexpandable(part) {
 				out = append(out, globToken{kind: globAny})
 				continue
 			}
@@ -154,7 +154,7 @@ func (p *pass) globOf(w *syntax.Word) globPattern {
 			out = appendGlobLiteral(out, part.Value, false)
 		case *syntax.DblQuoted:
 			for _, inner := range part.Parts {
-				if lit, ok := inner.(*syntax.Lit); ok && !p.tree.Unexpandable(lit) {
+				if lit, ok := inner.(*syntax.Lit); ok && !sc.tree.Unexpandable(lit) {
 					out = appendGlobLiteral(out, lit.Value, false)
 					continue
 				}
@@ -193,11 +193,11 @@ func appendGlobLiteral(out globPattern, s string, active bool) globPattern {
 	return out
 }
 
-func (p *pass) exactGlob(w *syntax.Word) (globPattern, bool) {
-	if !isExactGlob(w) || slices.ContainsFunc(w.Parts, p.unexpandable) {
+func (sc *script) exactGlob(w *syntax.Word) (globPattern, bool) {
+	if !isExactGlob(w) || slices.ContainsFunc(w.Parts, sc.unexpandable) {
 		return nil, false
 	}
-	return p.globOf(w), true
+	return sc.globOf(w), true
 }
 
 func isExactGlob(w *syntax.Word) bool {

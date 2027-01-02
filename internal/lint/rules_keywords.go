@@ -78,18 +78,18 @@ func unquoted(text string) string {
 	return text
 }
 
-func (p *pass) arithmeticCommandFix(let *syntax.LetClause) []finding.Fix {
-	span, ok := p.span(let)
-	if !ok || strings.ContainsAny(p.spanText(span), "$`\\") {
+func (sc *script) arithmeticCommandFix(let *syntax.LetClause) []finding.Fix {
+	span, ok := sc.span(let)
+	if !ok || strings.ContainsAny(sc.spanText(span), "$`\\") {
 		return nil
 	}
 	exprs := make([]string, len(let.Exprs))
 	for i, e := range let.Exprs {
-		s, ok := p.span(e)
+		s, ok := sc.span(e)
 		if !ok {
 			return nil
 		}
-		exprs[i] = unquoted(p.spanText(s))
+		exprs[i] = unquoted(sc.spanText(s))
 	}
 	return []finding.Fix{finding.SafeFix("Rewrite as (( ))", textedit.Edit{Start: span.Start, End: span.End, NewText: "(( " + strings.Join(exprs, ", ") + " ))"})}
 }

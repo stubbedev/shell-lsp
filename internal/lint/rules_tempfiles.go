@@ -84,14 +84,14 @@ func tempRequestOf(args []*syntax.Word) tempRequest {
 	return request
 }
 
-func (p *pass) tempFileVariable() (string, *syntax.Stmt, int, bool) {
-	cs, ok := p.ancestor(1).(*syntax.CmdSubst)
+func (sc *script) tempFileVariable() (string, *syntax.Stmt, int, bool) {
+	cs, ok := sc.ancestor(1).(*syntax.CmdSubst)
 	if !ok || len(cs.Stmts) != 1 {
 		return "", nil, 0, false
 	}
 	name := ""
-	for depth := 2; p.ancestor(depth) != nil; depth++ {
-		switch n := p.ancestor(depth).(type) {
+	for depth := 2; sc.ancestor(depth) != nil; depth++ {
+		switch n := sc.ancestor(depth).(type) {
 		case *syntax.Word, *syntax.DblQuoted:
 		case *syntax.Assign:
 			if n.Name == nil || n.Index != nil || n.Append {
@@ -111,11 +111,11 @@ func (p *pass) tempFileVariable() (string, *syntax.Stmt, int, bool) {
 	return "", nil, 0, false
 }
 
-func (p *pass) disposesOf(name string, creator *syntax.CallExpr) bool {
-	return p.tree.AnyExpanding(p.tree.File, func(n syntax.Node) bool {
+func (sc *script) disposesOf(name string, creator *syntax.CallExpr) bool {
+	return sc.tree.AnyExpanding(sc.tree.File, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.CallExpr:
-			return n != creator && p.callDisposes(n, name)
+			return n != creator && sc.callDisposes(n, name)
 		case *syntax.Assign:
 			reassigns := n.Name != nil && n.Name.Value == name && !n.Naked
 			if !assignsCreator(n, creator) && (reassigns || (n.Value != nil && copiesVariable(n.Value, name))) {
@@ -131,16 +131,16 @@ func (p *pass) disposesOf(name string, creator *syntax.CallExpr) bool {
 	})
 }
 
-func (p *pass) callDisposes(call *syntax.CallExpr, name string) bool {
-	command, ok := p.runs(call.Args)
+func (sc *script) callDisposes(call *syntax.CallExpr, name string) bool {
+	command, ok := sc.runs(call.Args)
 	if !ok {
 		return false
 	}
 	if command.name == "trap" {
-		return mentionsVariable(p.wordsText(command.args), name)
+		return mentionsVariable(sc.wordsText(command.args), name)
 	}
 	if !disposingCommands[command.name] && !handOffCommands[command.name] {
-		if _, defined := p.tree.FunctionNamed(command.name); !defined {
+		if _, defined := sc.tree.FunctionNamed(command.name); !defined {
 			return false
 		}
 	}
@@ -181,11 +181,11 @@ func findsVariable(w *syntax.Word, name string, inCommands bool) bool {
 	return found
 }
 
-func (p *pass) wordsText(words []*syntax.Word) string {
+func (sc *script) wordsText(words []*syntax.Word) string {
 	var sb strings.Builder
 	for _, w := range words {
-		if span, ok := p.span(w); ok {
-			sb.WriteString(p.spanText(span))
+		if span, ok := sc.span(w); ok {
+			sb.WriteString(sc.spanText(span))
 			sb.WriteByte(char.Space)
 		}
 	}
@@ -210,24 +210,24 @@ func mentionsVariable(text, name string) bool {
 	return false
 }
 
-func (p *pass) cleanupTrapFix(stmt *syntax.Stmt, depth int, name, remove string) []finding.Fix {
-	if _, top := p.ancestor(depth + 1).(*syntax.File); !top || p.trapsExit() {
+func (sc *script) cleanupTrapFix(stmt *syntax.Stmt, depth int, name, remove string) []finding.Fix {
+	if _, top := sc.ancestor(depth + 1).(*syntax.File); !top || sc.trapsExit() {
 		return nil
 	}
-	span, ok := p.span(stmt)
+	span, ok := sc.span(stmt)
 	if !ok {
 		return nil
 	}
 	return []finding.Fix{finding.ReviewFix("Remove it when the script exits", textedit.Edit{Start: span.End, End: span.End, NewText: "\ntrap '" + remove + " -- \"$" + name + "\"' EXIT"})}
 }
 
-func (p *pass) trapsExit() bool {
-	return p.tree.AnyExpanding(p.tree.File, func(n syntax.Node) bool {
+func (sc *script) trapsExit() bool {
+	return sc.tree.AnyExpanding(sc.tree.File, func(n syntax.Node) bool {
 		call, ok := n.(*syntax.CallExpr)
 		if !ok {
 			return false
 		}
-		command, ok := p.runs(call.Args)
+		command, ok := sc.runs(call.Args)
 		if !ok || command.name != "trap" {
 			return false
 		}

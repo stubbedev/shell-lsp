@@ -49,7 +49,7 @@ func (p *pass) reportUnusedDirectives(suppressed *suppressions) {
 		if item.place.item >= 0 {
 			fixes = append(fixes, p.removeDisabled(items, unused, i))
 		}
-		p.report(rule.CodeUnusedDirective, item.span, p.unusedMessage(item), fixes...)
+		p.report(rule.CodeUnusedDirective, item.span, unusedMessage(item), fixes...)
 	}
 }
 
@@ -71,7 +71,7 @@ func (p *pass) reportableWhenUnused(item disabledItem) bool {
 	return p.settings.runs(m.Optional)
 }
 
-func (p *pass) unusedMessage(item disabledItem) string {
+func unusedMessage(item disabledItem) string {
 	name := item.text
 	if code, single := item.codes.Single(); single {
 		name = code.String()
@@ -82,9 +82,9 @@ func (p *pass) unusedMessage(item disabledItem) string {
 	return "Nothing here is silenced by disabling " + name + ", so it can be removed from the directive."
 }
 
-func (p *pass) removeDisabled(items []disabledItem, unused []bool, i int) finding.Fix {
+func (sc *script) removeDisabled(items []disabledItem, unused []bool, i int) finding.Fix {
 	at := items[i].place
-	d := p.directives[at.directive]
+	d := sc.directives[at.directive]
 	commentUnused := d.parsed.Problem == nil
 	for _, pair := range d.parsed.Pairs {
 		commentUnused = commentUnused && pair.Is(directive.Disable)
@@ -102,11 +102,11 @@ func (p *pass) removeDisabled(items []disabledItem, unused []bool, i int) findin
 	listed := directive.Items(d.parsed.Pairs[at.pair])
 	switch {
 	case commentUnused:
-		return finding.SafeFix("Remove the unused directive", p.removeComment(d.span))
+		return finding.SafeFix("Remove the unused directive", sc.removeComment(d.span))
 	case pairUnused || len(listed) == 1:
 		pair := d.parsed.Pairs[at.pair]
 		start := d.at(pair.KeyOffset)
-		for start > d.span.Start && char.Blank(p.text[start-1]) {
+		for start > d.span.Start && char.Blank(sc.text[start-1]) {
 			start--
 		}
 		return finding.SafeFix("Remove the unused disable list", textedit.Edit{Start: start, End: d.at(pair.ValueEnd)})
@@ -119,17 +119,17 @@ func (p *pass) removeDisabled(items []disabledItem, unused []bool, i int) findin
 	return finding.SafeFix(title, textedit.Edit{Start: d.at(listed[k-1].End), End: d.at(listed[k].End)})
 }
 
-func (p *pass) removeComment(span parser.Span) textedit.Edit {
-	start := textline.Start(p.text, span.Start)
-	if strings.TrimLeft(p.text[start:span.Start], " \t") == "" {
+func (sc *script) removeComment(span parser.Span) textedit.Edit {
+	start := textline.Start(sc.text, span.Start)
+	if strings.TrimLeft(sc.text[start:span.Start], " \t") == "" {
 		end := span.End
-		if end < len(p.text) && p.text[end] == char.Newline {
+		if end < len(sc.text) && sc.text[end] == char.Newline {
 			end++
 		}
 		return textedit.Edit{Start: start, End: end}
 	}
 	start = span.Start
-	for start > 0 && char.Blank(p.text[start-1]) {
+	for start > 0 && char.Blank(sc.text[start-1]) {
 		start--
 	}
 	return textedit.Edit{Start: start, End: span.End}

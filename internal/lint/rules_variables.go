@@ -247,28 +247,28 @@ func (p *pass) record(r variableRead) {
 	p.variables.reads = append(p.variables.reads, r)
 }
 
-func (p *pass) insideUnparsedExpansion() bool {
-	return slices.ContainsFunc(p.stack, func(n syntax.Node) bool {
+func (sc *script) insideUnparsedExpansion() bool {
+	return slices.ContainsFunc(sc.stack, func(n syntax.Node) bool {
 		_, lit := n.(*syntax.Lit)
 		return lit
 	})
 }
 
-func (p *pass) hoistedRedirect() (int, bool) {
-	for i := 0; i+1 < len(p.stack); i++ {
-		stmt, ok := p.stack[i].(*syntax.Stmt)
+func (sc *script) hoistedRedirect() (int, bool) {
+	for i := 0; i+1 < len(sc.stack); i++ {
+		stmt, ok := sc.stack[i].(*syntax.Stmt)
 		if !ok {
 			continue
 		}
-		if _, ok := p.stack[i+1].(*syntax.Redirect); ok {
+		if _, ok := sc.stack[i+1].(*syntax.Redirect); ok {
 			return parser.Offset(stmt.Pos()), true
 		}
 	}
 	return 0, false
 }
 
-func (p *pass) shielded(name string) bool {
-	for _, n := range slices.Backward(p.stack) {
+func (sc *script) shielded(name string) bool {
+	for _, n := range slices.Backward(sc.stack) {
 		pe, ok := n.(*syntax.ParamExp)
 		if !ok || pe.Short || pe.Param == nil {
 			continue
@@ -589,8 +589,8 @@ func readValues(used map[string]bool, refs []parser.Reference) {
 	}
 }
 
-func (p *pass) associativeArray(name string) bool {
-	return p.tree.Associative(name, p.tree.Dialect)
+func (sc *script) associativeArray(name string) bool {
+	return sc.tree.Associative(name, sc.tree.Dialect)
 }
 
 func (p *pass) definitionSite(def *parser.Definition) parser.Span {
@@ -615,10 +615,10 @@ func reportVariables(p *pass) {
 	p.reportUnassigned(f)
 }
 
-func (p *pass) runsUnseenCommand() bool {
-	return p.tree.AnyExpanding(p.tree.File, func(n syntax.Node) bool {
+func (sc *script) runsUnseenCommand() bool {
+	return sc.tree.AnyExpanding(sc.tree.File, func(n syntax.Node) bool {
 		call, ok := n.(*syntax.CallExpr)
-		return ok && len(call.Args) == 1 && parser.SolePart(call.Args[0]) != nil && p.tree.StandIn(parser.Offset(call.Args[0].Pos()))
+		return ok && len(call.Args) == 1 && parser.SolePart(call.Args[0]) != nil && sc.tree.StandIn(parser.Offset(call.Args[0].Pos()))
 	})
 }
 
@@ -642,8 +642,8 @@ func (p *pass) reportUnused(f variableFacts) {
 	}
 }
 
-func (p *pass) hostReads(assigned parser.Span, name string) bool {
-	return p.readByHost != nil && p.readByHost(assigned.Start, name)
+func (sc *script) hostReads(assigned parser.Span, name string) bool {
+	return sc.readByHost != nil && sc.readByHost(assigned.Start, name)
 }
 
 func (p *pass) reportUnassigned(f variableFacts) {
@@ -665,20 +665,20 @@ func (p *pass) reportUnassigned(f variableFacts) {
 	}
 }
 
-func (p *pass) reportUnassignedRead(r variableSite, f variableFacts) {
-	closest, found := similar.Closest(r.name, maps.Keys(f.assigned))
-	if strings.ToUpper(r.name) == r.name && !p.settings.enabled(rule.OptionalUnassignedUppercase) {
+func (r *reporter) reportUnassignedRead(read variableSite, f variableFacts) {
+	closest, found := similar.Closest(read.name, maps.Keys(f.assigned))
+	if strings.ToUpper(read.name) == read.name && !r.settings.enabled(rule.OptionalUnassignedUppercase) {
 		if found {
-			p.report(2153, r.span, r.name+" is never assigned here; did you mean "+closest+"?")
+			r.report(2153, read.span, read.name+" is never assigned here; did you mean "+closest+"?")
 		}
 		return
 	}
-	message := r.name + " is read but never assigned in this script."
+	message := read.name + " is read but never assigned in this script."
 	switch {
-	case namesUtility(r.name):
-		message += " To run the " + r.name + " command, use $(" + r.name + ")."
+	case namesUtility(read.name):
+		message += " To run the " + read.name + " command, use $(" + read.name + ")."
 	case found:
 		message += " Did you mean " + closest + "?"
 	}
-	p.report(2154, r.span, message)
+	r.report(2154, read.span, message)
 }

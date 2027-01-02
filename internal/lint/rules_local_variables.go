@@ -23,9 +23,9 @@ type variableScopes struct {
 	imported   map[string]bool
 }
 
-func (p *pass) variableScopes() variableScopes {
+func (sc *script) variableScopes() variableScopes {
 	v := variableScopes{assigned: map[string]map[parser.ScopeID]bool{}, referenced: map[string]map[parser.ScopeID]bool{}, declared: map[string]bool{}, imported: map[string]bool{}}
-	for _, def := range p.tree.Definitions {
+	for _, def := range sc.tree.Definitions {
 		switch {
 		case def.Kind == parser.DefCommandEnv || def.Local:
 		case def.Kind == parser.DefDeclare:
@@ -34,10 +34,10 @@ func (p *pass) variableScopes() variableScopes {
 			addScope(v.assigned, def.Name, def.Within)
 		}
 	}
-	for _, ref := range p.tree.References {
+	for _, ref := range sc.tree.References {
 		addScope(v.referenced, ref.Name, ref.Within)
 	}
-	for _, imp := range p.imports {
+	for _, imp := range sc.imports {
 		for _, def := range imp.Tree.Definitions {
 			v.imported[def.Name] = true
 		}
@@ -102,9 +102,9 @@ func checkImplicitGlobals(p *pass) {
 	}
 }
 
-func (p *pass) localBefore(def parser.Definition) bool {
-	for scope := def.Within; ; scope = p.tree.Scopes[scope].Parent {
-		for other := range p.tree.DefinitionsIn(scope).All() {
+func (sc *script) localBefore(def parser.Definition) bool {
+	for scope := def.Within; ; scope = sc.tree.Scopes[scope].Parent {
+		for other := range sc.tree.DefinitionsIn(scope).All() {
 			if other.Name == def.Name && other.Local && (scope != def.Within || other.Span.Start <= def.Span.Start) {
 				return true
 			}

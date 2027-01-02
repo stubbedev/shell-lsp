@@ -42,7 +42,7 @@ func checkHeredocEnds(p *pass) {
 	}
 }
 
-func (p *pass) indentedHeredocEnd(h parser.Heredoc, token string, start int, line string) {
+func (r *reporter) indentedHeredocEnd(h parser.Heredoc, token string, start int, line string) {
 	content := strings.TrimLeft(line, " \t")
 	indent := line[:len(line)-len(content)]
 	if indent == "" || strings.TrimRight(content, " \t\r") != token {
@@ -51,13 +51,13 @@ func (p *pass) indentedHeredocEnd(h parser.Heredoc, token string, start int, lin
 	at := parser.Span{Start: start, End: start + len(line)}
 	switch {
 	case h.Strip == parser.StripNone:
-		p.report(1039, at, "This line is not the end of the here-document because "+h.Delimiter+" is indented; remove the indentation, or use <<- and indent with tabs only.")
+		r.report(1039, at, "This line is not the end of the here-document because "+h.Delimiter+" is indented; remove the indentation, or use <<- and indent with tabs only.")
 	case h.Strip == parser.StripTabs && strings.Contains(indent, " "):
-		p.report(1040, at, "This line is not the end of the here-document because <<- strips only leading tabs, not spaces; indent "+h.Delimiter+" with tabs.")
+		r.report(1040, at, "This line is not the end of the here-document because <<- strips only leading tabs, not spaces; indent "+h.Delimiter+" with tabs.")
 	}
 }
 
-func (p *pass) nearMissHeredocEnd(h parser.Heredoc, start int, line string) {
+func (r *reporter) nearMissHeredocEnd(h parser.Heredoc, start int, line string) {
 	indent := 0
 	switch h.Strip {
 	case parser.StripTabs:
@@ -71,5 +71,5 @@ func (p *pass) nearMissHeredocEnd(h parser.Heredoc, start int, line string) {
 		return
 	}
 	span := parser.Span{Start: start + indent + at, End: start + len(line)}
-	p.report(endTokenCodes[mistake], span, "This line does not end the here-document: "+h.Delimiter+" "+mistake.String()+". The end token must stand alone on its line.")
+	r.report(endTokenCodes[mistake], span, "This line does not end the here-document: "+h.Delimiter+" "+mistake.String()+". The end token must stand alone on its line.")
 }

@@ -59,9 +59,9 @@ func (p *pass) reportUnreachable(flow *flowResult) {
 	}
 }
 
-func (p *pass) enclosingStmt() (*syntax.Stmt, bool) {
+func (sc *script) enclosingStmt() (*syntax.Stmt, bool) {
 	for depth := 0; ; depth++ {
-		switch n := p.ancestor(depth).(type) {
+		switch n := sc.ancestor(depth).(type) {
 		case nil:
 			return nil, false
 		case *syntax.Stmt:
@@ -132,13 +132,13 @@ func (r *flowResult) controls(setter *syntax.Stmt, pe *syntax.ParamExp) bool {
 
 func isStatusParam(pe *syntax.ParamExp) bool { return pe.Param != nil && pe.Param.Value == "?" }
 
-func (p *pass) inAssignment() bool {
-	for depth := 0; p.ancestor(depth) != nil; depth++ {
-		switch n := p.ancestor(depth).(type) {
+func (sc *script) inAssignment() bool {
+	for depth := 0; sc.ancestor(depth) != nil; depth++ {
+		switch n := sc.ancestor(depth).(type) {
 		case *syntax.Assign:
 			return true
 		case *syntax.Word:
-			if _, isCall := p.ancestor(depth + 1).(*syntax.CallExpr); isCall && p.declarationWord(n) {
+			if _, isCall := sc.ancestor(depth + 1).(*syntax.CallExpr); isCall && sc.declarationWord(n) {
 				return true
 			}
 		}
@@ -146,12 +146,12 @@ func (p *pass) inAssignment() bool {
 	return false
 }
 
-func (p *pass) declarationWord(w *syntax.Word) bool {
+func (sc *script) declarationWord(w *syntax.Word) bool {
 	lead, ok := w.Parts[0].(*syntax.Lit)
 	if !ok || !strings.Contains(lead.Value, "=") {
 		return false
 	}
-	return slices.ContainsFunc(p.tree.Definitions, func(def parser.Definition) bool {
+	return slices.ContainsFunc(sc.tree.Definitions, func(def parser.Definition) bool {
 		return def.Kind == parser.DefDeclare && def.Node == w
 	})
 }

@@ -64,9 +64,9 @@ func checkSingleQuotedExpansion(p *pass, sq *syntax.SglQuoted) {
 	}
 }
 
-func (p *pass) shellScriptArgument() bool {
-	call, ok := nearestCommand(p.stack).(*syntax.CallExpr)
-	word, isWord := p.parent().(*syntax.Word)
+func (sc *script) shellScriptArgument() bool {
+	call, ok := nearestCommand(sc.stack).(*syntax.CallExpr)
+	word, isWord := sc.parent().(*syntax.Word)
 	if !ok || !isWord {
 		return false
 	}
@@ -105,10 +105,10 @@ func scriptFlag(option string) bool {
 	})
 }
 
-func (p *pass) sedLastLineAddress(sq *syntax.SglQuoted) func(syntax.Node) bool {
-	word, ok := p.parent().(*syntax.Word)
+func (sc *script) sedLastLineAddress(sq *syntax.SglQuoted) func(syntax.Node) bool {
+	word, ok := sc.parent().(*syntax.Word)
 	if !ok {
-		panic(fmt.Sprintf("lint: the single-quoted text at offset %d sits in a %T, not a word", parser.Offset(sq.Pos()), p.parent()))
+		panic(fmt.Sprintf("lint: the single-quoted text at offset %d sits in a %T, not a word", parser.Offset(sq.Pos()), sc.parent()))
 	}
 	preceding := word.Parts[:slices.Index(word.Parts, syntax.WordPart(sq))]
 	before, _ := parser.Text(&syntax.Word{Parts: preceding}, sedExpansionPlaceholder)
@@ -124,8 +124,8 @@ func (p *pass) sedLastLineAddress(sq *syntax.SglQuoted) func(syntax.Node) bool {
 	}
 }
 
-func (p *pass) expandsWhenDoubleQuoted(text string, readByCommand func(syntax.Node) bool) bool {
-	word, err := parser.ParseDocument(text, p.tree.Lang())
+func (sc *script) expandsWhenDoubleQuoted(text string, readByCommand func(syntax.Node) bool) bool {
+	word, err := parser.ParseDocument(text, sc.tree.Lang())
 	if err != nil {
 		return false
 	}
@@ -162,8 +162,8 @@ func namesParameterDirectly(pe *syntax.ParamExp) bool {
 	return named && parser.Offset(pe.Param.Pos()) == parser.Offset(pe.Dollar)+len("$")
 }
 
-func (p *pass) evaluatedByExpansion() bool {
-	for _, n := range p.stack {
+func (sc *script) evaluatedByExpansion() bool {
+	for _, n := range sc.stack {
 		pe, ok := n.(*syntax.ParamExp)
 		if !ok || pe.Flags == nil {
 			continue
@@ -175,11 +175,11 @@ func (p *pass) evaluatedByExpansion() bool {
 	return false
 }
 
-func (p *pass) quotesPromptOrVariableName() bool {
+func (sc *script) quotesPromptOrVariableName() bool {
 	for depth := range 2 {
-		switch a := p.ancestor(depth).(type) {
+		switch a := sc.ancestor(depth).(type) {
 		case *syntax.Assign:
-			if a.Name != nil && p.parameters.Is(a.Name.Value, shelldocs.PromptParameter) {
+			if a.Name != nil && sc.parameters.Is(a.Name.Value, shelldocs.PromptParameter) {
 				return true
 			}
 		case *syntax.UnaryTest:
@@ -187,19 +187,19 @@ func (p *pass) quotesPromptOrVariableName() bool {
 				return true
 			}
 		case *syntax.CallExpr:
-			word, ok := p.ancestor(0).(*syntax.Word)
-			return ok && p.namesTestedVariable(a, word)
+			word, ok := sc.ancestor(0).(*syntax.Word)
+			return ok && sc.namesTestedVariable(a, word)
 		}
 	}
 	return false
 }
 
-func (p *pass) quotingCommand() string {
-	call, ok := nearestCommand(p.stack).(*syntax.CallExpr)
+func (sc *script) quotingCommand() string {
+	call, ok := nearestCommand(sc.stack).(*syntax.CallExpr)
 	if !ok {
 		return ""
 	}
-	command, ok := p.resolved(call)
+	command, ok := sc.resolved(call)
 	if !ok || !command.literal {
 		return ""
 	}

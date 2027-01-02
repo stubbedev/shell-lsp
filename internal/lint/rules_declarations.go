@@ -52,13 +52,13 @@ func checkInvalidDeclaredName(p *pass, c command) {
 	}
 }
 
-func (p *pass) declarableName(name string) bool {
-	if p.tree.Features().Arrays {
+func (sc *script) declarableName(name string) bool {
+	if sc.tree.Features().Arrays {
 		if open := strings.IndexByte(name, char.LeftBracket); open > 0 && strings.HasSuffix(name, "]") {
 			name = name[:open]
 		}
 	}
-	if p.dialect != dialect.Ksh {
+	if sc.dialect != dialect.Ksh {
 		return syntax.ValidName(name)
 	}
 	for segment := range strings.SplitSeq(strings.TrimPrefix(name, "."), ".") {
@@ -76,12 +76,12 @@ var (
 	localCheckedShells = dialect.SetOf(dialect.Bash, dialect.Dash, dialect.Busybox)
 )
 
-func (p *pass) inFunction() bool {
-	if p.bats {
+func (sc *script) inFunction() bool {
+	if sc.bats {
 		return true
 	}
-	for _, n := range p.stack {
-		if fn, ok := n.(*syntax.FuncDecl); ok && (fn.RsrvWord || p.dialect != dialect.Ksh) {
+	for _, n := range sc.stack {
+		if fn, ok := n.(*syntax.FuncDecl); ok && (fn.RsrvWord || sc.dialect != dialect.Ksh) {
 			return true
 		}
 	}
@@ -104,27 +104,27 @@ func checkMaskedStatus(p *pass, c command) {
 	}
 }
 
-func (p *pass) separateDeclarationFix(c command, flags options, a *syntax.Assign) []finding.Fix {
+func (sc *script) separateDeclarationFix(c command, flags options, a *syntax.Assign) []finding.Fix {
 	assignments := 0
 	for _, arg := range c.decl.Args {
 		if !arg.Naked {
 			assignments++
 		}
 	}
-	stmt, ok := p.parent().(*syntax.Stmt)
+	stmt, ok := sc.parent().(*syntax.Stmt)
 	if !ok || stmt.Cmd != c.decl || assignments != 1 || a.Append || a.Index != nil || a.Array != nil || stmt.Negated || stmt.Background || len(stmt.Redirs) > 0 {
 		return nil
 	}
-	if _, chained := p.ancestor(1).(*syntax.BinaryCmd); chained {
+	if _, chained := sc.ancestor(1).(*syntax.BinaryCmd); chained {
 		return nil
 	}
-	declSpan, ok := p.span(c.decl)
-	assignSpan, assignOK := p.span(a)
-	if !ok || !assignOK || !textline.BlankBefore(p.text, declSpan.Start) {
+	declSpan, ok := sc.span(c.decl)
+	assignSpan, assignOK := sc.span(a)
+	if !ok || !assignOK || !textline.BlankBefore(sc.text, declSpan.Start) {
 		return nil
 	}
-	indent := p.text[textline.Start(p.text, declSpan.Start):declSpan.Start]
-	assignment := p.spanText(assignSpan)
+	indent := sc.text[textline.Start(sc.text, declSpan.Start):declSpan.Start]
+	assignment := sc.spanText(assignSpan)
 	name := a.Name.Value
 	switch c.name {
 	case "export", "readonly":

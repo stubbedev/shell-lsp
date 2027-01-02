@@ -35,12 +35,12 @@ var optionTerminators = setOf("--", ":::", "::::")
 
 var outputCommands = setOf("echo", "printf", "print")
 
-func (p *pass) namesTestedVariable(call *syntax.CallExpr, w *syntax.Word) bool {
+func (sc *script) namesTestedVariable(call *syntax.CallExpr, w *syntax.Word) bool {
 	previous, ok := previousArgument(call, w)
 	if !ok || previous.Lit() != "-v" {
 		return false
 	}
-	command, ok := p.resolved(call)
+	command, ok := sc.resolved(call)
 	return ok && command.name == "["
 }
 
@@ -90,13 +90,13 @@ func checkBracketGlobs(p *pass, w *syntax.Word) {
 	}
 }
 
-func (p *pass) checkBracketExpression(content string, span parser.Span) {
+func (r *reporter) checkBracketExpression(content string, span parser.Span) {
 	inner := content
 	if strings.HasPrefix(inner, "!") || strings.HasPrefix(inner, "^") {
 		inner = inner[1:]
 	}
 	if len(inner) > 1 && strings.HasPrefix(inner, ":") && strings.HasSuffix(inner, ":") {
-		p.report(2101, span, "A character class needs double brackets: [["+inner+"]] instead of ["+inner+"].")
+		r.report(2101, span, "A character class needs double brackets: [["+inner+"]] instead of ["+inner+"].")
 		return
 	}
 	if strings.Contains(inner, "[") {
@@ -105,7 +105,7 @@ func (p *pass) checkBracketExpression(content string, span parser.Span) {
 	chars := strings.ReplaceAll(unescapeGlob(inner), "-", "")
 	for i := range len(chars) {
 		if strings.IndexByte(chars[i+1:], chars[i]) >= 0 {
-			p.report(2102, span, "A bracket expression matches single characters, so "+string(chars[i])+" is listed twice in ["+content+"]; ranges like [10-15] do not match numbers.")
+			r.report(2102, span, "A bracket expression matches single characters, so "+string(chars[i])+" is listed twice in ["+content+"]; ranges like [10-15] do not match numbers.")
 			return
 		}
 	}
@@ -168,14 +168,14 @@ func bracketEnd(s string, open int) int {
 	return -1
 }
 
-func (p *pass) expandsGlobs(w *syntax.Word) bool {
-	switch owner := p.parent().(type) {
+func (sc *script) expandsGlobs(w *syntax.Word) bool {
+	switch owner := sc.parent().(type) {
 	case *syntax.CallExpr:
-		command, ok := p.resolved(owner)
+		command, ok := sc.resolved(owner)
 		if ok && (command.name == "tr" || command.name == "read") {
 			return false
 		}
-		return !p.namesTestedVariable(owner, w)
+		return !sc.namesTestedVariable(owner, w)
 	case *syntax.UnaryTest:
 		return owner.Op != syntax.TsVarSet
 	case *syntax.BinaryTest:
@@ -206,8 +206,8 @@ func checkReadWithoutRaw(p *pass, call *syntax.CallExpr) {
 
 var dialectUnescapedReads = map[dialect.Dialect][]string{dialect.Zsh: {"-q", "-k", "-z", "-e", "-c", "-l"}}
 
-func (p *pass) readsWithoutEscapes(flags options) bool {
-	return flags.Has(dialectUnescapedReads[p.dialect]...)
+func (sc *script) readsWithoutEscapes(flags options) bool {
+	return flags.Has(dialectUnescapedReads[sc.dialect]...)
 }
 
 func pollsInput(args []*syntax.Word) bool {

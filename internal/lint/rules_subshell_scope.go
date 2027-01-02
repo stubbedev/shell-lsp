@@ -61,14 +61,14 @@ func changesDirectory(args []*syntax.Word) bool {
 	return false
 }
 
-func (p *pass) popsElsewhere() bool {
+func (sc *script) popsElsewhere() bool {
 	pops := false
-	p.tree.WalkExpanding(p.tree.File, func(n syntax.Node) bool {
+	sc.tree.WalkExpanding(sc.tree.File, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.FuncDecl:
-			return !p.callsCommand(n.Body, "pushd")
+			return !sc.callsCommand(n.Body, "pushd")
 		case *syntax.CallExpr:
-			if command, ok := p.runs(n.Args); ok && command.name == "popd" {
+			if command, ok := sc.runs(n.Args); ok && command.name == "popd" {
 				pops = true
 			}
 		}
@@ -77,13 +77,13 @@ func (p *pass) popsElsewhere() bool {
 	return pops
 }
 
-func (p *pass) callsCommand(root syntax.Node, name string) bool {
-	return p.tree.AnyExpanding(root, func(n syntax.Node) bool {
+func (sc *script) callsCommand(root syntax.Node, name string) bool {
+	return sc.tree.AnyExpanding(root, func(n syntax.Node) bool {
 		call, ok := n.(*syntax.CallExpr)
 		if !ok {
 			return false
 		}
-		command, ok := p.runs(call.Args)
+		command, ok := sc.runs(call.Args)
 		return ok && command.name == name
 	})
 }
@@ -146,10 +146,10 @@ func checkSubshellExit(p *pass, c command) {
 	}
 }
 
-func (p *pass) substitutionExitLost(depth int) bool {
+func (sc *script) substitutionExitLost(depth int) bool {
 	assigned := false
-	for d := depth + 1; p.ancestor(d) != nil; d++ {
-		switch n := p.ancestor(d).(type) {
+	for d := depth + 1; sc.ancestor(d) != nil; d++ {
+		switch n := sc.ancestor(d).(type) {
 		case *syntax.Word, *syntax.DblQuoted, *syntax.ParamExp:
 		case *syntax.Assign:
 			assigned = true
@@ -158,7 +158,7 @@ func (p *pass) substitutionExitLost(depth int) bool {
 				return true
 			}
 		case *syntax.Stmt:
-			return !p.statusChecked(n, d)
+			return !sc.statusChecked(n, d)
 		default:
 			return true
 		}
@@ -166,34 +166,34 @@ func (p *pass) substitutionExitLost(depth int) bool {
 	return true
 }
 
-func (p *pass) pipelineExitLost(stage *syntax.Stmt, depth int) bool {
+func (sc *script) pipelineExitLost(stage *syntax.Stmt, depth int) bool {
 	outer := depth
 	for {
-		bin, ok := p.ancestor(outer + 1).(*syntax.BinaryCmd)
+		bin, ok := sc.ancestor(outer + 1).(*syntax.BinaryCmd)
 		if !ok || !pipes(bin.Op) {
 			break
 		}
-		if _, ok := p.ancestor(outer + 2).(*syntax.Stmt); !ok {
+		if _, ok := sc.ancestor(outer + 2).(*syntax.Stmt); !ok {
 			break
 		}
 		outer += 2
 	}
-	pipeline, ok := p.ancestor(outer).(*syntax.Stmt)
+	pipeline, ok := sc.ancestor(outer).(*syntax.Stmt)
 	if !ok {
 		return false
 	}
 	stages := pipelineStages(pipeline, nil)
-	if stages[len(stages)-1] != stage && !p.optionsAt(pipeline).Pipefail {
+	if stages[len(stages)-1] != stage && !sc.optionsAt(pipeline).Pipefail {
 		return true
 	}
-	return !p.statusChecked(pipeline, outer)
+	return !sc.statusChecked(pipeline, outer)
 }
 
-func (p *pass) statusChecked(stmt *syntax.Stmt, depth int) bool {
-	if stmt.Negated || p.optionsAt(stmt).Errexit {
+func (sc *script) statusChecked(stmt *syntax.Stmt, depth int) bool {
+	if stmt.Negated || sc.optionsAt(stmt).Errexit {
 		return true
 	}
-	owner := p.ancestor(depth + 1)
+	owner := sc.ancestor(depth + 1)
 	switch owner := owner.(type) {
 	case *syntax.BinaryCmd:
 		return true
@@ -228,13 +228,13 @@ type enclosure struct {
 	depth    int
 }
 
-func (p *pass) enclosure() (enclosure, bool) {
-	for depth := 0; p.ancestor(depth) != nil; depth++ {
-		n := p.ancestor(depth)
+func (sc *script) enclosure() (enclosure, bool) {
+	for depth := 0; sc.ancestor(depth) != nil; depth++ {
+		n := sc.ancestor(depth)
 		if _, function := n.(*syntax.FuncDecl); function {
 			return enclosure{subshell: notSubshell, depth: depth}, true
 		}
-		if kind := p.subshellKind(n, depth); kind != notSubshell {
+		if kind := sc.subshellKind(n, depth); kind != notSubshell {
 			return enclosure{subshell: kind, depth: depth}, true
 		}
 	}

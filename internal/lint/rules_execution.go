@@ -134,12 +134,12 @@ func runnerOperand(runner string, args []*syntax.Word) *syntax.Word {
 	return nil
 }
 
-func (p *pass) shellOnlyCommand(name string) (parser.Span, bool) {
-	if fn, ok := p.tree.FunctionNamed(name); ok {
+func (sc *script) shellOnlyCommand(name string) (parser.Span, bool) {
+	if fn, ok := sc.tree.FunctionNamed(name); ok {
 		return fn.Span, true
 	}
-	if def, ok := p.alias(name); ok {
-		return p.span(def.word)
+	if def, ok := sc.alias(name); ok {
+		return sc.span(def.word)
 	}
 	return parser.Span{}, false
 }
@@ -223,8 +223,8 @@ func isCleanupStmt(stmt *syntax.Stmt) bool {
 	return len(call.Args) == 0 || named && cleanupCommands[name]
 }
 
-func (p *pass) honoursExecfail(call *syntax.CallExpr) bool {
-	return p.dialect == dialect.Bash && p.optionsAt(call).Execfail
+func (sc *script) honoursExecfail(call *syntax.CallExpr) bool {
+	return sc.dialect == dialect.Bash && sc.optionsAt(call).Execfail
 }
 
 func checkEchoSubstitution(p *pass, cs *syntax.CmdSubst) {
@@ -253,6 +253,6 @@ func checkEchoSubstitution(p *pass, cs *syntax.CmdSubst) {
 	}
 }
 
-func (p *pass) expandsToMany(w *syntax.Word) bool {
-	return p.isGlob(w) || hasBraceExpansion(w)
+func (sc *script) expandsToMany(w *syntax.Word) bool {
+	return sc.isGlob(w) || hasBraceExpansion(w)
 }

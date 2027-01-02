@@ -213,17 +213,17 @@ func documents(doc, section string) bool {
 	return false
 }
 
-func (p *pass) usesGlobals(fn parser.Function, globals map[string]bool) bool {
+func (sc *script) usesGlobals(fn parser.Function, globals map[string]bool) bool {
 	global := func(name string) bool {
-		_, local := p.tree.Binding(name, fn.Body)
+		_, local := sc.tree.Binding(name, fn.Body)
 		return globals[name] && !local
 	}
-	for _, ref := range p.tree.References {
+	for _, ref := range sc.tree.References {
 		if ref.Within == fn.Body && global(ref.Name) {
 			return true
 		}
 	}
-	for _, def := range p.tree.Definitions {
+	for _, def := range sc.tree.Definitions {
 		if def.Within == fn.Body && !def.Local && def.Kind != parser.DefCommandEnv && global(def.Name) {
 			return true
 		}

@@ -127,8 +127,8 @@ func bracketTailWords(cmd syntax.Command) ([]*syntax.Word, bool) {
 	return call.Args[:len(call.Args)-1], true
 }
 
-func (p *pass) redirectInside(call *syntax.CallExpr) bool {
-	stmt, ok := p.parent().(*syntax.Stmt)
+func (sc *script) redirectInside(call *syntax.CallExpr) bool {
+	stmt, ok := sc.parent().(*syntax.Stmt)
 	return ok && slices.ContainsFunc(stmt.Redirs, func(r *syntax.Redirect) bool { return isWithin(call, r) })
 }
 
@@ -299,42 +299,42 @@ func (o testOperand) checksEmptiness() bool {
 	return o.shape == shapeNullary || o.shape == shapeUnary && (o.op == "-n" || o.op == "-z")
 }
 
-func (p *pass) checkedNames(w *syntax.Word, visit func(string)) {
+func (sc *script) checkedNames(w *syntax.Word, visit func(string)) {
 	for _, part := range w.Parts {
 		if dq, ok := part.(*syntax.DblQuoted); ok {
 			for _, inner := range dq.Parts {
-				p.checkedName(inner, visit)
+				sc.checkedName(inner, visit)
 			}
 			continue
 		}
-		p.checkedName(part, visit)
+		sc.checkedName(part, visit)
 	}
 }
 
-func (p *pass) checkedName(part syntax.WordPart, visit func(string)) {
+func (sc *script) checkedName(part syntax.WordPart, visit func(string)) {
 	switch part := part.(type) {
 	case *syntax.ParamExp:
 		if part.Param != nil && part.Names == 0 {
 			visit(part.Param.Value)
 		}
 	case *syntax.Lit:
-		if e, ok := unparsedExpansionOf(p.tree, part); ok && parser.IsName(e.name) {
+		if e, ok := unparsedExpansionOf(sc.tree, part); ok && parser.IsName(e.name) {
 			visit(e.name)
 		}
 	}
 }
 
-func (p *pass) testOperands(t testCommand, visit func(testOperand)) {
+func (sc *script) testOperands(t testCommand, visit func(testOperand)) {
 	walkTest(t.expr, func(e syntax.TestExpr, negation *syntax.UnaryTest) {
 		o := testOperand{double: t.style == doubleBracket}
 		if negation != nil {
-			_, o.negation = p.testOperator(t, negation.OpPos, 1)
+			_, o.negation = sc.testOperator(t, negation.OpPos, 1)
 			o.negated = true
 		}
 		switch e := e.(type) {
 		case *syntax.Word:
 			if i := slices.IndexFunc(t.opaque, func(op opaqueTest) bool { return op.anchor() == e }); i >= 0 {
-				p.opaqueOperands(t.opaque[i], o, visit)
+				sc.opaqueOperands(t.opaque[i], o, visit)
 				return
 			}
 			o.word, o.start = e, parser.Offset(e.Pos())
@@ -344,23 +344,23 @@ func (p *pass) testOperands(t testCommand, visit func(testOperand)) {
 			if !ok || e.Op == syntax.TsNot {
 				return
 			}
-			o.op, o.opSpan = p.testOperator(t, e.OpPos, 2)
+			o.op, o.opSpan = sc.testOperator(t, e.OpPos, 2)
 			o.word, o.shape, o.start = w, shapeUnary, parser.Offset(e.OpPos)
 			visit(o)
 		case *syntax.BinaryTest:
 			if e.Op == syntax.AndTest || e.Op == syntax.OrTest {
 				return
 			}
-			o.op, o.opSpan = p.testOperator(t, e.OpPos, len(e.Op.String()))
+			o.op, o.opSpan = sc.testOperator(t, e.OpPos, len(e.Op.String()))
 			o.start = parser.Offset(e.Pos())
 			binaryOperands(e.X, e.Y, o, visit)
 		}
 	})
 }
 
-func (p *pass) opaqueOperands(op opaqueTest, o testOperand, visit func(testOperand)) {
+func (sc *script) opaqueOperands(op opaqueTest, o testOperand, visit func(testOperand)) {
 	o.op = op.name
-	o.opSpan, _ = p.span(op.op)
+	o.opSpan, _ = sc.span(op.op)
 	if op.unary() {
 		o.word, o.shape, o.start = op.x, shapeUnary, parser.Offset(op.op.Pos())
 		visit(o)
@@ -381,13 +381,13 @@ func binaryOperands(x, y syntax.TestExpr, o testOperand, visit func(testOperand)
 	}
 }
 
-func (p *pass) testOperator(t testCommand, pos syntax.Pos, length int) (string, parser.Span) {
+func (sc *script) testOperator(t testCommand, pos syntax.Pos, length int) (string, parser.Span) {
 	if t.style == doubleBracket {
 		span := posSpan(pos, length)
-		return p.spanText(span), span
+		return sc.spanText(span), span
 	}
 	i, _ := slices.BinarySearchFunc(t.args, pos.Offset(), func(w *syntax.Word, offset uint) int { return cmp.Compare(w.Pos().Offset(), offset) })
 	name, _ := parser.Literal(t.args[i])
-	span, _ := p.span(t.args[i])
+	span, _ := sc.span(t.args[i])
 	return name, span
 }

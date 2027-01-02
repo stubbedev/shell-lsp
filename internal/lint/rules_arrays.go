@@ -98,17 +98,17 @@ func (p *pass) arrayEvents() []arrayEvent {
 	return events
 }
 
-func (p *pass) writtenAt(def *parser.Definition) int {
-	span, ok := p.span(def.Node)
+func (sc *script) writtenAt(def *parser.Definition) int {
+	span, ok := sc.span(def.Node)
 	if !ok {
 		return def.Span.End
 	}
 	if _, isCall := def.Node.(*syntax.CallExpr); isCall {
-		if i, found := slices.BinarySearchFunc(p.stmts, span.Start, func(s parser.Span, at int) int { return cmp.Compare(s.Start, at) }); found {
-			for i+1 < len(p.stmts) && p.stmts[i+1].Start == span.Start {
+		if i, found := slices.BinarySearchFunc(sc.stmts, span.Start, func(s parser.Span, at int) int { return cmp.Compare(s.Start, at) }); found {
+			for i+1 < len(sc.stmts) && sc.stmts[i+1].Start == span.Start {
 				i++
 			}
-			return max(span.End, p.stmts[i].End)
+			return max(span.End, sc.stmts[i].End)
 		}
 	}
 	return span.End
@@ -125,11 +125,11 @@ func (p *pass) recordEmptinessTest(w *syntax.Word) {
 	}
 }
 
-func (p *pass) plainExpansion(name parser.Span) (parser.Span, bool) {
+func (sc *script) plainExpansion(name parser.Span) (parser.Span, bool) {
 	switch {
-	case name.Start >= 2 && p.text[name.Start-2:name.Start] == "${" && name.End < len(p.text) && p.text[name.End] == char.RightBrace:
+	case name.Start >= 2 && sc.text[name.Start-2:name.Start] == "${" && name.End < len(sc.text) && sc.text[name.End] == char.RightBrace:
 		return parser.Span{Start: name.Start - 2, End: name.End + 1}, true
-	case name.Start >= 1 && p.text[name.Start-1] == char.Dollar:
+	case name.Start >= 1 && sc.text[name.Start-1] == char.Dollar:
 		return parser.Span{Start: name.Start - 1, End: name.End}, true
 	}
 	return parser.Span{}, false

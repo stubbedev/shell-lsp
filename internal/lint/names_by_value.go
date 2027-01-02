@@ -27,16 +27,16 @@ func (r *nameReads) reads(name string) bool {
 	return false
 }
 
-func (p *pass) namesReadByValue() *nameReads {
-	if p.nameReads == nil {
-		trees := make([]*parser.Tree, 0, 1+len(p.imports))
-		trees = append(trees, p.tree)
-		for _, imp := range p.imports {
+func (sc *script) namesReadByValue() *nameReads {
+	if sc.nameReads == nil {
+		trees := make([]*parser.Tree, 0, 1+len(sc.imports))
+		trees = append(trees, sc.tree)
+		for _, imp := range sc.imports {
 			trees = append(trees, imp.Tree)
 		}
-		p.nameReads = analyzeNameReads(trees)
+		sc.nameReads = analyzeNameReads(trees)
 	}
-	return p.nameReads
+	return sc.nameReads
 }
 
 type heldName struct {

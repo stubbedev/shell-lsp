@@ -111,8 +111,8 @@ func checkTranslatedString(p *pass, dq *syntax.DblQuoted) {
 	}
 }
 
-func (p *pass) assigned(name string) bool {
-	for _, def := range p.tree.Definitions {
+func (sc *script) assigned(name string) bool {
+	for _, def := range sc.tree.Definitions {
 		if def.Name == name {
 			return true
 		}
@@ -149,9 +149,9 @@ func (p *pass) reportLiteralPattern(part syntax.WordPart) {
 	}
 }
 
-func (p *pass) enclosingValueLoop(name, array string, read int) (*syntax.Word, bool) {
+func (sc *script) enclosingValueLoop(name, array string, read int) (*syntax.Word, bool) {
 	for depth := 0; ; depth++ {
-		switch n := p.ancestor(depth).(type) {
+		switch n := sc.ancestor(depth).(type) {
 		case nil:
 			return nil, false
 		case *syntax.ForClause:
@@ -161,7 +161,7 @@ func (p *pass) enclosingValueLoop(name, array string, read int) (*syntax.Word, b
 			}
 			for _, w := range iter.Items {
 				if iterated, ok := allValuesOf(w); ok && iterated == array {
-					return w, !p.reassignedIn(n, name, read)
+					return w, !sc.reassignedIn(n, name, read)
 				}
 			}
 		}
@@ -179,10 +179,10 @@ func allValuesOf(w *syntax.Word) (string, bool) {
 	return pe.Param.Value, true
 }
 
-func (p *pass) reassignedIn(loop *syntax.ForClause, name string, read int) bool {
+func (sc *script) reassignedIn(loop *syntax.ForClause, name string, read int) bool {
 	body := parser.Offset(loop.Loop.End())
-	scope := p.tree.ScopeAt(body)
-	for def := range p.tree.Visible(name, scope).All() {
+	scope := sc.tree.ScopeAt(body)
+	for def := range sc.tree.Visible(name, scope).All() {
 		if def.Kind != parser.DefLoop && def.NameSpan.Start > body && def.NameSpan.Start < read {
 			return true
 		}
@@ -261,9 +261,9 @@ func checkRedundantParentheses(p *pass, n syntax.Node) {
 	}
 }
 
-func (p *pass) inExpansionIndex() bool {
+func (sc *script) inExpansionIndex() bool {
 	for depth := 0; ; depth++ {
-		switch p.ancestor(depth).(type) {
+		switch sc.ancestor(depth).(type) {
 		case *syntax.ParenArithm, *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.CallArithm, *syntax.Word:
 			continue
 		case *syntax.ParamExp:

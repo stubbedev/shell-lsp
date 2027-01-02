@@ -88,17 +88,17 @@ type ordering struct {
 	x, y *syntax.Word
 }
 
-func (p *pass) bracketOrderings(t testCommand) []ordering {
+func (sc *script) bracketOrderings(t testCommand) []ordering {
 	var out []ordering
 	for _, o := range t.opaque {
 		if testOperators[o.name].kind != inclusiveOrderTest {
 			continue
 		}
-		if span, ok := p.span(o.op); ok {
+		if span, ok := sc.span(o.op); ok {
 			out = append(out, ordering{op: testOp{name: o.name, span: span}, x: o.x, y: o.y})
 		}
 	}
-	stmt, ok := p.parent().(*syntax.Stmt)
+	stmt, ok := sc.parent().(*syntax.Stmt)
 	call, isCall := t.node.(*syntax.CallExpr)
 	if !ok || !isCall || stmt.Cmd != t.node {
 		return out
@@ -176,16 +176,16 @@ func (p *pass) checkLogicalTest(t testCommand, at parser.Span, op syntax.BinTest
 	p.report(2166, at, "-o inside [ ] is ambiguous and obsolescent; write [ p ] || [ q ] instead.", p.splitTestFix(t)...)
 }
 
-func (p *pass) splitTestFix(t testCommand) []finding.Fix {
+func (sc *script) splitTestFix(t testCommand) []finding.Fix {
 	root, ok := t.expr.(*syntax.BinaryTest)
-	if !ok || t.malformed() || !p.standsAlone(t.node) {
+	if !ok || t.malformed() || !sc.standsAlone(t.node) {
 		return nil
 	}
 	operands, ok := connectiveOperands(root, root.Op)
 	if !ok {
 		return nil
 	}
-	span, ok := p.span(t.node)
+	span, ok := sc.span(t.node)
 	if !ok {
 		return nil
 	}
@@ -196,11 +196,11 @@ func (p *pass) splitTestFix(t testCommand) []finding.Fix {
 	tests := make([]string, len(operands))
 	safety := finding.Safe
 	for i, operand := range operands {
-		s, ok := p.span(operand)
+		s, ok := sc.span(operand)
 		if !ok {
 			return nil
 		}
-		tests[i] = "[ " + p.spanText(s) + " ]"
+		tests[i] = "[ " + sc.spanText(s) + " ]"
 		walkTest(operand, func(e syntax.TestExpr, _ *syntax.UnaryTest) {
 			if mayVanish(e) {
 				safety = finding.Review
@@ -240,12 +240,12 @@ func connectiveOperands(e syntax.TestExpr, op syntax.BinTestOperator) ([]syntax.
 	return []syntax.TestExpr{e}, true
 }
 
-func (p *pass) standsAlone(cmd syntax.Command) bool {
-	stmt, ok := p.parent().(*syntax.Stmt)
+func (sc *script) standsAlone(cmd syntax.Command) bool {
+	stmt, ok := sc.parent().(*syntax.Stmt)
 	if !ok || stmt.Cmd != cmd || stmt.Negated || stmt.Background || stmt.Coprocess || len(stmt.Redirs) > 0 {
 		return false
 	}
-	bin, ok := p.ancestor(1).(*syntax.BinaryCmd)
+	bin, ok := sc.ancestor(1).(*syntax.BinaryCmd)
 	return !ok || (bin.X == stmt && (bin.Op == syntax.AndStmt || bin.Op == syntax.OrStmt))
 }
 
@@ -282,26 +282,26 @@ func (p *pass) checkNullaryTest(w *syntax.Word) {
 	}
 }
 
-func (p *pass) spaceOperatorFix(w *syntax.Word, at parser.Span) []finding.Fix {
-	word, ok := p.span(w)
+func (sc *script) spaceOperatorFix(w *syntax.Word, at parser.Span) []finding.Fix {
+	word, ok := sc.span(w)
 	if !ok {
 		return nil
 	}
 	start, op := at.Start, "="
 	switch {
-	case start > word.Start && p.text[start-1] == char.Bang:
+	case start > word.Start && sc.text[start-1] == char.Bang:
 		start, op = start-1, "!="
-	case strings.HasPrefix(p.text[start:], "=="):
+	case strings.HasPrefix(sc.text[start:], "=="):
 		op = "=="
 	}
 	end := start + len(op)
-	if start <= word.Start || end >= word.End || p.text[start:end] != op || strings.ContainsAny(p.spanText(word), `"'\\`) {
+	if start <= word.Start || end >= word.End || sc.text[start:end] != op || strings.ContainsAny(sc.spanText(word), `"'\\`) {
 		return nil
 	}
 	return []finding.Fix{finding.ReviewFix("Put spaces around "+op, textedit.Edit{Start: start, End: end, NewText: " " + op + " "})}
 }
 
-func (p *pass) equalsWithoutSpaces(w *syntax.Word) (parser.Span, bool) {
+func (sc *script) equalsWithoutSpaces(w *syntax.Word) (parser.Span, bool) {
 	for _, part := range w.Parts {
 		var text string
 		switch part := part.(type) {
@@ -316,7 +316,7 @@ func (p *pass) equalsWithoutSpaces(w *syntax.Word) (parser.Span, bool) {
 		if eq < 0 {
 			continue
 		}
-		span, ok := p.span(part)
+		span, ok := sc.span(part)
 		if !ok {
 			return parser.Span{}, false
 		}
@@ -328,24 +328,24 @@ func (p *pass) equalsWithoutSpaces(w *syntax.Word) (parser.Span, bool) {
 	return parser.Span{}, false
 }
 
-func (p *pass) firstLiteralText(w *syntax.Word) (parser.Span, bool) {
+func (sc *script) firstLiteralText(w *syntax.Word) (parser.Span, bool) {
 	for _, part := range w.Parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
-			if p.tree.Unexpandable(part) {
+			if sc.tree.Unexpandable(part) {
 				continue
 			}
 			if runs := literalRuns(part.Value); len(runs) > 0 {
-				return p.within(part, runs[0])
+				return sc.within(part, runs[0])
 			}
 		case *syntax.SglQuoted:
 			if part.Value != "" {
-				return p.span(part)
+				return sc.span(part)
 			}
 		case *syntax.DblQuoted:
 			for _, inner := range part.Parts {
-				if lit, ok := inner.(*syntax.Lit); ok && lit.Value != "" && !p.tree.Unexpandable(lit) {
-					return p.span(lit)
+				if lit, ok := inner.(*syntax.Lit); ok && lit.Value != "" && !sc.tree.Unexpandable(lit) {
+					return sc.span(lit)
 				}
 			}
 		}
@@ -353,8 +353,8 @@ func (p *pass) firstLiteralText(w *syntax.Word) (parser.Span, bool) {
 	return parser.Span{}, false
 }
 
-func (p *pass) within(lit *syntax.Lit, run parser.Span) (parser.Span, bool) {
-	span, ok := p.span(lit)
+func (sc *script) within(lit *syntax.Lit, run parser.Span) (parser.Span, bool) {
+	span, ok := sc.span(lit)
 	return parser.Span{Start: span.Start + run.Start, End: span.Start + run.End}, ok
 }
 
@@ -451,13 +451,13 @@ func (p *pass) checkUnaryTest(double bool, op testOp, w *syntax.Word) {
 	p.report(2157, at, "The operand of -z contains literal text, so it is never empty and the test is always false.")
 }
 
-func (p *pass) willSplit(w *syntax.Word) bool {
+func (sc *script) willSplit(w *syntax.Word) bool {
 	for _, part := range w.Parts {
 		switch part := part.(type) {
 		case *syntax.ParamExp, *syntax.CmdSubst, *syntax.BraceExp, *syntax.ExtGlob:
 			return true
 		case *syntax.Lit:
-			if p.tree.Unexpandable(part) {
+			if sc.tree.Unexpandable(part) {
 				return true
 			}
 		case *syntax.DblQuoted:
@@ -466,7 +466,7 @@ func (p *pass) willSplit(w *syntax.Word) bool {
 			}
 		}
 	}
-	return p.isGlob(w)
+	return sc.isGlob(w)
 }
 
 func hasArrayExpansion(w *syntax.Word) bool {
@@ -482,20 +482,20 @@ func isArrayExpansion(pe *syntax.ParamExp) bool {
 	return !pe.Length && kindOf(pe) == expandsElements && !isAlternativeExpansion(pe)
 }
 
-func (p *pass) isConstantWord(w *syntax.Word, regex bool) bool {
+func (sc *script) isConstantWord(w *syntax.Word, regex bool) bool {
 	if !regex && isPattern(w) {
 		return false
 	}
 	for i, part := range w.Parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
-			if i == 0 && strings.HasPrefix(part.Value, "~") || p.tree.Unexpandable(part) {
+			if i == 0 && strings.HasPrefix(part.Value, "~") || sc.tree.Unexpandable(part) {
 				return false
 			}
 		case *syntax.SglQuoted:
 		case *syntax.DblQuoted:
 			for _, inner := range part.Parts {
-				if lit, ok := inner.(*syntax.Lit); !ok || p.tree.Unexpandable(lit) {
+				if lit, ok := inner.(*syntax.Lit); !ok || sc.tree.Unexpandable(lit) {
 					return false
 				}
 			}
@@ -605,12 +605,12 @@ func (p *pass) checkArithmeticOperands(double bool, op testOp, x, y *syntax.Word
 
 var stringOperator = map[string]string{"-eq": "=", "-ne": "!=", "-lt": `\<`, "-le": `\< or =`, "-gt": `\>`, "-ge": `\> or =`}
 
-func (p *pass) namesUnassignedVariable(w *syntax.Word) bool {
+func (sc *script) namesUnassignedVariable(w *syntax.Word) bool {
 	name := roughText(w)
 	if !parser.IsName(name) || hasQuotes(w) {
 		return true
 	}
-	return p.tree.Visible(name, p.tree.ScopeAt(parser.Offset(w.Pos()))).Len() == 0
+	return sc.tree.Visible(name, sc.tree.ScopeAt(parser.Offset(w.Pos()))).Len() == 0
 }
 
 func hasQuotes(w *syntax.Word) bool {
@@ -742,8 +742,8 @@ func checkRejectedTestOperators(p *pass) {
 	}
 }
 
-func (p *pass) insideDoubleBracket(offset int) bool {
-	line := p.text[textline.Start(p.text, offset):offset]
+func (sc *script) insideDoubleBracket(offset int) bool {
+	line := sc.text[textline.Start(sc.text, offset):offset]
 	return strings.LastIndex(line, "[[") > strings.LastIndex(line, "]]")
 }
 

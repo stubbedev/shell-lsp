@@ -93,15 +93,15 @@ func (p *pass) checkBracedOnLine(start, end int) {
 	}
 }
 
-func (p *pass) startsParameter(c byte) bool {
-	return char.NameChar(c) || strings.IndexByte(specialParameterChars, c) >= 0 || c == char.Dot && p.tree.Lang() == dialect.LangKsh93
+func (sc *script) startsParameter(c byte) bool {
+	return char.NameChar(c) || strings.IndexByte(specialParameterChars, c) >= 0 || c == char.Dot && sc.tree.Lang() == dialect.LangKsh93
 }
 
-func (p *pass) braces() *braceScanner {
-	if p.braceScan == nil {
-		p.braceScan = &braceScanner{text: p.text}
+func (sc *script) braces() *braceScanner {
+	if sc.braceScan == nil {
+		sc.braceScan = &braceScanner{text: sc.text}
 	}
-	return p.braceScan
+	return sc.braceScan
 }
 
 func (p *pass) checkBracedAt(dollar int) int {

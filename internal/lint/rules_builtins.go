@@ -82,12 +82,12 @@ func checkTrapHandler(p *pass, c command) {
 	}
 }
 
-func (p *pass) singleQuoteFix(dq *syntax.DblQuoted) []finding.Fix {
-	span, ok := p.span(dq)
+func (sc *script) singleQuoteFix(dq *syntax.DblQuoted) []finding.Fix {
+	span, ok := sc.span(dq)
 	if !ok || dq.Dollar || !dq.Right.IsValid() {
 		return nil
 	}
-	raw := p.text[span.Start+1 : span.End-1]
+	raw := sc.text[span.Start+1 : span.End-1]
 	var sb strings.Builder
 	for i := 0; i < len(raw); i++ {
 		if raw[i] == char.Backslash && i+1 < len(raw) && strings.IndexByte("\\\"$`\n", raw[i+1]) >= 0 {
@@ -171,12 +171,12 @@ func checkStatusArgument(b statusBuiltin) func(p *pass, c command) {
 	}
 }
 
-func (p *pass) status(w *syntax.Word) (statusValue, bool) {
+func (sc *script) status(w *syntax.Word) (statusValue, bool) {
 	text, _ := parser.Text(w, "0")
 	digits, negative := strings.CutPrefix(text, "-")
 	if !parser.IsDigits(digits) {
 		_, arithmetic := parser.LiteralArithmeticReads(w)
-		return statusValue{}, arithmetic && p.tree.Features().ArithmeticStatus
+		return statusValue{}, arithmetic && sc.tree.Features().ArithmeticStatus
 	}
 	v := statusValue{integer: true, negative: negative}
 	n, ok := new(big.Int).SetString(text, 10)
@@ -222,11 +222,11 @@ func checkAliasBody(p *pass, c command) {
 	}
 }
 
-func (p *pass) aliasReadsPositionals(body string) bool {
+func (sc *script) aliasReadsPositionals(body string) bool {
 	if !strings.Contains(body, "$") {
 		return false
 	}
-	file, err := parser.ParseSnippet(body, p.tree.Lang())
+	file, err := parser.ParseSnippet(body, sc.tree.Lang())
 	if err != nil {
 		return false
 	}
@@ -250,31 +250,31 @@ func namesPositionals(n syntax.Node) bool {
 	return kind == parser.ParamPositional || kind == parser.ParamAll
 }
 
-func (p *pass) firstExpandingPart(w *syntax.Word) syntax.Node {
+func (sc *script) firstExpandingPart(w *syntax.Word) syntax.Node {
 	for _, part := range w.Parts {
 		if dq, ok := part.(*syntax.DblQuoted); ok {
-			if i := slices.IndexFunc(dq.Parts, p.expands); i >= 0 {
+			if i := slices.IndexFunc(dq.Parts, sc.expands); i >= 0 {
 				return dq.Parts[i]
 			}
 			continue
 		}
-		if p.isExpandingPart(part) {
+		if sc.isExpandingPart(part) {
 			return part
 		}
 	}
 	return nil
 }
 
-func (p *pass) isExpandingPart(part syntax.WordPart) bool {
-	if lit, ok := part.(*syntax.Lit); ok && !p.tree.Unexpandable(lit) {
+func (sc *script) isExpandingPart(part syntax.WordPart) bool {
+	if lit, ok := part.(*syntax.Lit); ok && !sc.tree.Unexpandable(lit) {
 		w := &syntax.Word{Parts: []syntax.WordPart{lit}}
-		return p.isGlob(w) || hasBraceExpansion(w)
+		return sc.isGlob(w) || hasBraceExpansion(w)
 	}
-	return p.expands(part)
+	return sc.expands(part)
 }
 
-func (p *pass) expands(part syntax.WordPart) bool {
-	return isExpansion(part) || p.unexpandable(part)
+func (sc *script) expands(part syntax.WordPart) bool {
+	return isExpansion(part) || sc.unexpandable(part)
 }
 
 func isExpansion(part syntax.WordPart) bool {

@@ -48,8 +48,8 @@ func stagesOf(stmts []*syntax.Stmt) []stage {
 
 func (s stage) args() []*syntax.Word { return s.call.Args[1:] }
 
-func (p *pass) topsPipeline() bool {
-	bin, ok := p.parent().(*syntax.BinaryCmd)
+func (sc *script) topsPipeline() bool {
+	bin, ok := sc.parent().(*syntax.BinaryCmd)
 	return !ok || !pipes(bin.Op)
 }
 
@@ -104,7 +104,7 @@ func (p *pass) checkStagePair(left, right stage) bool {
 			p.reportStage(2009, left, "Instead of grepping ps output, consider pgrep, which does not match itself.")
 		}
 	case "grep wc":
-		if p.countsMatchingLines(left, right) {
+		if countsMatchingLines(left, right) {
 			p.reportStage(2126, left, "grep -c counts matching lines without a wc -l pipeline.")
 		}
 	case "ls grep":
@@ -133,7 +133,7 @@ func nullSeparated(lists ...[]*syntax.Word) bool {
 	return false
 }
 
-func (p *pass) countsMatchingLines(grep, wc stage) bool {
+func countsMatchingLines(grep, wc stage) bool {
 	if len(wc.args()) == 0 {
 		return false
 	}
@@ -185,11 +185,11 @@ func (p *pass) checkUselessCat(stages []stage) {
 	p.reportNode(2002, file, "Useless cat: pass the file to the next command directly, or redirect it with < file.", p.redirectInsteadOfCat(first, stages[1], file)...)
 }
 
-func (p *pass) redirectInsteadOfCat(cat, next stage, file *syntax.Word) []finding.Fix {
-	catSpan, ok := p.span(cat.stmt)
-	fileSpan, fileOK := p.span(file)
+func (sc *script) redirectInsteadOfCat(cat, next stage, file *syntax.Word) []finding.Fix {
+	catSpan, ok := sc.span(cat.stmt)
+	fileSpan, fileOK := sc.span(file)
 	nextStart := parser.Offset(next.stmt.Pos())
-	if !ok || !fileOK || len(cat.stmt.Redirs) > 0 || len(cat.call.Assigns) > 0 || strings.TrimSpace(p.text[catSpan.End:nextStart]) != "|" {
+	if !ok || !fileOK || len(cat.stmt.Redirs) > 0 || len(cat.call.Assigns) > 0 || strings.TrimSpace(sc.text[catSpan.End:nextStart]) != "|" {
 		return nil
 	}
 	if next.stmt.Negated || next.stmt.Background || slices.ContainsFunc(next.stmt.Redirs, readsInput) {
@@ -198,7 +198,7 @@ func (p *pass) redirectInsteadOfCat(cat, next stage, file *syntax.Word) []findin
 	end := commandEnd(next.stmt)
 	return []finding.Fix{finding.ReviewFix("Redirect the file instead of using cat",
 		textedit.Edit{Start: catSpan.Start, End: nextStart},
-		textedit.Edit{Start: end, End: end, NewText: " < " + p.spanText(fileSpan)})}
+		textedit.Edit{Start: end, End: end, NewText: " < " + sc.spanText(fileSpan)})}
 }
 
 func readsInput(r *syntax.Redirect) bool {

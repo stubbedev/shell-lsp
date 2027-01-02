@@ -49,8 +49,8 @@ func checkDecimalArithmetic(p *pass) {
 	}
 }
 
-func (p *pass) decimalAt(dot int) (parser.Span, bool) {
-	text := p.text
+func (sc *script) decimalAt(dot int) (parser.Span, bool) {
+	text := sc.text
 	if dot >= len(text) || text[dot] != char.Dot {
 		return parser.Span{}, false
 	}
@@ -58,7 +58,7 @@ func (p *pass) decimalAt(dot int) (parser.Span, bool) {
 	for start > 0 && char.Digit(text[start-1]) {
 		start--
 	}
-	if start == dot || (start > 0 && char.NameChar(text[start-1])) || p.indexesTextKeys(start) {
+	if start == dot || (start > 0 && char.NameChar(text[start-1])) || sc.indexesTextKeys(start) {
 		return parser.Span{}, false
 	}
 	end := dot + 1
@@ -68,18 +68,18 @@ func (p *pass) decimalAt(dot int) (parser.Span, bool) {
 	return parser.Span{Start: start, End: end}, true
 }
 
-func (p *pass) indexesTextKeys(number int) bool {
-	if number == 0 || p.text[number-1] != char.LeftBracket {
+func (sc *script) indexesTextKeys(number int) bool {
+	if number == 0 || sc.text[number-1] != char.LeftBracket {
 		return false
 	}
 	nameEnd := number - 1
 	nameStart := nameEnd
-	for nameStart > 0 && char.NameChar(p.text[nameStart-1]) {
+	for nameStart > 0 && char.NameChar(sc.text[nameStart-1]) {
 		nameStart--
 	}
-	if strings.HasSuffix(p.text[:nameStart], "${") {
+	if strings.HasSuffix(sc.text[:nameStart], "${") {
 		return true
 	}
-	name := p.text[nameStart:nameEnd]
-	return parser.IsName(name) && p.tree.VisibleAttrs(name, p.tree.ScopeAt(nameStart)).Has(parser.AttrAssoc)
+	name := sc.text[nameStart:nameEnd]
+	return parser.IsName(name) && sc.tree.VisibleAttrs(name, sc.tree.ScopeAt(nameStart)).Has(parser.AttrAssoc)
 }

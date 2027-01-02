@@ -71,8 +71,8 @@ func checkRedirectTargets(p *pass, r *syntax.Redirect) {
 	}
 }
 
-func (p *pass) insideBrackets(r *syntax.Redirect) bool {
-	stmt, ok := p.parent().(*syntax.Stmt)
+func (sc *script) insideBrackets(r *syntax.Redirect) bool {
+	stmt, ok := sc.parent().(*syntax.Stmt)
 	if !ok {
 		return false
 	}
@@ -163,9 +163,9 @@ func checkPipedRedirections(p *pass, bin *syntax.BinaryCmd) {
 	}
 }
 
-func (p *pass) inputOverrideSpan(r *syntax.Redirect) parser.Span {
+func (sc *script) inputOverrideSpan(r *syntax.Redirect) parser.Span {
 	if parser.IsHeredoc(r.Op) {
-		if span, ok := p.span(r.Word); ok {
+		if span, ok := sc.span(r.Word); ok {
 			return span
 		}
 	}
@@ -246,8 +246,8 @@ type nonReader struct {
 	args []*syntax.Word
 }
 
-func (p *pass) nonReaderOf(call *syntax.CallExpr) (nonReader, bool) {
-	command, ok := p.resolved(call)
+func (sc *script) nonReaderOf(call *syntax.CallExpr) (nonReader, bool) {
+	command, ok := sc.resolved(call)
 	if !ok || !command.literal {
 		return nonReader{}, false
 	}

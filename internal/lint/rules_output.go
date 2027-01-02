@@ -33,22 +33,22 @@ var outputFamily = family{
 	},
 }
 
-func (p *pass) unwrapEchoFix(c command) []finding.Fix {
+func (sc *script) unwrapEchoFix(c command) []finding.Fix {
 	cs, csOK := parser.SolePart(c.args[0]).(*syntax.CmdSubst)
 	if !csOK {
 		return nil
 	}
 	call, ok := cs.Stmts[0].Cmd.(*syntax.CallExpr)
-	start, startOK := p.span(c.word)
-	end, endOK := p.span(c.args[0])
+	start, startOK := sc.span(c.word)
+	end, endOK := sc.span(c.args[0])
 	if !ok || !startOK || !endOK || cs.Backquotes || c.word.Lit() != "echo" || len(cs.Stmts[0].Redirs) > 0 || cs.Stmts[0].Negated || cs.Stmts[0].Background {
 		return nil
 	}
-	inner, ok := p.span(call)
+	inner, ok := sc.span(call)
 	if !ok {
 		return nil
 	}
-	return []finding.Fix{finding.ReviewFix("Run the command directly", textedit.Edit{Start: start.Start, End: end.End, NewText: p.spanText(inner)})}
+	return []finding.Fix{finding.ReviewFix("Run the command directly", textedit.Edit{Start: start.Start, End: end.End, NewText: sc.spanText(inner)})}
 }
 
 func checkUselessEcho(p *pass, c command) {
@@ -192,25 +192,25 @@ func checkPrintfArguments(p *pass, c command) {
 		plural(len(conversions), "argument"), plural(len(call.data), "argument")))
 }
 
-func (p *pass) constantWord(w *syntax.Word) bool {
-	span, ok := p.span(w)
-	return ok && p.constantParts(w.Parts, p.tree.ScopeAt(span.Start), map[string]bool{})
+func (sc *script) constantWord(w *syntax.Word) bool {
+	span, ok := sc.span(w)
+	return ok && sc.constantParts(w.Parts, sc.tree.ScopeAt(span.Start), map[string]bool{})
 }
 
-func (p *pass) constantParts(parts []syntax.WordPart, scope parser.ScopeID, seen map[string]bool) bool {
+func (sc *script) constantParts(parts []syntax.WordPart, scope parser.ScopeID, seen map[string]bool) bool {
 	for _, part := range parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
-			if p.tree.Unexpandable(part) {
+			if sc.tree.Unexpandable(part) {
 				return false
 			}
 		case *syntax.SglQuoted:
 		case *syntax.DblQuoted:
-			if !p.constantParts(part.Parts, scope, seen) {
+			if !sc.constantParts(part.Parts, scope, seen) {
 				return false
 			}
 		case *syntax.ParamExp:
-			if !parser.IsPlainParam(part) || !p.constantVariable(part.Param.Value, scope, seen) {
+			if !parser.IsPlainParam(part) || !sc.constantVariable(part.Param.Value, scope, seen) {
 				return false
 			}
 		default:
@@ -220,13 +220,13 @@ func (p *pass) constantParts(parts []syntax.WordPart, scope parser.ScopeID, seen
 	return true
 }
 
-func (p *pass) constantVariable(name string, scope parser.ScopeID, seen map[string]bool) bool {
+func (sc *script) constantVariable(name string, scope parser.ScopeID, seen map[string]bool) bool {
 	if seen[name] {
 		return false
 	}
 	seen[name] = true
 	defer delete(seen, name)
-	defs := p.tree.Visible(name, scope)
+	defs := sc.tree.Visible(name, scope)
 	if defs.Len() == 0 {
 		return false
 	}
@@ -235,7 +235,7 @@ func (p *pass) constantVariable(name string, scope parser.ScopeID, seen map[stri
 		if !ok || assign.Array != nil || assign.Append || def.Kind != parser.DefAssign && def.Kind != parser.DefDeclare {
 			return false
 		}
-		if assign.Value != nil && !p.constantParts(assign.Value.Parts, def.Within, seen) {
+		if assign.Value != nil && !sc.constantParts(assign.Value.Parts, def.Within, seen) {
 			return false
 		}
 	}

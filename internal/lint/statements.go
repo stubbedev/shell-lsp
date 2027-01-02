@@ -52,12 +52,12 @@ func leftmost(stmt *syntax.Stmt) *syntax.Stmt {
 	}
 }
 
-func (p *pass) previousStatement() (*syntax.Stmt, bool) {
-	stmt, ok := p.parent().(*syntax.Stmt)
+func (sc *script) previousStatement() (*syntax.Stmt, bool) {
+	stmt, ok := sc.parent().(*syntax.Stmt)
 	if !ok {
 		return nil, false
 	}
-	owner := p.ancestor(1)
+	owner := sc.ancestor(1)
 	if bin, ok := owner.(*syntax.BinaryCmd); ok {
 		return rightmost(bin.X), bin.Y == stmt
 	}

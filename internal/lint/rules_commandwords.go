@@ -76,16 +76,16 @@ func isNegatedSubshell(name *syntax.Word) bool {
 	return ok && len(name.Parts) == 1 && glob.Op == syntax.GlobExcept
 }
 
-func (p *pass) continuesBracketTest(call *syntax.CallExpr) bool {
+func (sc *script) continuesBracketTest(call *syntax.CallExpr) bool {
 	if !endsWithBracket(call) {
 		return false
 	}
-	prev, ok := p.previousStatement()
+	prev, ok := sc.previousStatement()
 	return ok && isUnterminatedBracket(prev.Cmd)
 }
 
-func (p *pass) timed() bool {
-	_, ok := p.ancestor(1).(*syntax.TimeClause)
+func (sc *script) timed() bool {
+	_, ok := sc.ancestor(1).(*syntax.TimeClause)
 	return ok
 }
 
@@ -101,16 +101,16 @@ func (p *pass) checkEqualsAssignment(call *syntax.CallExpr) {
 	}
 }
 
-func (p *pass) nodeText(n syntax.Node) string {
-	span, ok := p.span(n)
+func (sc *script) nodeText(n syntax.Node) string {
+	span, ok := sc.span(n)
 	if !ok {
 		return ""
 	}
-	return p.spanText(span)
+	return sc.spanText(span)
 }
 
-func (p *pass) spanText(span parser.Span) string {
-	return p.text[span.Start:span.End]
+func (sc *script) spanText(span parser.Span) string {
+	return sc.text[span.Start:span.End]
 }
 
 type equalsName struct {
@@ -227,8 +227,8 @@ func (p *pass) checkDollarAssignment(e equalsName, pe *syntax.ParamExp) {
 	}
 }
 
-func (p *pass) assignedName(pe *syntax.ParamExp) string {
-	text := p.nodeText(pe)
+func (sc *script) assignedName(pe *syntax.ParamExp) string {
+	text := sc.nodeText(pe)
 	if pe.Short {
 		return strings.TrimPrefix(text, "$")
 	}
@@ -358,12 +358,12 @@ func keywordGluedToComment(shape string) bool {
 
 const expansionShape = "x"
 
-func (p *pass) literalShape(w *syntax.Word) string {
+func (sc *script) literalShape(w *syntax.Word) string {
 	var sb strings.Builder
 	for _, part := range w.Parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
-			if p.tree.Unexpandable(part) {
+			if sc.tree.Unexpandable(part) {
 				sb.WriteString(expansionShape)
 				continue
 			}

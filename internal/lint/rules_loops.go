@@ -81,7 +81,7 @@ func allStagesAre(p *pass, stages []*syntax.Stmt, names []string) bool {
 	return true
 }
 
-func (p *pass) checkListingLoop(cs *syntax.CmdSubst, span parser.Span) {
+func (r *reporter) checkListingLoop(cs *syntax.CmdSubst, span parser.Span) {
 	call, ok := cs.Stmts[0].Cmd.(*syntax.CallExpr)
 	if !ok || len(call.Args) == 0 {
 		return
@@ -89,12 +89,12 @@ func (p *pass) checkListingLoop(cs *syntax.CmdSubst, span parser.Span) {
 	switch roughText(call.Args[0]) {
 	case "ls":
 		if hasDashArgument(call.Args[1:]) {
-			p.reportWithSeverity(2045, finding.SeverityWarning, span, "Iterating over ls output breaks on file names with spaces or newlines; loop over a glob such as for f in ./* instead.")
+			r.reportWithSeverity(2045, finding.SeverityWarning, span, "Iterating over ls output breaks on file names with spaces or newlines; loop over a glob such as for f in ./* instead.")
 			return
 		}
-		p.report(2045, span, "Iterating over ls output breaks on file names with spaces or newlines; loop over a glob such as for f in *.txt instead.")
+		r.report(2045, span, "Iterating over ls output breaks on file names with spaces or newlines; loop over a glob such as for f in *.txt instead.")
 	case "find":
-		p.report(2044, span, "Iterating over find output breaks on file names with spaces or newlines; use find -exec, or a while read loop over find -print0.")
+		r.report(2044, span, "Iterating over find output breaks on file names with spaces or newlines; use find -exec, or a while read loop over find -print0.")
 	}
 }
 
@@ -140,13 +140,13 @@ func (p *pass) checkSingleLoopItem(item *syntax.Word) bool {
 	return true
 }
 
-func (p *pass) expandsSplittably(parts []syntax.WordPart) bool {
+func (sc *script) expandsSplittably(parts []syntax.WordPart) bool {
 	for _, part := range parts {
 		switch part := part.(type) {
 		case *syntax.ParamExp, *syntax.CmdSubst:
 			return true
 		case *syntax.Lit:
-			if p.tree.Unexpandable(part) {
+			if sc.tree.Unexpandable(part) {
 				return true
 			}
 		}

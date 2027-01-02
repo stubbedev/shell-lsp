@@ -41,25 +41,25 @@ func unparsedExpansionOf(tree *parser.Tree, lit *syntax.Lit) (unparsedExpansion,
 	return unparsedExpansion{braced: braced, name: bracedReference(braced)}, true
 }
 
-func (p *pass) unexpandable(part syntax.WordPart) bool {
+func (sc *script) unexpandable(part syntax.WordPart) bool {
 	lit, ok := part.(*syntax.Lit)
-	return ok && p.tree.Unexpandable(lit)
+	return ok && sc.tree.Unexpandable(lit)
 }
 
-func (p *pass) holdsUnexpandable(parts []syntax.WordPart) bool {
+func (sc *script) holdsUnexpandable(parts []syntax.WordPart) bool {
 	return slices.ContainsFunc(parts, func(part syntax.WordPart) bool {
 		if dq, ok := part.(*syntax.DblQuoted); ok {
-			return p.holdsUnexpandable(dq.Parts)
+			return sc.holdsUnexpandable(dq.Parts)
 		}
-		return p.unexpandable(part)
+		return sc.unexpandable(part)
 	})
 }
 
-func (p *pass) expandableWord(w *syntax.Word) *syntax.Word {
-	if !slices.ContainsFunc(w.Parts, p.unexpandable) {
+func (sc *script) expandableWord(w *syntax.Word) *syntax.Word {
+	if !slices.ContainsFunc(w.Parts, sc.unexpandable) {
 		return w
 	}
-	return &syntax.Word{Parts: slices.DeleteFunc(slices.Clone(w.Parts), p.unexpandable)}
+	return &syntax.Word{Parts: slices.DeleteFunc(slices.Clone(w.Parts), sc.unexpandable)}
 }
 
 func (e unparsedExpansion) operator() string {

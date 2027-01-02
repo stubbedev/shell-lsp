@@ -49,17 +49,17 @@ func checkArithmeticDollar(p *pass, pe *syntax.ParamExp) {
 		finding.ReviewFix("Write "+inner, textedit.Edit{Start: span.Start, End: span.End, NewText: inner}))
 }
 
-func (p *pass) inArithmeticContext(depth int) bool {
+func (sc *script) inArithmeticContext(depth int) bool {
 	for ; ; depth++ {
-		switch n := p.ancestor(depth).(type) {
+		switch n := sc.ancestor(depth).(type) {
 		case nil, *syntax.LetClause, *syntax.CallExpr:
 			return false
 		case *syntax.ParamExp:
-			if n.Dollar.IsValid() || n.Param != nil && n.Index != nil && p.associativeArray(n.Param.Value) {
+			if n.Dollar.IsValid() || n.Param != nil && n.Index != nil && sc.associativeArray(n.Param.Value) {
 				return false
 			}
 		case *syntax.Assign:
-			return n.Name == nil || !p.associativeArray(n.Name.Value)
+			return n.Name == nil || !sc.associativeArray(n.Name.Value)
 		case *syntax.ArithmCmd, *syntax.ArithmExp, *syntax.CStyleLoop:
 			return true
 		}

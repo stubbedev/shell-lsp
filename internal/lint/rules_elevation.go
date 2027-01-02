@@ -37,7 +37,7 @@ func checkElevatedRedirection(p *pass, c command) {
 		if r.N != nil || r.Word == nil || parser.LiteralIs(r.Word, "/dev/null") {
 			continue
 		}
-		severity, advice := p.meta(2024).Severity, ""
+		severity, advice := specOf(2024).Severity, ""
 		switch r.Op {
 		case syntax.RdrIn:
 			severity, advice = finding.SeverityInfo, "read the file with '"+c.name+" cat file |' instead."
@@ -93,18 +93,18 @@ func checkInteractiveSu(p *pass, c command) {
 	p.reportNode(2117, c.call, "su starts an interactive shell and the rest of the script continues only after it exits; use su -c or sudo to run commands as another user.")
 }
 
-func (p *pass) localToSourcedFunction(part syntax.WordPart) bool {
+func (sc *script) localToSourcedFunction(part syntax.WordPart) bool {
 	pe, ok := part.(*syntax.ParamExp)
-	if !ok || pe.Param == nil || !p.inSourcedFragment(part) {
+	if !ok || pe.Param == nil || !sc.inSourcedFragment(part) {
 		return false
 	}
-	for _, n := range slices.Backward(p.stack) {
+	for _, n := range slices.Backward(sc.stack) {
 		decl, isFunction := n.(*syntax.FuncDecl)
 		if !isFunction {
 			continue
 		}
-		body, spanned := p.span(decl)
-		return spanned && slices.ContainsFunc(p.tree.Definitions, func(d parser.Definition) bool {
+		body, spanned := sc.span(decl)
+		return spanned && slices.ContainsFunc(sc.tree.Definitions, func(d parser.Definition) bool {
 			return d.Local && d.Name == pe.Param.Value && body.Start <= d.NameSpan.Start && d.NameSpan.End <= body.End
 		})
 	}

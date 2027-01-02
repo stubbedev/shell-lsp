@@ -133,9 +133,9 @@ func checkArithmeticOperand(p *pass, w *syntax.Word) {
 	}
 }
 
-func (p *pass) inBracedExpansion() bool {
+func (sc *script) inBracedExpansion() bool {
 	for depth := 0; ; depth++ {
-		switch n := p.ancestor(depth).(type) {
+		switch n := sc.ancestor(depth).(type) {
 		case *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.ParenArithm:
 		case *syntax.ParamExp:
 			return !n.Short
@@ -158,36 +158,36 @@ func (p *pass) checkBashVariable(name string, span parser.Span) {
 	p.nonPortable(portabilityIssue{code: 3028, feature: "The bash variable " + name}, span)
 }
 
-func (p *pass) implicitlyAssigned(name string) bool {
-	if p.implicitAssignments == nil {
-		p.implicitAssignments = map[string]bool{}
-		p.tree.WalkExpanding(p.tree.File, func(n syntax.Node) bool {
+func (sc *script) implicitlyAssigned(name string) bool {
+	if sc.implicitAssignments == nil {
+		sc.implicitAssignments = map[string]bool{}
+		sc.tree.WalkExpanding(sc.tree.File, func(n syntax.Node) bool {
 			switch n := n.(type) {
 			case *syntax.ParamExp:
 				if n.Param != nil && assignsParameter(n) {
-					p.implicitAssignments[n.Param.Value] = true
+					sc.implicitAssignments[n.Param.Value] = true
 				}
 			case syntax.Command:
-				p.conditionAssignments(n)
+				sc.conditionAssignments(n)
 			}
 			return true
 		})
 	}
-	return p.implicitAssignments[name]
+	return sc.implicitAssignments[name]
 }
 
-func (p *pass) conditionAssignments(cmd syntax.Command) {
+func (sc *script) conditionAssignments(cmd syntax.Command) {
 	t, ok := testCommandOf(cmd)
 	if !ok || t.style == testBuiltin || !t.complete {
 		return
 	}
-	p.testOperands(t, func(o testOperand) {
+	sc.testOperands(t, func(o testOperand) {
 		switch {
 		case o.checksEmptiness():
-			p.checkedNames(o.word, func(name string) { p.implicitAssignments[name] = true })
+			sc.checkedNames(o.word, func(name string) { sc.implicitAssignments[name] = true })
 		case o.shape == shapeUnary && o.op == "-v":
 			if name := leadingName(leadingLiteral(o.word)); name != "" {
-				p.implicitAssignments[name] = true
+				sc.implicitAssignments[name] = true
 			}
 		}
 	})
@@ -278,7 +278,9 @@ func isNameChars(s string) bool {
 	return true
 }
 
-func (p *pass) isArithmeticOperand(w *syntax.Word) bool { return isArithmeticOperandOf(p.parent(), w) }
+func (sc *script) isArithmeticOperand(w *syntax.Word) bool {
+	return isArithmeticOperandOf(sc.parent(), w)
+}
 
 func isArithmeticOperandOf(owner syntax.Node, w *syntax.Word) bool {
 	if len(w.Parts) == 0 {
