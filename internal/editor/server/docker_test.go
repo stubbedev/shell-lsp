@@ -28,27 +28,27 @@ func TestDockerfileThroughTheServer(t *testing.T) {
 	if got, want := codes(pullDiagnostics(t, p.c, uri)), []string{"DL3003", "DL3006", "DL3045", "SC2086", "SC2086", "SL7004"}; !slices.Equal(got, want) {
 		t.Errorf("diagnostics = %v, want %v", got, want)
 	}
-	defs := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params("Dockerfile", "APP_HOME", 1, "")))
+	defs := p.c.result[[]lsp.Location]("textDocument/definition", p.params("Dockerfile", "APP_HOME", 1, ""))
 	if want := p.at("Dockerfile", "APP_HOME", 0); len(defs) != 1 || defs[0] != want {
 		t.Errorf("definition of $APP_HOME in RUN = %+v, want %+v", defs, want)
 	}
-	defs = decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params("Dockerfile", "build", 1, "")))
+	defs = p.c.result[[]lsp.Location]("textDocument/definition", p.params("Dockerfile", "build", 1, ""))
 	if want := p.at("Dockerfile", "build", 0); len(defs) != 1 || defs[0] != want {
 		t.Errorf("definition of --from=build = %+v, want %+v", defs, want)
 	}
-	hover := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.params("Dockerfile", "COPY", 0, "")))
+	hover := p.c.result[*lsp.Hover]("textDocument/hover", p.params("Dockerfile", "COPY", 0, ""))
 	if hover == nil || !strings.Contains(hover.Contents.Value, "COPY") {
 		t.Errorf("hover on COPY = %+v", hover)
 	}
-	symbols := decodeResult[[]lsp.DocumentSymbol](t, p.c.call("textDocument/documentSymbol", `{"textDocument": {"uri": "`+uri+`"}}`))
+	symbols := p.c.result[[]lsp.DocumentSymbol]("textDocument/documentSymbol", `{"textDocument": {"uri": "`+uri+`"}}`)
 	if !slices.ContainsFunc(symbols, func(s lsp.DocumentSymbol) bool { return s.Name == "build" && s.Kind == lsp.SymbolModule }) {
 		t.Errorf("document symbols = %+v, want the build stage as a module", symbols)
 	}
-	links := decodeResult[[]lsp.DocumentLink](t, p.c.call("textDocument/documentLink", `{"textDocument": {"uri": "`+uri+`"}}`))
+	links := p.c.result[[]lsp.DocumentLink]("textDocument/documentLink", `{"textDocument": {"uri": "`+uri+`"}}`)
 	if len(links) != 1 || links[0].Target != p.uri("go.mod") {
 		t.Errorf("links = %+v, want go.mod", links)
 	}
-	edit := decodeResult[*lsp.WorkspaceEdit](t, p.c.call("textDocument/rename", p.params("Dockerfile", "build", 0, `, "newName": "compile"`)))
+	edit := p.c.result[*lsp.WorkspaceEdit]("textDocument/rename", p.params("Dockerfile", "build", 0, `, "newName": "compile"`))
 	if edit == nil || len(edit.DocumentChanges) != 1 || len(edit.DocumentChanges[0].Edits) != 2 {
 		t.Errorf("rename of the stage = %+v, want both occurrences", edit)
 	}

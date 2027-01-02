@@ -19,7 +19,7 @@ func TestDocumentSymbolsHierarchical(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}, "documentSymbol": {"hierarchicalDocumentSymbolSupport": true}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.sh", structureScript))
-	got := decodeResult[[]lsp.DocumentSymbol](t, c.call("textDocument/documentSymbol", `{"textDocument": {"uri": "file:///w/a.sh"}}`))
+	got := c.result[[]lsp.DocumentSymbol]("textDocument/documentSymbol", `{"textDocument": {"uri": "file:///w/a.sh"}}`)
 	if len(got) != 2 || got[0].Name != "deploy" || got[0].Kind != lsp.SymbolFunction || got[1].Name != "COUNT" {
 		t.Fatalf("symbols = %+v", got)
 	}
@@ -37,7 +37,7 @@ func TestDocumentSymbolsFlat(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.sh", structureScript))
-	got := decodeResult[[]lsp.SymbolInformation](t, c.call("textDocument/documentSymbol", `{"textDocument": {"uri": "file:///w/a.sh"}}`))
+	got := c.result[[]lsp.SymbolInformation]("textDocument/documentSymbol", `{"textDocument": {"uri": "file:///w/a.sh"}}`)
 	if len(got) != 3 || got[1].Name != "target" || got[1].ContainerName != "deploy" || got[1].Location.URI != "file:///w/a.sh" {
 		t.Errorf("flat symbols = %+v", got)
 	}
@@ -48,7 +48,7 @@ func TestFoldingRanges(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.sh", structureScript))
-	got := decodeResult[[]lsp.FoldingRange](t, c.call("textDocument/foldingRange", `{"textDocument": {"uri": "file:///w/a.sh"}}`))
+	got := c.result[[]lsp.FoldingRange]("textDocument/foldingRange", `{"textDocument": {"uri": "file:///w/a.sh"}}`)
 	want := []lsp.FoldingRange{{StartLine: 1, EndLine: 2, Kind: lsp.FoldingComment}, {StartLine: 3, EndLine: 5}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("folds = %+v, want %+v", got, want)
@@ -56,7 +56,7 @@ func TestFoldingRanges(t *testing.T) {
 
 	limited, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}, "foldingRange": {"rangeLimit": 1}}}}`)
 	limited.notify("textDocument/didOpen", openParams("file:///w/a.sh", structureScript))
-	if got := decodeResult[[]lsp.FoldingRange](t, limited.call("textDocument/foldingRange", `{"textDocument": {"uri": "file:///w/a.sh"}}`)); len(got) != 1 {
+	if got := limited.result[[]lsp.FoldingRange]("textDocument/foldingRange", `{"textDocument": {"uri": "file:///w/a.sh"}}`); len(got) != 1 {
 		t.Errorf("rangeLimit ignored: %+v", got)
 	}
 }
@@ -70,7 +70,7 @@ func TestWorkspaceSymbols(t *testing.T) {
 	}
 	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(root)+`", "capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams(fileuri.FromPath(filepath.Join(root, "main.sh")), structureScript))
-	got := decodeResult[[]lsp.SymbolInformation](t, c.call("workspace/symbol", `{"query": "dep"}`))
+	got := c.result[[]lsp.SymbolInformation]("workspace/symbol", `{"query": "dep"}`)
 	var names []string
 	for _, s := range got {
 		names = append(names, s.Name)
@@ -87,7 +87,7 @@ func TestBatsFilesWithoutShebangAreBats(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"documentSymbol": {"hierarchicalDocumentSymbolSupport": true}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/plain.bats", "@test \"runs\" {\n  run true\n}\n"))
-	symbols := decodeResult[[]lsp.DocumentSymbol](t, c.call("textDocument/documentSymbol", `{"textDocument": {"uri": "file:///w/plain.bats"}}`))
+	symbols := c.result[[]lsp.DocumentSymbol]("textDocument/documentSymbol", `{"textDocument": {"uri": "file:///w/plain.bats"}}`)
 	if len(symbols) != 1 || symbols[0].Name != "runs" || symbols[0].Kind != lsp.SymbolMethod {
 		t.Errorf("symbols of a .bats file without a shebang = %+v", symbols)
 	}
@@ -104,7 +104,7 @@ func TestBatsTestSymbols(t *testing.T) {
 	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(root)+`", "capabilities": {"textDocument": {"diagnostic": {}, "documentSymbol": {"hierarchicalDocumentSymbolSupport": true}}}}`)
 	c.notify("textDocument/didOpen", openParams(uri, batsSuite))
 
-	symbols := decodeResult[[]lsp.DocumentSymbol](t, c.call("textDocument/documentSymbol", `{"textDocument": {"uri": "`+uri+`"}}`))
+	symbols := c.result[[]lsp.DocumentSymbol]("textDocument/documentSymbol", `{"textDocument": {"uri": "`+uri+`"}}`)
 	if len(symbols) != 2 || symbols[0].Name != "setup" || symbols[0].Detail != "bats hook, runs before each test" {
 		t.Fatalf("symbols = %+v", symbols)
 	}
@@ -114,7 +114,7 @@ func TestBatsTestSymbols(t *testing.T) {
 		t.Errorf("test symbol = %+v", test)
 	}
 
-	found := decodeResult[[]lsp.SymbolInformation](t, c.call("workspace/symbol", `{"query": "deploys"}`))
+	found := c.result[[]lsp.SymbolInformation]("workspace/symbol", `{"query": "deploys"}`)
 	var names []string
 	for _, s := range found {
 		if s.Kind == lsp.SymbolMethod {
@@ -146,7 +146,7 @@ func TestWorkspaceSymbolsStopAtAReportedLimit(t *testing.T) {
 		}
 	}
 	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(root)+`", "capabilities": {"textDocument": {"diagnostic": {}}}}`, func(s *Server) { s.symbols.limit = 1 })
-	got := decodeResult[[]lsp.SymbolInformation](t, c.call("workspace/symbol", `{"query": "fn_"}`))
+	got := c.result[[]lsp.SymbolInformation]("workspace/symbol", `{"query": "fn_"}`)
 	if len(got) != 1 {
 		t.Fatalf("symbols past the limit: %+v", got)
 	}

@@ -56,7 +56,7 @@ func (f *fakeEvaluator) Warm(dir string) *nixeval.Refresh {
 	return refresh
 }
 
-func fakeAnswer[T any](f *fakeEvaluator, value T) (nixeval.Answer[T], error) {
+func (f *fakeEvaluator) answer[T any](value T) (nixeval.Answer[T], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
@@ -66,7 +66,7 @@ func fakeAnswer[T any](f *fakeEvaluator, value T) (nixeval.Answer[T], error) {
 }
 
 func (f *fakeEvaluator) OptionSources(context.Context, string) (nixeval.Answer[[]nixeval.OptionSource], error) {
-	return fakeAnswer(f, f.sources)
+	return f.answer(f.sources)
 }
 
 func (f *fakeEvaluator) Options(_ context.Context, _ string, source nixeval.OptionSource) (nixeval.Answer[*nixeval.OptionTree], error) {
@@ -74,7 +74,7 @@ func (f *fakeEvaluator) Options(_ context.Context, _ string, source nixeval.Opti
 	if err != nil {
 		return nixeval.Answer[*nixeval.OptionTree]{}, err
 	}
-	return fakeAnswer(f, tree)
+	return f.answer(tree)
 }
 
 func (f *fakeEvaluator) BaseOptions(context.Context, string) (nixeval.Answer[*nixeval.OptionTree], error) {
@@ -82,19 +82,19 @@ func (f *fakeEvaluator) BaseOptions(context.Context, string) (nixeval.Answer[*ni
 	if err != nil {
 		return nixeval.Answer[*nixeval.OptionTree]{}, err
 	}
-	return fakeAnswer(f, tree)
+	return f.answer(tree)
 }
 
 func (f *fakeEvaluator) NixpkgsAttrs(_ context.Context, _ string, _ []string, prefix string) (nixeval.Answer[[]string], error) {
-	return fakeAnswer(f, slices.DeleteFunc(slices.Clone(f.attrs), func(name string) bool { return !strings.HasPrefix(name, prefix) }))
+	return f.answer(slices.DeleteFunc(slices.Clone(f.attrs), func(name string) bool { return !strings.HasPrefix(name, prefix) }))
 }
 
 func (f *fakeEvaluator) NixpkgsPackage(_ context.Context, _ string, path []string) (nixeval.Answer[*nixeval.Package], error) {
-	return fakeAnswer(f, f.packages[strings.Join(path, ".")])
+	return f.answer(f.packages[strings.Join(path, ".")])
 }
 
 func (f *fakeEvaluator) NixpkgsDeclaration(_ context.Context, _ string, path []string) (nixeval.Answer[*nixeval.Declaration], error) {
-	return fakeAnswer(f, f.declarations[strings.Join(path, ".")])
+	return f.answer(f.declarations[strings.Join(path, ".")])
 }
 
 func (f *fakeEvaluator) RealiseFile(_ context.Context, _, file string) error {
@@ -318,7 +318,7 @@ func TestNixCompletionOfPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolved := decodeResult[lsp.CompletionItem](t, p.c.call("completionItem/resolve", string(raw)))
+	resolved := p.c.result[lsp.CompletionItem]("completionItem/resolve", string(raw))
 	if resolved.Documentation == nil {
 		t.Fatalf("resolved item = %+v", resolved)
 	}
@@ -335,7 +335,7 @@ func TestNixHoverOfOptionsAndPackages(t *testing.T) {
 	t.Parallel()
 
 	p := openNixEvalProject(t, true, newFakeEvaluator(), map[string]string{"flake.nix": emptyFlake})
-	option := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.open(t, "web.nix", "{ services.nginx.en|able = true; }")))
+	option := p.c.result[*lsp.Hover]("textDocument/hover", p.open(t, "web.nix", "{ services.nginx.en|able = true; }"))
 	if option == nil {
 		t.Fatal("no hover on an option")
 	}
@@ -344,7 +344,7 @@ func TestNixHoverOfOptionsAndPackages(t *testing.T) {
 			t.Errorf("option hover %q lacks %q", option.Contents.Value, want)
 		}
 	}
-	pkg := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.open(t, "pkg.nix", "{ pkgs, ... }: pkgs.hel|lo")))
+	pkg := p.c.result[*lsp.Hover]("textDocument/hover", p.open(t, "pkg.nix", "{ pkgs, ... }: pkgs.hel|lo"))
 	if pkg == nil || !strings.Contains(pkg.Contents.Value, "Says hello.") {
 		t.Errorf("package hover = %+v", pkg)
 	}
@@ -522,7 +522,7 @@ func TestNixRecipeListingCarriesTheFlakeOutputs(t *testing.T) {
 		"flake.nix": "{ outputs = { self }: { packages.x86_64-linux.foo = 1; }; }\n",
 		"justfile":  "build:\n    true\n",
 	}, "flake.nix", "justfile")
-	listing := decodeResult[[]recipeListing](t, p.c.call("workspace/executeCommand", `{"command": "`+commandListRecipes+`"}`))
+	listing := p.c.result[[]recipeListing]("workspace/executeCommand", `{"command": "`+commandListRecipes+`"}`)
 	tools := map[string]string{}
 	var flake recipeListing
 	for _, entry := range listing {
@@ -773,7 +773,7 @@ func TestNixJumpNeverOpensAMissingFile(t *testing.T) {
 			}
 			p := openNixEvalProject(t, true, fake, map[string]string{"flake.nix": emptyFlake})
 			params := p.open(t, "x.nix", "{ pkgs, ... }: pkgs.hel|lo")
-			got := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", params))
+			got := p.c.result[[]lsp.Location]("textDocument/definition", params)
 			if len(got) != tt.want {
 				t.Errorf("definition = %+v, want %d locations", got, tt.want)
 			}
@@ -826,7 +826,7 @@ func TestNixDefinitionOfAFunctionComesFromItsAttributePosition(t *testing.T) {
 				declarations: map[string]*nixeval.Declaration{tt.attribute: {File: file, Line: 2, Column: 3}},
 			}
 			p := openNixEvalProject(t, true, fake, map[string]string{"flake.nix": emptyFlake})
-			got := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.open(t, "x.nix", tt.source)))
+			got := p.c.result[[]lsp.Location]("textDocument/definition", p.open(t, "x.nix", tt.source))
 			if len(got) != 1 || got[0].Range.Start.Line != 1 || got[0].Range.Start.Character != 2 {
 				t.Errorf("definition = %+v, want line 2 column 3 of %s", got, file)
 			}

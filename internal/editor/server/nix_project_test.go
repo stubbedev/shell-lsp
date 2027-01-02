@@ -55,23 +55,23 @@ func TestNixDendriticLayoutThroughTheServer(t *testing.T) {
 	const setter = "modules/core/lib/owner.nix"
 	p := openNativeProject(t, nativeCapabilities, corpusProject(t, "dendritic"), reader, setter, "modules/core/paths.nix", "modules/hosts/laptop.nix")
 
-	definition := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(reader, "ownerName", 1, "")))
+	definition := p.c.result[[]lsp.Location]("textDocument/definition", p.params(reader, "ownerName", 1, ""))
 	if want := []lsp.Location{p.at(setter, "ownerName", 0)}; !slices.Equal(definition, want) {
 		t.Errorf("definition = %+v, want %+v", definition, want)
 	}
-	references := decodeResult[[]lsp.Location](t, p.c.call("textDocument/references", p.params(setter, "ownerName", 0, `, "context": {"includeDeclaration": true}`)))
+	references := p.c.result[[]lsp.Location]("textDocument/references", p.params(setter, "ownerName", 0, `, "context": {"includeDeclaration": true}`))
 	if want := []lsp.Location{p.at(setter, "ownerName", 0), p.at(reader, "ownerName", 1)}; !slices.Equal(references, want) {
 		t.Errorf("references = %+v, want %+v", references, want)
 	}
-	hover := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.params(reader, "ownerName", 1, "")))
+	hover := p.c.result[*lsp.Hover]("textDocument/hover", p.params(reader, "ownerName", 1, ""))
 	if hover == nil || !strings.Contains(hover.Contents.Value, "owner.nix") {
 		t.Errorf("hover = %+v", hover)
 	}
-	highlights := decodeResult[[]lsp.DocumentHighlight](t, p.c.call("textDocument/documentHighlight", p.params(reader, "ownerName", 1, "")))
+	highlights := p.c.result[[]lsp.DocumentHighlight]("textDocument/documentHighlight", p.params(reader, "ownerName", 1, ""))
 	if len(highlights) != 1 {
 		t.Errorf("highlights in one file = %+v", highlights)
 	}
-	symbols := decodeResult[[]lsp.SymbolInformation](t, p.c.call("workspace/symbol", `{"query": "stateDir"}`))
+	symbols := p.c.result[[]lsp.SymbolInformation]("workspace/symbol", `{"query": "stateDir"}`)
 	files := map[string]bool{}
 	for _, s := range symbols {
 		files[s.Location.URI] = true
@@ -83,7 +83,7 @@ func TestNixDendriticLayoutThroughTheServer(t *testing.T) {
 	}
 
 	const option = "modules/core/paths.nix"
-	edit := decodeResult[lsp.WorkspaceEdit](t, p.c.call("textDocument/rename", p.params(option, "stateDir", 0, `, "newName": "stateRoot"`)))
+	edit := p.c.result[lsp.WorkspaceEdit]("textDocument/rename", p.params(option, "stateDir", 0, `, "newName": "stateRoot"`))
 	renamed := map[string]int{}
 	for _, change := range edit.DocumentChanges {
 		renamed[change.TextDocument.URI] += len(change.Edits)
@@ -105,11 +105,11 @@ func TestNixFlakePartsLayoutThroughTheServer(t *testing.T) {
 	const reader = "nix/shell.nix"
 	const options = "nix/project.nix"
 	p := openNativeProject(t, nativeCapabilities, corpusProject(t, "flake-parts"), reader, "flake.nix")
-	definition := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(reader, "syncTools", 0, "")))
+	definition := p.c.result[[]lsp.Location]("textDocument/definition", p.params(reader, "syncTools", 0, ""))
 	if want := []lsp.Location{p.at(options, "syncTools", 0)}; !slices.Equal(definition, want) {
 		t.Errorf("definition = %+v, want %+v", definition, want)
 	}
-	files := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params("flake.nix", "./nix/checks.nix", 0, "")))
+	files := p.c.result[[]lsp.Location]("textDocument/definition", p.params("flake.nix", "./nix/checks.nix", 0, ""))
 	if len(files) != 1 || files[0].URI != p.uri("nix/checks.nix") {
 		t.Errorf("definition of a path = %+v", files)
 	}
@@ -121,11 +121,11 @@ func TestNixSingleFlakeLayoutThroughTheServer(t *testing.T) {
 	const caller = "flake.nix"
 	const callee = "pkgs/rotate.nix"
 	p := openNativeProject(t, nativeCapabilities, corpusProject(t, "single-flake"), caller, callee)
-	definition := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(caller, "retentionDays", 0, "")))
+	definition := p.c.result[[]lsp.Location]("textDocument/definition", p.params(caller, "retentionDays", 0, ""))
 	if want := []lsp.Location{p.at(callee, "retentionDays", 0)}; !slices.Equal(definition, want) {
 		t.Errorf("definition = %+v, want %+v", definition, want)
 	}
-	edit := decodeResult[lsp.WorkspaceEdit](t, p.c.call("textDocument/rename", p.params(callee, "retentionDays", 0, `, "newName": "keepDays"`)))
+	edit := p.c.result[lsp.WorkspaceEdit]("textDocument/rename", p.params(callee, "retentionDays", 0, `, "newName": "keepDays"`))
 	renamed := map[string]int{}
 	for _, change := range edit.DocumentChanges {
 		renamed[change.TextDocument.URI] += len(change.Edits)
@@ -144,7 +144,7 @@ func TestNixShellAcrossTheBoundaryThroughTheServer(t *testing.T) {
 	}
 	p := openNativeProject(t, nativeCapabilities, files, name)
 	definition := func(sub string) []lsp.Location {
-		return decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(name, sub, 0, "")))
+		return p.c.result[[]lsp.Location]("textDocument/definition", p.params(name, sub, 0, ""))
 	}
 	if got, want := definition("$version"), p.at(name, "version", 0); len(got) != 1 || got[0] != want {
 		t.Errorf("definition of $version = %+v, want %+v", got, want)
@@ -155,11 +155,11 @@ func TestNixShellAcrossTheBoundaryThroughTheServer(t *testing.T) {
 	if got, want := definition("bin/hello"), p.at(name, "hello", 0); len(got) != 1 || got[0] != want {
 		t.Errorf("definition of the program = %+v, want %+v", got, want)
 	}
-	hover := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.params(name, "$out", 0, "")))
+	hover := p.c.result[*lsp.Hover]("textDocument/hover", p.params(name, "$out", 0, ""))
 	if hover == nil || !strings.Contains(hover.Contents.Value, "store path") {
 		t.Errorf("hover of $out = %+v", hover)
 	}
-	script := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.params(name, "hello}", 0, "")))
+	script := p.c.result[*lsp.Hover]("textDocument/hover", p.params(name, "hello}", 0, ""))
 	if script == nil || !strings.Contains(script.Contents.Value, "echo hi") {
 		t.Errorf("hover of a script = %+v", script)
 	}
@@ -170,11 +170,11 @@ func TestNixWrapperAcrossFilesThroughTheServer(t *testing.T) {
 
 	const probes = "modules/probes.nix"
 	p := openNativeProject(t, nativeCapabilities, corpusProject(t, "dendritic"), probes)
-	definition := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(probes, "$expected", 0, "")))
+	definition := p.c.result[[]lsp.Location]("textDocument/definition", p.params(probes, "$expected", 0, ""))
 	if want := []lsp.Location{p.at(probes, "expected", 0)}; !slices.Equal(definition, want) {
 		t.Errorf("definition = %+v, want %+v", definition, want)
 	}
-	references := decodeResult[[]lsp.Location](t, p.c.call("textDocument/references", p.params(probes, "expected", 0, `, "context": {"includeDeclaration": true}`)))
+	references := p.c.result[[]lsp.Location]("textDocument/references", p.params(probes, "expected", 0, `, "context": {"includeDeclaration": true}`))
 	if len(references) != 2 {
 		t.Errorf("references = %+v", references)
 	}
@@ -221,7 +221,7 @@ func (p *nativeProject) wrapperFinding() (lsp.Diagnostic, bool) {
 
 func (p *nativeProject) wrapperTokens() []string {
 	p.t.Helper()
-	data := decodeResult[lsp.SemanticTokens](p.t, p.c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+p.uri(wrapperProbes)+`"}}`)).Data
+	data := p.c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+p.uri(wrapperProbes)+`"}}`).Data
 	return texts(spellTokens(p.t, p.files[wrapperProbes], "utf-16", data))
 }
 
@@ -257,7 +257,7 @@ func TestNixWrapperStringFindingsCanBeFixed(t *testing.T) {
 	}
 	r := finding.Range
 	params := fmt.Sprintf(`{"textDocument": {"uri": %q}, "range": {"start": {"line": %d, "character": %d}, "end": {"line": %d, "character": %d}}, "context": {"diagnostics": []}}`, p.uri(wrapperProbes), r.Start.Line, r.Start.Character, r.End.Line, r.End.Character)
-	fixes := decodeResult[[]lsp.CodeAction](t, p.c.call("textDocument/codeAction", params))
+	fixes := p.c.result[[]lsp.CodeAction]("textDocument/codeAction", params)
 	if !slices.ContainsFunc(fixes, func(a lsp.CodeAction) bool { return strings.Contains(a.Title, "Double-quote") && a.Edit != nil }) {
 		titles := make([]string, len(fixes))
 		for i, a := range fixes {
@@ -322,7 +322,7 @@ func TestNixOffersToUpdateAnInputUnderTheCursor(t *testing.T) {
 	p := openNativeProject(t, `"capabilities": {"textDocument": {"diagnostic": {}, "codeAction": {"codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}}}}}`, files, name)
 	r := p.at(name, "nixpkgs", 0).Range
 	params := fmt.Sprintf(`{"textDocument": {"uri": %q}, "range": {"start": {"line": %d, "character": %d}, "end": {"line": %d, "character": %d}}, "context": {"diagnostics": []}}`, p.uri(name), r.Start.Line, r.Start.Character, r.End.Line, r.End.Character)
-	for _, action := range decodeResult[[]lsp.CodeAction](t, p.c.call("textDocument/codeAction", params)) {
+	for _, action := range p.c.result[[]lsp.CodeAction]("textDocument/codeAction", params) {
 		if action.Title == "Update input nixpkgs" {
 			if action.Command == nil || action.Command.Command != commandRunRecipe {
 				t.Errorf("the action = %+v", action)
@@ -341,7 +341,7 @@ func TestNixWrapperStringHoverExplainsItsFinding(t *testing.T) {
 	if _, found := p.wrapperFinding(); !found {
 		t.Fatal("the proven string has no shell finding")
 	}
-	hover := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.params(wrapperProbes, "$expected", 0, "")))
+	hover := p.c.result[*lsp.Hover]("textDocument/hover", p.params(wrapperProbes, "$expected", 0, ""))
 	if hover == nil || !strings.Contains(hover.Contents.Value, "SC2086") {
 		t.Fatalf("hover of the finding = %+v", hover)
 	}
@@ -358,7 +358,7 @@ func TestNixWrapperStringShellHoverWithoutASymbol(t *testing.T) {
 	if _, found := p.wrapperFinding(); !found {
 		t.Fatal("the proven string has no shell finding")
 	}
-	hover := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.params(wrapperProbes, "touch", 0, "")))
+	hover := p.c.result[*lsp.Hover]("textDocument/hover", p.params(wrapperProbes, "touch", 0, ""))
 	if hover == nil || hover.Range == nil {
 		t.Fatalf("hover of a command in the proven string = %+v", hover)
 	}
@@ -374,7 +374,7 @@ func TestNixWrapperStringOfAClosedFileInWorkspaceDiagnostics(t *testing.T) {
 	const quoted = `test -e "$expected"`
 	files[wrapperProbes] = strings.Replace(files[wrapperProbes], quoted, `ls $expected`, 1)
 	p := openNativeProjectWith(t, func(s *Server) { s.nixEval.strings.quiet = time.Hour }, wrapperCapabilities, files, "flake.nix")
-	report := decodeResult[lsp.WorkspaceDiagnosticReport](t, p.c.call("workspace/diagnostic", `{"previousResultIds": []}`))
+	report := p.c.result[lsp.WorkspaceDiagnosticReport]("workspace/diagnostic", `{"previousResultIds": []}`)
 	i := slices.IndexFunc(report.Items, func(item lsp.WorkspaceDocumentDiagnosticReport) bool { return item.URI == p.uri(wrapperProbes) })
 	if i < 0 {
 		t.Fatalf("the closed file is not reported among %d items", len(report.Items))
@@ -391,7 +391,7 @@ func TestNixWrapperStringOfAClosedFileInWorkspaceDiagnostics(t *testing.T) {
 		fmt.Fprintf(&previous, `{"uri": %q, "value": %q}`, item.URI, item.ResultID)
 	}
 	previous.WriteString("]}")
-	again := decodeResult[lsp.WorkspaceDiagnosticReport](t, p.c.call("workspace/diagnostic", previous.String()))
+	again := p.c.result[lsp.WorkspaceDiagnosticReport]("workspace/diagnostic", previous.String())
 	for _, item := range again.Items {
 		if item.Kind != lsp.ReportUnchanged {
 			t.Errorf("%s changed without an edit: %+v", item.URI, item.Items)
@@ -504,7 +504,7 @@ func TestNixEmbeddedJustfileSignatureHelp(t *testing.T) {
 
 	p := openEmbeddedText(t, "{ writeText }:\nwriteText \"justfile\" ''\n  value := replace(\"a\", \n  all:\n    echo {{value}}\n''\n")
 	at := p.at("embedded.nix", `"a", `, 0).Range.End
-	help := decodeResult[*lsp.SignatureHelp](t, p.c.call("textDocument/signatureHelp", fmt.Sprintf(`{"textDocument": {"uri": %q}, "position": {"line": %d, "character": %d}}`, p.uri("embedded.nix"), at.Line, at.Character)))
+	help := p.c.result[*lsp.SignatureHelp]("textDocument/signatureHelp", fmt.Sprintf(`{"textDocument": {"uri": %q}, "position": {"line": %d, "character": %d}}`, p.uri("embedded.nix"), at.Line, at.Character))
 	if help == nil || len(help.Signatures) != 1 || !strings.HasPrefix(help.Signatures[0].Label, "replace(") {
 		t.Fatalf("signature help = %+v", help)
 	}
@@ -612,11 +612,11 @@ func TestNixTextNamedNixIsAnalysedAsNix(t *testing.T) {
 			if want := p.at(name, "unused", 0).Range.Start; !slices.ContainsFunc(items, func(d lsp.Diagnostic) bool { return d.Range.Start == want }) {
 				t.Errorf("no finding on the unused binding at %+v: %+v", want, items)
 			}
-			definition := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(name, "kept", 1, "")))
+			definition := p.c.result[[]lsp.Location]("textDocument/definition", p.params(name, "kept", 1, ""))
 			if want := []lsp.Location{p.at(name, "kept", 0)}; !slices.Equal(definition, want) {
 				t.Errorf("definition = %+v, want %+v", definition, want)
 			}
-			data := decodeResult[lsp.SemanticTokens](t, p.c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`)).Data
+			data := p.c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`).Data
 			spelled := texts(spellTokens(t, tt.source, "utf-16", data))
 			checkInOrder(t, spelled, []string{"let keyword", "in keyword"})
 		})
@@ -660,13 +660,13 @@ func TestNixOpeningAnUnchangedFileKeepsTheProject(t *testing.T) {
 	const reader, setter = stalenessReader, stalenessSetter
 	var srv *Server
 	p := openNativeProjectWith(t, func(s *Server) { srv = s }, nativeCapabilities, corpusProject(t, "dendritic"), reader)
-	if got := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(reader, "ownerName", 1, ""))); len(got) == 0 {
+	if got := p.c.result[[]lsp.Location]("textDocument/definition", p.params(reader, "ownerName", 1, "")); len(got) == 0 {
 		t.Fatal("no definition before opening the other file")
 	}
 	before := p.linkedProject(t, srv, reader)
 
 	p.c.notify("textDocument/didOpen", openLanguageParams(p.uri(setter), "", p.files[setter]))
-	if got := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(reader, "ownerName", 1, ""))); len(got) == 0 {
+	if got := p.c.result[[]lsp.Location]("textDocument/definition", p.params(reader, "ownerName", 1, "")); len(got) == 0 {
 		t.Fatal("no definition after opening the other file")
 	}
 	if after := p.linkedProject(t, srv, reader); after != before {
@@ -674,7 +674,7 @@ func TestNixOpeningAnUnchangedFileKeepsTheProject(t *testing.T) {
 	}
 
 	p.c.notify("textDocument/didClose", fmt.Sprintf(`{"textDocument": {"uri": %q}}`, p.uri(setter)))
-	if got := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(reader, "ownerName", 1, ""))); len(got) == 0 {
+	if got := p.c.result[[]lsp.Location]("textDocument/definition", p.params(reader, "ownerName", 1, "")); len(got) == 0 {
 		t.Fatal("no definition after closing the other file")
 	}
 	if after := p.linkedProject(t, srv, reader); after != before {
@@ -682,7 +682,7 @@ func TestNixOpeningAnUnchangedFileKeepsTheProject(t *testing.T) {
 	}
 
 	p.c.notify("textDocument/didOpen", openLanguageParams(p.uri(setter), "", p.files[setter]+"\n"))
-	if got := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(reader, "ownerName", 1, ""))); len(got) == 0 {
+	if got := p.c.result[[]lsp.Location]("textDocument/definition", p.params(reader, "ownerName", 1, "")); len(got) == 0 {
 		t.Fatal("no definition after opening the other file changed")
 	}
 	if after := p.linkedProject(t, srv, reader); after == before {
@@ -703,6 +703,6 @@ func TestNixScriptAfterARewrittenOneKeepsItsPositions(t *testing.T) {
 			t.Errorf("no %s at %+v among %+v", want.code, start, items)
 		}
 	}
-	data := decodeResult[lsp.SemanticTokens](t, p.c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`)).Data
+	data := p.c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`).Data
 	checkInOrder(t, texts(spellTokens(t, source, "utf-16", data)), []string{"sed function external", "ls function external"})
 }

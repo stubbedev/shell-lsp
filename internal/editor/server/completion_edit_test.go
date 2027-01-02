@@ -25,7 +25,7 @@ func TestCompletionReplacesTheWholeWord(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", string(params)))
+		return c.result[lsp.CompletionList]("textDocument/completion", string(params))
 	}
 
 	vars := complete(1, 9)
@@ -56,7 +56,7 @@ func TestCompletionReplacesTheWholeWord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolved := decodeResult[lsp.CompletionItem](t, c.call("completionItem/resolve", string(raw)))
+	resolved := c.result[lsp.CompletionItem]("completionItem/resolve", string(raw))
 	if resolved.TextEdit == nil || resolved.TextEdit.Replace == nil || *resolved.TextEdit.Replace != replace {
 		t.Errorf("resolve lost the insert-replace edit: %+v", resolved.TextEdit)
 	}
@@ -75,9 +75,9 @@ func TestCompletionEditWithoutInsertReplaceSupport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := decodeResult[struct {
+	list := c.result[struct {
 		Items []map[string]json.RawMessage `json:"items"`
-	}](t, c.call("textDocument/completion", string(params)))
+	}]("textDocument/completion", string(params))
 	for _, item := range list.Items {
 		var edit map[string]json.RawMessage
 		if err := json.Unmarshal(item["textEdit"], &edit); err != nil {

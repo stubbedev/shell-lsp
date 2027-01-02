@@ -111,7 +111,7 @@ func TestRealFlakePartsCompletionAndHover(t *testing.T) {
 	awaitNixLabel(t, p, p.open(t, "nix/top.nix", "{ project.| }"), "version")
 	params := p.open(t, "nix/hover.nix", "{ perSystem = { ... }: { project.sync|Tools = [ ]; }; }")
 	hover := awaitRealEvaluation(t, p, "hover of syncTools", func() (*lsp.Hover, bool) {
-		hover := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", params))
+		hover := p.c.result[*lsp.Hover]("textDocument/hover", params)
 		return hover, hover != nil
 	})
 	if !strings.Contains(hover.Contents.Value, "Programs the sync script needs on PATH.") || !strings.Contains(hover.Contents.Value, "nix/project.nix") {

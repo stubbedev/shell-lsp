@@ -11,7 +11,7 @@ import (
 )
 
 func Programs(file *workspace.File) []embedded.Program {
-	return workspace.Memo(file, "embedded.programs", 0, func() []embedded.Program { return embedded.Find(file.Tree) })
+	return file.Memo("embedded.programs", 0, func() []embedded.Program { return embedded.Find(file.Tree) })
 }
 
 type programName struct {

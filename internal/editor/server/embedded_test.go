@@ -87,7 +87,7 @@ func TestEmbeddedProgramSemanticTokens(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/t.bash", "awk '/x/ { print NR }' f\n"))
-	full := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "file:///w/t.bash"}}`))
+	full := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "file:///w/t.bash"}}`)
 	want := []uint32{
 		0, 0, 3, uint32(semantic.TypeFunction), uint32(semantic.ModExternal),
 		0, 4, 1, uint32(semantic.TypeString), 0,
@@ -115,7 +115,7 @@ func TestEmbeddedProgramHover(t *testing.T) {
 		{36, "map(f)", 35, 38},
 		{53, "Prints the pattern space.", 53, 54},
 	} {
-		got := decodeResult[lsp.Hover](t, c.call("textDocument/hover", `{"textDocument": {"uri": "file:///w/h.bash"}, "position": {"line": 0, "character": `+strconv.FormatUint(uint64(tt.character), 10)+`}}`))
+		got := c.result[lsp.Hover]("textDocument/hover", `{"textDocument": {"uri": "file:///w/h.bash"}, "position": {"line": 0, "character": `+strconv.FormatUint(uint64(tt.character), 10)+`}}`)
 		if !strings.Contains(got.Contents.Value, tt.want) || got.Range == nil || got.Range.Start.Character != tt.start || got.Range.End.Character != tt.end {
 			t.Errorf("hover at %d = %+v, want %q over %d-%d", tt.character, got, tt.want, tt.start, tt.end)
 		}
@@ -155,7 +155,7 @@ func TestEmbeddedProgramHoverInNix(t *testing.T) {
 	text := "{ pkgs }: pkgs.writeShellScript \"s\" ''\n  ${pkgs.jq}/bin/jq 'map(.a)' f\n''\n"
 	c.notify("textDocument/didOpen", openLanguageParams(uri, "nix", text))
 	character := strconv.Itoa(len("  ${pkgs.jq}/bin/jq 'm"))
-	got := decodeResult[lsp.Hover](t, c.call("textDocument/hover", `{"textDocument": {"uri": "`+uri+`"}, "position": {"line": 1, "character": `+character+`}}`))
+	got := c.result[lsp.Hover]("textDocument/hover", `{"textDocument": {"uri": "`+uri+`"}, "position": {"line": 1, "character": `+character+`}}`)
 	if !strings.Contains(got.Contents.Value, "map(f)") {
 		t.Errorf("hover = %+v", got)
 	}
@@ -198,7 +198,7 @@ func TestEmbeddedSedCompletion(t *testing.T) {
 	at := func(line, character uint32) lsp.CompletionList {
 		t.Helper()
 		params := fmt.Sprintf(`{"textDocument": {"uri": %q}, "position": {"line": %d, "character": %d}}`, uri, line, character)
-		return decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", params))
+		return c.result[lsp.CompletionList]("textDocument/completion", params)
 	}
 	labels := at(0, uint32(len("sed -e ':top' -e 'b t")))
 	i := slices.IndexFunc(labels.Items, func(it lsp.CompletionItem) bool { return it.Label == "top" })

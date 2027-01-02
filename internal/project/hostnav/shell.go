@@ -35,7 +35,7 @@ type run struct {
 }
 
 func regions(f *workspace.File) []region {
-	return workspace.Memo(f, "hostnav.shell", 0, func() []region { return shellRegions(f) })
+	return f.Memo("hostnav.shell", 0, func() []region { return shellRegions(f) })
 }
 
 func shellRegions(f *workspace.File) []region {

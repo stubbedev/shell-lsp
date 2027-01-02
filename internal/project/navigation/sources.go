@@ -52,7 +52,7 @@ type resolvedSource struct {
 }
 
 func Sources(file *workspace.File, env Env) []SourceRef {
-	resolved := workspace.Memo(file, "navigation.sources", env.Loader.Lookups(), func() []resolvedSource { return resolveSources(file, env) })
+	resolved := file.Memo("navigation.sources", env.Loader.Lookups(), func() []resolvedSource { return resolveSources(file, env) })
 	refs := make([]SourceRef, len(resolved))
 	for i, r := range resolved {
 		refs[i] = SourceRef{Command: r.command, File: r.file, Arg: r.arg, Directive: r.directive}

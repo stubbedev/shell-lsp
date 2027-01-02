@@ -31,7 +31,7 @@ func TestSourcedFilesActAsImports(t *testing.T) {
 
 	hover := func(line, character int) string {
 		t.Helper()
-		return decodeResult[lsp.Hover](t, c.call("textDocument/hover", positionParams(mainURI, line, character, ""))).Contents.Value
+		return c.result[lsp.Hover]("textDocument/hover", positionParams(mainURI, line, character, "")).Contents.Value
 	}
 	if got := hover(1, 2); !strings.Contains(got, "Greets someone.") || !strings.Contains(got, "From `lib/common.sh`.") {
 		t.Errorf("hover on imported function = %q", got)
@@ -42,7 +42,7 @@ func TestSourcedFilesActAsImports(t *testing.T) {
 
 	complete := func(line, character int) lsp.CompletionList {
 		t.Helper()
-		return decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", positionParams(mainURI, line, character, "")))
+		return c.result[lsp.CompletionList]("textDocument/completion", positionParams(mainURI, line, character, ""))
 	}
 	detail := func(list lsp.CompletionList, label string) string {
 		i := slices.IndexFunc(list.Items, func(it lsp.CompletionItem) bool { return it.Label == label })
@@ -63,7 +63,7 @@ func TestSourcedFilesActAsImports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolved := decodeResult[lsp.CompletionItem](t, c.call("completionItem/resolve", string(item)))
+	resolved := c.result[lsp.CompletionItem]("completionItem/resolve", string(item))
 	if resolved.Documentation == nil || !strings.Contains(resolved.Documentation.Value, "Greets someone.") {
 		t.Errorf("resolved greet documentation = %+v", resolved.Documentation)
 	}
@@ -136,7 +136,7 @@ func TestPulledLintSeesASourcedFileChangeOnDisk(t *testing.T) {
 	c.notify("textDocument/didOpen", openParams(uri, "#!/bin/bash\nsource ./lib.sh\necho $lib_name\n"))
 	pull := func() []string {
 		t.Helper()
-		return codes(decodeResult[lsp.FullDocumentDiagnosticReport](t, c.call("textDocument/diagnostic", `{"textDocument": {"uri": "`+uri+`"}}`)).Items)
+		return codes(c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "`+uri+`"}}`).Items)
 	}
 	awaitCodes := func(what string, want func([]string) bool) {
 		t.Helper()

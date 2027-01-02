@@ -60,7 +60,7 @@ func TestANixpkgsCheckoutAnswersFromItsOwnSources(t *testing.T) {
 	if got := checkoutDefinition(t, p, "bin/absent"); len(got) != 0 {
 		t.Errorf("definition of a program of a package that is not there = %q", got)
 	}
-	hover := decodeResult[lsp.Hover](t, p.c.call("textDocument/hover", p.params(checkoutUser, "hello;", 0, "")))
+	hover := p.c.result[lsp.Hover]("textDocument/hover", p.params(checkoutUser, "hello;", 0, ""))
 	if !strings.Contains(hover.Contents.Value, "Says hello.") {
 		t.Errorf("hover = %q", hover.Contents.Value)
 	}
@@ -71,7 +71,7 @@ func TestANixpkgsCheckoutAnswersFromItsOwnSources(t *testing.T) {
 		{"mi; }", "mit"},
 	} {
 		line, character := p.pos(checkoutUser, tt.sub, 0)
-		list := decodeResult[lsp.CompletionList](t, p.c.call("textDocument/completion", positionParams(p.uri(checkoutUser), line, character+2, "")))
+		list := p.c.result[lsp.CompletionList]("textDocument/completion", positionParams(p.uri(checkoutUser), line, character+2, ""))
 		if !slices.ContainsFunc(list.Items, func(it lsp.CompletionItem) bool { return it.Label == tt.want }) {
 			t.Errorf("completion at %s lacks %s", tt.sub, tt.want)
 		}
@@ -82,7 +82,7 @@ func TestAProjectThatIsNotNixpkgsHasNoStaticPackages(t *testing.T) {
 	t.Parallel()
 
 	p := openNativeProject(t, nativeCapabilities, map[string]string{"flake.nix": "{ outputs = { self }: { }; }\n", "default.nix": "{ pkgs }: pkgs.hello\n"}, "default.nix")
-	if got := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params("default.nix", "hello", 0, ""))); len(got) != 0 {
+	if got := p.c.result[[]lsp.Location]("textDocument/definition", p.params("default.nix", "hello", 0, "")); len(got) != 0 {
 		t.Errorf("definition = %+v", got)
 	}
 }
@@ -92,12 +92,12 @@ func TestTypeDefinitionOfAnOptionGoesToItsType(t *testing.T) {
 
 	src := "{ lib, config, ... }:\n{\n  options.foo = lib.mkOption { type = lib.types.port; };\n  x = config.foo;\n  y = lib;\n}\n"
 	p := openNativeProject(t, nativeCapabilities, map[string]string{"default.nix": src}, "default.nix")
-	got := decodeResult[[]lsp.Location](t, p.c.call("textDocument/typeDefinition", p.params("default.nix", "foo = lib", 0, "")))
+	got := p.c.result[[]lsp.Location]("textDocument/typeDefinition", p.params("default.nix", "foo = lib", 0, ""))
 	line, character := p.pos("default.nix", "lib.types", 0)
 	if len(got) != 1 || int(got[0].Range.Start.Line) != line || int(got[0].Range.Start.Character) != character {
 		t.Errorf("type definition = %+v, want line %d character %d", got, line, character)
 	}
-	if got := decodeResult[[]lsp.Location](t, p.c.call("textDocument/typeDefinition", p.params("default.nix", "lib;", 0, ""))); len(got) != 0 {
+	if got := p.c.result[[]lsp.Location]("textDocument/typeDefinition", p.params("default.nix", "lib;", 0, "")); len(got) != 0 {
 		t.Errorf("type definition of a plain name = %+v", got)
 	}
 }
@@ -125,7 +125,7 @@ func TestExtractToAFileNeedsAClientThatCreatesFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := map[string]offer{}
-		for _, a := range decodeResult[[]offer](t, p.c.call("textDocument/codeAction", string(params))) {
+		for _, a := range p.c.result[[]offer]("textDocument/codeAction", string(params)) {
 			out[a.Title] = a
 		}
 		return out, p

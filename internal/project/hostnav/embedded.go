@@ -68,7 +68,7 @@ func embeddedTexts(file *workspace.File) []*embeddedText {
 	if file.Native.Nix().HostedCount() == 0 {
 		return nil
 	}
-	return workspace.Memo(file, "hostnav.embedded", 0, func() []*embeddedText { return loadEmbedded(file) })
+	return file.Memo("hostnav.embedded", 0, func() []*embeddedText { return loadEmbedded(file) })
 }
 
 func loadEmbedded(file *workspace.File) []*embeddedText {

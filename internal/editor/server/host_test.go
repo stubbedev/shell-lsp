@@ -160,28 +160,28 @@ func TestMakefileRequestsOutsideRecipesAnswerInMake(t *testing.T) {
 	}
 	declaration := makefileRange(t, 1, "FILES")
 	use := makefileRange(t, 4, "FILES")
-	hover := decodeResult[*lsp.Hover](t, c.call("textDocument/hover", at(1, 2)))
+	hover := c.result[*lsp.Hover]("textDocument/hover", at(1, 2))
 	if hover == nil || hover.Range == nil || *hover.Range != declaration || !strings.Contains(hover.Contents.Value, "FILES = $(wildcard *.c)") {
 		t.Errorf("hover on the FILES assignment = %+v, want the make variable", hover)
 	}
-	if got := decodeResult[[]lsp.Location](t, c.call("textDocument/definition", at(4, 13))); len(got) != 1 || got[0].Range != declaration {
+	if got := c.result[[]lsp.Location]("textDocument/definition", at(4, 13)); len(got) != 1 || got[0].Range != declaration {
 		t.Errorf("definition of $(FILES) = %+v, want the assignment at %+v", got, declaration)
 	}
-	refs := decodeResult[[]lsp.Location](t, c.call("textDocument/references", positionParams(makefileURI, 1, 2, `, "context": {"includeDeclaration": true}`)))
+	refs := c.result[[]lsp.Location]("textDocument/references", positionParams(makefileURI, 1, 2, `, "context": {"includeDeclaration": true}`))
 	if len(refs) != 2 || refs[0].Range != declaration || refs[1].Range != use {
 		t.Errorf("references of FILES = %+v, want the assignment and $(FILES)", refs)
 	}
-	highlights := decodeResult[[]lsp.DocumentHighlight](t, c.call("textDocument/documentHighlight", at(4, 13)))
+	highlights := c.result[[]lsp.DocumentHighlight]("textDocument/documentHighlight", at(4, 13))
 	if len(highlights) != 2 || highlights[0].Range != declaration || highlights[1].Range != use {
 		t.Errorf("highlights of FILES = %+v", highlights)
 	}
 	if msg := c.call("textDocument/signatureHelp", at(1, 2)); msg.Error != nil || string(msg.Result) != "null" {
 		t.Errorf("signatureHelp on the FILES assignment = %s, %v, want null", msg.Result, msg.Error)
 	}
-	if labels := completionLabels(decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", at(1, 2)))); !slices.Contains(labels, "include") || !slices.Contains(labels, "ifeq") {
+	if labels := completionLabels(c.result[lsp.CompletionList]("textDocument/completion", at(1, 2))); !slices.Contains(labels, "include") || !slices.Contains(labels, "ifeq") {
 		t.Errorf("completion at the start of a make line = %v, want the directives", labels)
 	}
-	if hover := decodeResult[*lsp.Hover](t, c.call("textDocument/hover", at(4, 25))); hover == nil || hover.Range == nil || *hover.Range != makefileRange(t, 4, "echo") {
+	if hover := c.result[*lsp.Hover]("textDocument/hover", at(4, 25)); hover == nil || hover.Range == nil || *hover.Range != makefileRange(t, 4, "echo") {
 		t.Errorf("hover on echo in the recipe = %+v", hover)
 	}
 	if hover := c.call("textDocument/hover", at(6, 1)); string(hover.Result) != "null" {
@@ -195,7 +195,7 @@ func TestMakefileCompletionReplacesHostText(t *testing.T) {
 	c := openMakefile(t, `"capabilities": {}`)
 	name := makefileRange(t, 6, "greet\"")
 	name.End.Character--
-	list := decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", positionParams(makefileURI, 6, int(name.End.Character), "")))
+	list := c.result[lsp.CompletionList]("textDocument/completion", positionParams(makefileURI, 6, int(name.End.Character), ""))
 	i := slices.IndexFunc(list.Items, func(it lsp.CompletionItem) bool { return it.Label == "greeting" })
 	if i < 0 {
 		t.Fatalf("completion = %v", completionLabels(list))
@@ -228,7 +228,7 @@ func TestMakefileIsNotFormatted(t *testing.T) {
 	t.Parallel()
 
 	c := openMakefile(t, `"capabilities": {}`)
-	edits := decodeResult[[]lsp.TextEdit](t, c.call("textDocument/formatting", `{"textDocument": {"uri": "`+makefileURI+`"}, "options": {"tabSize": 4, "insertSpaces": true}}`))
+	edits := c.result[[]lsp.TextEdit]("textDocument/formatting", `{"textDocument": {"uri": "`+makefileURI+`"}, "options": {"tabSize": 4, "insertSpaces": true}}`)
 	if len(edits) != 0 {
 		t.Errorf("formatting a Makefile = %+v", edits)
 	}
@@ -259,7 +259,7 @@ func TestMakefileSemanticTokensCoverMakeAndShell(t *testing.T) {
 	t.Parallel()
 
 	c := openMakefile(t, `"capabilities": {}`)
-	tokens := decodeTokens(t, decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+makefileURI+`"}}`)).Data)
+	tokens := decodeTokens(t, c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+makefileURI+`"}}`).Data)
 	token := func(line int, sub, kind string) placed {
 		r := makefileRange(t, line, sub)
 		return placed{line: r.Start.Line, start: r.Start.Character, length: r.End.Character - r.Start.Character, kind: kind}
@@ -292,7 +292,7 @@ func TestSemanticTokensReadEveryDialectOfAHostFile(t *testing.T) {
 	const text = "plain:\n    echo one\n\nzshy:\n    #!/usr/bin/env zsh\n    print two\n\npy:\n    #!/usr/bin/env dash\n    pwd three\n"
 	c, _ := startClient(t, `{"capabilities": {"general": {"positionEncodings": ["utf-16"]}}}`)
 	c.notify("textDocument/didOpen", openLanguageParams(uri, "just", text))
-	tokens := texts(spellTokens(t, text, "utf-16", decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+uri+`"}}`)).Data))
+	tokens := texts(spellTokens(t, text, "utf-16", c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+uri+`"}}`).Data))
 	for _, word := range []string{"echo ", "print ", "pwd "} {
 		if !slices.ContainsFunc(tokens, func(tok string) bool { return strings.HasPrefix(tok, word+"function") }) {
 			t.Errorf("no shell token for %q among %v", word, tokens)
@@ -445,7 +445,7 @@ func TestNixShellStringsLintInPlace(t *testing.T) {
 	if !found {
 		t.Errorf("no action makes %+v", want)
 	}
-	hover := decodeResult[*lsp.Hover](t, c.call("textDocument/hover", positionParams(uri, 3, strings.Index(lines[3], "src"), "")))
+	hover := c.result[*lsp.Hover]("textDocument/hover", positionParams(uri, 3, strings.Index(lines[3], "src"), ""))
 	if hover == nil || !strings.Contains(hover.Contents.Value, "*parameter*") || hover.Range == nil || *hover.Range != at("src") {
 		t.Errorf("hover on ${src} = %+v, want the Nix parameter on its name", hover)
 	}

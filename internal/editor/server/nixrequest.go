@@ -168,7 +168,7 @@ func (r *nixRequest) ctx() context.Context {
 	return r.deadline
 }
 
-func nixValue[T any](r *nixRequest, answer nixeval.Answer[T], err error) (T, bool) {
+func (r *nixRequest) value[T any](answer nixeval.Answer[T], err error) (T, bool) {
 	value, stale := answer.Get()
 	if err != nil {
 		r.failed(err)
@@ -204,7 +204,7 @@ func (r *nixRequest) failed(err error) {
 func (r *nixRequest) optionSources() ([]nixeval.OptionSource, bool) {
 	if !r.loaded {
 		answer, err := r.session.client.OptionSources(r.ctx(), r.dir)
-		sources, ok := nixValue(r, answer, err)
+		sources, ok := r.value(answer, err)
 		if !ok {
 			return nil, false
 		}
@@ -224,7 +224,7 @@ func (r *nixRequest) sourceTree(source nixeval.OptionSource) *nixeval.OptionTree
 		return tree
 	}
 	answer, err := r.session.client.Options(r.ctx(), r.dir, source)
-	tree, ok := nixValue(r, answer, err)
+	tree, ok := r.value(answer, err)
 	if !ok {
 		return nil
 	}
@@ -235,7 +235,7 @@ func (r *nixRequest) sourceTree(source nixeval.OptionSource) *nixeval.OptionTree
 func (r *nixRequest) baseTree() *nixeval.OptionTree {
 	if r.base == nil {
 		answer, err := r.session.client.BaseOptions(r.ctx(), r.dir)
-		if tree, ok := nixValue(r, answer, err); ok {
+		if tree, ok := r.value(answer, err); ok {
 			r.base = tree
 		}
 	}
@@ -371,7 +371,7 @@ func (r *nixRequest) NixpkgsChildren(path []string, prefix string) []string {
 		return nil
 	}
 	answer, err := r.session.client.NixpkgsAttrs(r.ctx(), r.dir, path, prefix)
-	names, ok := nixValue(r, answer, err)
+	names, ok := r.value(answer, err)
 	if !ok {
 		return nil
 	}
@@ -386,7 +386,7 @@ func (r *nixRequest) NixpkgsDeclaration(path []string) (nixeval.Declaration, boo
 		return nixeval.Declaration{}, false
 	}
 	answer, err := r.session.client.NixpkgsDeclaration(r.ctx(), r.dir, path)
-	declaration, ok := nixValue(r, answer, err)
+	declaration, ok := r.value(answer, err)
 	if !ok || declaration == nil {
 		return nixeval.Declaration{}, false
 	}
@@ -398,6 +398,6 @@ func (r *nixRequest) NixpkgsPackage(path []string) (*nixeval.Package, bool) {
 		return nil, false
 	}
 	answer, err := r.session.client.NixpkgsPackage(r.ctx(), r.dir, path)
-	pkg, ok := nixValue(r, answer, err)
+	pkg, ok := r.value(answer, err)
 	return pkg, ok && pkg != nil
 }

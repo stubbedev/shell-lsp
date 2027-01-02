@@ -15,18 +15,18 @@ func BenchmarkEditCycle(b *testing.B) {
 	c, _ := startClient(b, `{"rootUri": "`+fileuri.FromPath(root)+`", "capabilities": {"textDocument": {"diagnostic": {}, "semanticTokens": {"requests": {"full": {"delta": true}}}}}}`)
 	c.notify("textDocument/didOpen", openParams(uri, perf.LargeScript(10000)))
 	doc := `{"textDocument": {"uri": "` + uri + `"}}`
-	tokens := decodeResult[struct {
+	tokens := c.result[struct {
 		ResultID string `json:"resultId"`
-	}](b, c.call("textDocument/semanticTokens/full", doc))
+	}]("textDocument/semanticTokens/full", doc)
 	previous := tokens.ResultID
 	version := 1
 	for b.Loop() {
 		version++
 		c.notify("textDocument/didChange", fmt.Sprintf(`{"textDocument": {"uri": %q, "version": %d}, "contentChanges": [{"range": {"start": {"line": 2, "character": 2}, "end": {"line": 2, "character": 2}}, "text": "x"}]}`, uri, version))
 		c.call("textDocument/diagnostic", doc)
-		delta := decodeResult[struct {
+		delta := c.result[struct {
 			ResultID string `json:"resultId"`
-		}](b, c.call("textDocument/semanticTokens/full/delta", fmt.Sprintf(`{"textDocument": {"uri": %q}, "previousResultId": %q}`, uri, previous)))
+		}]("textDocument/semanticTokens/full/delta", fmt.Sprintf(`{"textDocument": {"uri": %q}, "previousResultId": %q}`, uri, previous))
 		previous = delta.ResultID
 		c.call("textDocument/documentSymbol", doc)
 		c.call("textDocument/foldingRange", doc)

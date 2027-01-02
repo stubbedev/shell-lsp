@@ -201,7 +201,7 @@ func TestProjectedShellsKeepAssignmentsAndOptionsToThemselves(t *testing.T) {
 			c := openProjectedShells(t, pc)
 			for _, h := range pc.hovers {
 				at := pc.position(t, h.at)
-				got := decodeResult[lsp.Hover](t, c.call("textDocument/hover", positionParams(pc.uri, int(at.Line), int(at.Character), ""))).Contents.Value
+				got := c.result[lsp.Hover]("textDocument/hover", positionParams(pc.uri, int(at.Line), int(at.Character), "")).Contents.Value
 				if strings.Contains(got, h.contains) != h.shown {
 					t.Errorf("hover on %q shows %q = %v, want %v:\n%s", h.at, h.contains, !h.shown, h.shown, got)
 				}
@@ -237,12 +237,12 @@ func TestPhasesOfADerivationAreOneScriptForNavigation(t *testing.T) {
 		return fmt.Sprintf(`%s,"position":{"line":%d,"character":%d}`, textDocument, p.Line, p.Character)
 	}
 
-	definition := decodeResult[[]lsp.Location](t, c.call("textDocument/definition", "{"+at(read)+"}"))
+	definition := c.result[[]lsp.Location]("textDocument/definition", "{"+at(read)+"}")
 	if len(definition) != 1 || definition[0].Range.Start.Line != assignment.Line {
 		t.Errorf("definition of the read = %+v, want the assignment on line %d", definition, assignment.Line)
 	}
 	for name, from := range map[string]lsp.Position{"assignment": assignment, "read": read} {
-		refs := decodeResult[[]lsp.Location](t, c.call("textDocument/references", "{"+at(from)+`,"context":{"includeDeclaration":true}}`))
+		refs := c.result[[]lsp.Location]("textDocument/references", "{"+at(from)+`,"context":{"includeDeclaration":true}}`)
 		lines := make([]uint32, 0, len(refs))
 		for _, ref := range refs {
 			lines = append(lines, ref.Range.Start.Line)
@@ -251,16 +251,16 @@ func TestPhasesOfADerivationAreOneScriptForNavigation(t *testing.T) {
 		if !slices.Equal(lines, []uint32{assignment.Line, read.Line}) {
 			t.Errorf("references from the %s are on lines %v, want %d and %d", name, lines, assignment.Line, read.Line)
 		}
-		edit := decodeResult[lsp.WorkspaceEdit](t, c.call("textDocument/rename", "{"+at(from)+`,"newName":"moved"}`))
+		edit := c.result[lsp.WorkspaceEdit]("textDocument/rename", "{"+at(from)+`,"newName":"moved"}`)
 		if edits := edit.Changes[pc.uri]; len(edits) != 2 {
 			t.Errorf("rename from the %s edits %+v, want the assignment and the read", name, edit)
 		}
 	}
-	hover := decodeResult[lsp.Hover](t, c.call("textDocument/hover", "{"+at(read)+"}"))
+	hover := c.result[lsp.Hover]("textDocument/hover", "{"+at(read)+"}")
 	if !strings.Contains(hover.Contents.Value, "carried=1") {
 		t.Errorf("hover on the read = %q, want the assignment", hover.Contents.Value)
 	}
-	if labels := completionLabels(decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", "{"+at(typed)+"}"))); !slices.Contains(labels, "carried") {
+	if labels := completionLabels(c.result[lsp.CompletionList]("textDocument/completion", "{"+at(typed)+"}")); !slices.Contains(labels, "carried") {
 		t.Errorf("completion in the later phase = %v, want carried", labels)
 	}
 }
@@ -299,7 +299,7 @@ func TestProjectedPatternTokensCoverTheirHostText(t *testing.T) {
 			t.Parallel()
 
 			c := openProjectedShells(t, pc)
-			data := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+pc.uri+`"}}`)).Data
+			data := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+pc.uri+`"}}`).Data
 			kinds := map[lsp.Position]string{}
 			var line, start uint32
 			for i := 0; i+4 < len(data); i += 5 {

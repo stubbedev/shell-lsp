@@ -154,7 +154,7 @@ func (g *Group) wrappedOf(module *model.Module, f int) *workspace.File {
 		return nil
 	}
 	file := g.fileOf(module, f)
-	return workspace.Memo(file, wrappedMemoKey+key, 0, func() *workspace.File { return Wrapped(file, proven, shells) })
+	return file.Memo(wrappedMemoKey+key, 0, func() *workspace.File { return Wrapped(file, proven, shells) })
 }
 
 func Wrapped(file *workspace.File, proven []nix.ProvenString, shells []model.Shell) *workspace.File {

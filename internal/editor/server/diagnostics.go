@@ -58,7 +58,7 @@ func (s *Server) lintReport(file *workspace.File, settings config.Settings, gene
 			lintSettings.Environment = g.Environment()
 		}
 	}
-	report := workspace.Memo(file, lintKey(lintSettings, generation), stamp, func() lint.Report {
+	report := file.Memo(lintKey(lintSettings, generation), stamp, func() lint.Report {
 		if !file.Doc.Projected() || !s.docs.Has(file.URI) {
 			return filelint.Check(file, s.navigationEnv(), lintSettings)
 		}
@@ -215,7 +215,7 @@ func (s *Server) closedProvenFile(ctx context.Context, docs *docstore.View, file
 }
 
 func wrappedBy(file *workspace.File, proof hostnav.Proof, revision uint64) *workspace.File {
-	return workspace.Memo(file, nixProvenFileKey, revision, func() *workspace.File {
+	return file.Memo(nixProvenFileKey, revision, func() *workspace.File {
 		return hostnav.Wrapped(file, proof.On(file.Doc.Source()), nil)
 	})
 }
@@ -225,7 +225,7 @@ func (s *Server) provenItems(file *workspace.File, proven provenFile, settings c
 		return nil
 	}
 	key := nixProvenMemoKey + lintKey(s.lintSettings(file.Path, settings), generation)
-	return workspace.Memo(file, key, proven.revision, func() []lsp.Diagnostic {
+	return file.Memo(key, proven.revision, func() []lsp.Diagnostic {
 		wrapped := proven.file()
 		if wrapped == nil {
 			return nil

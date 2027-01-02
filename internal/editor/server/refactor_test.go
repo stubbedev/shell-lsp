@@ -237,7 +237,7 @@ func TestNixRefactoringsAreOffered(t *testing.T) {
 
 	apply := func(params, only string) string {
 		t.Helper()
-		found := decodeResult[[]lsp.CodeAction](t, c.call("textDocument/codeAction", params))
+		found := c.result[[]lsp.CodeAction]("textDocument/codeAction", params)
 		for _, a := range found {
 			if string(a.Kind) == only && a.Edit != nil && len(a.Edit.DocumentChanges) == 1 {
 				return applyLSPEdits(text, a.Edit.DocumentChanges[0].Edits)

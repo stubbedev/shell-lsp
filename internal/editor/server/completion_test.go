@@ -45,7 +45,7 @@ func TestCompletionRequest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", string(params)))
+		return c.result[lsp.CompletionList]("textDocument/completion", string(params))
 	}
 
 	vars := at(1, 9)
@@ -86,7 +86,7 @@ func TestCompletionTriggeredInADirective(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", string(params)))
+		return c.result[lsp.CompletionList]("textDocument/completion", string(params))
 	}
 	if codes := triggered(0, 21); !slices.Contains(completionLabels(codes), "SC2086") {
 		t.Errorf("= in a disable directive offered %d items without SC2086", len(codes.Items))
@@ -166,7 +166,7 @@ func TestCompletionOffersSubcommandsAndTheirFlags(t *testing.T) {
 	var subcommands lsp.CompletionList
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		subcommands = decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", positionParams("file:///w/a.sh", 0, 5, "")))
+		subcommands = c.result[lsp.CompletionList]("textDocument/completion", positionParams("file:///w/a.sh", 0, 5, ""))
 		if !subcommands.IsIncomplete {
 			break
 		}
@@ -182,11 +182,11 @@ func TestCompletionOffersSubcommandsAndTheirFlags(t *testing.T) {
 	if start.Kind != lsp.CompletionMethod || start.Detail != "Start units." || start.Documentation == nil || !strings.Contains(start.Documentation.Value, "tool start UNIT...") {
 		t.Errorf("start item = %+v", start)
 	}
-	stop := decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", positionParams("file:///w/a.sh", 1, 11, "")))
+	stop := c.result[lsp.CompletionList]("textDocument/completion", positionParams("file:///w/a.sh", 1, 11, ""))
 	if got := completionLabels(stop); !slices.Equal(got, []string{"--force"}) {
 		t.Errorf("tool stop flags = %v", got)
 	}
-	extra := decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", positionParams("file:///w/a.sh", 2, 12, "")))
+	extra := c.result[lsp.CompletionList]("textDocument/completion", positionParams("file:///w/a.sh", 2, 12, ""))
 	if got := completionLabels(extra); !slices.Equal(got, []string{"-x"}) {
 		t.Errorf("tool extra flags = %v", got)
 	}
@@ -237,7 +237,7 @@ func TestCompletionAndHoverFollowNestedSubcommands(t *testing.T) {
 	var nested lsp.CompletionList
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		nested = decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", positionParams("file:///w/a.sh", 0, 21, "")))
+		nested = c.result[lsp.CompletionList]("textDocument/completion", positionParams("file:///w/a.sh", 0, 21, ""))
 		if !nested.IsIncomplete {
 			break
 		}
@@ -249,15 +249,15 @@ func TestCompletionAndHoverFollowNestedSubcommands(t *testing.T) {
 	if got := completionLabels(nested); !slices.Equal(got, []string{"add", "rename"}) {
 		t.Fatalf("box remote subcommands = %v", got)
 	}
-	hover := decodeResult[lsp.Hover](t, c.call("textDocument/hover", positionParams("file:///w/a.sh", 1, 19, "")))
+	hover := c.result[lsp.Hover]("textDocument/hover", positionParams("file:///w/a.sh", 1, 19, ""))
 	if !strings.Contains(hover.Contents.Value, "box remote add name") || !strings.Contains(hover.Contents.Value, "Add a remote box.") {
 		t.Errorf("hover over box remote add = %q", hover.Contents.Value)
 	}
-	wrapped := decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", positionParams("file:///w/a.sh", 2, 19, "")))
+	wrapped := c.result[lsp.CompletionList]("textDocument/completion", positionParams("file:///w/a.sh", 2, 19, ""))
 	if got := completionLabels(wrapped); !slices.Equal(got, []string{"add", "rename"}) {
 		t.Errorf("box remote subcommands behind sudo = %v", got)
 	}
-	hover = decodeResult[lsp.Hover](t, c.call("textDocument/hover", positionParams("file:///w/a.sh", 3, 32, "")))
+	hover = c.result[lsp.Hover]("textDocument/hover", positionParams("file:///w/a.sh", 3, 32, ""))
 	if !strings.Contains(hover.Contents.Value, "box remote add name") {
 		t.Errorf("hover over box remote add behind sudo = %q", hover.Contents.Value)
 	}
@@ -267,12 +267,12 @@ func TestCompletionResolveDescribesCommands(t *testing.T) {
 	t.Parallel()
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
-	got := decodeResult[lsp.CompletionItem](t, c.call("completionItem/resolve",
-		`{"label": "definitely-not-a-command", "kind": 9, "insertTextFormat": 1, "data": {"kind": 1, "name": "definitely-not-a-command"}}`))
+	got := c.result[lsp.CompletionItem]("completionItem/resolve",
+		`{"label": "definitely-not-a-command", "kind": 9, "insertTextFormat": 1, "data": {"kind": 1, "name": "definitely-not-a-command"}}`)
 	if got.Documentation == nil || !strings.Contains(got.Documentation.Value, "not found in `PATH`") {
 		t.Errorf("resolved item = %+v", got)
 	}
-	plain := decodeResult[lsp.CompletionItem](t, c.call("completionItem/resolve", `{"label": "x", "kind": 6, "insertTextFormat": 1}`))
+	plain := c.result[lsp.CompletionItem]("completionItem/resolve", `{"label": "x", "kind": 6, "insertTextFormat": 1}`)
 	if plain.Label != "x" || plain.Documentation != nil {
 		t.Errorf("item without data = %+v", plain)
 	}
@@ -329,7 +329,7 @@ func TestCompletionResolveDocumentsFunctionsAndVariables(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.bash", "# Says hi.\nhi() { :; }\nname=x\nh\necho $na\n"))
-	list := decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", positionParams("file:///w/a.bash", 3, 1, "")))
+	list := c.result[lsp.CompletionList]("textDocument/completion", positionParams("file:///w/a.bash", 3, 1, ""))
 	i := slices.IndexFunc(list.Items, func(it lsp.CompletionItem) bool { return it.Label == "hi" })
 	if i < 0 || list.Items[i].Documentation != nil {
 		t.Fatalf("hi item = %+v", list.Items)
@@ -338,11 +338,11 @@ func TestCompletionResolveDocumentsFunctionsAndVariables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolved := decodeResult[lsp.CompletionItem](t, c.call("completionItem/resolve", string(raw)))
+	resolved := c.result[lsp.CompletionItem]("completionItem/resolve", string(raw))
 	if resolved.Documentation == nil || !strings.Contains(resolved.Documentation.Value, "Says hi.") {
 		t.Errorf("resolved function = %+v", resolved)
 	}
-	vars := decodeResult[lsp.CompletionList](t, c.call("textDocument/completion", positionParams("file:///w/a.bash", 4, 8, "")))
+	vars := c.result[lsp.CompletionList]("textDocument/completion", positionParams("file:///w/a.bash", 4, 8, ""))
 	j := slices.IndexFunc(vars.Items, func(it lsp.CompletionItem) bool { return it.Label == "name" })
 	if j < 0 {
 		t.Fatalf("variables = %+v", vars.Items)
@@ -351,7 +351,7 @@ func TestCompletionResolveDocumentsFunctionsAndVariables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolvedVar := decodeResult[lsp.CompletionItem](t, c.call("completionItem/resolve", string(raw)))
+	resolvedVar := c.result[lsp.CompletionItem]("completionItem/resolve", string(raw))
 	if resolvedVar.Documentation == nil || !strings.Contains(resolvedVar.Documentation.Value, "global variable") {
 		t.Errorf("resolved variable = %+v", resolvedVar)
 	}

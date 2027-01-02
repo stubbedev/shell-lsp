@@ -161,7 +161,7 @@ func (s *Server) placedTokens(snap *snapshot) []placedToken {
 }
 
 func (s *Server) semanticTokens(file *workspace.File) []semantic.Token {
-	return workspace.Memo(file, "semantic.tokens", s.sharedStamp(file), func() []semantic.Token {
+	return file.Memo("semantic.tokens", s.sharedStamp(file), func() []semantic.Token {
 		return semantic.Tokens(file.Tree, s.imports(file), s.sourcedOptions(file), embeddedPrograms(file))
 	})
 }
@@ -176,7 +176,7 @@ func (s *Server) sharedStamp(files ...*workspace.File) uint64 {
 
 func (s *Server) nixTokens(file *workspace.File) []semantic.Token {
 	proven := s.nixProvenFile(file)
-	return workspace.Memo(file, "semantic.nix", s.sharedStamp(file.Variants()...)+proven.revision, func() []semantic.Token {
+	return file.Memo("semantic.nix", s.sharedStamp(file.Variants()...)+proven.revision, func() []semantic.Token {
 		tree, table := file.Native.Nix().Syntax()
 		variants := file.Variants()
 		shells := file.Native.Index.Shells

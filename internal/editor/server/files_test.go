@@ -71,7 +71,7 @@ func TestConfigurationPullPerFolder(t *testing.T) {
 	splits := func(d lsp.Diagnostic) bool { return d.Code == "SC2086" }
 	deadline := 0
 	for {
-		reportA := decodeResult[lsp.FullDocumentDiagnosticReport](t, c.call("textDocument/diagnostic", `{"textDocument": {"uri": "`+uriA+`"}}`))
+		reportA := c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "`+uriA+`"}}`)
 		if slices.ContainsFunc(reportA.Items, splits) {
 			deadline++
 			if deadline > 200 {
@@ -81,7 +81,7 @@ func TestConfigurationPullPerFolder(t *testing.T) {
 		}
 		break
 	}
-	reportB := decodeResult[lsp.FullDocumentDiagnosticReport](t, c.call("textDocument/diagnostic", `{"textDocument": {"uri": "`+uriB+`"}}`))
+	reportB := c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "`+uriB+`"}}`)
 	if !slices.ContainsFunc(reportB.Items, splits) {
 		t.Errorf("folder b (POSIX sh) did not warn about word splitting: %+v", reportB.Items)
 	}
@@ -132,7 +132,7 @@ func TestWillRenameFilesRewritesSources(t *testing.T) {
 
 	oldURI := fileuri.FromPath(filepath.Join(root, "lib/util.sh"))
 	newURI := fileuri.FromPath(filepath.Join(root, "shared/util.bash"))
-	edit := decodeResult[lsp.WorkspaceEdit](t, c.call("workspace/willRenameFiles", `{"files": [{"oldUri": "`+oldURI+`", "newUri": "`+newURI+`"}]}`))
+	edit := c.result[lsp.WorkspaceEdit]("workspace/willRenameFiles", `{"files": [{"oldUri": "`+oldURI+`", "newUri": "`+newURI+`"}]}`)
 	got := map[string][]string{}
 	for _, change := range edit.DocumentChanges {
 		rel, _ := filepath.Rel(root, mustPath(t, change.TextDocument.URI))
@@ -154,7 +154,7 @@ func TestWillRenameFilesRewritesSources(t *testing.T) {
 		}
 	}
 
-	dirEdit := decodeResult[lsp.WorkspaceEdit](t, c.call("workspace/willRenameFiles", `{"files": [{"oldUri": "`+fileuri.FromPath(filepath.Join(root, "bin"))+`", "newUri": "`+fileuri.FromPath(filepath.Join(root, "tools/bin"))+`"}]}`))
+	dirEdit := c.result[lsp.WorkspaceEdit]("workspace/willRenameFiles", `{"files": [{"oldUri": "`+fileuri.FromPath(filepath.Join(root, "bin"))+`", "newUri": "`+fileuri.FromPath(filepath.Join(root, "tools/bin"))+`"}]}`)
 	if len(dirEdit.DocumentChanges) != 1 || dirEdit.DocumentChanges[0].Edits[0].NewText != "../../lib/util.sh" {
 		t.Errorf("directory move edits = %+v", dirEdit)
 	}
@@ -170,12 +170,12 @@ func TestWorkspaceFolderChanges(t *testing.T) {
 	first, second := t.TempDir(), t.TempDir()
 	writeFiles(t, second, map[string]string{"tool.sh": "added_folder_fn() { :; }\n"})
 	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(first)+`", "capabilities": {"textDocument": {"diagnostic": {}}}}`)
-	before := decodeResult[[]lsp.SymbolInformation](t, c.call("workspace/symbol", `{"query": "added_folder"}`))
+	before := c.result[[]lsp.SymbolInformation]("workspace/symbol", `{"query": "added_folder"}`)
 	if len(before) != 0 {
 		t.Fatalf("symbols before adding the folder = %+v", before)
 	}
 	c.notify("workspace/didChangeWorkspaceFolders", `{"event": {"added": [{"uri": "`+fileuri.FromPath(second)+`", "name": "second"}], "removed": [{"uri": "`+fileuri.FromPath(first)+`", "name": "first"}]}}`)
-	after := decodeResult[[]lsp.SymbolInformation](t, c.call("workspace/symbol", `{"query": "added_folder"}`))
+	after := c.result[[]lsp.SymbolInformation]("workspace/symbol", `{"query": "added_folder"}`)
 	if len(after) != 1 || after[0].Name != "added_folder_fn" {
 		t.Errorf("symbols after adding the folder = %+v", after)
 	}

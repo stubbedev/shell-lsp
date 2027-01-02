@@ -31,7 +31,7 @@ func TestDefinitionAcrossSourcedFiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return decodeResult[[]lsp.Location](t, c.call(method, string(params)))
+		return c.result[[]lsp.Location](method, string(params))
 	}
 
 	got := request("textDocument/definition", 1, 2)

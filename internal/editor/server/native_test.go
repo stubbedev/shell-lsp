@@ -94,7 +94,7 @@ func TestJustfileNavigationAcrossFilesAndShell(t *testing.T) {
 
 	p := openNativeProject(t, nativeCapabilities, justProject, "justfile")
 	definition := func(name, sub string, nth int) []lsp.Location {
-		return decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(name, sub, nth, "")))
+		return p.c.result[[]lsp.Location]("textDocument/definition", p.params(name, sub, nth, ""))
 	}
 	if got := definition("justfile", "release", 0); len(got) != 1 || got[0] != p.at("ci.just", "release", 0) {
 		t.Errorf("definition of just release in the shell = %+v, want the recipe in ci.just", got)
@@ -108,12 +108,12 @@ func TestJustfileNavigationAcrossFilesAndShell(t *testing.T) {
 	if got := definition("justfile", "ci.just", 0); len(got) != 1 || got[0].URI != p.uri("ci.just") {
 		t.Errorf("definition of the import path = %+v", got)
 	}
-	refs := decodeResult[[]lsp.Location](t, p.c.call("textDocument/references", p.params("justfile", "build", 0, `, "context": {"includeDeclaration": true}`)))
+	refs := p.c.result[[]lsp.Location]("textDocument/references", p.params("justfile", "build", 0, `, "context": {"includeDeclaration": true}`))
 	want := []lsp.Location{p.at("ci.just", "build", 0), p.at("justfile", "build", 0)}
 	if !slices.Equal(refs, want) {
 		t.Errorf("references of build = %+v, want %+v", refs, want)
 	}
-	highlights := decodeResult[[]lsp.DocumentHighlight](t, p.c.call("textDocument/documentHighlight", p.params("justfile", "target", 1, "")))
+	highlights := p.c.result[[]lsp.DocumentHighlight]("textDocument/documentHighlight", p.params("justfile", "target", 1, ""))
 	if len(highlights) != 3 || highlights[0].Kind != lsp.HighlightWrite {
 		t.Errorf("highlights of target = %+v", highlights)
 	}
@@ -123,11 +123,11 @@ func TestJustfileRenameReachesTheShell(t *testing.T) {
 	t.Parallel()
 
 	p := openNativeProject(t, nativeCapabilities, justProject, "justfile")
-	prepared := decodeResult[lsp.PrepareRenameResult](t, p.c.call("textDocument/prepareRename", p.params("justfile", "TOKEN", 0, "")))
+	prepared := p.c.result[lsp.PrepareRenameResult]("textDocument/prepareRename", p.params("justfile", "TOKEN", 0, ""))
 	if prepared.Placeholder != "TOKEN" || prepared.Range != p.at("justfile", "TOKEN", 0).Range {
 		t.Errorf("prepareRename = %+v", prepared)
 	}
-	edit := decodeResult[lsp.WorkspaceEdit](t, p.c.call("textDocument/rename", p.params("justfile", "TOKEN", 0, `, "newName": "API_TOKEN"`)))
+	edit := p.c.result[lsp.WorkspaceEdit]("textDocument/rename", p.params("justfile", "TOKEN", 0, `, "newName": "API_TOKEN"`))
 	var ranges []lsp.Range
 	for _, change := range edit.DocumentChanges {
 		for _, e := range change.Edits {
@@ -144,7 +144,7 @@ func TestJustfileRenameReachesTheShell(t *testing.T) {
 	if bad.Error == nil || !strings.Contains(bad.Error.Message, "not a valid") {
 		t.Errorf("renaming an exported variable to a name the shell cannot read = %+v", bad)
 	}
-	edit = decodeResult[lsp.WorkspaceEdit](t, p.c.call("textDocument/rename", p.params("justfile", "release", 0, `, "newName": "ship"`)))
+	edit = p.c.result[lsp.WorkspaceEdit]("textDocument/rename", p.params("justfile", "release", 0, `, "newName": "ship"`))
 	uris := map[string]int{}
 	for _, change := range edit.DocumentChanges {
 		uris[change.TextDocument.URI] += len(change.Edits)
@@ -158,27 +158,27 @@ func TestJustfileHoverCompletionAndStructure(t *testing.T) {
 	t.Parallel()
 
 	p := openNativeProject(t, nativeCapabilities, justProject, "justfile")
-	hover := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.params("justfile", "build", 0, "")))
+	hover := p.c.result[*lsp.Hover]("textDocument/hover", p.params("justfile", "build", 0, ""))
 	if hover == nil || !strings.Contains(hover.Contents.Value, "Build the project") || !strings.Contains(hover.Contents.Value, `build target="debug"`) {
 		t.Errorf("hover on build = %+v", hover)
 	}
-	hover = decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.params("justfile", "TOKEN", 1, "")))
+	hover = p.c.result[*lsp.Hover]("textDocument/hover", p.params("justfile", "TOKEN", 1, ""))
 	if hover == nil || !strings.Contains(hover.Contents.Value, "exported to the shell") {
 		t.Errorf("hover on $TOKEN = %+v", hover)
 	}
-	labels := completionLabels(decodeResult[lsp.CompletionList](t, p.c.call("textDocument/completion", p.params("justfile", "target}}", 0, ""))))
+	labels := completionLabels(p.c.result[lsp.CompletionList]("textDocument/completion", p.params("justfile", "target}}", 0, "")))
 	for _, want := range []string{"target", "TOKEN", "version", "uppercase"} {
 		if !slices.Contains(labels, want) {
 			t.Errorf("completion in {{ }} lacks %s: %v", want, labels)
 		}
 	}
-	labels = completionLabels(decodeResult[lsp.CompletionList](t, p.c.call("textDocument/completion", p.params("justfile", "compile target", 0, ""))))
+	labels = completionLabels(p.c.result[lsp.CompletionList]("textDocument/completion", p.params("justfile", "compile target", 0, "")))
 	for _, want := range []string{"build", "compile", "release", "tools"} {
 		if !slices.Contains(labels, want) {
 			t.Errorf("completion in the dependencies lacks %s: %v", want, labels)
 		}
 	}
-	symbols := decodeResult[[]lsp.DocumentSymbol](t, p.c.call("textDocument/documentSymbol", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`))
+	symbols := p.c.result[[]lsp.DocumentSymbol]("textDocument/documentSymbol", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`)
 	var names []string
 	for _, s := range symbols {
 		names = append(names, s.Name)
@@ -189,11 +189,11 @@ func TestJustfileHoverCompletionAndStructure(t *testing.T) {
 	if want := []string{"tools", "TOKEN", "build", "compile"}; !slices.Equal(names, want) {
 		t.Errorf("document symbols = %v, want %v", names, want)
 	}
-	folds := decodeResult[[]lsp.FoldingRange](t, p.c.call("textDocument/foldingRange", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`))
+	folds := p.c.result[[]lsp.FoldingRange]("textDocument/foldingRange", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`)
 	if !slices.ContainsFunc(folds, func(f lsp.FoldingRange) bool { return f.StartLine == 6 && f.EndLine == 8 }) {
 		t.Errorf("folds = %+v, want the build recipe", folds)
 	}
-	links := decodeResult[[]lsp.DocumentLink](t, p.c.call("textDocument/documentLink", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`))
+	links := p.c.result[[]lsp.DocumentLink]("textDocument/documentLink", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`)
 	var targets []string
 	for _, l := range links {
 		targets = append(targets, l.Target)
@@ -201,7 +201,7 @@ func TestJustfileHoverCompletionAndStructure(t *testing.T) {
 	if want := []string{p.uri("ci.just"), p.uri("tools/mod.just")}; !slices.Equal(targets, want) {
 		t.Errorf("links = %v, want %v", targets, want)
 	}
-	workspace := decodeResult[[]lsp.SymbolInformation](t, p.c.call("workspace/symbol", `{"query": "lint"}`))
+	workspace := p.c.result[[]lsp.SymbolInformation]("workspace/symbol", `{"query": "lint"}`)
 	if !slices.ContainsFunc(workspace, func(s lsp.SymbolInformation) bool {
 		return s.Name == "lint" && s.Location.URI == p.uri("tools/mod.just")
 	}) {
@@ -233,7 +233,7 @@ func TestJustfileFormatting(t *testing.T) {
 
 	files := map[string]string{"justfile": "set   quiet\nbuild:\n  echo {{  x  }}\nx:='1'\n"}
 	p := openNativeProject(t, nativeCapabilities, files, "justfile")
-	edits := decodeResult[[]lsp.TextEdit](t, p.c.call("textDocument/formatting", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}, "options": {"tabSize": 4, "insertSpaces": true}}`))
+	edits := p.c.result[[]lsp.TextEdit]("textDocument/formatting", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}, "options": {"tabSize": 4, "insertSpaces": true}}`)
 	text := applyTextEdits(t, files["justfile"], edits)
 	if want := "set quiet\nbuild:\n    echo {{ x }}\nx := '1'\n"; text != want {
 		t.Errorf("formatted justfile = %q, want %q", text, want)
@@ -276,7 +276,7 @@ func TestRecipeRunLenses(t *testing.T) {
 		{"justfile", "greet", "just", "hello from just"},
 		{"Makefile", "hello", "make", "hello from make"},
 	} {
-		lenses := decodeResult[[]lsp.CodeLens](t, p.c.call("textDocument/codeLens", `{"textDocument": {"uri": "`+p.uri(tt.file)+`"}}`))
+		lenses := p.c.result[[]lsp.CodeLens]("textDocument/codeLens", `{"textDocument": {"uri": "`+p.uri(tt.file)+`"}}`)
 		var runs []lsp.CodeLens
 		for _, l := range lenses {
 			if l.Command != nil && l.Command.Command == commandRunRecipe {
@@ -294,7 +294,7 @@ func TestRecipeRunLenses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result := decodeResult[recipeRunResult](t, p.c.call("workspace/executeCommand", `{"command": "`+commandRunRecipe+`", "arguments": `+string(args)+`}`))
+		result := p.c.result[recipeRunResult]("workspace/executeCommand", `{"command": "`+commandRunRecipe+`", "arguments": `+string(args)+`}`)
 		if result.ExitCode != 0 || !strings.Contains(result.Output, tt.output) {
 			t.Errorf("running %s = %+v", tt.target, result)
 		}
@@ -304,7 +304,7 @@ func TestRecipeRunLenses(t *testing.T) {
 		t.Errorf("running a recipe that needs an argument = %+v", bad)
 	}
 	if _, err := exec.LookPath("just"); err == nil {
-		result := decodeResult[recipeRunResult](t, p.c.call("workspace/executeCommand", `{"command": "`+commandRunRecipe+`", "arguments": [{"uri": "`+p.uri("justfile")+`", "name": "with-arg", "arguments": ["world"]}]}`))
+		result := p.c.result[recipeRunResult]("workspace/executeCommand", `{"command": "`+commandRunRecipe+`", "arguments": [{"uri": "`+p.uri("justfile")+`", "name": "with-arg", "arguments": ["world"]}]}`)
 		if result.ExitCode != 0 || !strings.Contains(result.Output, "world") {
 			t.Errorf("running with-arg world = %+v", result)
 		}
@@ -317,7 +317,7 @@ func TestRecipeRunLensesPromptForArguments(t *testing.T) {
 	files := map[string]string{"justfile": "greet:\n    echo hi\n\nwith-arg name level=\"1\" *rest:\n    echo {{name}}\n"}
 	caps := `"capabilities": {"experimental": {"shellLsp": {"promptsForArguments": true}}}`
 	p := openNativeProject(t, caps, files, "justfile")
-	lenses := decodeResult[[]lsp.CodeLens](t, p.c.call("textDocument/codeLens", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`))
+	lenses := p.c.result[[]lsp.CodeLens]("textDocument/codeLens", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`)
 	var titles []string
 	var prompted recipeRunArgs
 	for _, l := range lenses {
@@ -357,7 +357,7 @@ func TestMakefileNavigationAcrossIncludes(t *testing.T) {
 	}
 	p := openNativeProject(t, nativeCapabilities, files, "Makefile")
 	definition := func(name, sub string, nth int) []lsp.Location {
-		return decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(name, sub, nth, "")))
+		return p.c.result[[]lsp.Location]("textDocument/definition", p.params(name, sub, nth, ""))
 	}
 	for _, tt := range []struct {
 		sub  string
@@ -377,7 +377,7 @@ func TestMakefileNavigationAcrossIncludes(t *testing.T) {
 	if items := pullDiagnostics(t, p.c, p.uri("Makefile")); len(items) != 1 || items[0].Code != "SC2086" || items[0].Range != token.Range {
 		t.Errorf("diagnostics = %+v, want only SC2086 on $$TOKEN at %+v", items, token.Range)
 	}
-	hover := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.params("Makefile", "MAKE", 0, "")))
+	hover := p.c.result[*lsp.Hover]("textDocument/hover", p.params("Makefile", "MAKE", 0, ""))
 	if hover == nil || !strings.Contains(hover.Contents.Value, "recursive make") {
 		t.Errorf("hover on $(MAKE) = %+v", hover)
 	}
@@ -416,7 +416,7 @@ func TestJustfileTokensLensesAndRangeFormatting(t *testing.T) {
 
 	files := map[string]string{"justfile": "set quiet\n[private]\nbuild target:\n    echo {{target}} $HOME\n\nci: (build \"x\")\n    echo   done\n"}
 	p := openNativeProject(t, nativeCapabilities, files, "justfile")
-	tokens := decodeTokens(t, decodeResult[lsp.SemanticTokens](t, p.c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`)).Data)
+	tokens := decodeTokens(t, p.c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`).Data)
 	token := func(sub string, nth int, kind string) placed {
 		l := p.at("justfile", sub, nth)
 		return placed{line: l.Range.Start.Line, start: l.Range.Start.Character, length: l.Range.End.Character - l.Range.Start.Character, kind: kind}
@@ -436,7 +436,7 @@ func TestJustfileTokensLensesAndRangeFormatting(t *testing.T) {
 			t.Errorf("no %+v among %+v", want, tokens)
 		}
 	}
-	lenses := decodeResult[[]lsp.CodeLens](t, p.c.call("textDocument/codeLens", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`))
+	lenses := p.c.result[[]lsp.CodeLens]("textDocument/codeLens", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`)
 	i := slices.IndexFunc(lenses, func(l lsp.CodeLens) bool { return l.Command == nil && l.Range == p.at("justfile", "build", 0).Range })
 	if i < 0 {
 		t.Fatalf("no reference lens on build among %+v", lenses)
@@ -445,7 +445,7 @@ func TestJustfileTokensLensesAndRangeFormatting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved := decodeResult[lsp.CodeLens](t, p.c.call("codeLens/resolve", string(encoded))); resolved.Command == nil || resolved.Command.Title != "1 reference" {
+	if resolved := p.c.result[lsp.CodeLens]("codeLens/resolve", string(encoded)); resolved.Command == nil || resolved.Command.Title != "1 reference" {
 		t.Errorf("resolved lens = %+v", resolved)
 	}
 	if !slices.ContainsFunc(lenses, func(l lsp.CodeLens) bool { return l.Command != nil && l.Range == p.at("justfile", "ci", 0).Range }) || slices.ContainsFunc(lenses, func(l lsp.CodeLens) bool { return l.Command != nil && l.Range == p.at("justfile", "build", 0).Range }) {
@@ -454,13 +454,13 @@ func TestJustfileTokensLensesAndRangeFormatting(t *testing.T) {
 	if msg := p.c.call("textDocument/prepareRename", p.params("justfile", "quiet", 0, "")); msg.Error == nil {
 		t.Errorf("prepareRename on a setting = %s, want an error", msg.Result)
 	}
-	edits := decodeResult[[]lsp.TextEdit](t, p.c.call("textDocument/rangeFormatting", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}, "range": {"start": {"line": 6, "character": 0}, "end": {"line": 6, "character": 15}}, "options": {"tabSize": 4, "insertSpaces": true}}`))
+	edits := p.c.result[[]lsp.TextEdit]("textDocument/rangeFormatting", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}, "range": {"start": {"line": 6, "character": 0}, "end": {"line": 6, "character": 15}}, "options": {"tabSize": 4, "insertSpaces": true}}`)
 	for _, e := range edits {
 		if e.Range.Start.Line != 6 {
 			t.Errorf("range formatting edits line %d: %+v", e.Range.Start.Line, e)
 		}
 	}
-	report := decodeResult[lsp.WorkspaceDiagnosticReport](t, p.c.call("workspace/diagnostic", `{"previousResultIds": []}`))
+	report := p.c.result[lsp.WorkspaceDiagnosticReport]("workspace/diagnostic", `{"previousResultIds": []}`)
 	if len(report.Items) != 1 || report.Items[0].URI != p.uri("justfile") {
 		t.Errorf("workspace diagnostics = %+v", report.Items)
 	}
@@ -475,7 +475,7 @@ func TestEditingAnImportedFileRediagnosesTheImporter(t *testing.T) {
 	}
 	p := openNativeProject(t, nativeCapabilities, files, "justfile", "ci.just")
 	report := func() lsp.FullDocumentDiagnosticReport {
-		return decodeResult[lsp.FullDocumentDiagnosticReport](t, p.c.call("textDocument/diagnostic", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`))
+		return p.c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}}`)
 	}
 	before := report()
 	if len(before.Items) > 0 {
@@ -512,7 +512,7 @@ func TestJustfileCallHierarchy(t *testing.T) {
 
 	files := map[string]string{"justfile": "build: compile\n    just test\n\ncompile:\n    cc main.c\n\ntest:\n    ./run\n"}
 	p := openNativeProject(t, nativeCapabilities, files, "justfile")
-	items := decodeResult[[]lsp.CallHierarchyItem](t, p.c.call("textDocument/prepareCallHierarchy", p.params("justfile", "build", 0, "")))
+	items := p.c.result[[]lsp.CallHierarchyItem]("textDocument/prepareCallHierarchy", p.params("justfile", "build", 0, ""))
 	if len(items) != 1 || items[0].Name != "build" || items[0].SelectionRange != p.at("justfile", "build", 0).Range {
 		t.Fatalf("prepared items = %+v", items)
 	}
@@ -520,7 +520,7 @@ func TestJustfileCallHierarchy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	outgoing := decodeResult[[]lsp.CallHierarchyOutgoingCall](t, p.c.call("callHierarchy/outgoingCalls", `{"item": `+string(item)+`}`))
+	outgoing := p.c.result[[]lsp.CallHierarchyOutgoingCall]("callHierarchy/outgoingCalls", `{"item": `+string(item)+`}`)
 	var names []string
 	for _, c := range outgoing {
 		names = append(names, c.To.Name)
@@ -532,7 +532,7 @@ func TestJustfileCallHierarchy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	incoming := decodeResult[[]lsp.CallHierarchyIncomingCall](t, p.c.call("callHierarchy/incomingCalls", `{"item": `+string(callee)+`}`))
+	incoming := p.c.result[[]lsp.CallHierarchyIncomingCall]("callHierarchy/incomingCalls", `{"item": `+string(callee)+`}`)
 	if len(incoming) != 1 || incoming[0].From.Name != "build" || incoming[0].FromRanges[0] != p.at("justfile", "compile", 0).Range {
 		t.Errorf("incoming calls of compile = %+v", incoming)
 	}
@@ -548,7 +548,7 @@ func TestNativeSignatureHelp(t *testing.T) {
 	p := openNativeProject(t, nativeCapabilities, files, "justfile", "Makefile")
 	help := func(name, sub string, nth int) lsp.SignatureHelp {
 		t.Helper()
-		return decodeResult[lsp.SignatureHelp](t, p.c.call("textDocument/signatureHelp", p.params(name, sub, nth, "")))
+		return p.c.result[lsp.SignatureHelp]("textDocument/signatureHelp", p.params(name, sub, nth, ""))
 	}
 	for _, tt := range []struct {
 		name, file, sub string
@@ -578,7 +578,7 @@ func TestNativeInlayHints(t *testing.T) {
 
 	files := map[string]string{"justfile": "version := \"1.0\"\nbuild target:\n    echo {{version}} {{target}}\nci: (build \"x\")\n    just build debug\n"}
 	p := openNativeProject(t, nativeCapabilities, files, "justfile")
-	hints := decodeResult[[]lsp.InlayHint](t, p.c.call("textDocument/inlayHint", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 9, "character": 0}}}`))
+	hints := p.c.result[[]lsp.InlayHint]("textDocument/inlayHint", `{"textDocument": {"uri": "`+p.uri("justfile")+`"}, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 9, "character": 0}}}`)
 	var got []string
 	for _, h := range hints {
 		got = append(got, fmt.Sprintf("%d:%d %v", h.Position.Line, h.Position.Character, h.Label))
@@ -602,7 +602,7 @@ func TestNativeQuickFixes(t *testing.T) {
 	}
 	r := p.at("justfile", "compil", 0).Range
 	params := fmt.Sprintf(`{"textDocument": {"uri": %q}, "range": {"start": {"line": %d, "character": %d}, "end": {"line": %d, "character": %d}}, "context": {"diagnostics": %s}}`, p.uri("justfile"), r.Start.Line, r.Start.Character, r.End.Line, r.End.Character, raw)
-	actions := decodeResult[[]lsp.CodeAction](t, p.c.call("textDocument/codeAction", params))
+	actions := p.c.result[[]lsp.CodeAction]("textDocument/codeAction", params)
 	var titles []string
 	for _, a := range actions {
 		titles = append(titles, a.Title)
@@ -623,7 +623,7 @@ func TestNativeSelectionRanges(t *testing.T) {
 	p := openNativeProject(t, nativeCapabilities, files, "justfile")
 	line, character := p.pos("justfile", "y)", 0)
 	home, homeAt := p.pos("justfile", "HOME", 0)
-	ranges := decodeResult[[]lsp.SelectionRange](t, p.c.call("textDocument/selectionRange", fmt.Sprintf(`{"textDocument": {"uri": %q}, "positions": [{"line": %d, "character": %d}, {"line": %d, "character": %d}]}`, p.uri("justfile"), line, character, home, homeAt+1)))
+	ranges := p.c.result[[]lsp.SelectionRange]("textDocument/selectionRange", fmt.Sprintf(`{"textDocument": {"uri": %q}, "positions": [{"line": %d, "character": %d}, {"line": %d, "character": %d}]}`, p.uri("justfile"), line, character, home, homeAt+1))
 	text := files["justfile"]
 	chain := func(r *lsp.SelectionRange) []string {
 		var out []string
@@ -679,15 +679,15 @@ func TestNixShellReachesTheDerivationAttributesItReads(t *testing.T) {
 
 	files := map[string]string{"default.nix": "stdenv.mkDerivation {\n  pname = \"hello\";\n  version = \"1.0\";\n  buildPhase = ''\n    make PREFIX=$out NAME=$pname\n  '';\n  installPhase = ''\n    install -D hello $out/bin/''${pname}-$version\n  '';\n}\n"}
 	p := openNativeProject(t, nativeCapabilities, files, "default.nix")
-	definition := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params("default.nix", "pname", 1, "")))
+	definition := p.c.result[[]lsp.Location]("textDocument/definition", p.params("default.nix", "pname", 1, ""))
 	if want := []lsp.Location{p.at("default.nix", "pname", 0)}; !slices.Equal(definition, want) {
 		t.Errorf("definition of $pname = %+v, want %+v", definition, want)
 	}
-	refs := decodeResult[[]lsp.Location](t, p.c.call("textDocument/references", p.params("default.nix", "pname", 2, `, "context": {"includeDeclaration": true}`)))
+	refs := p.c.result[[]lsp.Location]("textDocument/references", p.params("default.nix", "pname", 2, `, "context": {"includeDeclaration": true}`))
 	if want := []lsp.Location{p.at("default.nix", "pname", 0), p.at("default.nix", "pname", 1), p.at("default.nix", "pname", 2)}; !slices.Equal(refs, want) {
 		t.Errorf("references of ${pname} = %+v, want %+v", refs, want)
 	}
-	hover := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.params("default.nix", "version", 1, "")))
+	hover := p.c.result[*lsp.Hover]("textDocument/hover", p.params("default.nix", "version", 1, ""))
 	if hover == nil || !strings.Contains(hover.Contents.Value, "```nix\nversion = \"1.0\";\n```") || !strings.Contains(hover.Contents.Value, "Set in the environment by the derivation.") || !strings.Contains(hover.Contents.Value, "exported to the shell") {
 		t.Errorf("hover on $version = %+v", hover)
 	}
@@ -695,10 +695,10 @@ func TestNixShellReachesTheDerivationAttributesItReads(t *testing.T) {
 	if rename.Error == nil || !strings.Contains(rename.Error.Message, "Nix file") {
 		t.Errorf("renaming a derivation attribute from the shell = %+v", rename)
 	}
-	if binding := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.params("default.nix", "pname", 0, ""))); binding == nil || !strings.Contains(binding.Contents.Value, "pname = \"hello\";") {
+	if binding := p.c.result[*lsp.Hover]("textDocument/hover", p.params("default.nix", "pname", 0, "")); binding == nil || !strings.Contains(binding.Contents.Value, "pname = \"hello\";") {
 		t.Errorf("hover on the Nix binding = %+v", binding)
 	}
-	fromBinding := decodeResult[[]lsp.Location](t, p.c.call("textDocument/references", p.params("default.nix", "pname", 0, `, "context": {"includeDeclaration": true}`)))
+	fromBinding := p.c.result[[]lsp.Location]("textDocument/references", p.params("default.nix", "pname", 0, `, "context": {"includeDeclaration": true}`))
 	if !slices.Equal(fromBinding, refs) {
 		t.Errorf("references from the Nix binding = %+v, want those from the shell", fromBinding)
 	}
@@ -706,7 +706,7 @@ func TestNixShellReachesTheDerivationAttributesItReads(t *testing.T) {
 	if refused.Error == nil || !strings.Contains(refused.Error.Message, "Nix file") {
 		t.Errorf("renaming an attribute the shell reads from the Nix side = %+v", refused)
 	}
-	symbols := decodeResult[[]lsp.DocumentSymbol](t, p.c.call("textDocument/documentSymbol", `{"textDocument": {"uri": "`+p.uri("default.nix")+`"}}`))
+	symbols := p.c.result[[]lsp.DocumentSymbol]("textDocument/documentSymbol", `{"textDocument": {"uri": "`+p.uri("default.nix")+`"}}`)
 	pnames := 0
 	for _, s := range symbols {
 		if s.Name == "pname" {
@@ -761,31 +761,31 @@ func TestNixSingleFlakeAnswersOutsideItsShell(t *testing.T) {
 	text := corpusFile(t, "single-flake", name)
 	p := openNativeProject(t, nativeCapabilities, map[string]string{name: text}, name)
 
-	if got, want := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(name, "revision", 1, ""))), []lsp.Location{p.at(name, "revision", 0)}; !slices.Equal(got, want) {
+	if got, want := p.c.result[[]lsp.Location]("textDocument/definition", p.params(name, "revision", 1, "")), []lsp.Location{p.at(name, "revision", 0)}; !slices.Equal(got, want) {
 		t.Errorf("definition of ${revision} = %+v, want %+v", got, want)
 	}
-	refs := decodeResult[[]lsp.Location](t, p.c.call("textDocument/references", p.params(name, "pkgsFor", 0, `, "context": {"includeDeclaration": true}`)))
+	refs := p.c.result[[]lsp.Location]("textDocument/references", p.params(name, "pkgsFor", 0, `, "context": {"includeDeclaration": true}`))
 	if want := strings.Count(text, "pkgsFor"); len(refs) != want {
 		t.Errorf("references of pkgsFor = %d, want %d: %+v", len(refs), want, refs)
 	}
-	highlights := decodeResult[[]lsp.DocumentHighlight](t, p.c.call("textDocument/documentHighlight", p.params(name, "pkgsFor", 1, "")))
+	highlights := p.c.result[[]lsp.DocumentHighlight]("textDocument/documentHighlight", p.params(name, "pkgsFor", 1, ""))
 	if len(highlights) != len(refs) || highlights[0].Kind != lsp.HighlightWrite {
 		t.Errorf("highlights of pkgsFor = %+v", highlights)
 	}
-	alias := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(name, "inputs.nixpkgs.shortRev", 0, "")))
+	alias := p.c.result[[]lsp.Location]("textDocument/definition", p.params(name, "inputs.nixpkgs.shortRev", 0, ""))
 	if want := []lsp.Location{p.at(name, "inputs", 1)}; !slices.Equal(alias, want) {
 		t.Errorf("definition of the alias = %+v, want %+v", alias, want)
 	}
-	hover := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", p.params(name, "revision", 1, "")))
+	hover := p.c.result[*lsp.Hover]("textDocument/hover", p.params(name, "revision", 1, ""))
 	if hover == nil || !strings.Contains(hover.Contents.Value, `revision = inputs.nixpkgs.shortRev or "dirty";`) {
 		t.Errorf("hover on ${revision} = %+v", hover)
 	}
-	shell := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(name, "LOGSHIP_SPOOL", 1, "")))
+	shell := p.c.result[[]lsp.Location]("textDocument/definition", p.params(name, "LOGSHIP_SPOOL", 1, ""))
 	if want := []lsp.Location{p.at(name, "LOGSHIP_SPOOL", 0)}; !slices.Equal(shell, want) {
 		t.Errorf("definition of $LOGSHIP_SPOOL = %+v, want %+v", shell, want)
 	}
 
-	symbols := decodeResult[[]lsp.DocumentSymbol](t, p.c.call("textDocument/documentSymbol", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`))
+	symbols := p.c.result[[]lsp.DocumentSymbol]("textDocument/documentSymbol", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`)
 	for _, want := range []string{"description", "inputs", "outputs"} {
 		childSymbol(t, symbols, want)
 	}
@@ -804,12 +804,12 @@ func TestNixSingleFlakeAnswersOutsideItsShell(t *testing.T) {
 	for _, want := range []string{"system", "let", "default", "logship", "manual"} {
 		childSymbol(t, packages.Children, want)
 	}
-	workspace := decodeResult[[]lsp.SymbolInformation](t, p.c.call("workspace/symbol", `{"query": "pkgsFor"}`))
+	workspace := p.c.result[[]lsp.SymbolInformation]("workspace/symbol", `{"query": "pkgsFor"}`)
 	if len(workspace) != 1 || workspace[0].Name != "pkgsFor" || workspace[0].Location != p.at(name, "pkgsFor", 0) {
 		t.Errorf("workspace symbols = %+v", workspace)
 	}
 
-	folds := decodeResult[[]lsp.FoldingRange](t, p.c.call("textDocument/foldingRange", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`))
+	folds := p.c.result[[]lsp.FoldingRange]("textDocument/foldingRange", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`)
 	lastLine := uint32(strings.Count(strings.TrimRight(text, "\n"), "\n"))
 	outputsLine := uint32(strings.Count(text[:strings.Index(text, "outputs =\n")], "\n")) + 1
 	if !slices.ContainsFunc(folds, func(f lsp.FoldingRange) bool { return f.StartLine == 0 && f.EndLine == lastLine }) {
@@ -819,11 +819,11 @@ func TestNixSingleFlakeAnswersOutsideItsShell(t *testing.T) {
 		t.Errorf("folds = %+v, want the outputs function on line %d", folds, outputsLine)
 	}
 
-	edit := decodeResult[lsp.WorkspaceEdit](t, p.c.call("textDocument/rename", p.params(name, "revision", 0, `, "newName": "rev"`)))
+	edit := p.c.result[lsp.WorkspaceEdit]("textDocument/rename", p.params(name, "revision", 0, `, "newName": "rev"`))
 	if got := editTexts(edit); !slices.Equal(got, []string{"rev", "rev"}) {
 		t.Errorf("renaming revision edits %q", got)
 	}
-	edit = decodeResult[lsp.WorkspaceEdit](t, p.c.call("textDocument/rename", p.params(name, "system:", 0, `, "newName": "platform"`)))
+	edit = p.c.result[lsp.WorkspaceEdit]("textDocument/rename", p.params(name, "system:", 0, `, "newName": "platform"`))
 	if got := editTexts(edit); !slices.Equal(got, []string{"platform", "system = platform;"}) {
 		t.Errorf("renaming the argument of pkgsFor edits %q", got)
 	}
@@ -836,17 +836,17 @@ func TestNixFlakePartsAnswersWithinEachFile(t *testing.T) {
 	text := corpusFile(t, "flake-parts", "nix", "packages", name)
 	p := openNativeProject(t, nativeCapabilities, map[string]string{name: text}, name)
 
-	if got, want := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(name, "config.project.version", 0, ""))), []lsp.Location{p.at(name, "config", 0)}; !slices.Equal(got, want) {
+	if got, want := p.c.result[[]lsp.Location]("textDocument/definition", p.params(name, "config.project.version", 0, "")), []lsp.Location{p.at(name, "config", 0)}; !slices.Equal(got, want) {
 		t.Errorf("definition of the outer config = %+v, want %+v", got, want)
 	}
-	if got, want := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(name, "config.packages.mirrorctl", 0, ""))), []lsp.Location{p.at(name, "config", 2)}; !slices.Equal(got, want) {
+	if got, want := p.c.result[[]lsp.Location]("textDocument/definition", p.params(name, "config.packages.mirrorctl", 0, "")), []lsp.Location{p.at(name, "config", 2)}; !slices.Equal(got, want) {
 		t.Errorf("definition of the shadowing config = %+v, want %+v", got, want)
 	}
-	refs := decodeResult[[]lsp.Location](t, p.c.call("textDocument/references", p.params(name, "projectVersion", 0, `, "context": {"includeDeclaration": false}`)))
+	refs := p.c.result[[]lsp.Location]("textDocument/references", p.params(name, "projectVersion", 0, `, "context": {"includeDeclaration": false}`))
 	if want := []lsp.Location{p.at(name, "projectVersion", 1), p.at(name, "projectVersion", 2)}; !slices.Equal(refs, want) {
 		t.Errorf("references of projectVersion = %+v, want %+v", refs, want)
 	}
-	symbols := decodeResult[[]lsp.DocumentSymbol](t, p.c.call("textDocument/documentSymbol", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`))
+	symbols := p.c.result[[]lsp.DocumentSymbol]("textDocument/documentSymbol", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`)
 	perSystem := childSymbol(t, symbols, "perSystem")
 	if perSystem.Kind != lsp.SymbolFunction {
 		t.Errorf("perSystem has kind %v, want a function", perSystem.Kind)
@@ -864,10 +864,10 @@ func TestNixFlakePartsShellReachesItsAttribute(t *testing.T) {
 	const name = "shell.nix"
 	text := corpusFile(t, "flake-parts", "nix", name)
 	p := openNativeProject(t, nativeCapabilities, map[string]string{name: text}, name)
-	if got, want := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(name, "MIRROR_ROOT", 1, ""))), []lsp.Location{p.at(name, "MIRROR_ROOT", 0)}; !slices.Equal(got, want) {
+	if got, want := p.c.result[[]lsp.Location]("textDocument/definition", p.params(name, "MIRROR_ROOT", 1, "")), []lsp.Location{p.at(name, "MIRROR_ROOT", 0)}; !slices.Equal(got, want) {
 		t.Errorf("definition of $MIRROR_ROOT = %+v, want %+v", got, want)
 	}
-	if got, want := decodeResult[[]lsp.Location](t, p.c.call("textDocument/definition", p.params(name, "system}", 0, ""))), []lsp.Location{p.at(name, "system", 0)}; !slices.Equal(got, want) {
+	if got, want := p.c.result[[]lsp.Location]("textDocument/definition", p.params(name, "system}", 0, "")), []lsp.Location{p.at(name, "system", 0)}; !slices.Equal(got, want) {
 		t.Errorf("definition of ${system} = %+v, want %+v", got, want)
 	}
 }
@@ -879,11 +879,11 @@ func TestNixRenameThroughTheServer(t *testing.T) {
 	text := "let\n  value = 1;\n  other = 2;\nin {\n  inherit value;\n  sum = value + other;\n}\n"
 	p := openNativeProject(t, nativeCapabilities, map[string]string{name: text}, name)
 
-	prepared := decodeResult[lsp.PrepareRenameResult](t, p.c.call("textDocument/prepareRename", p.params(name, "value", 2, "")))
+	prepared := p.c.result[lsp.PrepareRenameResult]("textDocument/prepareRename", p.params(name, "value", 2, ""))
 	if prepared.Placeholder != "value" || prepared.Range != p.at(name, "value", 2).Range {
 		t.Errorf("prepareRename = %+v", prepared)
 	}
-	edit := decodeResult[lsp.WorkspaceEdit](t, p.c.call("textDocument/rename", p.params(name, "value", 0, `, "newName": "amount"`)))
+	edit := p.c.result[lsp.WorkspaceEdit]("textDocument/rename", p.params(name, "value", 0, `, "newName": "amount"`))
 	if got := editTexts(edit); !slices.Equal(got, []string{"amount", "value = amount;", "amount"}) {
 		t.Errorf("rename edits %q", got)
 	}
@@ -910,7 +910,7 @@ func TestNixSelectionRangesComposeWithTheShell(t *testing.T) {
 	p := openNativeProject(t, nativeCapabilities, map[string]string{name: text}, name)
 	oneLine, oneAt := p.pos(name, "one", 0)
 	outLine, outAt := p.pos(name, "$out", 0)
-	ranges := decodeResult[[]lsp.SelectionRange](t, p.c.call("textDocument/selectionRange", fmt.Sprintf(`{"textDocument": {"uri": %q}, "positions": [{"line": %d, "character": %d}, {"line": %d, "character": %d}]}`, p.uri(name), oneLine, oneAt+1, outLine, outAt+1)))
+	ranges := p.c.result[[]lsp.SelectionRange]("textDocument/selectionRange", fmt.Sprintf(`{"textDocument": {"uri": %q}, "positions": [{"line": %d, "character": %d}, {"line": %d, "character": %d}]}`, p.uri(name), oneLine, oneAt+1, outLine, outAt+1))
 	chain := func(r *lsp.SelectionRange) []string {
 		var out []string
 		for ; r != nil; r = r.Parent {
@@ -942,7 +942,7 @@ func TestNixShellSymbolsNestInTheBindingThatHoldsThem(t *testing.T) {
 	const name = "default.nix"
 	text := "stdenv.mkDerivation {\n  buildPhase = ''\n    helper() { echo hi; }\n    helper\n  '';\n}\n"
 	p := openNativeProject(t, nativeCapabilities, map[string]string{name: text}, name)
-	symbols := decodeResult[[]lsp.DocumentSymbol](t, p.c.call("textDocument/documentSymbol", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`))
+	symbols := p.c.result[[]lsp.DocumentSymbol]("textDocument/documentSymbol", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`)
 	if got := symbolNames(childSymbol(t, symbols, "buildPhase").Children); !slices.Contains(got, "helper") {
 		t.Errorf("buildPhase holds %q, want helper", got)
 	}
@@ -954,7 +954,7 @@ func TestNixFoldsCoverLanguageAndComments(t *testing.T) {
 	const name = "default.nix"
 	text := "# one\n# two\nlet\n  a = [\n    1\n  ];\nin {\n  b = ''\n    text\n  '';\n}\n"
 	p := openNativeProject(t, nativeCapabilities, map[string]string{name: text}, name)
-	got := decodeResult[[]lsp.FoldingRange](t, p.c.call("textDocument/foldingRange", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`))
+	got := p.c.result[[]lsp.FoldingRange]("textDocument/foldingRange", `{"textDocument": {"uri": "`+p.uri(name)+`"}}`)
 	want := []lsp.FoldingRange{
 		{StartLine: 0, EndLine: 1, Kind: lsp.FoldingComment},
 		{StartLine: 2, EndLine: 5},
@@ -990,7 +990,7 @@ func openMarkedNix(t *testing.T, src string, extra map[string]string) (*nativePr
 func nixCompletionLabels(t *testing.T, src string, extra map[string]string) []string {
 	t.Helper()
 	p, params := openMarkedNix(t, src, extra)
-	list := decodeResult[lsp.CompletionList](t, p.c.call("textDocument/completion", params))
+	list := p.c.result[lsp.CompletionList]("textDocument/completion", params)
 	labels := make([]string, len(list.Items))
 	for i, it := range list.Items {
 		labels[i] = it.Label
@@ -1056,7 +1056,7 @@ func TestNixCompletionEditsTheWordWithUTF16Positions(t *testing.T) {
 	t.Parallel()
 
 	p, params := openMarkedNix(t, "[ \"é😀\" ma|p ]", nil)
-	list := decodeResult[lsp.CompletionList](t, p.c.call("textDocument/completion", params))
+	list := p.c.result[lsp.CompletionList]("textDocument/completion", params)
 	i := slices.IndexFunc(list.Items, func(it lsp.CompletionItem) bool { return it.Label == "map" })
 	if i < 0 {
 		t.Fatalf("items = %+v", list.Items)
@@ -1072,7 +1072,7 @@ func TestNixCompletionResolvesDocsLazily(t *testing.T) {
 	t.Parallel()
 
 	p, params := openMarkedNix(t, "let\n  # Says one.\n  one = 1;\nin |", nil)
-	list := decodeResult[lsp.CompletionList](t, p.c.call("textDocument/completion", params))
+	list := p.c.result[lsp.CompletionList]("textDocument/completion", params)
 	for _, want := range []struct{ label, doc string }{{"one", "Says one."}, {"map", "`f`"}, {"let", "mutually recursive"}} {
 		i := slices.IndexFunc(list.Items, func(it lsp.CompletionItem) bool { return it.Label == want.label })
 		if i < 0 {
@@ -1086,7 +1086,7 @@ func TestNixCompletionResolvesDocsLazily(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resolved := decodeResult[lsp.CompletionItem](t, p.c.call("completionItem/resolve", string(raw)))
+		resolved := p.c.result[lsp.CompletionItem]("completionItem/resolve", string(raw))
 		if resolved.Documentation == nil || !strings.Contains(resolved.Documentation.Value, want.doc) {
 			t.Errorf("resolved %q = %+v", want.label, resolved)
 		}
@@ -1112,7 +1112,7 @@ func TestNixHoverThroughTheClient(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			p, params := openMarkedNix(t, tt.src, nil)
-			hover := decodeResult[*lsp.Hover](t, p.c.call("textDocument/hover", params))
+			hover := p.c.result[*lsp.Hover]("textDocument/hover", params)
 			if hover == nil {
 				t.Fatalf("%q has no hover", tt.src)
 			}
@@ -1140,7 +1140,7 @@ func TestNixSignatureHelpThroughTheClient(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			p, params := openMarkedNix(t, tt.src, nil)
-			help := decodeResult[*lsp.SignatureHelp](t, p.c.call("textDocument/signatureHelp", params))
+			help := p.c.result[*lsp.SignatureHelp]("textDocument/signatureHelp", params)
 			if help == nil || len(help.Signatures) != 1 || help.Signatures[0].Label != tt.label || help.ActiveParameter == nil || *help.ActiveParameter != tt.active {
 				t.Fatalf("%q = %+v", tt.src, help)
 			}
@@ -1167,7 +1167,7 @@ func TestNixIgnoreQuickFixes(t *testing.T) {
 	}
 	r := p.at(name, "unused", 0).Range
 	params := fmt.Sprintf(`{"textDocument": {"uri": %q}, "range": {"start": {"line": %d, "character": %d}, "end": {"line": %d, "character": %d}}, "context": {"diagnostics": %s}}`, p.uri(name), r.Start.Line, r.Start.Character, r.End.Line, r.End.Character, raw)
-	actions := decodeResult[[]lsp.CodeAction](t, p.c.call("textDocument/codeAction", params))
+	actions := p.c.result[[]lsp.CodeAction]("textDocument/codeAction", params)
 	got := map[string]lsp.CodeAction{}
 	for _, a := range actions {
 		got[a.Title] = a
@@ -1221,7 +1221,7 @@ func TestNixFindingOffersIgnoringItInTheWorkspace(t *testing.T) {
 	p := openNativeProject(t, caps, files, name)
 	r := p.at(name, "unused", 0).Range
 	params := fmt.Sprintf(`{"textDocument": {"uri": %q}, "range": {"start": {"line": %d, "character": %d}, "end": {"line": %d, "character": %d}}, "context": {"diagnostics": []}}`, p.uri(name), r.Start.Line, r.Start.Character, r.End.Line, r.End.Character)
-	for _, action := range decodeResult[[]lsp.CodeAction](t, p.c.call("textDocument/codeAction", params)) {
+	for _, action := range p.c.result[[]lsp.CodeAction]("textDocument/codeAction", params) {
 		if action.Title == "Ignore SL8005 in this workspace" {
 			if action.Edit == nil {
 				t.Errorf("the action has no edit: %+v", action)

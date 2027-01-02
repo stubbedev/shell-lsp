@@ -16,7 +16,7 @@ func TestSignatureHelpRequest(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.bash", "# Greets.\n# $1 - who\ngreet() { local who=\"$1\"; echo \"😀 $who\"; }\ngreet bob \n"))
-	got := decodeResult[lsp.SignatureHelp](t, c.call("textDocument/signatureHelp", positionParams("file:///w/a.bash", 3, 6, "")))
+	got := c.result[lsp.SignatureHelp]("textDocument/signatureHelp", positionParams("file:///w/a.bash", 3, 6, ""))
 	if len(got.Signatures) != 1 || got.Signatures[0].Label != "greet who" || got.ActiveParameter == nil || *got.ActiveParameter != 0 {
 		t.Fatalf("signature help = %+v", got)
 	}
@@ -24,7 +24,7 @@ func TestSignatureHelpRequest(t *testing.T) {
 	if param.Label != [2]uint32{6, 9} || param.Documentation == nil || param.Documentation.Value != "who" {
 		t.Errorf("parameter = %+v", param)
 	}
-	beyond := decodeResult[lsp.SignatureHelp](t, c.call("textDocument/signatureHelp", positionParams("file:///w/a.bash", 3, 10, "")))
+	beyond := c.result[lsp.SignatureHelp]("textDocument/signatureHelp", positionParams("file:///w/a.bash", 3, 10, ""))
 	if beyond.ActiveParameter != nil {
 		t.Errorf("active parameter past the last one = %d", *beyond.ActiveParameter)
 	}
@@ -48,7 +48,7 @@ func TestSignatureHelpCountsLabelOffsetsInTheNegotiatedEncoding(t *testing.T) {
 	} {
 		c, _ := startClient(t, `{"capabilities": {"general": {"positionEncodings": ["`+tc.encoding+`"]}, "textDocument": {"diagnostic": {}}}}`)
 		c.notify("textDocument/didOpen", openParams("file:///w/a.bash", "# $1 - wert\ngröße() { local wert=\"$1\"; echo \"$wert\"; }\ngröße bob \n"))
-		got := decodeResult[lsp.SignatureHelp](t, c.call("textDocument/signatureHelp", positionParams("file:///w/a.bash", 2, tc.character, "")))
+		got := c.result[lsp.SignatureHelp]("textDocument/signatureHelp", positionParams("file:///w/a.bash", 2, tc.character, ""))
 		if len(got.Signatures) != 1 || got.Signatures[0].Label != "größe wert" || len(got.Signatures[0].Parameters) != 1 {
 			t.Fatalf("%s: signature help = %+v", tc.encoding, got)
 		}
@@ -69,7 +69,7 @@ func TestInlayHintsAndLinks(t *testing.T) {
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams(uri, "declare -a list\nhere=\"${BASH_SOURCE%/*}\"\nsource \"$here/lib.sh\"\n# see https://www.gnu.org/software/bash/\n"))
 
-	hints := decodeResult[[]lsp.InlayHint](t, c.call("textDocument/inlayHint", `{"textDocument": {"uri": "`+uri+`"}, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 9, "character": 0}}}`))
+	hints := c.result[[]lsp.InlayHint]("textDocument/inlayHint", `{"textDocument": {"uri": "`+uri+`"}, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 9, "character": 0}}}`)
 	if len(hints) != 2 || hints[0].Label != ": array" || hints[0].Kind != lsp.InlayHintType || hints[1].Label != "→ lib.sh" {
 		t.Fatalf("hints = %+v", hints)
 	}
@@ -77,12 +77,12 @@ func TestInlayHintsAndLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolved := decodeResult[lsp.InlayHint](t, c.call("inlayHint/resolve", string(raw)))
+	resolved := c.result[lsp.InlayHint]("inlayHint/resolve", string(raw))
 	if resolved.Tooltip == nil || !strings.HasSuffix(resolved.Tooltip.Value, string(filepath.Separator)+"lib.sh") {
 		t.Errorf("resolved hint = %+v", resolved)
 	}
 
-	links := decodeResult[[]lsp.DocumentLink](t, c.call("textDocument/documentLink", `{"textDocument": {"uri": "`+uri+`"}}`))
+	links := c.result[[]lsp.DocumentLink]("textDocument/documentLink", `{"textDocument": {"uri": "`+uri+`"}}`)
 	if len(links) != 2 || links[0].Target != fileuri.FromPath(filepath.Join(root, "lib.sh")) || links[1].Target != "https://www.gnu.org/software/bash/" {
 		t.Errorf("links = %+v", links)
 	}

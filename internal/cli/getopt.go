@@ -39,7 +39,9 @@ func badValue(format string, args ...any) error {
 	return &argError{status: checkStatusOptions, err: fmt.Errorf(format, args...)}
 }
 
-func parseGNU[T any](args []string, options []option[T], into *T) ([]string, error) {
+type optionTable[T any] []option[T]
+
+func (t optionTable[T]) parse(args []string, into *T) ([]string, error) {
 	var operands []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -47,13 +49,13 @@ func parseGNU[T any](args []string, options []option[T], into *T) ([]string, err
 		case arg == "--":
 			return append(operands, args[i+1:]...), nil
 		case strings.HasPrefix(arg, "--"):
-			consumed, err := parseLong(arg[2:], args[i+1:], options, into)
+			consumed, err := t.parseLong(arg[2:], args[i+1:], into)
 			if err != nil {
 				return nil, err
 			}
 			i += consumed
 		case len(arg) > 1 && arg[0] == char.Minus:
-			consumed, err := parseShorts(arg[1:], args[i+1:], options, into)
+			consumed, err := t.parseShorts(arg[1:], args[i+1:], into)
 			if err != nil {
 				return nil, err
 			}
@@ -65,9 +67,9 @@ func parseGNU[T any](args []string, options []option[T], into *T) ([]string, err
 	return operands, nil
 }
 
-func parseLong[T any](arg string, rest []string, options []option[T], into *T) (int, error) {
+func (t optionTable[T]) parseLong(arg string, rest []string, into *T) (int, error) {
 	name, value, inline := strings.Cut(arg, "=")
-	opt, err := longOption(name, options)
+	opt, err := t.long(name)
 	if err != nil {
 		return 0, err
 	}
@@ -90,9 +92,9 @@ func parseLong[T any](arg string, rest []string, options []option[T], into *T) (
 	return 1, opt.apply(into, rest[0])
 }
 
-func longOption[T any](name string, options []option[T]) (option[T], error) {
+func (t optionTable[T]) long(name string) (option[T], error) {
 	var matches []option[T]
-	for _, opt := range options {
+	for _, opt := range t {
 		if opt.long == name {
 			return opt, nil
 		}
@@ -113,9 +115,9 @@ func longOption[T any](name string, options []option[T]) (option[T], error) {
 	return option[T]{}, badSyntax("option `--%s' is ambiguous; could be %s", name, strings.Join(names, ", "))
 }
 
-func parseShorts[T any](cluster string, rest []string, options []option[T], into *T) (int, error) {
+func (t optionTable[T]) parseShorts(cluster string, rest []string, into *T) (int, error) {
 	for j := range len(cluster) {
-		opt, ok := shortOption(cluster[j], options)
+		opt, ok := t.short(cluster[j])
 		if !ok {
 			return 0, badSyntax("unrecognized option `-%c'", cluster[j])
 		}
@@ -141,8 +143,8 @@ func parseShorts[T any](cluster string, rest []string, options []option[T], into
 	return 0, nil
 }
 
-func shortOption[T any](c byte, options []option[T]) (option[T], bool) {
-	for _, opt := range options {
+func (t optionTable[T]) short(c byte) (option[T], bool) {
+	for _, opt := range t {
 		if opt.short != 0 && opt.short == c {
 			return opt, true
 		}

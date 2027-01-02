@@ -103,6 +103,12 @@ func (c *testClient) call(method, params string) *jsonrpc.Message {
 	return c.awaitResponse(c.start(method, params), method)
 }
 
+func (c *testClient) result[T any](method, params string) T {
+	c.t.Helper()
+
+	return decodeResult[T](c.t, c.call(method, params))
+}
+
 func (c *testClient) start(method, params string) string {
 	c.t.Helper()
 

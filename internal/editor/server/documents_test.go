@@ -28,12 +28,12 @@ func TestDocumentSync(t *testing.T) {
 		"text": "\ufeff#!/bin/bash\r\necho héllo\r\n"}}`)
 	c.notify("textDocument/didChange", `{"textDocument": {"uri": "file:///t.sh", "version": 2},
 		"contentChanges": [{"range": {"start": {"line": 1, "character": 5}, "end": {"line": 1, "character": 11}}, "text": "wörld"}]}`)
-	if got := decodeResult[string](t, c.call("test/document", "")); got != "#!/bin/bash\necho wörld\n" {
+	if got := c.result[string]("test/document", ""); got != "#!/bin/bash\necho wörld\n" {
 		t.Errorf("document text = %q", got)
 	}
 
 	c.notify("textDocument/didClose", `{"textDocument": {"uri": "file:///t.sh"}}`)
-	if got := decodeResult[*string](t, c.call("test/document", "")); got != nil {
+	if got := c.result[*string]("test/document", ""); got != nil {
 		t.Errorf("document still present after didClose: %q", *got)
 	}
 }

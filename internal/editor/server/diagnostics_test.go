@@ -103,8 +103,7 @@ func TestPullDiagnosticsMatchesPushAndReportsUnchanged(t *testing.T) {
 	text := "#!/bin/bash\necho $1 `date`\n"
 	pull, _ := startClient(t, `{`+pullCapabilities+`}`)
 	pull.notify("textDocument/didOpen", openParams("file:///w/p.sh", text))
-	first := decodeResult[lsp.FullDocumentDiagnosticReport](t,
-		pull.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/p.sh"}}`))
+	first := pull.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/p.sh"}}`)
 	if first.Kind != lsp.ReportFull || !slices.Equal(codes(first.Items), []string{"SC2006", "SC2046", "SC2086"}) {
 		t.Fatalf("first report = %+v", first)
 	}
@@ -115,16 +114,16 @@ func TestPullDiagnosticsMatchesPushAndReportsUnchanged(t *testing.T) {
 		t.Errorf("pull codes %v != push codes %v", codes(first.Items), codes(published.Diagnostics))
 	}
 
-	again := decodeResult[lsp.UnchangedDocumentDiagnosticReport](t, pull.call("textDocument/diagnostic",
-		`{"textDocument": {"uri": "file:///w/p.sh"}, "previousResultId": "`+first.ResultID+`"}`))
+	again := pull.result[lsp.UnchangedDocumentDiagnosticReport]("textDocument/diagnostic",
+		`{"textDocument": {"uri": "file:///w/p.sh"}, "previousResultId": "`+first.ResultID+`"}`)
 	if again.Kind != lsp.ReportUnchanged || again.ResultID != first.ResultID {
 		t.Errorf("second report = %+v, want unchanged", again)
 	}
 
 	pull.notify("workspace/didChangeConfiguration", `{"settings": {"shellLsp": {"lint": {"exclude": ["SC2086"]}}}}`)
 	pull.answerServerRequest("workspace/diagnostic/refresh")
-	after := decodeResult[lsp.FullDocumentDiagnosticReport](t, pull.call("textDocument/diagnostic",
-		`{"textDocument": {"uri": "file:///w/p.sh"}, "previousResultId": "`+first.ResultID+`"}`))
+	after := pull.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic",
+		`{"textDocument": {"uri": "file:///w/p.sh"}, "previousResultId": "`+first.ResultID+`"}`)
 	if after.Kind != lsp.ReportFull || !slices.Equal(codes(after.Items), []string{"SC2006", "SC2046"}) {
 		t.Errorf("report after excluding SC2086 = %+v", after)
 	}
@@ -135,8 +134,7 @@ func TestZshIsLintedNatively(t *testing.T) {
 
 	c, _ := startClient(t, `{`+pullCapabilities+`}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/rc.zsh", "print -l *(.)\necho $1 `date`\n"))
-	report := decodeResult[lsp.FullDocumentDiagnosticReport](t,
-		c.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/rc.zsh"}}`))
+	report := c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/rc.zsh"}}`)
 	if got := codes(report.Items); !slices.Equal(got, []string{"SC2006", "SC2046"}) {
 		t.Errorf("zsh codes = %v, want the backticks and the split substitution flagged but not the parameter", got)
 	}
@@ -148,16 +146,14 @@ func TestForeignInterpreterGetsNoSyntaxErrors(t *testing.T) {
 	text := "#!/usr/bin/env python3\nimport sys\nCONF = Path.home() / \".conf\"\nprint(sys.argv)\n"
 	c, _ := startClient(t, `{`+pullCapabilities+`}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/status.sh", text))
-	report := decodeResult[lsp.FullDocumentDiagnosticReport](t,
-		c.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/status.sh"}}`))
+	report := c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/status.sh"}}`)
 	if got := codes(report.Items); !slices.Equal(got, []string{"SC1071"}) {
 		t.Errorf("python file codes = %v, want only SC1071", got)
 	}
 
 	forced, _ := startClient(t, `{`+pullCapabilities+`, "initializationOptions": {"dialect": "bash"}}`)
 	forced.notify("textDocument/didOpen", openParams("file:///w/status.sh", text))
-	report = decodeResult[lsp.FullDocumentDiagnosticReport](t,
-		forced.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/status.sh"}}`))
+	report = forced.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/status.sh"}}`)
 	if got := codes(report.Items); !slices.Contains(got, "SC1072") {
 		t.Errorf("codes with the dialect forced = %v, want the file parsed as shell", got)
 	}
@@ -168,8 +164,7 @@ func TestDialectSettingOverridesDetection(t *testing.T) {
 
 	c, _ := startClient(t, `{`+pullCapabilities+`, "initializationOptions": {"dialect": "zsh"}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.bash", "echo $1\n"))
-	report := decodeResult[lsp.FullDocumentDiagnosticReport](t,
-		c.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/a.bash"}}`))
+	report := c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/a.bash"}}`)
 	if len(report.Items) != 0 {
 		t.Errorf("diagnostics = %+v, want none because zsh does not split unquoted parameters", report.Items)
 	}
@@ -182,8 +177,7 @@ func TestDialectSettingForcesTheFlavorAsNamed(t *testing.T) {
 	for name, want := range map[string][]string{"ksh": nil, "mksh": {"SC2296"}} {
 		c, _ := startClient(t, `{`+pullCapabilities+`, "initializationOptions": {"dialect": "`+name+`"}}`)
 		c.notify("textDocument/didOpen", openParams("file:///w/a.ksh", text))
-		report := decodeResult[lsp.FullDocumentDiagnosticReport](t,
-			c.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/a.ksh"}}`))
+		report := c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/a.ksh"}}`)
 		if got := codes(report.Items); !slices.Equal(got, want) {
 			t.Errorf("codes with the dialect %s = %v, want %v", name, got, want)
 		}
@@ -197,8 +191,7 @@ func TestDialectSettingKeepsTheFlavorOfItsDialect(t *testing.T) {
 	for name, want := range map[string][]string{"bash": nil, "sh": {"SC3054"}} {
 		c, _ := startClient(t, `{`+pullCapabilities+`, "initializationOptions": {"dialect": "`+name+`"}}`)
 		c.notify("textDocument/didOpen", openParams("file:///w/unit.bats", text))
-		report := decodeResult[lsp.FullDocumentDiagnosticReport](t,
-			c.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/unit.bats"}}`))
+		report := c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/unit.bats"}}`)
 		if got := codes(report.Items); !slices.Equal(got, want) {
 			t.Errorf("codes with the dialect %s = %v, want %v", name, got, want)
 		}
@@ -210,8 +203,7 @@ func TestParseFailuresOutliveDisabledLint(t *testing.T) {
 
 	c, _ := startClient(t, `{`+pullCapabilities+`, "initializationOptions": {"lint": {"enable": false}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.sh", "#!/bin/bash\necho $1\nif true; then\n"))
-	report := decodeResult[lsp.FullDocumentDiagnosticReport](t,
-		c.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/a.sh"}}`))
+	report := c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/a.sh"}}`)
 	if got := codes(report.Items); len(got) == 0 || slices.ContainsFunc(got, func(code string) bool { return code != "SC1072" }) {
 		t.Errorf("codes with lint disabled = %v, want only the parse failure", got)
 	}
@@ -291,7 +283,7 @@ func TestWorkspaceDiagnosticReportsCarryItemsOnlyWhenFull(t *testing.T) {
 	type rawReports struct {
 		Items []map[string]json.RawMessage `json:"items"`
 	}
-	first := decodeResult[rawReports](t, c.call("workspace/diagnostic", `{"previousResultIds": []}`))
+	first := c.result[rawReports]("workspace/diagnostic", `{"previousResultIds": []}`)
 	if len(first.Items) != 1 || string(first.Items[0]["kind"]) != `"full"` || string(first.Items[0]["items"]) != "[]" {
 		t.Fatalf("first report = %s, want a full report with an empty items array", first.Items)
 	}
@@ -304,7 +296,7 @@ func TestWorkspaceDiagnosticReportsCarryItemsOnlyWhenFull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second := decodeResult[rawReports](t, c.call("workspace/diagnostic", string(raw)))
+	second := c.result[rawReports]("workspace/diagnostic", string(raw))
 	if len(second.Items) != 1 || string(second.Items[0]["kind"]) != `"unchanged"` {
 		t.Fatalf("second report = %s, want an unchanged report", second.Items)
 	}
@@ -326,7 +318,7 @@ func TestWorkspaceDiagnosticsCoverClosedFiles(t *testing.T) {
 	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(root)+`", `+pullCapabilities+`}`)
 	c.notify("textDocument/didOpen", openParams(openURI, "#!/bin/bash\necho `date`\n"))
 
-	first := decodeResult[lsp.WorkspaceDiagnosticReport](t, c.call("workspace/diagnostic", `{"previousResultIds": []}`))
+	first := c.result[lsp.WorkspaceDiagnosticReport]("workspace/diagnostic", `{"previousResultIds": []}`)
 	byURI := map[string]lsp.WorkspaceDocumentDiagnosticReport{}
 	for _, item := range first.Items {
 		byURI[item.URI] = item
@@ -354,7 +346,7 @@ func TestWorkspaceDiagnosticsCoverClosedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second := decodeResult[lsp.WorkspaceDiagnosticReport](t, c.call("workspace/diagnostic", string(raw)))
+	second := c.result[lsp.WorkspaceDiagnosticReport]("workspace/diagnostic", string(raw))
 	for _, item := range second.Items {
 		if item.Kind != lsp.ReportUnchanged || len(item.Items) != 0 {
 			t.Errorf("second report for %s = %+v, want unchanged", item.URI, item)

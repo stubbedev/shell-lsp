@@ -45,7 +45,7 @@ func TestFixAllOfACodeResolvesLazily(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolved := decodeResult[lsp.CodeAction](t, c.call("codeAction/resolve", string(raw)))
+	resolved := c.result[lsp.CodeAction]("codeAction/resolve", string(raw))
 	if resolved.Edit == nil || len(resolved.Edit.DocumentChanges) != 1 {
 		t.Fatalf("resolved = %+v", resolved.Edit)
 	}

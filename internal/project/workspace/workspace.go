@@ -92,7 +92,7 @@ type memoEntry struct {
 	ok         bool
 }
 
-func Memo[T any](f *File, key string, generation uint64, compute func() T) T {
+func (f *File) Memo[T any](key string, generation uint64, compute func() T) T {
 	value, ok := f.memoize(key, generation, func() any { return compute() }).(T)
 	if !ok {
 		panic(fmt.Sprintf("workspace: memo %q of %s holds a value of another type", key, f.URI))

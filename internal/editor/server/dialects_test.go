@@ -65,7 +65,7 @@ func TestSetDialectReturnsTheDirectiveEdit(t *testing.T) {
 	c, _ := startClient(t, `{"capabilities": {"workspace": {"workspaceEdit": {"documentChanges": true}}}}`)
 	text := "#!/bin/sh\necho\n"
 	c.notify("textDocument/didOpen", openParams("file:///w/a.sh", text))
-	edit := decodeResult[lsp.WorkspaceEdit](t, c.call(setDialectMethod, `{"textDocument": {"uri": "file:///w/a.sh"}, "dialect": "dash"}`))
+	edit := c.result[lsp.WorkspaceEdit](setDialectMethod, `{"textDocument": {"uri": "file:///w/a.sh"}, "dialect": "dash"}`)
 	if len(edit.DocumentChanges) != 1 || len(edit.DocumentChanges[0].Edits) != 1 {
 		t.Fatalf("edit = %+v", edit)
 	}
@@ -80,7 +80,7 @@ func TestSetDialectReturnsTheDirectiveEdit(t *testing.T) {
 		t.Errorf("removing a missing directive = %+v", none)
 	}
 	for name, want := range map[string]string{"mksh": "# shellcheck shell=mksh\n", "bats": "# shellcheck shell=bats\n", "ksh93": "# shellcheck shell=ksh93\n"} {
-		flavored := decodeResult[lsp.WorkspaceEdit](t, c.call(setDialectMethod, `{"textDocument": {"uri": "file:///w/a.sh"}, "dialect": "`+name+`"}`))
+		flavored := c.result[lsp.WorkspaceEdit](setDialectMethod, `{"textDocument": {"uri": "file:///w/a.sh"}, "dialect": "`+name+`"}`)
 		if len(flavored.DocumentChanges) != 1 || len(flavored.DocumentChanges[0].Edits) != 1 || flavored.DocumentChanges[0].Edits[0].NewText != want {
 			t.Errorf("setDialect %s = %+v, want the directive %q", name, flavored, want)
 		}

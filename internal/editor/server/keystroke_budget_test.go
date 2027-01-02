@@ -230,7 +230,7 @@ func TestQuietFilesCostNoStatPerRequest(t *testing.T) {
 	}
 	var found []lsp.Location
 	for deadline := time.Now().Add(diskwatchtest.Patience); ; {
-		found = decodeResult[[]lsp.Location](t, c.call("textDocument/definition", positionParams(uri, 1, version, "")))
+		found = c.result[[]lsp.Location]("textDocument/definition", positionParams(uri, 1, version, ""))
 		if len(found) == 1 && found[0].Range.Start.Line == 1 {
 			return
 		}

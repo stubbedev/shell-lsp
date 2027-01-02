@@ -83,7 +83,7 @@ func TestBatsCodeLenses(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/suite.bats", batsFile))
-	lenses := decodeResult[[]lsp.CodeLens](t, c.call("textDocument/codeLens", `{"textDocument": {"uri": "file:///w/suite.bats"}}`))
+	lenses := c.result[[]lsp.CodeLens]("textDocument/codeLens", `{"textDocument": {"uri": "file:///w/suite.bats"}}`)
 	var titles []string
 	for _, lens := range lenses {
 		if lens.Command != nil {
@@ -101,7 +101,7 @@ func TestBatsCodeLenses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved := decodeResult[lsp.CodeLens](t, c.call("codeLens/resolve", string(raw))); resolved.Command == nil || resolved.Command.Title != "▶ Run file" {
+	if resolved := c.result[lsp.CodeLens]("codeLens/resolve", string(raw)); resolved.Command == nil || resolved.Command.Title != "▶ Run file" {
 		t.Errorf("resolving a run lens = %+v, want it unchanged", resolved)
 	}
 
@@ -112,7 +112,7 @@ func TestBatsCodeLenses(t *testing.T) {
 
 	c.notify("textDocument/didOpen", openParams("file:///w/tests.sh", "#!/bin/sh\n@test \"in sh\" {\n  :\n}\n"))
 	var inScript []string
-	for _, lens := range decodeResult[[]lsp.CodeLens](t, c.call("textDocument/codeLens", `{"textDocument": {"uri": "file:///w/tests.sh"}}`)) {
+	for _, lens := range c.result[[]lsp.CodeLens]("textDocument/codeLens", `{"textDocument": {"uri": "file:///w/tests.sh"}}`) {
 		if lens.Command != nil && lens.Command.Command == commandRunBats {
 			inScript = append(inScript, fmt.Sprintf("%s@%d", lens.Command.Title, lens.Range.Start.Line))
 		}
@@ -122,7 +122,7 @@ func TestBatsCodeLenses(t *testing.T) {
 	}
 
 	c.notify("textDocument/didOpen", openParams("file:///w/words.bats", "#!/usr/bin/env bats\n@test adds two numbers {\n  :\n}\n"))
-	words := decodeResult[[]lsp.CodeLens](t, c.call("textDocument/codeLens", `{"textDocument": {"uri": "file:///w/words.bats"}}`))
+	words := c.result[[]lsp.CodeLens]("textDocument/codeLens", `{"textDocument": {"uri": "file:///w/words.bats"}}`)
 	var wordsArgs batsRunArgs
 	if len(words) < 2 || words[1].Command == nil || words[1].Command.Title != "▶ Run test" {
 		t.Fatalf("lenses of a multi-word test = %+v, want the file and the test", words)
@@ -132,7 +132,7 @@ func TestBatsCodeLenses(t *testing.T) {
 	}
 
 	c.notify("textDocument/didOpen", openParams("file:///w/plain.sh", "#!/bin/bash\nsetup() { :; }\n"))
-	for _, lens := range decodeResult[[]lsp.CodeLens](t, c.call("textDocument/codeLens", `{"textDocument": {"uri": "file:///w/plain.sh"}}`)) {
+	for _, lens := range c.result[[]lsp.CodeLens]("textDocument/codeLens", `{"textDocument": {"uri": "file:///w/plain.sh"}}`) {
 		if lens.Command != nil {
 			t.Errorf("a plain script got a run lens: %+v", lens)
 		}
@@ -147,7 +147,7 @@ func TestRunBatsFromPathPublishesResults(t *testing.T) {
 	root, uri := batsSuiteOnDisk(t)
 	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(root)+`", "capabilities": {"textDocument": {"diagnostic": {}}, "window": {"workDoneProgress": true}, "workspace": {"diagnostics": {"refreshSupport": true}}}}`)
 	c.notify("textDocument/didOpen", openParams(uri, batsFile))
-	lenses := decodeResult[[]lsp.CodeLens](t, c.call("textDocument/codeLens", `{"textDocument": {"uri": "`+uri+`"}}`))
+	lenses := c.result[[]lsp.CodeLens]("textDocument/codeLens", `{"textDocument": {"uri": "`+uri+`"}}`)
 
 	id := c.start("workspace/executeCommand", runCommand(t, lenses[0]))
 	c.answerServerRequest("window/workDoneProgress/create")
@@ -174,7 +174,7 @@ func TestRunBatsFromPathPublishesResults(t *testing.T) {
 		t.Errorf("cwd and argv = %q, want %q", argv, want)
 	}
 
-	report := decodeResult[lsp.FullDocumentDiagnosticReport](t, c.call("textDocument/diagnostic", `{"textDocument": {"uri": "`+uri+`"}}`))
+	report := c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "`+uri+`"}}`)
 	failures := batsDiagnostics(report.Items)
 	wantRange := lsp.Range{Start: lsp.Position{Line: 6, Character: 1}, End: lsp.Position{Line: 6, Character: 13}}
 	if len(failures) != 1 || failures[0].Range != wantRange || failures[0].Severity != lsp.SeverityError || failures[0].Message != "test failed: compares\n  `[ \"$x\" = 2 ]' failed" {
@@ -190,7 +190,7 @@ func TestRunBatsFromPathPublishesResults(t *testing.T) {
 	if argv, err = os.ReadFile(runner + ".argv"); err != nil || !strings.Contains(string(argv), "\n--filter\n^compares$\n") {
 		t.Errorf("single test argv = %q, %v", argv, err)
 	}
-	again := decodeResult[lsp.FullDocumentDiagnosticReport](t, c.call("textDocument/diagnostic", `{"textDocument": {"uri": "`+uri+`"}, "previousResultId": "`+report.ResultID+`"}`))
+	again := c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "`+uri+`"}, "previousResultId": "`+report.ResultID+`"}`)
 	if again.Kind != lsp.ReportFull || len(batsDiagnostics(again.Items)) != 0 {
 		t.Errorf("after the test passed: %+v", again)
 	}
@@ -227,7 +227,7 @@ func TestRunBatsWithProjectRunnerPushesDiagnostics(t *testing.T) {
 	}
 
 	writeRunner(t, filepath.Join(root, "test", "bats", "bin", "bats"))
-	decodeResult[map[string]any](t, c.call("workspace/executeCommand", `{"command": "`+commandRunBats+`", "arguments": [{"uri": "`+uri+`"}]}`))
+	c.result[map[string]any]("workspace/executeCommand", `{"command": "`+commandRunBats+`", "arguments": [{"uri": "`+uri+`"}]}`)
 	c.awaitNotification("textDocument/publishDiagnostics", func(raw json.RawMessage) bool {
 		params, err := lsp.DecodeParams[lsp.PublishDiagnosticsParams](raw)
 		return err == nil && len(batsDiagnostics(params.Diagnostics)) == 1 && batsDiagnostics(params.Diagnostics)[0].Range.Start.Line == 6
@@ -245,7 +245,7 @@ func TestBatsFailuresFollowTheirTest(t *testing.T) {
 	c.call("workspace/executeCommand", `{"command": "`+commandRunBats+`", "arguments": [{"uri": "`+uri+`"}]}`)
 
 	failureLine := func() []uint32 {
-		report := decodeResult[lsp.FullDocumentDiagnosticReport](t, c.call("textDocument/diagnostic", `{"textDocument": {"uri": "`+uri+`"}}`))
+		report := c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "`+uri+`"}}`)
 		var lines []uint32
 		for _, d := range batsDiagnostics(report.Items) {
 			lines = append(lines, d.Range.Start.Line)

@@ -60,7 +60,7 @@ func (s *Server) handleDocumentSymbol(_ context.Context, docs *docstore.View, sy
 	if err != nil {
 		return nil, err
 	}
-	symbols := workspace.Memo(snap.File, "structure.symbols", 0, func() []structure.Symbol { return structure.Symbols(snap.Tree) })
+	symbols := snap.Memo("structure.symbols", 0, func() []structure.Symbol { return structure.Symbols(snap.Tree) })
 	if snap.Native != nil {
 		tree := nestShellSymbols(s.nativeSymbols(snap), documentSymbols(snap.positions(), authoredSymbols(snap.Doc, symbols)))
 		if s.session.clientCapabilities().TextDocument.DocumentSymbol.HierarchicalDocumentSymbolSupport {

@@ -18,8 +18,8 @@ func TestFormatting(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.sh", unformatted))
-	edits := decodeResult[[]lsp.TextEdit](t, c.call("textDocument/formatting",
-		`{"textDocument": {"uri": "file:///w/a.sh"}, "options": {"tabSize": 2, "insertSpaces": true}}`))
+	edits := c.result[[]lsp.TextEdit]("textDocument/formatting",
+		`{"textDocument": {"uri": "file:///w/a.sh"}, "options": {"tabSize": 2, "insertSpaces": true}}`)
 	var newTexts []string
 	for _, e := range edits {
 		newTexts = append(newTexts, e.NewText)
@@ -32,8 +32,8 @@ func TestFormatting(t *testing.T) {
 		t.Errorf("got %d edits, want one hunk per function", len(edits))
 	}
 
-	ranged := decodeResult[[]lsp.TextEdit](t, c.call("textDocument/rangeFormatting",
-		`{"textDocument": {"uri": "file:///w/a.sh"}, "range": {"start": {"line": 4, "character": 0}, "end": {"line": 4, "character": 3}}, "options": {"tabSize": 4, "insertSpaces": false}}`))
+	ranged := c.result[[]lsp.TextEdit]("textDocument/rangeFormatting",
+		`{"textDocument": {"uri": "file:///w/a.sh"}, "range": {"start": {"line": 4, "character": 0}, "end": {"line": 4, "character": 3}}, "options": {"tabSize": 4, "insertSpaces": false}}`)
 	if len(ranged) != 1 || ranged[0].Range.Start.Line != 3 || !strings.Contains(ranged[0].NewText, "\techo b") {
 		t.Errorf("range edits = %+v, want only the hunk of g", ranged)
 	}
@@ -50,8 +50,8 @@ func TestFormattingErrors(t *testing.T) {
 	}
 
 	c.notify("textDocument/didOpen", openParams("file:///w/ok.sh", unformatted))
-	edits := decodeResult[[]lsp.TextEdit](t, c.call("textDocument/formatting",
-		`{"textDocument": {"uri": "file:///w/ok.sh"}, "options": {"tabSize": 2, "insertSpaces": true}}`))
+	edits := c.result[[]lsp.TextEdit]("textDocument/formatting",
+		`{"textDocument": {"uri": "file:///w/ok.sh"}, "options": {"tabSize": 2, "insertSpaces": true}}`)
 	if len(edits) == 0 || !strings.Contains(edits[0].NewText, "   echo a") {
 		t.Errorf("configured indent ignored: %+v", edits)
 	}
@@ -69,13 +69,13 @@ func TestFormattingNixMatchesWholeFileInRanges(t *testing.T) {
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	const uri = "file:///w/default.nix"
 	c.notify("textDocument/didOpen", openParams(uri, "{\n  a=1;\n\n  b=2;\n}\n"))
-	whole := decodeResult[[]lsp.TextEdit](t, c.call("textDocument/formatting",
-		`{"textDocument": {"uri": "`+uri+`"}, "options": {"tabSize": 8, "insertSpaces": false}}`))
+	whole := c.result[[]lsp.TextEdit]("textDocument/formatting",
+		`{"textDocument": {"uri": "`+uri+`"}, "options": {"tabSize": 8, "insertSpaces": false}}`)
 	if len(whole) != 2 || whole[0].NewText != "  a = 1;\n" || whole[1].NewText != "  b = 2;\n" {
 		t.Fatalf("whole-file edits = %+v", whole)
 	}
-	ranged := decodeResult[[]lsp.TextEdit](t, c.call("textDocument/rangeFormatting",
-		`{"textDocument": {"uri": "`+uri+`"}, "range": {"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 3}}, "options": {"tabSize": 8, "insertSpaces": false}}`))
+	ranged := c.result[[]lsp.TextEdit]("textDocument/rangeFormatting",
+		`{"textDocument": {"uri": "`+uri+`"}, "range": {"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 3}}, "options": {"tabSize": 8, "insertSpaces": false}}`)
 	if len(ranged) != 1 || ranged[0] != whole[1] {
 		t.Errorf("range edits = %+v, want only the whole-file edit of b: %+v", ranged, whole[1])
 	}
@@ -100,11 +100,11 @@ func TestNixOnTypeFormatsTheBindingASemicolonEnds(t *testing.T) {
 	text := "{\n  a   =   1;\n  b   =   2;\n}\n"
 	c, _ := startClient(t, `{"capabilities": {}}`)
 	c.notify("textDocument/didOpen", openLanguageParams(uri, "nix", text))
-	edits := decodeResult[[]lsp.TextEdit](t, c.call("textDocument/onTypeFormatting", `{"textDocument": {"uri": "`+uri+`"}, "position": {"line": 1, "character": 13}, "ch": ";", "options": {"tabSize": 2, "insertSpaces": true}}`))
+	edits := c.result[[]lsp.TextEdit]("textDocument/onTypeFormatting", `{"textDocument": {"uri": "`+uri+`"}, "position": {"line": 1, "character": 13}, "ch": ";", "options": {"tabSize": 2, "insertSpaces": true}}`)
 	if len(edits) != 1 || edits[0].Range.Start.Line != 1 || !strings.Contains(edits[0].NewText, "a = 1;") {
 		t.Errorf("edits = %+v, want only the binding on line 1", edits)
 	}
-	nothing := decodeResult[[]lsp.TextEdit](t, c.call("textDocument/onTypeFormatting", `{"textDocument": {"uri": "`+uri+`"}, "position": {"line": 1, "character": 3}, "ch": ";", "options": {"tabSize": 2, "insertSpaces": true}}`))
+	nothing := c.result[[]lsp.TextEdit]("textDocument/onTypeFormatting", `{"textDocument": {"uri": "`+uri+`"}, "position": {"line": 1, "character": 3}, "ch": ";", "options": {"tabSize": 2, "insertSpaces": true}}`)
 	if len(nothing) != 0 {
 		t.Errorf("a position that ends no binding got edits %+v", nothing)
 	}
@@ -195,7 +195,7 @@ func TestRangeFormattingKeepsWhatAStringMeans(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := applyLSPEdits(tt.src, decodeResult[[]lsp.TextEdit](t, p.c.call("textDocument/rangeFormatting", string(params))))
+			got := applyLSPEdits(tt.src, p.c.result[[]lsp.TextEdit]("textDocument/rangeFormatting", string(params)))
 			if got != tt.want {
 				t.Fatalf("after the edits = %q, want %q", got, tt.want)
 			}
@@ -226,8 +226,8 @@ func TestRangeFormattingOnlyTouchesTheLinesOfTheRange(t *testing.T) {
 		{"a cursor at the start of the tidy line", `{"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 0}}`, 0},
 		{"a cursor on the line", `{"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 0}}`, 1},
 	} {
-		edits := decodeResult[[]lsp.TextEdit](t, c.call("textDocument/rangeFormatting",
-			`{"textDocument": {"uri": "`+uri+`"}, "range": `+tt.rng+`, "options": {"tabSize": 2, "insertSpaces": true}}`))
+		edits := c.result[[]lsp.TextEdit]("textDocument/rangeFormatting",
+			`{"textDocument": {"uri": "`+uri+`"}, "range": `+tt.rng+`, "options": {"tabSize": 2, "insertSpaces": true}}`)
 		if len(edits) != tt.want {
 			t.Errorf("%s: edits = %+v, want %d", tt.name, edits, tt.want)
 		}

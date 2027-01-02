@@ -27,7 +27,7 @@ func TestSemanticTokens(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.bash", "x=1\necho \"😀$x\"\n"))
-	full := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "file:///w/a.bash"}}`))
+	full := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "file:///w/a.bash"}}`)
 	want := []uint32{
 		0, 0, 1, uint32(semantic.TypeVariable), uint32(semantic.ModModification),
 		1, 0, 4, uint32(semantic.TypeFunction), uint32(semantic.ModDefaultLibrary),
@@ -41,18 +41,18 @@ func TestSemanticTokens(t *testing.T) {
 	}
 
 	c.notify("textDocument/didChange", `{"textDocument": {"uri": "file:///w/a.bash", "version": 2}, "contentChanges": [{"text": "x=1\necho \"😀$x\"\nreadonly y=2\n"}]}`)
-	delta := decodeResult[lsp.SemanticTokensDelta](t, c.call("textDocument/semanticTokens/full/delta", `{"textDocument": {"uri": "file:///w/a.bash"}, "previousResultId": "`+full.ResultID+`"}`))
-	again := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "file:///w/a.bash"}}`))
+	delta := c.result[lsp.SemanticTokensDelta]("textDocument/semanticTokens/full/delta", `{"textDocument": {"uri": "file:///w/a.bash"}, "previousResultId": "`+full.ResultID+`"}`)
+	again := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "file:///w/a.bash"}}`)
 	if got := applyTokenEdits(full.Data, delta.Edits); !slices.Equal(got, again.Data) || len(delta.Edits) != 1 {
 		t.Errorf("delta %+v applied = %v, want %v", delta.Edits, got, again.Data)
 	}
 
-	stale := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full/delta", `{"textDocument": {"uri": "file:///w/a.bash"}, "previousResultId": "unknown"}`))
+	stale := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full/delta", `{"textDocument": {"uri": "file:///w/a.bash"}, "previousResultId": "unknown"}`)
 	if !slices.Equal(stale.Data, again.Data) {
 		t.Errorf("unknown previousResultId should answer with full tokens, got %+v", stale)
 	}
 
-	ranged := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/range", `{"textDocument": {"uri": "file:///w/a.bash"}, "range": {"start": {"line": 2, "character": 0}, "end": {"line": 3, "character": 0}}}`))
+	ranged := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/range", `{"textDocument": {"uri": "file:///w/a.bash"}, "range": {"start": {"line": 2, "character": 0}, "end": {"line": 3, "character": 0}}}`)
 	if len(ranged.Data) != 10 || ranged.Data[0] != 2 {
 		t.Errorf("range tokens = %v", ranged.Data)
 	}
@@ -63,7 +63,7 @@ func TestSelectionRanges(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.sh", "echo \"$HOME\" | wc\n"))
-	got := decodeResult[[]lsp.SelectionRange](t, c.call("textDocument/selectionRange", `{"textDocument": {"uri": "file:///w/a.sh"}, "positions": [{"line": 0, "character": 8}]}`))
+	got := c.result[[]lsp.SelectionRange]("textDocument/selectionRange", `{"textDocument": {"uri": "file:///w/a.sh"}, "positions": [{"line": 0, "character": 8}]}`)
 	if len(got) != 1 {
 		t.Fatalf("selection ranges = %+v", got)
 	}
@@ -188,7 +188,7 @@ func TestNixSemanticTokens(t *testing.T) {
 	c, _ := startClient(t, `{"capabilities": {"general": {"positionEncodings": ["utf-16"]}, "textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openLanguageParams(uri, "nix", nixPackage))
 
-	full := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", doc))
+	full := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", doc)
 	if full.ResultID == "" {
 		t.Error("full tokens have no result id")
 	}
@@ -199,7 +199,7 @@ func TestNixSemanticTokens(t *testing.T) {
 	}
 
 	const line = 4
-	ranged := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/range", `{"textDocument": {"uri": "`+uri+`"}, "range": {"start": {"line": 4, "character": 0}, "end": {"line": 5, "character": 0}}}`))
+	ranged := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/range", `{"textDocument": {"uri": "`+uri+`"}, "range": {"start": {"line": 4, "character": 0}, "end": {"line": 5, "character": 0}}}`)
 	onLine := slices.DeleteFunc(slices.Clone(tokens), func(tok spelledToken) bool { return tok.line != line })
 	if got := spellTokens(t, nixPackage, "utf-16", ranged.Data); len(onLine) == 0 || !slices.Equal(got, onLine) {
 		t.Errorf("range tokens = %v, want %v", got, onLine)
@@ -207,8 +207,8 @@ func TestNixSemanticTokens(t *testing.T) {
 
 	changed := strings.Replace(nixPackage, "    ls\n", "    ls\n    pwd\n", 1)
 	c.notify("textDocument/didChange", fmt.Sprintf(`{"textDocument": {"uri": %q, "version": 2}, "contentChanges": [{"text": %q}]}`, uri, changed))
-	delta := decodeResult[lsp.SemanticTokensDelta](t, c.call("textDocument/semanticTokens/full/delta", `{"textDocument": {"uri": "`+uri+`"}, "previousResultId": "`+full.ResultID+`"}`))
-	again := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", doc))
+	delta := c.result[lsp.SemanticTokensDelta]("textDocument/semanticTokens/full/delta", `{"textDocument": {"uri": "`+uri+`"}, "previousResultId": "`+full.ResultID+`"}`)
+	again := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", doc)
 	if got := applyTokenEdits(full.Data, delta.Edits); !slices.Equal(got, again.Data) || len(delta.Edits) != 1 {
 		t.Errorf("delta %+v applied = %v, want %v", delta.Edits, got, again.Data)
 	}
@@ -233,7 +233,7 @@ func TestNixSemanticTokensInEveryEncoding(t *testing.T) {
 
 			c, _ := startClient(t, `{"capabilities": {"general": {"positionEncodings": ["`+encoding+`"]}, "textDocument": {"diagnostic": {}}}}`)
 			c.notify("textDocument/didOpen", openLanguageParams(uri, "nix", src))
-			data := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+uri+`"}}`)).Data
+			data := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+uri+`"}}`).Data
 			if got := texts(spellTokens(t, src, encoding, data)); !slices.Equal(got, want) {
 				t.Errorf("tokens\n got %q\nwant %q", got, want)
 			}
@@ -243,7 +243,7 @@ func TestNixSemanticTokensInEveryEncoding(t *testing.T) {
 
 			const shellURI = "file:///w/package.nix"
 			c.notify("textDocument/didOpen", openLanguageParams(shellURI, "nix", nixPackage))
-			shell := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+shellURI+`"}}`)).Data
+			shell := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+shellURI+`"}}`).Data
 			checkInOrder(t, texts(spellTokens(t, nixPackage, encoding, shell)), nixPackageTokens)
 		})
 	}
@@ -258,7 +258,7 @@ func TestNixSemanticTokensWithSyntaxErrors(t *testing.T) {
 	)
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openLanguageParams(uri, "nix", src))
-	data := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+uri+`"}}`)).Data
+	data := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+uri+`"}}`).Data
 	checkInOrder(t, texts(spellTokens(t, src, "utf-16", data)), []string{
 		"pkgs parameter declaration", "buildPhase property declaration", "echo function defaultLibrary", "${ operator", "pkgs parameter", "hello property", "} operator",
 		"a property declaration", "b property declaration", "1 number",
@@ -287,7 +287,7 @@ func TestNixSemanticTokensOnTheCorpus(t *testing.T) {
 		}
 		uri := "file:///w/" + filepath.ToSlash(rel)
 		c.notify("textDocument/didOpen", openLanguageParams(uri, "nix", string(raw)))
-		data := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+uri+`"}}`)).Data
+		data := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+uri+`"}}`).Data
 		tokens := spellTokens(t, string(raw), "utf-16", data)
 		if len(tokens) == 0 {
 			t.Errorf("%s has no tokens", path)
@@ -362,6 +362,6 @@ func TestNixShellWordAcrossASplicedStringKeepsItsColour(t *testing.T) {
 	src := "{ pkgs, lib, c }:\npkgs.writeShellScript \"x\" ''\n  foo${lib.optionalString c \"bar baz\"}\n  ${lib.optionalString c \"ls /tmp\"}\n''\n"
 	c, _ := startClient(t, `{"capabilities": {"general": {"positionEncodings": ["utf-16"]}}}`)
 	c.notify("textDocument/didOpen", openLanguageParams(uri, "nix", src))
-	full := decodeResult[lsp.SemanticTokens](t, c.call("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+uri+`"}}`))
+	full := c.result[lsp.SemanticTokens]("textDocument/semanticTokens/full", `{"textDocument": {"uri": "`+uri+`"}}`)
 	checkInOrder(t, texts(spellTokens(t, src, "utf-16", full.Data)), []string{"foo function external", "${ operator", "bar function external", "} operator", "ls function external", "/tmp string"})
 }

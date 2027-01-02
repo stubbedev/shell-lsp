@@ -48,7 +48,7 @@ func embeddedHadolint(file *workspace.File, cfg hadolint.Config) (Hadolint, bool
 }
 
 func (h Hadolint) runs() []*hadolint.Run {
-	return workspace.Memo(h.file, "hostnav.hadolint.runs", 0, func() []*hadolint.Run {
+	return h.file.Memo("hostnav.hadolint.runs", 0, func() []*hadolint.Run {
 		variants := h.file.Variants()
 		scripts := make([]hadolint.Script, len(variants))
 		for i, v := range variants {

@@ -98,7 +98,7 @@ type checkOptions struct {
 
 const defaultWikiLinks = 3
 
-var checkOptionTable = []option[checkOptions]{
+var checkOptionTable = optionTable[checkOptions]{
 	{'a', "check-sourced", noArg, func(o *checkOptions, _ string) error { o.checkSourced = true; return nil }},
 	{'C', "color", optionalArg, func(o *checkOptions, v string) error {
 		if v == "" {
@@ -209,7 +209,7 @@ var checkOptionTable = []option[checkOptions]{
 
 func parseCheckArgs(args []string) (checkOptions, error) {
 	opts := checkOptions{format: outputFormats[0], severity: finding.SeverityStyle, wikiLinks: defaultWikiLinks}
-	operands, err := parseGNU(args, checkOptionTable, &opts)
+	operands, err := checkOptionTable.parse(args, &opts)
 	if err != nil {
 		return checkOptions{}, err
 	}

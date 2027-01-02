@@ -31,7 +31,7 @@ func TestCodeActionsFromLint(t *testing.T) {
 
 	c, _ := startClient(t, `{`+actionCapabilities+`}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.sh", "#!/bin/bash\necho $1 `date`\n"))
-	report := decodeResult[lsp.FullDocumentDiagnosticReport](t, c.call("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/a.sh"}}`))
+	report := c.result[lsp.FullDocumentDiagnosticReport]("textDocument/diagnostic", `{"textDocument": {"uri": "file:///w/a.sh"}}`)
 	i := slices.IndexFunc(report.Items, func(d lsp.Diagnostic) bool { return d.Code == "SC2086" })
 	if i < 0 {
 		t.Fatalf("diagnostics = %+v", report.Items)
@@ -82,7 +82,7 @@ func TestRefactorResolvesLazily(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolved := decodeResult[lsp.CodeAction](t, c.call("codeAction/resolve", string(raw)))
+	resolved := c.result[lsp.CodeAction]("codeAction/resolve", string(raw))
 	if resolved.Edit == nil || resolved.Edit.DocumentChanges[0].Edits[0].NewText != "local " {
 		t.Errorf("resolved = %+v", resolved)
 	}
@@ -127,7 +127,7 @@ func TestCodeActionsAsCommandsForLegacyClients(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.bash", "f() {\n\tcount=1\n}\n"))
-	got := decodeResult[[]lsp.Command](t, c.call("textDocument/codeAction", `{"textDocument": {"uri": "file:///w/a.bash"}, "range": {"start": {"line": 1, "character": 2}, "end": {"line": 1, "character": 2}}, "context": {"diagnostics": []}}`))
+	got := c.result[[]lsp.Command]("textDocument/codeAction", `{"textDocument": {"uri": "file:///w/a.bash"}, "range": {"start": {"line": 1, "character": 2}, "end": {"line": 1, "character": 2}}, "context": {"diagnostics": []}}`)
 	i := slices.IndexFunc(got, func(cmd lsp.Command) bool { return cmd.Title == "Declare count as local" })
 	if i < 0 || got[i].Command != "shellLsp.applyEdit" || len(got[i].Arguments) != 1 {
 		t.Errorf("commands = %+v", got)

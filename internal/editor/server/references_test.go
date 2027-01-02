@@ -28,17 +28,17 @@ func TestReferencesHighlightAndRename(t *testing.T) {
 	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(root)+`", "capabilities": {"textDocument": {"diagnostic": {}}, "workspace": {"workspaceEdit": {"documentChanges": true}}}}`)
 	c.notify("textDocument/didOpen", openParams(mainURI, "source ./lib.sh\nname=world\ngreet \"$name\"\nf() {\n\tlocal name=x\n\techo \"$name\"\n}\n"))
 
-	refs := decodeResult[[]lsp.Location](t, c.call("textDocument/references", positionParams(mainURI, 2, 1, `, "context": {"includeDeclaration": true}`)))
+	refs := c.result[[]lsp.Location]("textDocument/references", positionParams(mainURI, 2, 1, `, "context": {"includeDeclaration": true}`))
 	if len(refs) != 2 || refs[0].URI != fileuri.FromPath(lib) || refs[1].URI != mainURI {
 		t.Errorf("greet references = %+v", refs)
 	}
 
-	highlights := decodeResult[[]lsp.DocumentHighlight](t, c.call("textDocument/documentHighlight", positionParams(mainURI, 1, 1, "")))
+	highlights := c.result[[]lsp.DocumentHighlight]("textDocument/documentHighlight", positionParams(mainURI, 1, 1, ""))
 	if len(highlights) != 2 || highlights[0].Kind != lsp.HighlightWrite || highlights[1].Kind != lsp.HighlightRead || highlights[1].Range.Start.Line != 2 {
 		t.Errorf("name highlights = %+v", highlights)
 	}
 
-	prepared := decodeResult[lsp.PrepareRenameResult](t, c.call("textDocument/prepareRename", positionParams(mainURI, 2, 2, "")))
+	prepared := c.result[lsp.PrepareRenameResult]("textDocument/prepareRename", positionParams(mainURI, 2, 2, ""))
 	if prepared.Placeholder != "greet" || prepared.Range.Start != (lsp.Position{Line: 2}) {
 		t.Errorf("prepareRename = %+v", prepared)
 	}
@@ -46,7 +46,7 @@ func TestReferencesHighlightAndRename(t *testing.T) {
 		t.Errorf("prepareRename on whitespace = %s / %v", none.Result, none.Error)
 	}
 
-	edit := decodeResult[lsp.WorkspaceEdit](t, c.call("textDocument/rename", positionParams(mainURI, 2, 2, `, "newName": "welcome"`)))
+	edit := c.result[lsp.WorkspaceEdit]("textDocument/rename", positionParams(mainURI, 2, 2, `, "newName": "welcome"`))
 	if len(edit.DocumentChanges) != 2 {
 		t.Fatalf("rename edit = %+v", edit)
 	}

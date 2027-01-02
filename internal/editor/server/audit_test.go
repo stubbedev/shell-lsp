@@ -70,8 +70,8 @@ func TestRangesFormatting(t *testing.T) {
 
 	c, _ := startClient(t, `{"capabilities": {"textDocument": {"diagnostic": {}}}}`)
 	c.notify("textDocument/didOpen", openParams("file:///w/a.sh", "f(){\necho  a\n}\ng(){\necho  b\n}\nh(){\necho  c\n}\n"))
-	edits := decodeResult[[]lsp.TextEdit](t, c.call("textDocument/rangesFormatting",
-		`{"textDocument": {"uri": "file:///w/a.sh"}, "ranges": [{"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 1}}, {"start": {"line": 7, "character": 0}, "end": {"line": 7, "character": 1}}], "options": {"tabSize": 2, "insertSpaces": true}}`))
+	edits := c.result[[]lsp.TextEdit]("textDocument/rangesFormatting",
+		`{"textDocument": {"uri": "file:///w/a.sh"}, "ranges": [{"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 1}}, {"start": {"line": 7, "character": 0}, "end": {"line": 7, "character": 1}}], "options": {"tabSize": 2, "insertSpaces": true}}`)
 	if len(edits) != 2 || edits[0].Range.Start.Line != 0 || edits[1].Range.Start.Line != 6 {
 		t.Errorf("ranges formatting edits = %+v, want the hunks of f and h only", edits)
 	}
