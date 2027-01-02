@@ -307,28 +307,18 @@ func (p PerShell) perShell() []Options {
 	}
 	options := make([]Options, len(p.tree.Shells))
 	for i := range options {
-		shell := parser.ShellID(i)
-		if len(own[i]) == 0 && shell != parser.FileShell {
-			options[i] = options[p.tree.Shells[i].Parent]
-			continue
+		inherited := p.base
+		if shell := parser.ShellID(i); shell != parser.FileShell {
+			inherited = options[p.tree.Shells[shell].Parent]
 		}
-		options[i] = p.applied(p.inherited(shell, own))
+		options[i] = p.applied(inherited, own[i])
 	}
 	return options
 }
 
-func (p PerShell) inherited(shell parser.ShellID, own [][]int) []int {
-	seen := slices.Clone(own[shell])
-	for shell != parser.FileShell {
-		shell = p.tree.Shells[shell].Parent
-		seen = append(seen, own[shell]...)
-	}
-	slices.Sort(seen)
-	return seen
-}
-
-func (p PerShell) applied(changes []int) Options {
-	opts := p.base
+// applied adds changes to the options a shell inherits. A change only ever
+// turns a field on, so their order does not matter.
+func (p PerShell) applied(opts Options, changes []int) Options {
 	for _, at := range changes {
 		c := p.changes[at]
 		opts.Dynamic = opts.Dynamic || c.dynamic
@@ -346,15 +336,40 @@ func (p PerShell) At(offset int) Options {
 	return p.shells[p.tree.ShellAt(offset)]
 }
 
-func (p PerShell) EnabledBy(name string, at int) []parser.Command {
-	shell := p.tree.ShellAt(at)
-	var commands []parser.Command
-	for _, c := range p.changes {
-		if p.tree.Inherits(shell, c.shell) && turnsOn(c.changes, name) {
-			commands = append(commands, c.command)
+// Enablers holds, for every shell of a script, which of the commands that turn
+// an option on there ends first.
+type Enablers struct {
+	tree  *parser.Tree
+	first []*parser.Command
+}
+
+func (p PerShell) Enablers(name string) Enablers {
+	e := Enablers{tree: p.tree, first: make([]*parser.Command, len(p.tree.Shells))}
+	for i := range p.changes {
+		if c := &p.changes[i]; turnsOn(c.changes, name) {
+			e.add(c.shell, &c.command)
 		}
 	}
-	return commands
+	for i := int(parser.FileShell) + 1; i < len(e.first); i++ {
+		if inherited := e.first[p.tree.Shells[i].Parent]; inherited != nil {
+			e.add(parser.ShellID(i), inherited)
+		}
+	}
+	return e
+}
+
+func (e Enablers) add(shell parser.ShellID, command *parser.Command) {
+	if first := e.first[shell]; first == nil || command.Span.End < first.Span.End {
+		e.first[shell] = command
+	}
+}
+
+func (e Enablers) FirstAt(offset int) (parser.Command, bool) {
+	first := e.first[e.tree.ShellAt(offset)]
+	if first == nil {
+		return parser.Command{}, false
+	}
+	return *first, true
 }
 
 func (o *Options) apply(change optionChange) {

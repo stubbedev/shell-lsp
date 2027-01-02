@@ -168,7 +168,7 @@ func (sc *script) globOf(w *syntax.Word) globPattern {
 }
 
 func appendGlobLiteral(out globPattern, s string, active bool) globPattern {
-	var brackets bracketCursor
+	var brackets groupCursor
 	if active {
 		brackets = bracketsOf(s)
 	}
@@ -225,50 +225,130 @@ func isExactGlob(w *syntax.Word) bool {
 	return true
 }
 
+// overlaps reports whether some text matches both patterns. When both hold a
+// `*`, their middles can follow each other in one text, so only the ends count.
 func overlaps(a, b globPattern) bool {
-	return solveGlobs(len(a), len(b), func(i, j int, below, right, diagonal bool) bool {
-		switch {
-		case i == len(a) && j == len(b):
-			return true
-		case i < len(a) && a[i].kind == globAny:
-			return below || j < len(b) && right
-		case j < len(b) && b[j].kind == globAny:
-			return right || i < len(a) && below
-		case i == len(a) || j == len(b):
-			return false
-		}
-		return compatible(a[i], b[j]) && diagonal
-	})
+	aHead, _, aTail, aOpen := a.ends()
+	bHead, _, bTail, bOpen := b.ends()
+	switch {
+	case aOpen && bOpen:
+		head, tail := min(len(aHead), len(bHead)), min(len(aTail), len(bTail))
+		return compatible.all(aHead[:head], bHead[:head]) &&
+			compatible.all(aTail[len(aTail)-tail:], bTail[len(bTail)-tail:])
+	case aOpen:
+		return a.matches(b, compatible)
+	}
+	return b.matches(a, compatible)
 }
 
-func compatible(a, b globToken) bool {
+var compatible tokenRelation = func(a, b globToken) bool {
 	return a.kind == globOne || b.kind == globOne || a.char == b.char
 }
 
-func covers(general, specific globPattern) bool {
-	return solveGlobs(len(general), len(specific), func(i, j int, below, right, diagonal bool) bool {
-		switch {
-		case i == len(general):
-			return j == len(specific)
-		case general[i].kind == globAny:
-			return below || j < len(specific) && right
-		case j == len(specific), specific[j].kind == globAny:
-			return false
-		case specific[j].kind == globOne:
-			return general[i].kind == globOne && diagonal
-		}
-		return (general[i].kind == globOne || general[i].char == specific[j].char) && diagonal
-	})
+// covers reports whether general matches every text which specific matches.
+func covers(general, specific globPattern) bool { return general.matches(specific, includes) }
+
+var includes tokenRelation = func(general, specific globToken) bool {
+	return specific == general || general.kind == globOne && specific.kind == globChar
 }
 
-func solveGlobs(rows, cols int, cell func(i, j int, below, right, diagonal bool) bool) bool {
-	cells := make([]bool, 2*(cols+2))
-	next, current := cells[:cols+2], cells[cols+2:]
-	for i := rows; i >= 0; i-- {
-		for j := cols; j >= 0; j-- {
-			current[j] = cell(i, j, next[j], current[j+1], next[j+1])
+// tokenRelation says whether a token other than `*` of one pattern goes with a
+// token of another.
+type tokenRelation func(token, other globToken) bool
+
+func (related tokenRelation) all(pattern, other globPattern) bool {
+	for i, token := range pattern {
+		if !related(token, other[i]) {
+			return false
 		}
-		next, current = current, next
 	}
-	return next[0]
+	return true
+}
+
+// ends splits a pattern into what stands before its first `*`, from there to
+// its last one, and after that. Without a `*` everything is the head.
+func (g globPattern) ends() (head, middle, tail globPattern, open bool) {
+	first := slices.IndexFunc(g, globToken.isAny)
+	if first < 0 {
+		return g, nil, nil, false
+	}
+	last := len(g) - 1
+	for !g[last].isAny() {
+		last--
+	}
+	return g[:first], g[first : last+1], g[last+1:], true
+}
+
+func (t globToken) isAny() bool { return t.kind == globAny }
+
+func (t globToken) isOne() bool { return t.kind == globOne }
+
+// matches reports whether the tokens of text can be divided over the pattern,
+// where a `*` takes any run of them. Taking the first place where the tokens
+// between two `*` fit leaves the most for the rest.
+func (g globPattern) matches(text globPattern, related tokenRelation) bool {
+	head, middle, tail, open := g.ends()
+	if !open {
+		return len(g) == len(text) && related.all(g, text)
+	}
+	if len(head)+len(tail) > len(text) ||
+		!related.all(head, text) || !related.all(tail, text[len(text)-len(tail):]) {
+		return false
+	}
+	text = text[len(head) : len(text)-len(tail)]
+	exact := !slices.ContainsFunc(g, globToken.isOne) && !slices.ContainsFunc(text, globToken.isOne)
+	for len(middle) > 0 {
+		middle = middle[1:]
+		next := slices.IndexFunc(middle, globToken.isAny)
+		if next <= 0 {
+			continue
+		}
+		var at int
+		if exact {
+			at = text.index(middle[:next])
+		} else {
+			at = text.indexRelated(middle[:next], related)
+		}
+		if at < 0 {
+			return false
+		}
+		text, middle = text[at+next:], middle[next:]
+	}
+	return true
+}
+
+func (g globPattern) indexRelated(segment globPattern, related tokenRelation) int {
+	for at := range len(g) - len(segment) + 1 {
+		if related.all(segment, g[at:]) {
+			return at
+		}
+	}
+	return -1
+}
+
+// index finds equal tokens in one pass: borders[i] is the length of the longest
+// start of segment which also ends at i, where the search goes on after a
+// mismatch.
+func (g globPattern) index(segment globPattern) int {
+	borders := make([]int, len(segment))
+	matched := 0
+	extend := func(token globToken) {
+		for matched > 0 && token != segment[matched] {
+			matched = borders[matched-1]
+		}
+		if token == segment[matched] {
+			matched++
+		}
+	}
+	for i, token := range segment[1:] {
+		extend(token)
+		borders[i+1] = matched
+	}
+	matched = 0
+	for i, token := range g {
+		if extend(token); matched == len(segment) {
+			return i + 1 - matched
+		}
+	}
+	return -1
 }

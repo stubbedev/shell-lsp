@@ -42,10 +42,16 @@ type script struct {
 	aliases             map[string]aliasDefinition
 	perShell            *shelloptions.PerShell
 	sites               *[]glob.Site
+	extGlobEnablers     *shelloptions.Enablers
+	topLevel            *[]topLevelStatement
 	implicitAssignments map[string]bool
 	braceScan           *braceScanner
 	executed            *bool
 	lastResolved        resolvedCall
+	interpreterOptions  interpreterOptions
+	column              columnCursor
+	testChain           testChain
+	qualified           qualifiedWord
 	quotedHeredocs      map[int]bool
 	namedSources        map[int]string
 }

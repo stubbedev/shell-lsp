@@ -2,6 +2,7 @@ package lint
 
 import (
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -275,27 +276,54 @@ func checkLiteralBraces(p *pass, w *syntax.Word) {
 		return
 	}
 	shape, offsets := braceShape(p, w)
-	var open []int
-	for i := range shape {
-		switch shape[i] {
-		case char.LeftBrace:
-			open = append(open, i)
-		case char.RightBrace:
-			if len(open) == 0 {
-				p.reportLiteralBrace(offsets[i])
-				continue
+	var open []openBrace
+	for i, c := range shape {
+		if c == char.RightBrace && len(open) == 0 {
+			p.reportLiteralBrace(offsets[i])
+			continue
+		}
+		if c == char.LeftBrace {
+			open = append(open, openBrace{at: i})
+			continue
+		}
+		if len(open) == 0 {
+			continue
+		}
+		innermost := &open[len(open)-1]
+		switch c {
+		case char.Comma:
+			innermost.comma = true
+		case char.Dot:
+			if innermost.dots == 0 && i+1 < len(shape) && shape[i+1] == char.Dot {
+				innermost.dots = i
 			}
-			start := open[len(open)-1]
+		case char.RightBrace:
+			closed := *innermost
 			open = open[:len(open)-1]
-			if !isBraceExpansion(shape[start+1 : i]) {
-				p.reportLiteralBrace(offsets[start])
+			if len(open) > 0 && open[len(open)-1].dots == 0 {
+				open[len(open)-1].dots = closed.dots
+			}
+			if !closed.expandsUntil(i) {
+				p.reportLiteralBrace(offsets[closed.at])
 				p.reportLiteralBrace(offsets[i])
 			}
 		}
 	}
-	for _, i := range open {
-		p.reportLiteralBrace(offsets[i])
+	for _, brace := range open {
+		p.reportLiteralBrace(offsets[brace.at])
 	}
+}
+
+// openBrace is a brace which is not closed yet: whether a comma stands directly
+// in it, and where the first `..` after it is, zero for none.
+type openBrace struct {
+	at    int
+	dots  int
+	comma bool
+}
+
+func (b openBrace) expandsUntil(end int) bool {
+	return b.comma || end == b.at+1 || b.dots > b.at+1 && b.dots+len("..") < end
 }
 
 func (sc *script) hasLiteralBrace(w *syntax.Word) bool {
@@ -315,7 +343,7 @@ func (sc *script) literalPart(part syntax.WordPart) (*syntax.Lit, bool) {
 
 func (sc *script) onBatsTestLine(w *syntax.Word) bool {
 	start := parser.Offset(w.Pos())
-	return strings.HasPrefix(strings.TrimLeft(sc.text[textline.Start(sc.text, start):start], " \t"), batsTest+" ")
+	return strings.HasPrefix(strings.TrimLeft(sc.text[sc.tree.LineStart(start):start], " \t"), batsTest+" ")
 }
 
 func (p *pass) reportLiteralBrace(at int) {
@@ -349,27 +377,6 @@ func braceShape(p *pass, w *syntax.Word) ([]byte, []int) {
 	return shape, offsets
 }
 
-func isBraceExpansion(inner []byte) bool {
-	if len(inner) == 0 {
-		return true
-	}
-	depth := 0
-	for _, c := range inner {
-		switch c {
-		case char.LeftBrace:
-			depth++
-		case char.RightBrace:
-			depth--
-		case char.Comma:
-			if depth == 0 {
-				return true
-			}
-		}
-	}
-	from, to, ok := strings.Cut(string(inner), "..")
-	return ok && from != "" && to != ""
-}
-
 func checkUnbracedSubscript(p *pass, pe *syntax.ParamExp) {
 	if !pe.Short || pe.Param == nil || !parser.IsName(pe.Param.Value) || p.dialect == dialect.Zsh {
 		return
@@ -399,12 +406,12 @@ func nextPart(parent syntax.Node, part syntax.WordPart) (syntax.WordPart, bool) 
 	default:
 		return nil, false
 	}
-	for i, candidate := range parts[:max(0, len(parts)-1)] {
-		if candidate == part {
-			return parts[i+1], true
-		}
+	at := parser.Offset(part.Pos())
+	next := sort.Search(len(parts), func(i int) bool { return parser.Offset(parts[i].Pos()) > at })
+	if next == len(parts) {
+		return nil, false
 	}
-	return nil, false
+	return parts[next], true
 }
 
 func checkBackgroundAmpersand(p *pass, stmt *syntax.Stmt) {
@@ -473,13 +480,17 @@ func checkCommentedContinuation(p *pass, call *syntax.CallExpr) {
 
 func (p *pass) checkContinuedComment(start, end int) {
 	gap := p.text[start:end]
-	lineEnd := strings.IndexByte(gap, char.Newline)
-	if lineEnd < 2 || gap[lineEnd-1] != char.Backslash || strings.TrimLeft(gap[:lineEnd-1], " \t") != "" || gap[:lineEnd-1] == "" {
+	afterBlanks := strings.TrimLeft(gap, " \t")
+	continued, ok := strings.CutPrefix(afterBlanks, "\\\n")
+	if !ok || len(afterBlanks) == len(gap) {
 		return
 	}
-	comment := strings.TrimLeft(gap[lineEnd+1:], " \t")
+	comment := strings.TrimLeft(continued, " \t")
+	if !strings.HasPrefix(comment, "#") {
+		return
+	}
 	commentEnd := strings.IndexByte(comment, char.Newline)
-	if !strings.HasPrefix(comment, "#") || commentEnd < 1 || comment[commentEnd-1] != char.Backslash {
+	if commentEnd < 1 || comment[commentEnd-1] != char.Backslash {
 		return
 	}
 	at := end - len(comment) + commentEnd

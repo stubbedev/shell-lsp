@@ -68,7 +68,20 @@ func checkSingleQuotedExpansion(p *pass, sq *syntax.SglQuoted) {
 // code in *(e:'[[ -s $REPLY ]]':), which zsh evaluates for each file.
 func (sc *script) inGlobQualifier(part syntax.WordPart) bool {
 	w, ok := sc.parent().(*syntax.Word)
-	return ok && sc.dialect == dialect.Zsh && slices.Contains(w.Parts[parser.GlobQualifiers(w, true):], part)
+	if !ok || sc.dialect != dialect.Zsh {
+		return false
+	}
+	if sc.qualified.word != w {
+		sc.qualified = qualifiedWord{word: w, parts: w.Parts[parser.GlobQualifiers(w, true):]}
+	}
+	qualifiers := sc.qualified.parts
+	return len(qualifiers) > 0 && parser.Offset(part.Pos()) >= parser.Offset(qualifiers[0].Pos())
+}
+
+// qualifiedWord remembers the parts of a word which are its zsh glob qualifiers.
+type qualifiedWord struct {
+	word  *syntax.Word
+	parts []syntax.WordPart
 }
 
 func (sc *script) shellScriptArgument() bool {
@@ -77,32 +90,41 @@ func (sc *script) shellScriptArgument() bool {
 	if !ok || !isWord {
 		return false
 	}
-	i := slices.Index(call.Args, word)
-	if i < 0 {
+	i, found := argumentIndex(call, word)
+	if !found || i == 0 {
 		return false
 	}
-	before := make([]string, i)
-	for j, w := range call.Args[:i] {
-		before[j], _ = parser.Literal(w)
-	}
-	for start := range before {
-		if shellInterpreters[path.Base(before[start])] && endsWithScriptFlag(before[start+1:]) {
-			return true
-		}
-	}
-	return false
+	option, _ := parser.Literal(call.Args[i-1])
+	return scriptFlag(option) && sc.interpreterOptionsOf(call)[i-1]
 }
 
-func endsWithScriptFlag(options []string) bool {
-	switch {
-	case len(options) == 1:
-		return scriptFlag(options[0])
-	case len(options) > 1 && shellOptionsWithName[options[0]]:
-		return endsWithScriptFlag(options[2:])
-	case len(options) > 1 && (strings.HasPrefix(options[0], "-") || strings.HasPrefix(options[0], "+")):
-		return endsWithScriptFlag(options[1:])
+// interpreterOptions remembers, for the arguments of the last command asked
+// about, which ones stand where a shell named before them reads an option.
+type interpreterOptions struct {
+	call *syntax.CallExpr
+	at   []bool
+}
+
+func (sc *script) interpreterOptionsOf(call *syntax.CallExpr) []bool {
+	if sc.interpreterOptions.call == call {
+		return sc.interpreterOptions.at
 	}
-	return false
+	at := make([]bool, len(call.Args)+2)
+	for i, w := range call.Args {
+		value, _ := parser.Literal(w)
+		switch {
+		case !at[i]:
+		case shellOptionsWithName[value]:
+			at[i+2] = true
+		case strings.HasPrefix(value, "-"), strings.HasPrefix(value, "+"):
+			at[i+1] = true
+		}
+		if shellInterpreters[path.Base(value)] {
+			at[i+1] = true
+		}
+	}
+	sc.interpreterOptions = interpreterOptions{call: call, at: at}
+	return at
 }
 
 func scriptFlag(option string) bool {

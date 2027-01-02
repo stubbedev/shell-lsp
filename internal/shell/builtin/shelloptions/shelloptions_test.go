@@ -49,13 +49,26 @@ func TestScan(t *testing.T) {
 	}
 }
 
-func TestEnabledBy(t *testing.T) {
+func TestEnablersNameTheFirstCommandOfTheShellsThatRunHere(t *testing.T) {
 	t.Parallel()
 
-	tree := parser.Parse("shopt -s extglob\nshopt -u extglob\nf() { shopt -s nullglob extglob; }\n", dialect.Bash)
-	got := Scan(tree, nil).EnabledBy("extglob", len(tree.Text()))
-	if len(got) != 2 || got[0].Span.Start != 0 || tree.Line(got[1].Span.Start) != 3 {
-		t.Fatalf("EnabledBy(extglob) = %+v", got)
+	for _, tt := range []struct {
+		name string
+		src  string
+		line int
+	}{
+		{"the first of several", "shopt -u extglob\nshopt -s extglob\nf() { shopt -s nullglob extglob; }\necho in\n", 2},
+		{"another option", "shopt -s nullglob\necho in\n", 0},
+		{"a shell beside this one", "(shopt -s extglob)\nshopt -s extglob\n(echo in)\n", 2},
+		{"a shell inside this one", "(shopt -s extglob)\necho in\n", 0},
+		{"its own shell before the outer one", "(shopt -s extglob\necho in)\nshopt -s extglob\n", 1},
+		{"the outer shell before its own", "shopt -s extglob\n(shopt -s extglob; (echo in))\n", 1},
+	} {
+		tree := parser.Parse(tt.src, dialect.Bash)
+		got, ok := Scan(tree, nil).Enablers("extglob").FirstAt(strings.Index(tt.src, "in"))
+		if ok != (tt.line > 0) || ok && tree.Line(got.Span.Start) != tt.line {
+			t.Errorf("%s: FirstAt = %+v, %v, want the command on line %d", tt.name, got, ok, tt.line)
+		}
 	}
 }
 
@@ -82,17 +95,6 @@ func TestOptionsStayInTheirShell(t *testing.T) {
 		if got := Scan(tree, nil).At(strings.Index(tt.src, tt.at)); got != tt.want {
 			t.Errorf("%q: options at %q = %+v, want %+v", tt.src, tt.at, got, tt.want)
 		}
-	}
-}
-
-func TestEnabledByOnlyNamesTheShellsThatRunHere(t *testing.T) {
-	t.Parallel()
-
-	src := "(shopt -s extglob)\nshopt -s extglob\n(echo in)\n"
-	tree := parser.Parse(src, dialect.Bash)
-	got := Scan(tree, nil).EnabledBy("extglob", strings.Index(src, "in"))
-	if len(got) != 1 || tree.Line(got[0].Span.Start) != 2 {
-		t.Fatalf("EnabledBy(extglob) = %+v, want only the shopt on line 2", got)
 	}
 }
 
@@ -137,15 +139,15 @@ func TestSourcingAFileThatSetsOptionsFromAVariableMakesThemUnknown(t *testing.T)
 	}
 }
 
-func TestEnabledByNamesTheSourceCommand(t *testing.T) {
+func TestEnablersNameTheSourceCommand(t *testing.T) {
 	t.Parallel()
 
 	src := "setopt pipe_fail\nsource ./lib.zsh\necho in\n"
 	tree := parser.Parse(src, dialect.Zsh)
 	lib := EffectOf(parser.Parse("setopt extended_glob\n", dialect.Zsh))
-	got := Scan(tree, sourcing(tree, lib)).EnabledBy("extendedglob", strings.Index(src, "in"))
-	if len(got) != 1 || !got[0].IsSourceBuiltin() {
-		t.Fatalf("EnabledBy(extendedglob) = %+v, want the source command", got)
+	got, ok := Scan(tree, sourcing(tree, lib)).Enablers("extendedglob").FirstAt(strings.Index(src, "in"))
+	if !ok || !got.IsSourceBuiltin() {
+		t.Fatalf("FirstAt = %+v, %v, want the source command", got, ok)
 	}
 }
 

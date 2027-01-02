@@ -47,13 +47,18 @@ func (sc *script) namesTestedVariable(call *syntax.CallExpr, w *syntax.Word) boo
 }
 
 func previousArgument(call *syntax.CallExpr, w *syntax.Word) (*syntax.Word, bool) {
-	i, found := slices.BinarySearchFunc(call.Args, w.Pos().Offset(), func(arg *syntax.Word, offset uint) int {
-		return cmp.Compare(arg.Pos().Offset(), offset)
-	})
-	if !found || i == 0 || call.Args[i] != w {
+	i, found := argumentIndex(call, w)
+	if !found || i == 0 {
 		return nil, false
 	}
 	return call.Args[i-1], true
+}
+
+func argumentIndex(call *syntax.CallExpr, w *syntax.Word) (int, bool) {
+	i, found := slices.BinarySearchFunc(call.Args, w.Pos().Offset(), func(arg *syntax.Word, offset uint) int {
+		return cmp.Compare(arg.Pos().Offset(), offset)
+	})
+	return i, found && call.Args[i] == w
 }
 
 func checkLeadingGlobArguments(p *pass, call *syntax.CallExpr) {
@@ -127,14 +132,14 @@ func unescapeGlob(s string) string {
 	return sb.String()
 }
 
-// bracketCursor looks up the bracket expressions of a text by where they start,
-// for offsets which only grow.
-type bracketCursor struct{ rest []textspan.Span }
+// groupCursor looks up the bracket or brace expressions of a text by where they
+// start, for offsets which only grow.
+type groupCursor struct{ rest []textspan.Span }
 
-func bracketsOf(text string) bracketCursor { return bracketCursor{rest: glob.Brackets(text)} }
+func bracketsOf(text string) groupCursor { return groupCursor{rest: glob.Brackets(text)} }
 
-// endAt returns the end of the bracket expression which starts at offset.
-func (c *bracketCursor) endAt(offset int) (int, bool) {
+// endAt returns the end of the expression which starts at offset.
+func (c *groupCursor) endAt(offset int) (int, bool) {
 	for len(c.rest) > 0 && c.rest[0].Start < offset {
 		c.rest = c.rest[1:]
 	}

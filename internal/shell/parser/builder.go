@@ -10,6 +10,7 @@ import (
 )
 
 type builder struct {
+	parsed      *Parsed
 	text        string
 	index       Index
 	stack       []syntax.Node
@@ -28,6 +29,7 @@ type builder struct {
 func buildIndex(parsed *Parsed, closedAtEnd map[*syntax.Redirect]bool, previous *Tree) Index {
 	shell, text := parsed.Shell, parsed.text
 	b := &builder{
+		parsed:      parsed,
 		lang:        shell.Lang(),
 		dialect:     shell.Dialect,
 		features:    shell.Features(),

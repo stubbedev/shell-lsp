@@ -27,7 +27,7 @@ func (sc *script) contextOf(part syntax.WordPart) expansionContext {
 		if command, ok := sc.resolved(owner); ok && command.word == word && len(word.Parts) == 1 && word.Parts[0] == part {
 			return contextCommandName
 		}
-		if slices.Contains(owner.Args, word) {
+		if _, argument := argumentIndex(owner, word); argument {
 			return contextSplit
 		}
 		return contextQuoted

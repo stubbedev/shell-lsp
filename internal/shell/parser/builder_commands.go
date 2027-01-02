@@ -27,7 +27,7 @@ func (b *builder) function(n *syntax.FuncDecl) {
 			Body:      body,
 			Within:    within,
 			Namespace: strings.Join(b.namespaces, "."),
-			Doc:       docComment(b.text, offset(n.Pos())),
+			Doc:       docComment(b.text, b.parsed.LineStart(offset(n.Pos()))),
 			Decl:      n,
 		})
 	}

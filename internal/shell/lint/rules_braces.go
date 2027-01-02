@@ -30,18 +30,9 @@ const (
 )
 
 type braceGroup struct {
-	span     textspan.Span
-	elements [][]byte
-}
-
-func (g braceGroup) expands() bool {
-	return len(g.elements) > 1 || bytes.Contains(g.elements[0], []byte(".."))
-}
-
-func (g braceGroup) rangesOverExpansion() bool {
-	return slices.ContainsFunc(g.elements, func(e []byte) bool {
-		return bytes.Contains(e, []byte("..$")) || bytes.Contains(e, []byte("$.."))
-	})
+	span                textspan.Span
+	expands             bool
+	rangesOverExpansion bool
 }
 
 func checkBraceExpansions(p *pass, w *syntax.Word) {
@@ -49,11 +40,11 @@ func checkBraceExpansions(p *pass, w *syntax.Word) {
 		return
 	}
 	for _, g := range braceGroups(w) {
-		if !g.expands() {
+		if !g.expands {
 			continue
 		}
 		p.nonPortable(portabilityIssue{code: 3009, feature: "Brace expansion " + p.excerpt(g.span), alternative: "a loop or separate words"}, g.span)
-		if p.dialect == dialect.Bash && g.rangesOverExpansion() {
+		if p.dialect == dialect.Bash && g.rangesOverExpansion {
 			p.reportBraceRangeVariable(g)
 		}
 	}
@@ -101,27 +92,33 @@ func braceGroups(w *syntax.Word) []braceGroup {
 		}
 	}
 	type frame struct {
-		open   int
-		commas []int
+		open  int
+		comma bool
 	}
 	var stack []frame
 	var groups []braceGroup
+	lastRange, lastExpansionRange := -1, -1
 	for i, c := range rendered {
 		switch {
 		case c == char.LeftBrace:
 			stack = append(stack, frame{open: i})
 		case c == char.Comma && len(stack) > 0:
-			top := &stack[len(stack)-1]
-			top.commas = append(top.commas, i)
+			stack[len(stack)-1].comma = true
 		case c == char.RightBrace && len(stack) > 0:
 			f := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			bounds := append(append([]int{f.open}, f.commas...), i)
-			elements := make([][]byte, len(bounds)-1)
-			for j := range elements {
-				elements[j] = rendered[bounds[j]+1 : bounds[j+1]]
+			groups = append(groups, braceGroup{
+				span:                textspan.Span{Start: offsets[f.open], End: offsets[i] + 1},
+				expands:             f.comma || lastRange > f.open,
+				rangesOverExpansion: lastExpansionRange > f.open,
+			})
+		case bytes.HasPrefix(rendered[i:], []byte("..")):
+			lastRange = i
+			if bytes.HasPrefix(rendered[i:], []byte("..$")) {
+				lastExpansionRange = i
 			}
-			groups = append(groups, braceGroup{span: textspan.Span{Start: offsets[f.open], End: offsets[i] + 1}, elements: elements})
+		case bytes.HasPrefix(rendered[i:], []byte("$..")):
+			lastExpansionRange = i
 		}
 	}
 	return groups

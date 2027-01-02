@@ -67,6 +67,8 @@ type fileReference struct {
 	text     string
 	redirect *syntax.Redirect
 	command  syntax.Node
+	ofStage  bool
+	target   bool
 }
 
 func readsOrWritesFile(r *syntax.Redirect) bool {
@@ -91,39 +93,66 @@ func checkSameFileInPipeline(p *pass, top *syntax.Stmt) {
 	for _, s := range stages {
 		refs = p.collectFileReferences(s, refs)
 	}
-	for _, target := range refs {
-		if target.redirect == nil || !readsOrWritesFile(target.redirect) || !isStageRedirect(stages, target.redirect) {
+	files := map[string]sharedFile{}
+	for i := range refs {
+		ref := &refs[i]
+		ref.target = ref.ofStage && !strings.HasPrefix(roughText(ref.word), "/dev/") && !isHarmlessCommand(ref.command)
+		if ref.target {
+			file := files[ref.text]
+			file.redirected |= ref.use()
+			files[ref.text] = file
+		}
+	}
+	if len(files) == 0 {
+		return
+	}
+	for _, ref := range refs {
+		file, redirected := files[ref.text]
+		if !redirected || isHarmlessCommand(ref.command) || isAssignmentOnly(ref.command) {
 			continue
 		}
-		if strings.HasPrefix(roughText(target.word), "/dev/") || isHarmlessCommand(target.command) {
-			continue
+		file.used |= ref.use()
+		files[ref.text] = file
+		if ref.use().conflicts(file.redirected) {
+			p.reportSameFile(ref.word)
 		}
-		for _, other := range refs {
-			if other.word == target.word || other.text != target.text || sameDirection(target, other) {
-				continue
-			}
-			if isHarmlessCommand(other.command) || isAssignmentOnly(other.command) {
-				continue
-			}
-			p.reportSameFile(target.word)
-			p.reportSameFile(other.word)
+	}
+	for _, ref := range refs {
+		if ref.target && ref.use().conflicts(files[ref.text].used) {
+			p.reportSameFile(ref.word)
 		}
 	}
 }
 
-func isStageRedirect(stages []*syntax.Stmt, r *syntax.Redirect) bool {
-	return slices.ContainsFunc(stages, func(s *syntax.Stmt) bool { return slices.Contains(s.Redirs, r) })
-}
+// sharedFile collects the uses of a file by the redirections of the stages of a
+// pipeline, and by any word in it.
+type sharedFile struct{ redirected, used fileUses }
 
 func (p *pass) reportSameFile(w *syntax.Word) {
 	p.reportNode(2094, w, "This pipeline reads and writes the same file; the output redirection truncates it before it is read. Write to a temporary file and move it into place.")
 }
 
-func sameDirection(a, b fileReference) bool {
-	if b.redirect == nil || !readsOrWritesFile(b.redirect) {
-		return false
+// fileUses says how commands use a file: redirected into them, redirected to
+// from them, or named in any other way.
+type fileUses uint8
+
+const (
+	fileRead fileUses = 1 << iota
+	fileWritten
+	fileNamed
+)
+
+// conflicts reports whether one of others is another use than these.
+func (u fileUses) conflicts(others fileUses) bool { return others&^u != 0 }
+
+func (ref fileReference) use() fileUses {
+	switch {
+	case ref.redirect == nil || !readsOrWritesFile(ref.redirect):
+		return fileNamed
+	case ref.redirect.Op == syntax.RdrIn:
+		return fileRead
 	}
-	return (a.redirect.Op == syntax.RdrIn) == (b.redirect.Op == syntax.RdrIn)
+	return fileWritten
 }
 
 func (sc *script) collectFileReferences(stage *syntax.Stmt, refs []fileReference) []fileReference {
@@ -138,6 +167,7 @@ func (sc *script) collectFileReferences(stage *syntax.Stmt, refs []fileReference
 				ref := fileReference{word: w, text: sc.spanText(span), command: nearestCommand(stack)}
 				if r, ok := stack[len(stack)-1].(*syntax.Redirect); ok && r.Word == w {
 					ref.redirect = r
+					ref.ofStage = len(stack) == 2 && readsOrWritesFile(r)
 				}
 				refs = append(refs, ref)
 			}

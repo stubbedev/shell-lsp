@@ -3,6 +3,7 @@ package lint
 import (
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
@@ -13,7 +14,6 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
-	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
 var outputFamily = family{
@@ -100,7 +100,7 @@ func checkEchoSpacing(p *pass, c command) {
 	stmt, _ := p.parent().(*syntax.Stmt)
 	for i := 1; i < len(c.args); i++ {
 		end, start := parser.Offset(c.args[i-1].End()), parser.Offset(c.args[i].Pos())
-		if c.args[i-1].End().Line() != c.args[i].Pos().Line() || visualWidth(p.text, end, start) < collapsedGap {
+		if c.args[i-1].End().Line() != c.args[i].Pos().Line() || p.visualWidth(end, start) < collapsedGap {
 			continue
 		}
 		if stmt != nil && redirectsBetween(stmt, end, start) {
@@ -111,19 +111,31 @@ func checkEchoSpacing(p *pass, c command) {
 	}
 }
 
-func visualWidth(text string, from, to int) int {
-	if !strings.ContainsRune(text[from:to], char.Tab) {
+func (sc *script) visualWidth(from, to int) int {
+	gap := sc.text[from:to]
+	if strings.IndexByte(gap, char.Tab) < 0 {
 		return to - from
 	}
-	start := textline.Start(text, from)
-	return visualColumn(text[start:to]) - visualColumn(text[start:from])
+	column := sc.columnAt(from)
+	return columnAfter(column, gap) - column
+}
+
+// columnCursor remembers the last column asked for, where counting goes on for
+// a later offset in the same line.
+type columnCursor struct{ offset, column int }
+
+func (sc *script) columnAt(offset int) int {
+	if start := sc.tree.LineStart(offset); sc.column.offset < start || sc.column.offset > offset {
+		sc.column = columnCursor{offset: start}
+	}
+	sc.column = columnCursor{offset: offset, column: columnAfter(sc.column.column, sc.text[sc.column.offset:offset])}
+	return sc.column.column
 }
 
 const tabStop = 8
 
-func visualColumn(line string) int {
-	col := 0
-	for _, r := range line {
+func columnAfter(col int, text string) int {
+	for _, r := range text {
 		if r == char.Tab {
 			col += tabStop - col%tabStop
 			continue
@@ -134,12 +146,8 @@ func visualColumn(line string) int {
 }
 
 func redirectsBetween(stmt *syntax.Stmt, from, to int) bool {
-	for _, r := range stmt.Redirs {
-		if at := parser.Offset(r.Pos()); at >= from && at < to {
-			return true
-		}
-	}
-	return false
+	i := sort.Search(len(stmt.Redirs), func(i int) bool { return parser.Offset(stmt.Redirs[i].Pos()) >= from })
+	return i < len(stmt.Redirs) && parser.Offset(stmt.Redirs[i].Pos()) < to
 }
 
 type printfCall struct {

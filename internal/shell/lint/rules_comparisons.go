@@ -2,6 +2,7 @@ package lint
 
 import (
 	"iter"
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
@@ -376,7 +377,7 @@ func literalRuns(value string) []textspan.Span {
 		}
 		start = to
 	}
-	brackets := bracketsOf(value)
+	brackets, braces := bracketsOf(value), braceExpansionsOf(value)
 	for i := 0; i < len(value); i++ {
 		switch value[i] {
 		case char.Backslash:
@@ -389,9 +390,9 @@ func literalRuns(value string) []textspan.Span {
 				i = end - 1
 			}
 		case char.LeftBrace:
-			if end := braceEnd(value, i); end > 0 {
-				cut(i, end+1)
-				i = end
+			if end, ok := braces.endAt(i); ok {
+				cut(i, end)
+				i = end - 1
 			}
 		}
 	}
@@ -399,27 +400,39 @@ func literalRuns(value string) []textspan.Span {
 	return runs
 }
 
-func braceEnd(value string, open int) int {
-	depth := 0
-	for i := open; i < len(value); i++ {
+func braceExpansionsOf(value string) groupCursor {
+	if strings.IndexByte(value, char.LeftBrace) < 0 {
+		return groupCursor{}
+	}
+	var groups []textspan.Span
+	var open []int
+	separator, escaped := -1, false
+	for i := range len(value) {
+		if value[i] == char.Comma || strings.HasPrefix(value[i:], "..") {
+			separator = i
+		}
+		if escaped {
+			escaped = false
+			continue
+		}
 		switch value[i] {
 		case char.Backslash:
-			i++
+			escaped = true
 		case char.LeftBrace:
-			depth++
+			open = append(open, len(groups))
+			groups = append(groups, textspan.Span{Start: i})
 		case char.RightBrace:
-			depth--
-			if depth > 0 {
+			if len(open) == 0 {
 				continue
 			}
-			inner := value[open+1 : i]
-			if strings.Contains(inner, ",") || strings.Contains(inner, "..") {
-				return i
+			group := &groups[open[len(open)-1]]
+			open = open[:len(open)-1]
+			if separator > group.Start {
+				group.End = i + 1
 			}
-			return -1
 		}
 	}
-	return -1
+	return groupCursor{rest: slices.DeleteFunc(groups, func(g textspan.Span) bool { return g.End == 0 })}
 }
 
 func unquotedParts(w *syntax.Word) iter.Seq[syntax.WordPart] {

@@ -92,7 +92,11 @@ func checkSingleQuoteEnding(p *pass, sq *syntax.SglQuoted) {
 	if !unicode.IsLetter(last) {
 		return
 	}
-	next, ok := p.nextWordPart(sq).(*syntax.Lit)
+	part, ok := nextPart(p.parent(), sq)
+	if !ok {
+		return
+	}
+	next, ok := part.(*syntax.Lit)
 	if !ok || parser.Offset(next.ValuePos) != closing+1 {
 		return
 	}
@@ -118,17 +122,4 @@ func checkTruncatingNul(p *pass, sq *syntax.SglQuoted) {
 	escape := sq.Value[start:end]
 	p.report(codeTruncatingNul, textspan.Span{Start: body + start, End: body + end},
 		"A shell string cannot hold a NUL byte, so "+escape+" ends this $'...' string and everything after it is dropped; write NUL bytes with printf '\\0' into a file or pipe instead.")
-}
-
-func (sc *script) nextWordPart(part syntax.WordPart) syntax.WordPart {
-	word, ok := sc.parent().(*syntax.Word)
-	if !ok {
-		return nil
-	}
-	for i, candidate := range word.Parts[:len(word.Parts)-1] {
-		if candidate == part {
-			return word.Parts[i+1]
-		}
-	}
-	return nil
 }

@@ -372,7 +372,7 @@ func (t *Tree) DefinitionDoc(d Definition) string {
 	if d.Kind != DefAssign && d.Kind != DefDeclare {
 		return ""
 	}
-	lines := docLinesAbove(t.text, d.Span.Start)
+	lines := docLinesAbove(t.text, t.LineStart(d.Span.Start))
 	if trailing, ok := t.trailingDocLine(d.Span.End); ok {
 		lines = append(lines, trailing)
 	}

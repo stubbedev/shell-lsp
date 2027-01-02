@@ -27,13 +27,13 @@ func Next(text string, offset int) int {
 }
 
 func Indent(text string, offset int) string {
-	start := Start(text, offset)
-	line := text[start:End(text, start)]
+	line := text[Start(text, offset):]
 	return line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 }
 
 func BlankBefore(text string, offset int) bool {
-	return strings.TrimLeft(text[Start(text, offset):offset], " \t") == ""
+	before := strings.TrimRight(text[:offset], " \t")
+	return before == "" || before[len(before)-1] == char.Newline
 }
 
 func BlankAfter(text string, offset int) bool {

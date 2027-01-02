@@ -181,8 +181,8 @@ func checkResolvedBuiltin(p *pass, call *syntax.CallExpr) {
 }
 
 func (sc *script) followsSource(call *syntax.CallExpr, word *syntax.Word) bool {
-	i := slices.Index(call.Args, word)
-	if i < 0 || i+1 >= len(call.Args) {
+	i, found := argumentIndex(call, word)
+	if !found || i+1 >= len(call.Args) {
 		return false
 	}
 	target, ok := parser.Literal(call.Args[i+1])

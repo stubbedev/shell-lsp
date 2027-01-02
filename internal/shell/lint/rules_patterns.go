@@ -3,6 +3,7 @@ package lint
 import (
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
@@ -113,18 +114,18 @@ func (p *pass) checkPatternNeed(site glob.Site, need glob.Need) bool {
 }
 
 func (p *pass) checkParsedExtglob(need glob.Need, text, enable string) bool {
-	top, ok := p.topLevelStatement(need.Span.Start)
+	top, ok := p.topLevelUnit(need.Span.Start)
 	if !ok {
 		return false
 	}
-	enablers := p.shellOptions().EnabledBy(need.Option.String(), need.Span.Start)
-	if slices.ContainsFunc(enablers, func(c parser.Command) bool { return c.Span.End <= top.Start }) {
+	first, enabled := p.firstExtGlobEnabler(need.Span.Start)
+	if enabled && first.Span.End <= top.Start {
 		return false
 	}
-	if i := slices.IndexFunc(enablers, func(c parser.Command) bool { return c.Span.Start >= top.Start && c.Span.End <= need.Span.Start }); i >= 0 {
+	if enabled && first.Span.End <= need.Span.Start {
 		enabler := fmt.Sprintf("the `%s`", enable)
-		if enablers[i].IsSourceBuiltin() {
-			enabler = fmt.Sprintf("`%s`, which runs `%s`,", p.spanText(enablers[i].Span), enable)
+		if first.IsSourceBuiltin() {
+			enabler = fmt.Sprintf("`%s`, which runs `%s`,", p.spanText(first.Span), enable)
 		}
 		p.report(codePatternNeedsOption, need.Span, fmt.Sprintf("bash reads %s together with %s before it, on one line or in one function, so the option is not on yet when bash parses the extended glob; enable it on a line of its own above.", text, enabler), p.enableOptionFix(need, enable)...)
 		return true
@@ -135,9 +136,32 @@ func (p *pass) checkParsedExtglob(need glob.Need, text, enable string) bool {
 	return true
 }
 
-func (sc *script) topLevelStatement(offset int) (textspan.Span, bool) {
-	unit, previousEnd := -1, -1
-	for _, stmt := range sc.tree.WrittenStmts() {
+func (sc *script) firstExtGlobEnabler(offset int) (parser.Command, bool) {
+	if sc.extGlobEnablers == nil {
+		enablers := sc.shellOptions().Enablers(glob.ExtGlob.String())
+		sc.extGlobEnablers = &enablers
+	}
+	return sc.extGlobEnablers.FirstAt(offset)
+}
+
+// topLevelStatement is a statement outside any other. unit is where the first
+// statement of the lines which the shell reads together with it starts, and
+// reach is how far it or any statement before it goes: a here-document ends
+// after the statements that follow it on its line.
+type topLevelStatement struct {
+	span  textspan.Span
+	unit  int
+	reach int
+}
+
+func (sc *script) topLevelStatements() []topLevelStatement {
+	if sc.topLevel != nil {
+		return *sc.topLevel
+	}
+	written := sc.tree.WrittenStmts()
+	statements := make([]topLevelStatement, 0, len(written))
+	unit, previousEnd, reach := -1, -1, 0
+	for _, stmt := range written {
 		span, ok := sc.span(stmt)
 		if !ok {
 			continue
@@ -146,15 +170,24 @@ func (sc *script) topLevelStatement(offset int) (textspan.Span, bool) {
 			unit = span.Start
 		}
 		previousEnd = max(span.End-1, span.Start)
-		if span.Start <= offset && offset < span.End {
-			return textspan.Span{Start: unit, End: span.End}, true
-		}
+		reach = max(reach, span.End)
+		statements = append(statements, topLevelStatement{span: span, unit: unit, reach: reach})
 	}
-	return textspan.Span{}, false
+	sc.topLevel = &statements
+	return statements
+}
+
+func (sc *script) topLevelUnit(offset int) (textspan.Span, bool) {
+	statements := sc.topLevelStatements()
+	i := sort.Search(len(statements), func(i int) bool { return statements[i].reach > offset })
+	if i == len(statements) || statements[i].span.Start > offset {
+		return textspan.Span{}, false
+	}
+	return textspan.Span{Start: statements[i].unit, End: statements[i].span.End}, true
 }
 
 func (sc *script) enableOptionFix(need glob.Need, enable string) []finding.Fix {
-	at, ok := sc.topLevelStatement(need.Span.Start)
+	at, ok := sc.topLevelUnit(need.Span.Start)
 	if sc.dialect == dialect.Zsh {
 		if fn, inFunction := sc.tree.EnclosingFunction(sc.tree.ScopeAt(need.Span.Start)); inFunction {
 			at, ok = sc.firstStatementOf(fn.Decl)

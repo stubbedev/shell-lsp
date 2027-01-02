@@ -196,15 +196,7 @@ func checkChainedTests(p *pass, cmd *syntax.BinaryCmd) {
 	if cmd.Op != syntax.AndStmt && cmd.Op != syntax.OrStmt {
 		return
 	}
-	first := cmd.X
-	for {
-		inner, ok := first.Cmd.(*syntax.BinaryCmd)
-		if !ok || inner.Op != cmd.Op {
-			break
-		}
-		first = inner.X
-	}
-	left, okLeft := soleComparison(first)
+	left, okLeft := soleComparison(p.firstOfChain(cmd))
 	right, okRight := soleComparison(cmd.Y)
 	if !okLeft || !okRight {
 		return
@@ -224,6 +216,34 @@ func checkChainedTests(p *pass, cmd *syntax.BinaryCmd) {
 	if p.alwaysTrueOr(left, right) {
 		p.report(2252, at, p.nodeText(left.left)+" always differs from at least one of these constants, so this || chain is always true; you probably meant &&.")
 	}
+}
+
+// testChain remembers the command a chain of the same operator starts with and
+// the inner part of the chain, which the walk visits next.
+type testChain struct {
+	inner *syntax.BinaryCmd
+	first *syntax.Stmt
+}
+
+func (sc *script) firstOfChain(cmd *syntax.BinaryCmd) *syntax.Stmt {
+	inner, chained := sameOperatorBefore(cmd)
+	first := sc.testChain.first
+	if sc.testChain.inner != cmd {
+		first = cmd.X
+		for next, ok := inner, chained; ok; next, ok = sameOperatorBefore(next) {
+			first = next.X
+		}
+	}
+	sc.testChain = testChain{inner: inner, first: first}
+	return first
+}
+
+func sameOperatorBefore(cmd *syntax.BinaryCmd) (*syntax.BinaryCmd, bool) {
+	before, ok := cmd.X.Cmd.(*syntax.BinaryCmd)
+	if !ok || before.Op != cmd.Op {
+		return nil, false
+	}
+	return before, true
 }
 
 func soleComparison(stmt *syntax.Stmt) (comparison, bool) {
