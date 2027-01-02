@@ -283,7 +283,7 @@ func TestCheckReportsTheOtherFilesWhenAnEditorConfigNamesNoShell(t *testing.T) {
 	if got.status != checkStatusFiles || !strings.Contains(got.stderr, "shell_variant = fish") || strings.Contains(got.stderr, "indent_size") {
 		t.Errorf("status %d, stderr %q", got.status, got.stderr)
 	}
-	for name, want := range map[string]bool{"a.sh:": true, filepath.Join("shell", "b.sh:"): false, filepath.Join("style", "c.sh:"): true} {
+	for name, want := range map[string]bool{"a.sh:": true, "shell/b.sh:": false, "style/c.sh:": true} {
 		if strings.Contains(got.stdout, name) != want {
 			t.Errorf("findings in %s = %v, want %v:\n%s", name, !want, want, got.stdout)
 		}
