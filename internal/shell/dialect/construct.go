@@ -190,7 +190,7 @@ var constructs = [...]constructSpec{
 	BraceLoop:                {name: featureBraceLoop, languages: LangBashLike | LangKshLike | LangZsh},
 	CStyleFor:                {name: featureCStyleFor, languages: LangBashLike | LangZsh | LangKsh93},
 	MultiNameFor:             {name: featureMultiNameFor, languages: LangZsh},
-	CaseBrace:                {name: featureCaseBrace, languages: LangMirBSDKorn | LangZsh},
+	CaseBrace:                {name: featureCaseBrace, languages: LangKshLike | LangZsh},
 	RegexTest:                {name: featureRegexTest, languages: LangBashLike | LangZsh | LangKsh93},
 	TestLineBreak:            {name: featureTestLineBreak, languages: LangZsh},
 	MultiNameFunctions:       {name: featureMultiNameFunc, languages: LangZsh},

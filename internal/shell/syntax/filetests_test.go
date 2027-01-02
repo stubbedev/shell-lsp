@@ -6252,8 +6252,7 @@ var fileTests = []fileTestCase{
 				Patterns: litWords("1"),
 				Stmts:    litStmts("a"),
 			}},
-		}, dialect.LangMirBSDKorn|dialect.LangZsh),
-		langSkip(dialect.LangKsh93),
+		}, dialect.LangKshLike|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"case i in 1) a ;;& 2) b ;; esac"},

@@ -1668,13 +1668,12 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"case i {",
-		langErr("1:1: `case i {` is a mksh/zsh feature; tried parsing as LANG"),
-		langErr("1:1: `case` statement must end with `}`", dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr("1:1: `case i {` is a mksh/zsh/ksh93 feature; tried parsing as LANG"),
+		langErr("1:1: `case` statement must end with `}`", dialect.LangKshLike|dialect.LangZsh),
 	),
 	errCase(
 		"case i { x) y ;;",
-		langErr("1:1: `case` statement must end with `}`", dialect.LangMirBSDKorn|dialect.LangZsh),
-		langErr("1:1: `case i {` is a mksh/zsh feature; tried parsing as LANG", dialect.LangKsh93),
+		langErr("1:1: `case` statement must end with `}`", dialect.LangKshLike|dialect.LangZsh),
 	),
 	errCase(
 		"\"`\"",
