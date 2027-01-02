@@ -14,6 +14,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
+	"github.com/stubbedev/shell-lsp/internal/process/parallel"
 	"github.com/stubbedev/shell-lsp/internal/shell/format"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
@@ -51,6 +52,31 @@ type reportOptions struct {
 	color     bool
 	wikiLinks int
 	version   string
+	workers   int
+}
+
+func eachFile(reports []fileReport, workers int, render func(out *bytes.Buffer, r fileReport)) [][]byte {
+	rendered := make([][]byte, len(reports))
+	parallel.For(workers, len(reports), func(i int) {
+		var out bytes.Buffer
+		render(&out, reports[i])
+		rendered[i] = out.Bytes()
+	})
+	return slices.DeleteFunc(rendered, func(b []byte) bool { return len(b) == 0 })
+}
+
+func writeEach(out *bytes.Buffer, rendered [][]byte, separator string) {
+	size := 0
+	for _, b := range rendered {
+		size += len(b) + len(separator)
+	}
+	out.Grow(size)
+	for i, b := range rendered {
+		if i > 0 {
+			out.WriteString(separator)
+		}
+		out.Write(b)
+	}
 }
 
 type outputFormat struct {
@@ -88,13 +114,13 @@ func placeOf(doc *docstore.Document, offset int) place {
 	return place{line: int(p.Line) + 1, column: int(p.Character) + 1}
 }
 
-func writeGCC(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
-	for _, r := range reports {
+func writeGCC(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
+	writeEach(out, eachFile(reports, opts.workers, func(out *bytes.Buffer, r fileReport) {
 		for _, f := range r.findings {
 			at := placeOf(r.doc, f.Span.Start)
 			fmt.Fprintf(out, "%s:%d:%d: %s: %s [%s]\n", r.name, at.line, at.column, levels[f.Severity].gcc, f.Message, f.Code)
 		}
-	}
+	}), "")
 }
 
 type jsonReplacement struct {
@@ -125,33 +151,43 @@ type jsonComment struct {
 
 const fixPrecedence = 1
 
-func jsonComments(reports []fileReport) []jsonComment {
-	out := []jsonComment{}
-	for _, r := range reports {
-		for _, f := range r.findings {
-			start, end := placeOf(r.doc, f.Span.Start), placeOf(r.doc, f.Span.End)
-			c := jsonComment{
-				File: r.name, Line: start.line, EndLine: end.line, Column: start.column, EndColumn: end.column,
-				Level: f.Severity.String(), Code: int(f.Code), Message: f.Message,
-			}
-			if fix, ok := finding.AutoFix(f.Fixes); ok {
-				c.Fix = &jsonFix{Replacements: make([]jsonReplacement, len(fix.Edits))}
-				for i, e := range fix.Edits {
-					from, to := placeOf(r.doc, e.Start), placeOf(r.doc, e.End)
-					point := "beforeStart"
-					if e.Start == f.Span.Start {
-						point = "afterEnd"
-					}
-					c.Fix.Replacements[i] = jsonReplacement{
-						Column: from.column, EndColumn: to.column, EndLine: to.line, InsertionPoint: point,
-						Line: from.line, Precedence: fixPrecedence, Replacement: e.NewText,
-					}
-				}
-			}
-			out = append(out, c)
+func jsonCommentOf(r fileReport, f finding.Finding) jsonComment {
+	start, end := placeOf(r.doc, f.Span.Start), placeOf(r.doc, f.Span.End)
+	c := jsonComment{
+		File: r.name, Line: start.line, EndLine: end.line, Column: start.column, EndColumn: end.column,
+		Level: f.Severity.String(), Code: int(f.Code), Message: f.Message,
+	}
+	fix, ok := finding.AutoFix(f.Fixes)
+	if !ok {
+		return c
+	}
+	c.Fix = &jsonFix{Replacements: make([]jsonReplacement, len(fix.Edits))}
+	for i, e := range fix.Edits {
+		from, to := placeOf(r.doc, e.Start), placeOf(r.doc, e.End)
+		point := "beforeStart"
+		if e.Start == f.Span.Start {
+			point = "afterEnd"
+		}
+		c.Fix.Replacements[i] = jsonReplacement{
+			Column: from.column, EndColumn: to.column, EndLine: to.line, InsertionPoint: point,
+			Line: from.line, Precedence: fixPrecedence, Replacement: e.NewText,
 		}
 	}
-	return out
+	return c
+}
+
+func writeJSONComments(out *bytes.Buffer, reports []fileReport, workers int) {
+	out.WriteByte(char.LeftBracket)
+	writeEach(out, eachFile(reports, workers, func(out *bytes.Buffer, r fileReport) {
+		for i, f := range r.findings {
+			if i > 0 {
+				out.WriteByte(char.Comma)
+			}
+			encodeJSON(out, jsonCommentOf(r, f))
+			out.Truncate(out.Len() - len("\n"))
+		}
+	}), ",")
+	out.WriteByte(char.RightBracket)
 }
 
 func encodeJSON(out *bytes.Buffer, v any) {
@@ -162,19 +198,20 @@ func encodeJSON(out *bytes.Buffer, v any) {
 	}
 }
 
-func writeJSON(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
-	encodeJSON(out, jsonComments(reports))
+func writeJSON(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
+	writeJSONComments(out, reports, opts.workers)
+	out.WriteByte(char.Newline)
 }
 
-func writeJSON1(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
-	encodeJSON(out, struct {
-		Comments []jsonComment `json:"comments"`
-	}{jsonComments(reports)})
+func writeJSON1(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
+	out.WriteString(`{"comments":`)
+	writeJSONComments(out, reports, opts.workers)
+	out.WriteString("}\n")
 }
 
-func writeCheckstyle(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
+func writeCheckstyle(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
 	out.WriteString("<?xml version='1.0' encoding='UTF-8'?>\n<checkstyle version='4.3'>\n")
-	for _, r := range reports {
+	writeEach(out, eachFile(reports, opts.workers, func(out *bytes.Buffer, r fileReport) {
 		fmt.Fprintf(out, "<file name='%s' >\n", xmlAttribute(r.name))
 		for _, f := range r.findings {
 			at := placeOf(r.doc, f.Span.Start)
@@ -182,7 +219,7 @@ func writeCheckstyle(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
 				at.line, at.column, levels[f.Severity].checkstyle, xmlAttribute(f.Message), f.Code)
 		}
 		out.WriteString("</file>\n")
-	}
+	}), "")
 	out.WriteString("</checkstyle>\n")
 }
 
@@ -206,14 +243,14 @@ func fixedText(r fileReport) string {
 	return textedit.Apply(r.doc.Text(), edits)
 }
 
-func writeDiff(out *bytes.Buffer, reports []fileReport, _ reportOptions) {
-	for _, r := range reports {
+func writeDiff(out *bytes.Buffer, reports []fileReport, opts reportOptions) {
+	writeEach(out, eachFile(reports, opts.workers, func(out *bytes.Buffer, r fileReport) {
 		from, to := diffNames(r.name)
 		if patch := format.Unified(from, to, r.doc.Text(), fixedText(r)); patch != "" {
 			out.WriteString(patch)
 			out.WriteByte(char.Newline)
 		}
-	}
+	}), "")
 }
 
 func diffNames(name string) (from, to string) {

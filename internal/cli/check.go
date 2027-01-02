@@ -77,7 +77,7 @@ func runCheck(env Env, args []string) int {
 		fmt.Fprintln(env.Stderr, failure)
 	}
 	var out bytes.Buffer
-	opts.format.write(&out, reports, reportOptions{color: c.color(), wikiLinks: opts.wikiLinks, version: env.Version})
+	opts.format.write(&out, reports, reportOptions{color: c.color(), wikiLinks: opts.wikiLinks, version: env.Version, workers: runtime.GOMAXPROCS(0)})
 	if _, err := env.Stdout.Write(out.Bytes()); err != nil {
 		fmt.Fprintf(env.Stderr, "%s check: writing the report: %v\n", programName, err)
 		return checkStatusFiles
