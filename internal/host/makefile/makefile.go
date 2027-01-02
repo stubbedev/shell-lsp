@@ -87,6 +87,7 @@ func Parse(text string) *File {
 	}
 	p.parse()
 	p.file.ExportAll = p.bareExport || p.exportAllTarget
+	p.file.values.settle()
 	return p.file
 }
 

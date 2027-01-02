@@ -138,4 +138,6 @@ type File struct {
 	Comments     []Span
 	Errors       []Error
 	ExportAll    bool
+
+	values settledValues
 }

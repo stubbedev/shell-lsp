@@ -314,16 +314,25 @@ func (p *reader) referenceValue(n Node, before int, expanding []expansion) value
 		return knownValue("")
 	}
 	name, ok := p.resolvedName(n.Name, before, expanding)
-	inherited := FromEnvironment(name)
-	program, known := programDefaults[name]
-	if n.Unterminated || !ok || defaulted(name) && !inherited && !known {
+	if n.Unterminated || !ok {
 		return value{}
 	}
 	self := expansion{name: name, before: before}
 	if slices.Contains(expanding, self) {
+		p.file.values.cyclesCut.Add(1)
 		return value{}
 	}
-	expanding = append(slices.Clip(expanding), self)
+	return p.file.values.of(self, func() value {
+		return p.expandedValue(name, before, append(slices.Clip(expanding), self))
+	})
+}
+
+func (p *reader) expandedValue(name string, before int, expanding []expansion) value {
+	inherited := FromEnvironment(name)
+	program, known := programDefaults[name]
+	if defaulted(name) && !inherited && !known {
+		return value{}
+	}
 	v, defined, immediate, unwritten := knownValue(""), false, false, false
 	switch {
 	case inherited:
