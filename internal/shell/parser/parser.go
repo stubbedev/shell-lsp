@@ -87,24 +87,24 @@ func ParseDocument(text string, lang dialect.Language) (*syntax.Word, error) {
 func Closed(closer syntax.Pos) bool { return closer.IsValid() && !closer.IsRecovered() }
 
 func ParseEdit(previous *Tree, text string, shell dialect.Shell) *Tree {
-	_, file, errs, closedAtEnd := parseText(text, shell)
-	return newTree(previous, file, errs, closedAtEnd, text, shell, nil)
+	parsed, closedAtEnd := parseText(text, shell)
+	return newTree(previous, parsed, closedAtEnd, nil)
 }
 
 func ParseOnly(text string, shell dialect.Shell) *Parsed {
-	parser, file, errs, closedAtEnd := parseText(text, shell)
-	if parser.Recovered() || len(errs) > 0 {
-		return &newTree(nil, file, errs, closedAtEnd, text, shell, nil).Parsed
-	}
-	return &Parsed{Shell: shell, File: file, text: text, lineStarts: lineStarts(text)}
+	parsed, _ := parseText(text, shell)
+	return &parsed
 }
 
-func parseText(text string, shell dialect.Shell) (*syntax.Parser, *syntax.File, []Error, map[*syntax.Redirect]bool) {
+func parseText(text string, shell dialect.Shell) (Parsed, map[*syntax.Redirect]bool) {
 	src := []byte(text)
 	blankByteOrderMark(src)
-	parser := newSyntaxParser(shell.Lang(), syntax.SharedText(text, 0))
-	file, errs, closedAtEnd := parseSource(parser, src, 0, text, shell)
-	return parser, file, errs, closedAtEnd
+	file, errs, closedAtEnd := parseSource(newSyntaxParser(shell.Lang(), syntax.SharedText(text, 0)), src, 0, text, shell)
+	return newParsed(file, errs, text, shell), closedAtEnd
+}
+
+func newParsed(file *syntax.File, errs []Error, text string, shell dialect.Shell) Parsed {
+	return Parsed{Shell: shell, File: file, Errors: sortErrors(errs), text: text, lineStarts: lineStarts(text)}
 }
 
 func blankByteOrderMark(src []byte) {
@@ -189,13 +189,11 @@ func ParseKept(previous *Tree, text string, scripts []textspan.Span, shell diale
 		errs = append(errs, partErrs...)
 		maps.Copy(closedAtEnd, closed)
 	}
-	return newTree(previous, file, errs, closedAtEnd, text, shell, origin)
+	return newTree(previous, newParsed(file, errs, text, shell), closedAtEnd, origin)
 }
 
-func newTree(previous *Tree, file *syntax.File, errs []Error, closedAtEnd map[*syntax.Redirect]bool, text string, shell dialect.Shell, origin Origin) *Tree {
-	index, recovered := buildIndex(file, shell, text, closedAtEnd, previous)
-	errs = append(errs, recovered...)
-	return &Tree{Shell: shell, File: file, Errors: sortErrors(errs), text: text, lineStarts: lineStarts(text), Index: index, origin: origin}
+func newTree(previous *Tree, parsed Parsed, closedAtEnd map[*syntax.Redirect]bool, origin Origin) *Tree {
+	return &Tree{Parsed: parsed, Index: buildIndex(&parsed, closedAtEnd, previous), origin: origin}
 }
 
 func parseSource(parser *syntax.Parser, src []byte, base int, text string, shell dialect.Shell) (*syntax.File, []Error, map[*syntax.Redirect]bool) {
@@ -203,8 +201,10 @@ func parseSource(parser *syntax.Parser, src []byte, base int, text string, shell
 	var file *syntax.File
 	parsedSrc := src
 	closedAt := -1
+	recovered := false
 	for range maxUnrecoverable {
 		parsed, err := parser.Parse(bytes.NewReader(src), "")
+		recovered = recovered || parser.Recovered()
 		if len(src) > len(text)-base && parsedPastText(parsed, err, text) {
 			break
 		}
@@ -237,6 +237,9 @@ func parseSource(parser *syntax.Parser, src []byte, base int, text string, shell
 	var closedAtEnd map[*syntax.Redirect]bool
 	if len(parsedSrc) > len(text)-base {
 		closedAtEnd = closeAtEndOfText(file, text)
+	}
+	if recovered {
+		errs = append(errs, recoveryErrors(file, text)...)
 	}
 	return file, errs, closedAtEnd
 }

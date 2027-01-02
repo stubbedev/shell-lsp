@@ -232,11 +232,9 @@ type binding struct {
 type builder struct {
 	text        string
 	index       Index
-	errs        []Error
 	stack       []syntax.Node
 	scopes      []ScopeID
 	shells      []shellOpening
-	elseClauses map[*syntax.IfClause]bool
 	closedAtEnd map[*syntax.Redirect]bool
 	keys        []subscriptKey
 	compounds   int
@@ -247,7 +245,8 @@ type builder struct {
 	expansions  *syntax.Parser
 }
 
-func buildIndex(file *syntax.File, shell dialect.Shell, text string, closedAtEnd map[*syntax.Redirect]bool, previous *Tree) (Index, []Error) {
+func buildIndex(parsed *Parsed, closedAtEnd map[*syntax.Redirect]bool, previous *Tree) Index {
+	shell, text := parsed.Shell, parsed.text
 	b := &builder{
 		lang:        shell.Lang(),
 		dialect:     shell.Dialect,
@@ -256,18 +255,17 @@ func buildIndex(file *syntax.File, shell dialect.Shell, text string, closedAtEnd
 		closedAtEnd: closedAtEnd,
 		index:       presized(previous, len(text)),
 		scopes:      []ScopeID{FileScope},
-		elseClauses: map[*syntax.IfClause]bool{},
 	}
 	b.index.Scopes = append(b.index.Scopes, Scope{Span: textspan.Span{Start: 0, End: len(text)}, Parent: FileScope})
 	b.index.Shells = append(b.index.Shells, Shell{Span: textspan.Span{Start: 0, End: len(text)}, Parent: FileShell})
 	b.shells = []shellOpening{{id: FileShell}}
-	walkExpanding(file, b.visit, b.expansionWord)
+	walkExpanding(parsed.File, b.visit, b.expansionWord)
 	slices.SortStableFunc(b.index.Keywords, func(x, y Keyword) int { return x.Span.Start - y.Span.Start })
 	slices.SortStableFunc(b.index.Comments, func(x, y Comment) int { return x.Span.Start - y.Span.Start })
 	b.index.buildLookups()
 	b.index.dropAssociativeKeys(b.keys, shell.Dialect)
 	b.index.tighten()
-	return b.index, b.errs
+	return b.index
 }
 
 type subscriptKey struct {
@@ -377,7 +375,7 @@ func (b *builder) visit(node syntax.Node) bool {
 		}
 		return true
 	}
-	if !b.withinText(node) {
+	if !withinText(node, b.text) {
 		return false
 	}
 	b.enter(node)
@@ -414,9 +412,9 @@ func (b *builder) expansionWord(lit *syntax.Lit) *syntax.Word {
 	return word
 }
 
-func (b *builder) withinText(node syntax.Node) bool {
+func withinText(node syntax.Node, text string) bool {
 	pos := node.Pos()
-	return !pos.IsValid() || offset(pos) < len(b.text)
+	return !pos.IsValid() || offset(pos) < len(text)
 }
 
 func compound(node syntax.Node) bool {
@@ -473,14 +471,10 @@ func (b *builder) separateShell(node syntax.Node) (separate, bracketed bool) {
 }
 
 func (b *builder) parent() syntax.Node {
-	if len(b.stack) == 0 {
-		return nil
-	}
-	return b.stack[len(b.stack)-1]
+	return lastNode(b.stack, 0)
 }
 
 func (b *builder) enter(node syntax.Node) {
-	b.recoveredClosers(node)
 	b.keywords(node)
 	switch n := node.(type) {
 	case *syntax.FuncDecl:
@@ -518,13 +512,6 @@ func (b *builder) enter(node syntax.Node) {
 		b.index.Comments = append(b.index.Comments, Comment{Span: b.span(n), Text: n.Text})
 	case *syntax.Stmt:
 		b.index.Statements++
-		b.recoveredStmt(n)
-	case *syntax.Lit:
-		b.recoveredLit(n)
-	case *syntax.BinaryCmd:
-		if n.Y != nil && n.Y.Position.IsRecovered() {
-			b.errorAt(n.OpPos, fmt.Sprintf("expected a command after %#q", n.Op.String()))
-		}
 	}
 }
 
@@ -1284,204 +1271,6 @@ func HeredocDelimiter(w *syntax.Word) (string, bool) {
 	return delimiter, quoted
 }
 
-func (b *builder) recoveredStmt(n *syntax.Stmt) {
-	if !n.Position.IsRecovered() {
-		return
-	}
-	switch p := b.parent().(type) {
-	case *syntax.BinaryCmd:
-		return
-	case *syntax.IfClause:
-		keyword, name := p.ThenPos, "then"
-		switch {
-		case b.isElseBranch(p):
-			keyword, name = p.Position, "else"
-		case p.Braces:
-			name = "{"
-		}
-		b.emptyBody(keyword, p.Position, name)
-		return
-	case *syntax.WhileClause:
-		open, _ := loopDelimiters(p.Braces)
-		b.emptyBody(p.DoPos, p.WhilePos, open)
-		return
-	case *syntax.ForClause:
-		open, _ := loopDelimiters(p.Braces)
-		b.emptyBody(p.DoPos, p.ForPos, open)
-		return
-	case *syntax.RepeatClause:
-		open, _ := loopDelimiters(p.Braces)
-		b.emptyBody(p.DoPos, p.RepeatPos, open)
-		return
-	case *syntax.Block:
-		b.emptyBody(p.Lbrace, p.Lbrace, "{")
-		return
-	case *syntax.Subshell:
-		b.emptyBody(p.Lparen, p.Lparen, "(")
-		return
-	}
-	b.errorAt(b.anchor(), "expected a command")
-}
-
-func (b *builder) emptyBody(keyword, fallback syntax.Pos, name string) {
-	if keyword.IsValid() {
-		b.errorAt(keyword, fmt.Sprintf("expected a command after %#q", name))
-		return
-	}
-	b.errorAt(fallback, "expected a command")
-}
-
-func (b *builder) recoveredLit(n *syntax.Lit) {
-	if !n.ValuePos.IsRecovered() {
-		return
-	}
-	for _, node := range slices.Backward(b.stack) {
-		switch p := node.(type) {
-		case *syntax.Redirect:
-			b.errorAt(p.OpPos, fmt.Sprintf("expected a word after %#q", p.Op.String()))
-			return
-		case *syntax.BinaryTest:
-			b.errorAt(p.OpPos, fmt.Sprintf("expected a word after %#q", p.Op.String()))
-			return
-		case *syntax.UnaryTest:
-			b.errorAt(p.OpPos, fmt.Sprintf("expected a word after %#q", p.Op.String()))
-			return
-		}
-	}
-	b.errorAt(b.anchor(), "expected a word")
-}
-
-func (b *builder) anchor() syntax.Pos {
-	for _, node := range slices.Backward(b.stack) {
-		if pos := node.Pos(); pos.IsValid() {
-			return pos
-		}
-	}
-	return syntax.Pos{}
-}
-
-func (b *builder) recoveredClosers(node syntax.Node) {
-	switch n := node.(type) {
-	case *syntax.IfClause:
-		opener := "if"
-		if b.elseClauses[n] {
-			opener = "elif"
-		}
-		if n.Else != nil {
-			b.elseClauses[n.Else] = true
-		}
-		b.missing(n.Position, n.ThenPos, opener, "then")
-		if n.Braces {
-			b.missing(n.Position, n.Rbrace, opener, "}")
-		}
-		if !b.elseClauses[n] {
-			b.missing(n.Position, n.FiPos, opener, "fi")
-		}
-	case *syntax.WhileClause:
-		opener := "while"
-		if n.Until {
-			opener = "until"
-		}
-		open, closer := loopDelimiters(n.Braces)
-		b.missing(n.WhilePos, n.DoPos, opener, open)
-		b.missing(n.WhilePos, n.DonePos, opener, closer)
-	case *syntax.RepeatClause:
-		open, closer := loopDelimiters(n.Braces)
-		b.missing(n.RepeatPos, n.DoPos, "repeat", open)
-		b.missing(n.RepeatPos, n.DonePos, "repeat", closer)
-	case *syntax.ForClause:
-		opener := "for"
-		switch {
-		case n.Select:
-			opener = "select"
-		case n.Foreach:
-			b.missing(n.ForPos, n.DonePos, "foreach", "end")
-			return
-		}
-		open, closer := loopDelimiters(n.Braces)
-		if stray := listedDo(n); stray != nil && n.DoPos.IsRecovered() {
-			b.errorAt(stray.Pos(), listedDoMessage)
-		} else {
-			b.missing(n.ForPos, n.DoPos, opener, open)
-		}
-		b.missing(n.ForPos, n.DonePos, opener, closer)
-	case *syntax.CaseClause:
-		open, closer := "in", "esac"
-		if n.Braces {
-			open, closer = "{", "}"
-		}
-		b.missing(n.Case, n.In, "case", open)
-		b.missing(n.Case, n.Esac, "case", closer)
-	case *syntax.Block:
-		b.missing(n.Lbrace, n.Rbrace, "{", "}")
-	case *syntax.Subshell:
-		b.missing(n.Lparen, n.Rparen, "(", ")")
-	case *syntax.CmdSubst:
-		opener, closer := "$(", ")"
-		switch {
-		case n.Backquotes:
-			opener, closer = "`", "`"
-		case n.TempFile, n.ReplyVar:
-			opener, closer = "${", "}"
-		}
-		b.missing(n.Left, n.Right, opener, closer)
-	case *syntax.ArithmExp:
-		opener, closer := "$((", "))"
-		if n.Bracket {
-			opener, closer = "$[", "]"
-		}
-		b.missing(n.Left, n.Right, opener, closer)
-	case *syntax.ArithmCmd:
-		b.missing(n.Left, n.Right, "((", "))")
-	case *syntax.ParamExp:
-		if !n.Short {
-			b.missing(n.Dollar, n.Rbrace, "${", "}")
-		}
-	case *syntax.DblQuoted:
-		b.missing(n.Left, n.Right, `"`, `"`)
-	case *syntax.SglQuoted:
-		b.missing(n.Left, n.Right, "'", "'")
-	case *syntax.TestClause:
-		b.missing(n.Left, n.Right, "[[", "]]")
-	case *syntax.ProcSubst:
-		b.missing(n.OpPos, n.Rparen, n.Op.String(), ")")
-	case *syntax.ArrayExpr:
-		b.missing(n.Lparen, n.Rparen, "(", ")")
-	case *syntax.ParenTest:
-		b.missing(n.Lparen, n.Rparen, "(", ")")
-	case *syntax.ParenArithm:
-		b.missing(n.Lparen, n.Rparen, "(", ")")
-	}
-}
-
-const listedDoMessage = "`do` needs a `;` or line break before it; here it is read as one more word of the list"
-
-func listedDo(n *syntax.ForClause) *syntax.Word {
-	iter, ok := n.Loop.(*syntax.WordIter)
-	if !ok {
-		return nil
-	}
-	for _, item := range slices.Backward(iter.Items) {
-		if item.Lit() == "do" {
-			return item
-		}
-	}
-	return nil
-}
-
-func (b *builder) missing(anchor, closer syntax.Pos, opener, token string) {
-	if closer.IsRecovered() {
-		b.errorAt(anchor, fmt.Sprintf("missing %#q to match %#q", token, opener))
-	}
-}
-
-func (b *builder) errorAt(pos syntax.Pos, message string) {
-	if !pos.IsValid() {
-		return
-	}
-	b.errs = append(b.errs, Error{Span: tokenSpan(b.text, offset(pos)), Kind: ErrSyntax, Message: message})
-}
-
 func (b *builder) span(n syntax.Node) textspan.Span {
 	return spanWithin(offset(n.Pos()), n.End(), b.text)
 }
@@ -1529,17 +1318,13 @@ func docLine(comment string) (string, bool) {
 	return body, !strings.HasPrefix(body, "shellcheck ")
 }
 
-func (b *builder) isElseBranch(n *syntax.IfClause) bool {
-	return b.elseClauses[n] && IsElse(n)
-}
-
 func (b *builder) keywords(node syntax.Node) {
 	switch n := node.(type) {
 	case *syntax.IfClause:
-		switch {
-		case b.isElseBranch(n):
+		switch isElse := isElseClause(b.parent(), n); {
+		case isElse && IsElse(n):
 			b.keyword("else", n.Position)
-		case b.elseClauses[n]:
+		case isElse:
 			b.keyword("elif", n.Position)
 		default:
 			b.keyword("if", n.Position)
