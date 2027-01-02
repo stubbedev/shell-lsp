@@ -1,4 +1,4 @@
-package lint
+package namemap
 
 import "math/bits"
 
@@ -10,18 +10,20 @@ const (
 	fnvPrime     = 1099511628211
 )
 
-type pmap[V comparable] struct {
-	root *pnode[V]
+// Map holds values by name and never changes: setting a name gives a new map
+// which shares the rest with the one before it.
+type Map[V comparable] struct {
+	root *node[V]
 }
 
-type pnode[V comparable] struct {
+type node[V comparable] struct {
 	entryMap uint32
 	childMap uint32
-	entries  []pentry[V]
-	children []*pnode[V]
+	entries  []entry[V]
+	children []*node[V]
 }
 
-type pentry[V comparable] struct {
+type entry[V comparable] struct {
 	key   string
 	value V
 }
@@ -43,7 +45,9 @@ func index(bitmap, bit uint32) int {
 	return bits.OnesCount32(bitmap & (bit - 1))
 }
 
-func (m pmap[V]) get(key string) (V, bool) {
+func (m Map[V]) Empty() bool { return m.root == nil }
+
+func (m Map[V]) Get(key string) (V, bool) {
 	h := hashKey(key)
 	n := m.root
 	for depth := 0; n != nil; depth++ {
@@ -67,7 +71,7 @@ func (m pmap[V]) get(key string) (V, bool) {
 	return zero, false
 }
 
-func collisionGet[V comparable](entries []pentry[V], key string) (V, bool) {
+func collisionGet[V comparable](entries []entry[V], key string) (V, bool) {
 	for _, e := range entries {
 		if e.key == key {
 			return e.value, true
@@ -77,16 +81,16 @@ func collisionGet[V comparable](entries []pentry[V], key string) (V, bool) {
 	return zero, false
 }
 
-func (m pmap[V]) set(key string, value V) pmap[V] {
-	return pmap[V]{root: m.root.insert(pentry[V]{key: key, value: value}, hashKey(key), 0)}
+func (m Map[V]) Set(key string, value V) Map[V] {
+	return Map[V]{root: m.root.insert(entry[V]{key: key, value: value}, hashKey(key), 0)}
 }
 
-func (n *pnode[V]) insert(e pentry[V], h uint64, depth int) *pnode[V] {
+func (n *node[V]) insert(e entry[V], h uint64, depth int) *node[V] {
 	if n == nil {
 		if depth == trieMaxDepth {
-			return &pnode[V]{entries: []pentry[V]{e}}
+			return &node[V]{entries: []entry[V]{e}}
 		}
-		return &pnode[V]{entryMap: slotBit(h, depth), entries: []pentry[V]{e}}
+		return &node[V]{entryMap: slotBit(h, depth), entries: []entry[V]{e}}
 	}
 	if depth == trieMaxDepth {
 		return n.collisionInsert(e)
@@ -100,13 +104,13 @@ func (n *pnode[V]) insert(e pentry[V], h uint64, depth int) *pnode[V] {
 			if old.value == e.value {
 				return n
 			}
-			entries := append([]pentry[V](nil), n.entries...)
+			entries := append([]entry[V](nil), n.entries...)
 			entries[i] = e
-			return &pnode[V]{entryMap: n.entryMap, childMap: n.childMap, entries: entries, children: n.children}
+			return &node[V]{entryMap: n.entryMap, childMap: n.childMap, entries: entries, children: n.children}
 		}
-		var empty *pnode[V]
+		var empty *node[V]
 		child := empty.insert(old, hashKey(old.key), depth+1).insert(e, h, depth+1)
-		return &pnode[V]{
+		return &node[V]{
 			entryMap: n.entryMap &^ bit,
 			childMap: n.childMap | bit,
 			entries:  without(n.entries, i),
@@ -118,9 +122,9 @@ func (n *pnode[V]) insert(e pentry[V], h uint64, depth int) *pnode[V] {
 		if child == n.children[i] {
 			return n
 		}
-		return &pnode[V]{entryMap: n.entryMap, childMap: n.childMap, entries: n.entries, children: replaced(n.children, i, child)}
+		return &node[V]{entryMap: n.entryMap, childMap: n.childMap, entries: n.entries, children: replaced(n.children, i, child)}
 	}
-	return &pnode[V]{
+	return &node[V]{
 		entryMap: n.entryMap | bit,
 		childMap: n.childMap,
 		entries:  inserted(n.entries, index(n.entryMap, bit), e),
@@ -128,7 +132,7 @@ func (n *pnode[V]) insert(e pentry[V], h uint64, depth int) *pnode[V] {
 	}
 }
 
-func (n *pnode[V]) collisionInsert(e pentry[V]) *pnode[V] {
+func (n *node[V]) collisionInsert(e entry[V]) *node[V] {
 	for i, old := range n.entries {
 		if old.key != e.key {
 			continue
@@ -136,23 +140,23 @@ func (n *pnode[V]) collisionInsert(e pentry[V]) *pnode[V] {
 		if old.value == e.value {
 			return n
 		}
-		return &pnode[V]{entries: replaced(n.entries, i, e)}
+		return &node[V]{entries: replaced(n.entries, i, e)}
 	}
-	return &pnode[V]{entries: inserted(n.entries, len(n.entries), e)}
+	return &node[V]{entries: inserted(n.entries, len(n.entries), e)}
 }
 
-func (m pmap[V]) remove(key string) pmap[V] {
-	return pmap[V]{root: m.root.erase(hashKey(key), key, 0)}
+func (m Map[V]) Remove(key string) Map[V] {
+	return Map[V]{root: m.root.erase(hashKey(key), key, 0)}
 }
 
-func (n *pnode[V]) erase(h uint64, key string, depth int) *pnode[V] {
+func (n *node[V]) erase(h uint64, key string, depth int) *node[V] {
 	if n == nil {
 		return nil
 	}
 	if depth == trieMaxDepth {
 		for i, e := range n.entries {
 			if e.key == key {
-				return nonEmpty(&pnode[V]{entries: without(n.entries, i)})
+				return nonEmpty(&node[V]{entries: without(n.entries, i)})
 			}
 		}
 		return n
@@ -164,7 +168,7 @@ func (n *pnode[V]) erase(h uint64, key string, depth int) *pnode[V] {
 		if n.entries[i].key != key {
 			return n
 		}
-		return nonEmpty(&pnode[V]{entryMap: n.entryMap &^ bit, childMap: n.childMap, entries: without(n.entries, i), children: n.children})
+		return nonEmpty(&node[V]{entryMap: n.entryMap &^ bit, childMap: n.childMap, entries: without(n.entries, i), children: n.children})
 	case n.childMap&bit != 0:
 		i := index(n.childMap, bit)
 		child := n.children[i].erase(h, key, depth+1)
@@ -172,21 +176,21 @@ func (n *pnode[V]) erase(h uint64, key string, depth int) *pnode[V] {
 		case child == n.children[i]:
 			return n
 		case child == nil:
-			return nonEmpty(&pnode[V]{entryMap: n.entryMap, childMap: n.childMap &^ bit, entries: n.entries, children: without(n.children, i)})
+			return nonEmpty(&node[V]{entryMap: n.entryMap, childMap: n.childMap &^ bit, entries: n.entries, children: without(n.children, i)})
 		case child.childMap == 0 && len(child.entries) == 1:
-			return &pnode[V]{
+			return &node[V]{
 				entryMap: n.entryMap | bit,
 				childMap: n.childMap &^ bit,
 				entries:  inserted(n.entries, index(n.entryMap, bit), child.entries[0]),
 				children: without(n.children, i),
 			}
 		}
-		return &pnode[V]{entryMap: n.entryMap, childMap: n.childMap, entries: n.entries, children: replaced(n.children, i, child)}
+		return &node[V]{entryMap: n.entryMap, childMap: n.childMap, entries: n.entries, children: replaced(n.children, i, child)}
 	}
 	return n
 }
 
-func nonEmpty[V comparable](n *pnode[V]) *pnode[V] {
+func nonEmpty[V comparable](n *node[V]) *node[V] {
 	if len(n.entries) == 0 && len(n.children) == 0 {
 		return nil
 	}
@@ -216,11 +220,11 @@ func without[T any](s []T, i int) []T {
 	return append(out, s[i+1:]...)
 }
 
-func (m pmap[V]) each(f func(key string, value V)) {
+func (m Map[V]) Each(f func(key string, value V)) {
 	m.root.each(f)
 }
 
-func (n *pnode[V]) each(f func(key string, value V)) {
+func (n *node[V]) each(f func(key string, value V)) {
 	if n == nil {
 		return
 	}
@@ -232,15 +236,15 @@ func (n *pnode[V]) each(f func(key string, value V)) {
 	}
 }
 
-func (n *pnode[V]) eachKey(f func(key string)) {
+func (n *node[V]) eachKey(f func(key string)) {
 	n.each(func(key string, _ V) { f(key) })
 }
 
-func (m pmap[V]) diff(o pmap[V], f func(key string)) {
+func (m Map[V]) Diff(o Map[V], f func(key string)) {
 	diffNodes(m.root, o.root, 0, f)
 }
 
-func diffNodes[V comparable](a, b *pnode[V], depth int, f func(key string)) {
+func diffNodes[V comparable](a, b *node[V], depth int, f func(key string)) {
 	switch {
 	case a == b:
 		return
@@ -285,7 +289,7 @@ func diffNodes[V comparable](a, b *pnode[V], depth int, f func(key string)) {
 	}
 }
 
-func diffEntryNode[V comparable](e pentry[V], n *pnode[V], f func(key string)) {
+func diffEntryNode[V comparable](e entry[V], n *node[V], f func(key string)) {
 	found := false
 	n.each(func(key string, value V) {
 		if key != e.key {
@@ -302,7 +306,7 @@ func diffEntryNode[V comparable](e pentry[V], n *pnode[V], f func(key string)) {
 	}
 }
 
-func diffCollisions[V comparable](a, b []pentry[V], f func(key string)) {
+func diffCollisions[V comparable](a, b []entry[V], f func(key string)) {
 	for _, ea := range a {
 		if vb, ok := collisionGet(b, ea.key); !ok || vb != ea.value {
 			f(ea.key)

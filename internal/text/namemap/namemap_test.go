@@ -1,4 +1,4 @@
-package lint
+package namemap
 
 import (
 	"maps"
@@ -8,37 +8,37 @@ import (
 	"testing"
 )
 
-func contents(m pmap[int]) map[string]int {
+func contents(m Map[int]) map[string]int {
 	out := map[string]int{}
-	m.each(func(key string, value int) { out[key] = value })
+	m.Each(func(key string, value int) { out[key] = value })
 	return out
 }
 
-func TestPmapMatchesMap(t *testing.T) {
+func TestMapMatchesABuiltinMap(t *testing.T) {
 	t.Parallel()
 
 	for seed := range 50 {
 		rng := rand.New(rand.NewPCG(uint64(seed), 99))
-		var m pmap[int]
+		var m Map[int]
 		model := map[string]int{}
 		snapshots := []struct {
-			m     pmap[int]
+			m     Map[int]
 			model map[string]int
 		}{}
 		for range 2000 {
 			key := "v" + strconv.Itoa(rng.IntN(300))
 			switch rng.IntN(4) {
 			case 0:
-				m = m.remove(key)
+				m = m.Remove(key)
 				delete(model, key)
 			default:
 				value := rng.IntN(5)
-				m = m.set(key, value)
+				m = m.Set(key, value)
 				model[key] = value
 			}
 			if rng.IntN(50) == 0 {
 				snapshots = append(snapshots, struct {
-					m     pmap[int]
+					m     Map[int]
 					model map[string]int
 				}{m, maps.Clone(model)})
 			}
@@ -47,7 +47,7 @@ func TestPmapMatchesMap(t *testing.T) {
 			t.Fatalf("seed %d: contents = %v, want %v", seed, got, model)
 		}
 		for key, want := range model {
-			if got, ok := m.get(key); !ok || got != want {
+			if got, ok := m.Get(key); !ok || got != want {
 				t.Fatalf("seed %d: get(%s) = %d, %t; want %d", seed, key, got, ok, want)
 			}
 		}
@@ -56,7 +56,7 @@ func TestPmapMatchesMap(t *testing.T) {
 				t.Fatalf("seed %d: an older version changed after later writes", seed)
 			}
 			var differing []string
-			snap.m.diff(m, func(key string) { differing = append(differing, key) })
+			snap.m.Diff(m, func(key string) { differing = append(differing, key) })
 			var want []string
 			for key := range keysOf(snap.model, model) {
 				if a, okA := snap.model[key]; !okA || model[key] != a || !hasKey(model, key) {
@@ -88,33 +88,33 @@ func hasKey(m map[string]int, key string) bool {
 	return ok
 }
 
-func TestPmapSharesUnchangedWrites(t *testing.T) {
+func TestMapSharesUnchangedWrites(t *testing.T) {
 	t.Parallel()
 
-	m := pmap[int]{}.set("a", 1).set("b", 2)
-	if same := m.set("a", 1); same.root != m.root {
+	m := Map[int]{}.Set("a", 1).Set("b", 2)
+	if same := m.Set("a", 1); same.root != m.root {
 		t.Error("rewriting an identical value copied the trie")
 	}
-	if same := m.remove("missing"); same.root != m.root {
+	if same := m.Remove("missing"); same.root != m.root {
 		t.Error("removing a missing key copied the trie")
 	}
 	var calls int
-	m.diff(m.set("b", 2), func(string) { calls++ })
+	m.Diff(m.Set("b", 2), func(string) { calls++ })
 	if calls != 0 {
 		t.Errorf("diff of equal maps reported %d keys", calls)
 	}
 }
 
-func TestPmapFullHashCollisions(t *testing.T) {
+func TestMapKeepsNamesWithTheSameHashApart(t *testing.T) {
 	t.Parallel()
 
 	const h, depth = 0x5eed, trieMaxDepth - 1
-	var n *pnode[int]
+	var n *node[int]
 	for i, key := range []string{"a", "b", "c"} {
-		n = n.insert(pentry[int]{key: key, value: i}, h, depth)
+		n = n.insert(entry[int]{key: key, value: i}, h, depth)
 	}
 	before := n
-	n = n.insert(pentry[int]{key: "b", value: 9}, h, depth)
+	n = n.insert(entry[int]{key: "b", value: 9}, h, depth)
 	got := map[string]int{}
 	n.each(func(key string, value int) { got[key] = value })
 	if want := map[string]int{"a": 0, "b": 9, "c": 2}; !maps.Equal(got, want) {
@@ -125,13 +125,13 @@ func TestPmapFullHashCollisions(t *testing.T) {
 	if !slices.Equal(changed, []string{"b"}) {
 		t.Errorf("diff across colliding keys = %v, want [b]", changed)
 	}
-	if same := n.insert(pentry[int]{key: "a", value: 0}, h, depth); same != n {
+	if same := n.insert(entry[int]{key: "a", value: 0}, h, depth); same != n {
 		t.Error("rewriting an identical colliding value copied the trie")
 	}
 	for _, key := range []string{"a", "c"} {
 		n = n.erase(h, key, depth)
 	}
-	if n == nil || len(n.children) != 0 || len(n.entries) != 1 || n.entries[0] != (pentry[int]{key: "b", value: 9}) {
+	if n == nil || len(n.children) != 0 || len(n.entries) != 1 || n.entries[0] != (entry[int]{key: "b", value: 9}) {
 		t.Fatalf("after erasing all but one colliding key the root = %+v, want the survivor inlined", n)
 	}
 	if n = n.erase(h, "b", depth); n != nil {

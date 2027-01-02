@@ -12,6 +12,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/namemap"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
@@ -196,11 +197,11 @@ type state struct {
 	arena    *stateArena
 	live     bool
 	symbolic bool
-	vars     pmap[value]
-	funcs    pmap[funcRef]
+	vars     namemap.Map[value]
+	funcs    namemap.Map[funcRef]
 	status   statusSet
-	pending  pmap[*callList]
-	lost     pmap[lostWrite]
+	pending  namemap.Map[*callList]
+	lost     namemap.Map[lostWrite]
 }
 
 func newState(symbolic bool) *state {
@@ -227,7 +228,7 @@ func (s *state) clone() *state {
 }
 
 func (s *state) get(name string) value {
-	if v, ok := s.vars.get(name); ok {
+	if v, ok := s.vars.Get(name); ok {
 		return v
 	}
 	if s.symbolic {
@@ -236,16 +237,16 @@ func (s *state) get(name string) value {
 	return environment(name)
 }
 
-func (s *state) set(name string, v value) { s.vars = s.vars.set(name, v) }
+func (s *state) set(name string, v value) { s.vars = s.vars.Set(name, v) }
 
 func (s *state) lose(name string, w lostWrite) {
-	if prev, ok := s.lost.get(name); ok {
+	if prev, ok := s.lost.Get(name); ok {
 		w = prev.later(w)
 	}
-	s.lost = s.lost.set(name, w)
+	s.lost = s.lost.Set(name, w)
 }
 
-func (s *state) forget(name string) { s.lost = s.lost.remove(name) }
+func (s *state) forget(name string) { s.lost = s.lost.Remove(name) }
 
 func join(a, b *state) *state {
 	switch {
@@ -257,24 +258,24 @@ func join(a, b *state) *state {
 	out := a.clone()
 	out.status = a.status.union(b.status)
 	out.pending = unionPending(a.pending, b.pending)
-	a.vars.diff(b.vars, func(name string) {
+	a.vars.Diff(b.vars, func(name string) {
 		out.set(name, a.get(name).join(b.get(name)))
 	})
-	a.lost.diff(b.lost, func(name string) {
-		if w, ok := b.lost.get(name); ok {
+	a.lost.Diff(b.lost, func(name string) {
+		if w, ok := b.lost.Get(name); ok {
 			out.lose(name, w)
 		}
 	})
-	a.funcs.diff(b.funcs, func(name string) {
-		mine, inA := a.funcs.get(name)
-		theirs, inB := b.funcs.get(name)
+	a.funcs.Diff(b.funcs, func(name string) {
+		mine, inA := a.funcs.Get(name)
+		theirs, inB := b.funcs.Get(name)
 		switch {
 		case !inB:
-			out.funcs = out.funcs.set(name, funcRef{decl: mine.decl, maybe: true})
+			out.funcs = out.funcs.Set(name, funcRef{decl: mine.decl, maybe: true})
 		case !inA || mine.decl != theirs.decl:
-			out.funcs = out.funcs.set(name, funcRef{decl: theirs.decl, maybe: true})
+			out.funcs = out.funcs.Set(name, funcRef{decl: theirs.decl, maybe: true})
 		default:
-			out.funcs = out.funcs.set(name, funcRef{decl: theirs.decl, maybe: mine.maybe || theirs.maybe})
+			out.funcs = out.funcs.Set(name, funcRef{decl: theirs.decl, maybe: mine.maybe || theirs.maybe})
 		}
 	})
 	return out
@@ -295,10 +296,10 @@ func (s *state) equal(o *state) bool {
 		return false
 	}
 	same := true
-	s.pending.diff(o.pending, func(string) { same = false })
-	s.vars.diff(o.vars, func(string) { same = false })
-	s.funcs.diff(o.funcs, func(string) { same = false })
-	s.lost.diff(o.lost, func(string) { same = false })
+	s.pending.Diff(o.pending, func(string) { same = false })
+	s.vars.Diff(o.vars, func(string) { same = false })
+	s.funcs.Diff(o.funcs, func(string) { same = false })
+	s.lost.Diff(o.lost, func(string) { same = false })
 	return same
 }
 
@@ -387,7 +388,7 @@ type interpreter struct {
 	frames     []*funcFrame
 	summaries  map[*syntax.FuncDecl]*summary
 	computing  map[*syntax.FuncDecl]bool
-	globals    pmap[value]
+	globals    namemap.Map[value]
 	staticFunc map[string]*syntax.FuncDecl
 	final      *state
 	bats       bool
@@ -404,7 +405,7 @@ type interpreter struct {
 	readonlyEntry map[*syntax.FuncDecl]readonlyNames
 	unreachable   bool
 	definitions   map[*syntax.FuncDecl]bool
-	subshellExits []pmap[*callList]
+	subshellExits []namemap.Map[*callList]
 	subshellDepth int
 	sourceReturns *state
 }
@@ -491,7 +492,7 @@ func (in *interpreter) invokable(decl *syntax.FuncDecl) bool {
 		return false
 	}
 	for _, name := range parser.FunctionNames(decl) {
-		if ref, ok := in.final.funcs.get(name); ok && (ref.decl == decl || (ref.maybe && in.definitions[decl])) {
+		if ref, ok := in.final.funcs.Get(name); ok && (ref.decl == decl || (ref.maybe && in.definitions[decl])) {
 			return true
 		}
 	}
@@ -547,7 +548,7 @@ func (in *interpreter) entryOf(decl *syntax.FuncDecl) *state {
 		return s
 	}
 	known := in.readonlyEntry[decl].names
-	s.vars.each(func(name string, v value) {
+	s.vars.Each(func(name string, v value) {
 		if v.readonly != known[name] {
 			v.readonly = known[name]
 			s.set(name, v)
@@ -569,10 +570,10 @@ func (in *interpreter) assign(s *state, name string, v value) {
 	if s.symbolic {
 		return
 	}
-	if prev, ok := in.globals.get(name); ok {
+	if prev, ok := in.globals.Get(name); ok {
 		v = prev.join(v)
 	}
-	in.globals = in.globals.set(name, v)
+	in.globals = in.globals.Set(name, v)
 }
 
 func (in *interpreter) stmts(list []*syntax.Stmt, s *state) *state {
@@ -606,7 +607,7 @@ func (in *interpreter) subshell(kind subshellKind, run func(*state) *state, s *s
 	in.loops = nil
 	in.subshellDepth++
 	if in.trackCalls {
-		in.subshellExits = append(in.subshellExits, pmap[*callList]{})
+		in.subshellExits = append(in.subshellExits, namemap.Map[*callList]{})
 	}
 	in.subshells = append(in.subshells, nil)
 	end := run(s.clone())
@@ -840,7 +841,7 @@ func (in *interpreter) recordRead(name string, read syntax.Node, s *state) {
 	if !in.record || s.symbolic {
 		return
 	}
-	w, ok := s.lost.get(name)
+	w, ok := s.lost.Get(name)
 	if !ok {
 		return
 	}
@@ -975,7 +976,7 @@ func (in *interpreter) declareLocal(name string, s *state) {
 	if _, seen := frame.locals[name]; seen {
 		return
 	}
-	if prev, ok := s.vars.get(name); ok {
+	if prev, ok := s.vars.Get(name); ok {
 		frame.locals[name] = &prev
 		return
 	}
@@ -1158,7 +1159,7 @@ func (in *interpreter) trapped(args []*syntax.Word, s *state) {
 		return
 	}
 	for _, c := range parser.Parse(handler, in.dialect).Commands {
-		if ref, ok := s.funcs.get(c.Name); ok {
+		if ref, ok := s.funcs.Get(c.Name); ok {
 			in.result.called[ref.decl] = true
 			continue
 		}
@@ -1188,7 +1189,7 @@ func (in *interpreter) jump(name string, call *syntax.CallExpr, s *state) *state
 }
 
 func (in *interpreter) invoke(name string, s *state) *state {
-	ref, ok := s.funcs.get(name)
+	ref, ok := s.funcs.Get(name)
 	if !ok {
 		decl, static := in.staticFunc[name]
 		if !static {
@@ -1213,9 +1214,9 @@ func (in *interpreter) apply(sum *summary, s *state) *state {
 		return deadState(s.symbolic)
 	}
 	out := s.clone()
-	sum.exit.vars.each(func(name string, v value) { in.assign(out, name, v.substitute(s.get(name))) })
-	sum.exit.funcs.each(func(name string, ref funcRef) { out.funcs = out.funcs.set(name, ref) })
-	sum.exit.lost.each(func(name string, w lostWrite) { out.lost = out.lost.set(name, w) })
+	sum.exit.vars.Each(func(name string, v value) { in.assign(out, name, v.substitute(s.get(name))) })
+	sum.exit.funcs.Each(func(name string, ref funcRef) { out.funcs = out.funcs.Set(name, ref) })
+	sum.exit.lost.Each(func(name string, w lostWrite) { out.lost = out.lost.Set(name, w) })
 	return out
 }
 
@@ -1252,7 +1253,7 @@ func (in *interpreter) runBody(decl *syntax.FuncDecl, entry *state) *state {
 	for name, prev := range frame.locals {
 		exit.forget(name)
 		if prev == nil {
-			exit.vars = exit.vars.remove(name)
+			exit.vars = exit.vars.Remove(name)
 			continue
 		}
 		exit.set(name, *prev)
@@ -1265,8 +1266,8 @@ func (in *interpreter) define(decl *syntax.FuncDecl, s *state) *state {
 		s = in.evaluate(name, s)
 	}
 	for _, name := range parser.FunctionNames(decl) {
-		s.funcs = s.funcs.set(name, funcRef{decl: decl})
-		s.pending = s.pending.remove(name)
+		s.funcs = s.funcs.Set(name, funcRef{decl: decl})
+		s.pending = s.pending.Remove(name)
 	}
 	if in.record && !s.symbolic && !in.unreachable {
 		in.definitions[decl] = true

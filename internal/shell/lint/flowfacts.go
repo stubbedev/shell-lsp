@@ -7,6 +7,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/namemap"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
@@ -72,15 +73,15 @@ func (l *callList) union(o *callList) *callList {
 	return out
 }
 
-func unionPending(a, b pmap[*callList]) pmap[*callList] {
+func unionPending(a, b namemap.Map[*callList]) namemap.Map[*callList] {
 	out := a
-	a.diff(b, func(name string) {
-		theirs, ok := b.get(name)
+	a.Diff(b, func(name string) {
+		theirs, ok := b.Get(name)
 		if !ok {
 			return
 		}
-		mine, _ := a.get(name)
-		out = out.set(name, mine.union(theirs))
+		mine, _ := a.Get(name)
+		out = out.Set(name, mine.union(theirs))
 	})
 	return out
 }
@@ -158,25 +159,25 @@ func (in *interpreter) callBeforeDefinition(call *syntax.CallExpr, name string, 
 	if _, static := in.staticFunc[name]; !static {
 		return
 	}
-	if ref, ok := s.funcs.get(name); ok && !ref.maybe {
+	if ref, ok := s.funcs.Get(name); ok && !ref.maybe {
 		return
 	}
 	in.result.forwardCalls[call] = true
-	pending, _ := s.pending.get(name)
+	pending, _ := s.pending.Get(name)
 	if !pending.contains(call) {
-		s.pending = s.pending.set(name, &callList{call: call, next: pending})
+		s.pending = s.pending.Set(name, &callList{call: call, next: pending})
 	}
 }
 
 func (in *interpreter) escape(s *state) {
-	if !in.trackCalls || s.pending.root == nil {
+	if !in.trackCalls || s.pending.Empty() {
 		return
 	}
 	if n := len(in.subshellExits); n > 0 {
 		in.subshellExits[n-1] = unionPending(in.subshellExits[n-1], s.pending)
 		return
 	}
-	s.pending.each(func(_ string, calls *callList) {
+	s.pending.Each(func(_ string, calls *callList) {
 		for ; calls != nil; calls = calls.next {
 			in.result.escaped[calls.call] = true
 		}
@@ -274,7 +275,7 @@ func (in *interpreter) noteReadonlyEntry(decl *syntax.FuncDecl, s *state, fromCa
 	}
 	intersect := seen && prev.fromCall == fromCall
 	names := map[string]bool{}
-	s.vars.each(func(name string, v value) {
+	s.vars.Each(func(name string, v value) {
 		if v.readonly && (!intersect || prev.names[name]) {
 			names[name] = true
 		}
