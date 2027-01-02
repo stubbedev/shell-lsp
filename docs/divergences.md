@@ -557,7 +557,7 @@ the finding in the case's script. The differences of the command line are in
 
 ## SC2127
 
-- ksh93 accepts ;;& (sh(1) of ksh93u+m, Compound Commands), and mksh scripts reject it as a syntax error. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [ksh case branch with continue-testing terminator](../internal/shell/lint/testdata/fixtures/analytics3/sc2127.fixture#L9) (2:1)
+- a syntax error; reported as one. Reported by the pinned ShellCheck and ShellCheck master, not by shell-lsp: [ksh case branch with continue-testing terminator](../internal/shell/lint/testdata/fixtures/analytics3/sc2127.fixture#L9) (2:1)
 
 ## SC2140
 

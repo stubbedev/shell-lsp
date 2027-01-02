@@ -122,8 +122,10 @@ func (p *Parser) doRedirect(s *Stmt) {
 	}
 	r.Op, r.OpPos = RedirOperator(p.tok), p.pos
 	switch r.Op {
-	case RdrAll, AppAll:
+	case RdrAll:
 		p.require(p.pos, dialect.RedirectBoth, r.Op)
+	case AppAll:
+		p.require(p.pos, dialect.AppendBoth, r.Op)
 	case AppClob, RdrAllClob, AppAllClob:
 		p.require(p.pos, dialect.ZshRedirect, r.Op)
 	}

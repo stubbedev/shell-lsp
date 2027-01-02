@@ -66,6 +66,7 @@ const (
 	ParamArgument
 	VarRedirect
 	RedirectBoth
+	AppendBoth
 	ZshRedirect
 	Herestring
 	AnonymousFunctions
@@ -94,7 +95,7 @@ var constructs = [...]constructSpec{
 	LocalizedQuotes:          {languages: LangBashLike | LangKshLike},
 	DollarBracketArithm:      {languages: LangBashLike},
 	CaseFallthrough:          {languages: LangBashLike | LangKshLike | LangZsh},
-	CaseContinue:             {languages: LangBashLike | LangKshLike},
+	CaseContinue:             {name: featureTerminator, languages: LangBashLike | LangMirBSDKorn},
 	CaseResume:               {languages: LangMirBSDKorn | LangZsh},
 	ProcessSubstitution:      {languages: LangBashLike | LangZsh | LangKsh93},
 	ElementRedirect:          {languages: LangBashLike},
@@ -141,7 +142,7 @@ var constructs = [...]constructSpec{
 	MultipleSubscripts:       {name: featureSubscripts, languages: LangZsh},
 	SearchReplace:            {name: featureReplace, languages: LangBashLike | LangKshLike | LangZsh},
 	Slicing:                  {name: featureSlicing, languages: LangBashLike | LangKshLike | LangZsh},
-	CaseConversion:           {name: featureParamOperator, languages: LangBashLike | LangKsh93},
+	CaseConversion:           {name: featureParamOperator, languages: LangBashLike},
 	ParamTransformation:      {name: featureParamOperator, languages: LangBashLike | LangMirBSDKorn},
 	BashTransformation:       {name: featureParamOperator, languages: LangBashLike},
 	HashTransformation:       {name: featureParamOperator, languages: LangMirBSDKorn},
@@ -149,6 +150,7 @@ var constructs = [...]constructSpec{
 	ParamArgument:            {name: featureParamArg, languages: LangZsh},
 	VarRedirect:              {name: featureVarRedirect, languages: LangBashLike | LangZsh | LangKsh93},
 	RedirectBoth:             {name: featureRedirect, languages: LangBashLike | LangKshLike | LangZsh},
+	AppendBoth:               {name: featureRedirect, languages: LangBashLike | LangMirBSDKorn | LangZsh},
 	ZshRedirect:              {name: featureRedirect, languages: LangZsh},
 	Herestring:               {name: featureHerestring, languages: LangBashLike | LangKshLike | LangZsh},
 	AnonymousFunctions:       {name: featureAnonymousFunc, languages: LangZsh},
@@ -192,6 +194,7 @@ const (
 	featureParamArg        = "${name%sarg}"
 	featureVarRedirect     = "`{varname}` redirects"
 	featureRedirect        = "%#q redirects"
+	featureTerminator      = "the case terminator %#q"
 	featureHerestring      = "herestrings"
 	featureTest            = "`[[ ]]` tests"
 	featureFunction        = "`function` declarations"

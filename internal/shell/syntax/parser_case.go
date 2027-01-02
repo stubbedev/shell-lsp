@@ -80,6 +80,9 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
 		p.accComs = nil
 		ci.OpPos = p.pos
 		ci.Op = CaseOperator(p.tok)
+		if ci.Op == Resume {
+			p.require(p.pos, dialect.CaseContinue, ci.Op)
+		}
 		p.next()
 		p.got(_Newl)
 

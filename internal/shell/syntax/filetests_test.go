@@ -2778,7 +2778,7 @@ var fileTests = []fileTestCase{
 				{Op: AppAll, Word: litWord("b")},
 			},
 		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
-		langErr2("1:6: `&>>` redirects are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
+		langErr2("1:6: `&>>` redirects are a bash/mksh/zsh feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangKsh93),
 		flipConfirm2(dialect.LangPOSIX), // POSIX shells tend to parse &> as & > hence it runs as two commands
 	),
 	fileTest(
@@ -2992,6 +2992,10 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"a[$i]x b"},
 		langFile(call(word(lit("a["), litParamExp("i"), lit("]x")), litWord("b"))),
+	),
+	fileTest(
+		[]string{`a["x y"]z b`},
+		langFile(call(word(lit("a["), dblQuoted(lit("x y")), lit("]z")), litWord("b"))),
 	),
 	fileTest(
 		[]string{"a[$i].x=b"},
@@ -5938,7 +5942,7 @@ var fileTests = []fileTestCase{
 					Stmts:    litStmts("b"),
 				},
 			},
-		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
+		}, dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	fileTest(
 		[]string{"case i in 1) a ;| 2) b ;; esac"},

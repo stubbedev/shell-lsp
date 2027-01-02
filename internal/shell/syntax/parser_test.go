@@ -2250,8 +2250,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo ;;&",
-		langErr("1:6: `;;` can only be used in a case clause", dialect.LangPOSIX),
-		langErr("1:6: `;;&` can only be used in a case clause", dialect.LangMirBSDKorn|dialect.LangKsh93),
+		langErr("1:6: `;;&` can only be used in a case clause"),
 	),
 	errCase(
 		"echo ;|",
@@ -2289,8 +2288,11 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"echo ${foo,bar}",
-		langErr("1:11: this expansion operator is a bash/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangMirBSDKorn),
-		langErr("", dialect.LangKsh93),
+		langErr("1:11: this expansion operator is a bash feature; tried parsing as LANG", dialect.LangPOSIX|dialect.LangKshLike),
+	),
+	errCase(
+		"case a in b) c ;;& esac",
+		langErr("1:16: the case terminator `;;&` is a bash/mksh feature; tried parsing as LANG", dialect.LangKsh93|dialect.LangPOSIX|dialect.LangZsh),
 	),
 	errCase(
 		"echo ${!a.}",

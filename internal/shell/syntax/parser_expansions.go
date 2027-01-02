@@ -81,7 +81,7 @@ func plainParamExp(body []byte) bool {
 		if !name {
 			return false
 		}
-		end, closed := closingAhead(char.RightBracket, func(i int) int {
+		end, _, closed := closingAhead(char.RightBracket, func(i int) int {
 			if i+1 < len(rest) {
 				return int(rest[i+1])
 			}

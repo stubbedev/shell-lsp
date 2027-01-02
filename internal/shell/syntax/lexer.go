@@ -589,7 +589,8 @@ func (p *Parser) dblParenArithm(left token) bool {
 // It returns the offset of that ')' from the byte after the current rune,
 // and false if the input ends first.
 func (p *Parser) closingParenAhead() (int, bool) {
-	return closingAhead(char.RightParen, p.byteAhead)
+	n, _, closed := closingAhead(char.RightParen, p.byteAhead)
+	return n, closed
 }
 
 // textAhead returns the text which starts at the current rune, after an
@@ -599,7 +600,7 @@ func (p *Parser) closingParenAhead() (int, bool) {
 func (p *Parser) textAhead(closer byte) ([]byte, bool) {
 	var first [utf8.UTFMax]byte
 	w := utf8.EncodeRune(first[:], p.r)
-	n, closed := closingAhead(closer, func(i int) int {
+	n, _, closed := closingAhead(closer, func(i int) int {
 		if i < w {
 			return int(first[i])
 		}
@@ -613,18 +614,19 @@ func (p *Parser) textAhead(closer byte) ([]byte, bool) {
 
 // closingAhead finds closer, the ')' or ']' which closes an opener, reading
 // the bytes after the opener with byteAt, which returns -1 at the end of the
-// input.
-func closingAhead(closer byte, byteAt func(int) int) (int, bool) {
+// input. It also reports whether a blank stands in between which nothing
+// quotes or nests.
+func closingAhead(closer byte, byteAt func(int) int) (n int, blank, closed bool) {
 	closers := append(make([]byte, 0, 8), closer)
 	for i := 0; ; i++ {
 		b := byteAt(i)
 		if b < 0 {
-			return 0, false
+			return 0, blank, false
 		}
 		top := closers[len(closers)-1]
 		if b == int(top) {
 			if closers = closers[:len(closers)-1]; len(closers) == 0 {
-				return i, true
+				return i, blank, true
 			}
 			continue
 		}
@@ -638,6 +640,8 @@ func closingAhead(closer byte, byteAt func(int) int) (int, bool) {
 			continue
 		}
 		switch b {
+		case char.Space, char.Tab:
+			blank = blank || len(closers) == 1
 		case char.Backslash:
 			i++
 		case char.Backtick, char.DoubleQuote:
@@ -817,7 +821,7 @@ func (p *Parser) regToken(r rune) token {
 	case char.Semicolon:
 		switch p.rune() {
 		case char.Semicolon:
-			if p.rune() == char.Ampersand && p.has(dialect.CaseContinue) {
+			if p.rune() == char.Ampersand {
 				p.rune()
 				return dblSemiAnd
 			}
@@ -1562,16 +1566,11 @@ func (p *Parser) indexAssign() bool {
 	byteAt := p.byteAhead
 	i := 0
 	for {
-		blank := false
-		n, closed := closingAhead(char.RightBracket, func(k int) int {
-			b := byteAt(i + k)
-			switch b {
-			case char.Newline, char.CarriageReturn:
-				return -1
-			case char.Space, char.Tab:
-				blank = true
+		n, blank, closed := closingAhead(char.RightBracket, func(k int) int {
+			if b := byteAt(i + k); b != char.Newline && b != char.CarriageReturn {
+				return b
 			}
-			return b
+			return -1
 		})
 		if !closed || blank {
 			return true
