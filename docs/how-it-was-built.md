@@ -52,7 +52,8 @@ started as the `syntax` package of [mvdan.cc/sh](https://github.com/mvdan/sh),
 the library shfmt is built on, and live in
 [internal/shell/syntax](../internal/shell/syntax) under its BSD license. The rest of the
 zsh grammar and a ksh93 variant were added there; its
-[README](../internal/shell/syntax/README.md) lists what differs.
+[README](../internal/shell/syntax/README.md) says how it reads what the shells leave
+open.
 
 ## Who wrote it, and what backs it up
 
