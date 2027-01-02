@@ -1,9 +1,12 @@
 package parser
 
 import (
+	"fmt"
 	"strings"
 
+	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 type EndTokenMistake uint8
@@ -46,4 +49,68 @@ func NearMissEndToken(line, delimiter string) (EndTokenMistake, int, bool) {
 		return TrailingText, at, true
 	}
 	return 0, 0, false
+}
+
+type HeredocStrip uint8
+
+const (
+	StripNone HeredocStrip = iota
+	StripTabs
+	StripBlanks
+)
+
+func (s HeredocStrip) String() string {
+	switch s {
+	case StripNone:
+		return "none"
+	case StripTabs:
+		return "tabs"
+	case StripBlanks:
+		return "blanks"
+	}
+	panic(fmt.Sprintf("parser: unknown here-document strip %d", s))
+}
+
+func IsHeredoc(op syntax.RedirOperator) bool {
+	switch op {
+	case syntax.Hdoc, syntax.DashHdoc, syntax.HashHdoc:
+		return true
+	}
+	return false
+}
+
+func heredocStrip(op syntax.RedirOperator) HeredocStrip {
+	switch op {
+	case syntax.DashHdoc:
+		return StripTabs
+	case syntax.HashHdoc:
+		return StripBlanks
+	}
+	return StripNone
+}
+
+type Heredoc struct {
+	Delimiter string
+	Quoted    bool
+	Strip     HeredocStrip
+	Span      textspan.Span
+	Body      textspan.Span
+	Redirect  *syntax.Redirect
+}
+
+func HeredocDelimiter(w *syntax.Word) (string, bool) {
+	if w == nil {
+		return "", false
+	}
+	quoted := false
+	for _, part := range w.Parts {
+		switch p := part.(type) {
+		case *syntax.Lit:
+			quoted = quoted || strings.Contains(p.Value, `\`)
+		default:
+			quoted = true
+		}
+	}
+	delimiter, _ := Literal(w)
+	return delimiter, quoted
 }

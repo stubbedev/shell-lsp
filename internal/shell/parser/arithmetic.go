@@ -2,6 +2,7 @@ package parser
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -191,4 +192,148 @@ func arithmeticDigit(c byte, base int) (int64, bool) {
 		return 0, false
 	}
 	return d, d < int64(base)
+}
+
+func ArithmeticWordRead(ancestors []syntax.Node, w *syntax.Word) (name, array string, ok bool) {
+	if len(ancestors) == 0 {
+		return "", "", false
+	}
+	parent := ancestors[len(ancestors)-1]
+	name, ok = ArithmeticRead(parent, w)
+	if !ok {
+		name, ok = subscriptRead(parent, w)
+	}
+	if !ok {
+		return "", "", false
+	}
+	return name, SubscriptOwner(ancestors, w), true
+}
+
+func subscriptRead(parent syntax.Node, w *syntax.Word) (string, bool) {
+	switch n := parent.(type) {
+	case *syntax.ParamExp:
+		if n.Index == w && n.Param != nil || n.Slice != nil && (n.Slice.Offset == w || n.Slice.Length == w) {
+			return ArithmeticName(w)
+		}
+	case *syntax.Assign:
+		if n.Index == w {
+			return ArithmeticName(w)
+		}
+	case *syntax.ArrayElem:
+		if n.Index == w {
+			return ArithmeticName(w)
+		}
+	}
+	return "", false
+}
+
+func SubscriptOwner(ancestors []syntax.Node, w *syntax.Word) string {
+	var child syntax.Node = w
+	for i, n := range slices.Backward(ancestors) {
+		switch n := n.(type) {
+		case *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.ParenArithm, *syntax.CallArithm:
+			child = n
+			continue
+		case *syntax.ParamExp:
+			if n.Param != nil && n.Index != nil && syntax.Node(n.Index) == child {
+				return n.Param.Value
+			}
+		case *syntax.Assign:
+			if n.Name != nil && n.Index != nil && syntax.Node(n.Index) == child {
+				return n.Name.Value
+			}
+		case *syntax.ArrayElem:
+			if n.Index == nil || syntax.Node(n.Index) != child || i < 2 {
+				return ""
+			}
+			if owner, ok := ancestors[i-2].(*syntax.Assign); ok && owner.Name != nil {
+				return owner.Name.Value
+			}
+		}
+		return ""
+	}
+	return ""
+}
+
+func ArithmeticRead(parent syntax.Node, w *syntax.Word) (string, bool) {
+	if !IsArithmetic(parent) {
+		return "", false
+	}
+	if bin, ok := parent.(*syntax.BinaryArithm); ok && bin.Op == syntax.Assgn && bin.X == w {
+		return "", false
+	}
+	return ArithmeticName(w)
+}
+
+func IsArithmetic(node syntax.Node) bool {
+	switch node := node.(type) {
+	case *syntax.BinaryArithm, *syntax.UnaryArithm, *syntax.ParenArithm, *syntax.CallArithm,
+		*syntax.ArithmExp, *syntax.ArithmCmd, *syntax.CStyleLoop, *syntax.LetClause:
+		return true
+	case *syntax.FlagsArithm:
+		return !SubscriptPattern(node)
+	}
+	return false
+}
+
+func ArithmeticName(expr syntax.ArithmExpr) (string, bool) {
+	lit, ok := arithmeticNameLit(expr)
+	if !ok {
+		return "", false
+	}
+	return lit.Value, true
+}
+
+func arithmeticNameLit(expr syntax.ArithmExpr) (*syntax.Lit, bool) {
+	w, ok := expr.(*syntax.Word)
+	if !ok || len(w.Parts) != 1 {
+		return nil, false
+	}
+	lit, ok := w.Parts[0].(*syntax.Lit)
+	return lit, ok && IsName(lit.Value)
+}
+
+func ArithmeticElement(expr syntax.ArithmExpr) (*syntax.ParamExp, bool) {
+	w, ok := expr.(*syntax.Word)
+	if !ok || len(w.Parts) != 1 {
+		return nil, false
+	}
+	pe, ok := w.Parts[0].(*syntax.ParamExp)
+	if !ok || !bareElement(pe) {
+		return nil, false
+	}
+	return pe, true
+}
+
+func bareElement(pe *syntax.ParamExp) bool {
+	return pe.Short && pe.Index != nil && !pe.Dollar.IsValid() && pe.Param != nil && IsName(pe.Param.Value)
+}
+
+func ArithmeticTarget(expr syntax.ArithmExpr) (*syntax.Lit, bool) {
+	if pe, ok := ArithmeticElement(expr); ok {
+		return pe.Param, true
+	}
+	return arithmeticNameLit(expr)
+}
+
+func AssignedElement(pe *syntax.ParamExp, ancestors []syntax.Node) bool {
+	if len(ancestors) < 2 {
+		return false
+	}
+	bin, ok := ancestors[len(ancestors)-2].(*syntax.BinaryArithm)
+	if !ok || bin.Op != syntax.Assgn {
+		return false
+	}
+	element, ok := ArithmeticElement(bin.X)
+	return ok && element == pe
+}
+
+func IsArithmeticAssignment(op syntax.BinAritOperator) bool {
+	switch op {
+	case syntax.Assgn, syntax.AddAssgn, syntax.SubAssgn, syntax.MulAssgn, syntax.QuoAssgn,
+		syntax.RemAssgn, syntax.AndAssgn, syntax.OrAssgn, syntax.XorAssgn, syntax.ShlAssgn,
+		syntax.ShrAssgn, syntax.AndBoolAssgn, syntax.OrBoolAssgn, syntax.XorBoolAssgn, syntax.PowAssgn:
+		return true
+	}
+	return false
 }
