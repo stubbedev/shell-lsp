@@ -8,6 +8,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/scan"
 	"github.com/stubbedev/shell-lsp/internal/text/textline"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
@@ -202,16 +203,10 @@ func dollarOnAssignedName(e Error, text string) (Error, bool) {
 	start := textline.Start(text, e.Span.Start)
 	wordStart := max(start, strings.LastIndexAny(text[:e.Span.Start], " \t;&|")+1)
 	word := text[wordStart:]
-	if !strings.HasPrefix(word, "$") {
+	if len(word) < 2 || word[0] != char.Dollar || !char.NameStart(word[1]) {
 		return Error{}, false
 	}
-	end := 1
-	for end < len(word) && IsName(word[1:end+1]) {
-		end++
-	}
-	if end == 1 {
-		return Error{}, false
-	}
+	end := 1 + scan.While(word[1:], char.NameChar)
 	rest := word[end:]
 	if strings.HasPrefix(rest, "[") {
 		closing := strings.IndexByte(rest, char.RightBracket)
