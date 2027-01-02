@@ -1,34 +1,34 @@
 ### -o between test commands
 if [ -f a.conf ] -o [ -f b.conf ]; then echo found; fi
->>- SC1050 1:18 -- shellcheck aborts here, but -o is just an argument of the first [ command so the script parses
+>>- SC1050 1:18 -- -o is an argument of the first [, so the script parses
 >>> SC1072 1:18
 >>> SC1073 1:1
 >>> SC1139 1:18
 
 ### -a between test commands
 if [ -f a.conf ] -a [ -f b.conf ]; then echo found; fi
->>- SC1050 1:18 -- shellcheck aborts here, but -a is just an argument of the first [ command so the script parses
+>>- SC1050 1:18 -- -a is an argument of the first [, so the script parses
 >>> SC1072 1:18
 >>> SC1073 1:1
 >>> SC1139 1:18
 
 ### or between test commands
 if [[ -f a.conf ]] or [[ -f b.conf ]]; then echo found; fi
->>- SC1050 1:20 -- bash rejects or between tests; the parser reports that statements must be separated
+>>- SC1050 1:20 -- a syntax error, reported as one
 >>> SC1072 1:20
 >>> SC1073 1:1
->>- SC1139 1:20 -- mvdan rejects a word after ]], so it is reported as a syntax error whose message suggests && or ||
+>>- SC1139 1:20 -- a syntax error, reported as one
 
 ### and between test commands
 if [[ -f a.conf ]] and [[ -f b.conf ]]; then echo found; fi
->>- SC1050 1:20 -- bash rejects and between tests; the parser reports that statements must be separated
+>>- SC1050 1:20 -- a syntax error, reported as one
 >>> SC1072 1:20
 >>> SC1073 1:1
->>- SC1139 1:20 -- mvdan rejects a word after ]], so it is reported as a syntax error whose message suggests && or ||
+>>- SC1139 1:20 -- a syntax error, reported as one
 
 ### word that merely starts with or
 [ -n "$fruit" ] orange
->>- SC1070 1:17 -- mvdan reads the extra word as an argument of [, so nothing stops parsing; the word is reported as SC1139
+>>- SC1070 1:17 -- [ takes the extra word as an argument; SC1139 reports it
 >>> SC1139 1:17
 
 ### shell logical operators between tests

@@ -2,7 +2,7 @@
 #!/bin/bash
 name=world
 echo "${name@q}"
->>+ SL2002 3:14 -- shell-lsp native check; shellcheck does not validate @ transformations
+>>+ SL2002 3:14 -- a check of its own
 
 ### every bash transformation is known
 #!/bin/bash
@@ -16,10 +16,10 @@ if [ -n "${DEBUG_@suffix@:-}" ]; then
   echo debug
 fi
 while true; do break; done
->>+ SL2002 2:19 -- shell-lsp native check; shellcheck does not validate @ transformations; bash only rejects the operator when the parameter is set, so the script still parses
+>>+ SL2002 2:19 -- a check of its own
 
 ### mksh hash transformation
 #!/bin/mksh
 name=world
 echo "${name@#}"
->>- SC1008 1:1 -- deliberate: we recognise mksh and lint it as a ksh variant, so the shebang is not unrecognised
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh

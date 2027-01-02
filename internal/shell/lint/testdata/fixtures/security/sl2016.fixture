@@ -1,7 +1,7 @@
 ### an extended glob in arguments without shopt is a syntax error
 #!/bin/bash
 rm -- @(a|b).log
->>+ SL2016 2:7 -- shell-lsp native check; shellcheck does not track the glob options a pattern needs
+>>+ SL2016 2:7 -- a check of its own
 
 ### an extended glob after shopt at the top is fine
 #!/bin/bash
@@ -16,19 +16,19 @@ clean() {
   rm -- !(keep).log
 }
 clean
->>+ SL2016 4:9 -- shell-lsp native check; shellcheck does not track the glob options a pattern needs
+>>+ SL2016 4:9 -- a check of its own
 
 ### shopt on the same line comes too late
 #!/bin/bash
 shopt -s extglob; rm -- !(keep).log
->>+ SL2016 2:25 -- shell-lsp native check; shellcheck does not track the glob options a pattern needs
+>>+ SL2016 2:25 -- a check of its own
 
 ### an extended glob in a case pattern without shopt
 #!/bin/bash
 case $1 in
   @(start|run)) echo go ;;
 esac
->>+ SL2016 3:3 -- shell-lsp native check; shellcheck does not track the glob options a pattern needs
+>>+ SL2016 3:3 -- a check of its own
 
 ### an extended glob inside [[ ]] needs no option
 #!/bin/bash
@@ -38,12 +38,12 @@ esac
 ### an extended glob in an expansion is matched literally without shopt
 #!/bin/bash
 echo "${1//+([0-9])/N}"
->>+ SL2016 2:12 -- shell-lsp native check; shellcheck does not track the glob options a pattern needs
+>>+ SL2016 2:12 -- a check of its own
 
 ### globstar without shopt only matches one level
 #!/bin/bash
 for f in **/*.sh; do echo "$f"; done
->>+ SL2016 2:10 -- shell-lsp native check; shellcheck does not track the glob options a pattern needs
+>>+ SL2016 2:10 -- a check of its own
 
 ### globstar with shopt is fine
 #!/bin/bash
@@ -60,7 +60,7 @@ rm -- @(a|b).log
 #!/bin/bash
 (shopt -s extglob)
 rm -- @(a|b).log
->>+ SL2016 3:7 -- shell-lsp native check; shellcheck does not track the glob options a pattern needs
+>>+ SL2016 3:7 -- a check of its own
 
 ### a subshell inherits shopt from the shell around it
 #!/bin/bash
@@ -72,4 +72,4 @@ shopt -s extglob
 #!/bin/bash
 : "$(shopt -s globstar)"
 for f in **/*.sh; do echo "$f"; done
->>+ SL2016 3:10 -- shell-lsp native check; shellcheck does not track the glob options a pattern needs
+>>+ SL2016 3:10 -- a check of its own

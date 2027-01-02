@@ -2,33 +2,33 @@
 #!/bin/bash
 # shellcheck enable=require-test-grouping
 [[ -f $1 && -r $1 || -n $2 ]] && echo ok
->>+ SL2012 3:19 -- shell-lsp native check; shellcheck does not report unparenthesised && inside ||
+>>+ SL2012 3:19 -- a check of its own
 
 ### or before and
 #!/bin/bash
 # shellcheck enable=require-test-grouping
 [[ -n $1 || -f $2 && -r $2 ]] && echo ok
->>+ SL2012 3:10 -- shell-lsp native check; shellcheck does not report unparenthesised && inside ||
+>>+ SL2012 3:10 -- a check of its own
 
 ### and groups on both sides of one or
 #!/bin/bash
 # shellcheck enable=require-test-grouping
 [[ $1 == a && $2 == b || $1 == c && $2 == d ]] && echo ok
->>+ SL2012 3:23 -- shell-lsp native check; shellcheck does not report unparenthesised && inside ||
+>>+ SL2012 3:23 -- a check of its own
 
 ### longer chains are reported once per or
 #!/bin/bash
 # shellcheck enable=require-test-grouping
 [[ -n $1 || -n $2 || -f $3 && -r $3 ]] && echo ok
 [[ -n $1 && -n $2 && -n $3 || -z $4 ]] && echo ok
->>+ SL2012 3:19 -- shell-lsp native check; shellcheck does not report unparenthesised && inside ||
->>+ SL2012 4:28 -- shell-lsp native check; shellcheck does not report unparenthesised && inside ||
+>>+ SL2012 3:19 -- a check of its own
+>>+ SL2012 4:28 -- a check of its own
 
 ### mix inside parentheses
 #!/bin/bash
 # shellcheck enable=require-test-grouping
 [[ ! ( -n $1 && -n $2 || -n $3 ) ]] && echo ok
->>+ SL2012 3:23 -- shell-lsp native check; shellcheck does not report unparenthesised && inside ||
+>>+ SL2012 3:23 -- a check of its own
 
 ### parenthesised groups are fine
 #!/bin/bash
@@ -55,14 +55,14 @@
 #!/bin/zsh
 # shellcheck enable=require-test-grouping
 [[ -n $1 && -n $2 || -n $3 ]] && echo ok
->>- SC1071 1:1 -- shellcheck refuses zsh; shell-lsp lints it
->>+ SL2012 3:19 -- shell-lsp native check; shellcheck does not report unparenthesised && inside ||
+>>- SC1071 1:1 -- ShellCheck refuses zsh
+>>+ SL2012 3:19 -- a check of its own
 
 ### ksh shares the precedence
 #!/bin/ksh
 # shellcheck enable=require-test-grouping
 [[ -n $1 && -n $2 || -n $3 ]] && echo ok
->>+ SL2012 3:19 -- shell-lsp native check; shellcheck does not report unparenthesised && inside ||
+>>+ SL2012 3:19 -- a check of its own
 
 ### off unless enabled
 #!/bin/bash

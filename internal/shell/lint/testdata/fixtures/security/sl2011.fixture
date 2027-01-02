@@ -9,21 +9,21 @@ cp=$1
 (( cp > 5 && other < 3 )) && echo fine
 echo $(( cp >= 5 && cp < 2 ))
 >>> SC2154 8:14
->>+ SL2011 3:20 -- shell-lsp native check; shellcheck does not compare arithmetic bounds
->>+ SL2011 4:15 -- shell-lsp native check; shellcheck does not compare arithmetic bounds
->>+ SL2011 5:20 -- shell-lsp native check; shellcheck does not compare arithmetic bounds
->>+ SL2011 9:21 -- shell-lsp native check; shellcheck does not compare arithmetic bounds
+>>+ SL2011 3:20 -- a check of its own
+>>+ SL2011 4:15 -- a check of its own
+>>+ SL2011 5:20 -- a check of its own
+>>+ SL2011 9:21 -- a check of its own
 
 ### a chain with an unrelated condition in between
 #!/bin/bash
 n=$1
 m=$2
 (( n >= 10 && m == 1 && n < 5 )) && echo never
->>+ SL2011 4:25 -- shell-lsp native check; shellcheck does not compare arithmetic bounds
+>>+ SL2011 4:25 -- a check of its own
 
 ### negative bounds
 #!/bin/bash
 n=$1
 (( n > -1 && n < -5 )) && echo never
 (( n >= -5 && n <= -1 )) && echo negative
->>+ SL2011 3:14 -- shell-lsp native check; shellcheck does not compare arithmetic bounds
+>>+ SL2011 3:14 -- a check of its own

@@ -491,7 +491,7 @@ echo "${s#\}}"
 listing=$(cd /tmp || exit; ls
 )
 echo "$listing"
->>+ SL2005 1:22 -- shell-lsp native check; exit only leaves the command substitution and nothing checks the assignment's status
+>>+ SL2005 1:22 -- exit only leaves the command substitution and nothing checks the assignment's status
 
 ### command substitution of only spaces
 empty=$(   )
@@ -1041,7 +1041,7 @@ f
 #!/bin/bash
 m=([:]=x [a b]=y)
 echo "${m[@]}"
->>- SC2154 2:11 -- a subscript which does not parse as arithmetic, like a b, can only be a string key, as bash would reject it as an index when the script runs, so it reads no variable; shellcheck reads the a of it as one
+>>- SC2154 2:11 -- a subscript that is no arithmetic is a string key and reads no variable
 
 ### a prefix removal on the argument count
 set -- 1 2

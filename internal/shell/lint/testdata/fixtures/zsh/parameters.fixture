@@ -11,7 +11,7 @@ psvar=(one)
 typeset -ga precmd_functions
 precmd_functions+=(_title)
 reply=(a b)
->>- SC1071 1:1 -- shellcheck refuses zsh; zsh reads every one of these parameters itself
+>>- SC1071 1:1 -- ShellCheck refuses zsh; zsh reads every one of these parameters itself
 
 ### line editor parameters in a widget
 #!/bin/zsh
@@ -23,7 +23,7 @@ _accept() {
   print -r -- $WIDGET $KEYS $LBUFFER $RBUFFER
 }
 zle -N accept _accept
->>- SC1071 1:1 -- shellcheck refuses zsh; zle sets and reads these parameters around every widget
+>>- SC1071 1:1 -- ShellCheck refuses zsh; zle sets and reads these parameters around every widget
 
 ### completion parameters in a completion function
 #!/bin/zsh
@@ -35,38 +35,38 @@ _tool() {
   return $ret
 }
 compdef _tool tool
->>- SC1071 1:1 -- shellcheck refuses zsh; _arguments sets these parameters and the completion system reads them
+>>- SC1071 1:1 -- ShellCheck refuses zsh; _arguments sets these parameters and the completion system reads them
 
 ### parameters the shell and its modules set are assigned
 #!/bin/zsh
 print -r -- $ZSH_VERSION $ZSH_ARGZERO $argv $status $pipestatus $match $MATCH $EPOCHSECONDS
 print -r -- ${#history} $funcstack $functrace ${#widgets} $terminfo[khome] $fg[red]$reset_color
 print -r -- ${vcs_info_msg_0_} ${vcs_info_msg_12_}
->>- SC1071 1:1 -- shellcheck refuses zsh; zsh, its modules and the vcs_info and colors functions set these
->>+ SL2017 2:66 -- shell-lsp native check; no (#b) pattern or =~ here sets $match
->>+ SL2017 2:73 -- shell-lsp native check; no (#m) pattern or =~ here sets $MATCH
+>>- SC1071 1:1 -- ShellCheck refuses zsh; zsh, its modules and the vcs_info and colors functions set these
+>>+ SL2017 2:66 -- no (#b) pattern or =~ here sets $match
+>>+ SL2017 2:73 -- no (#m) pattern or =~ here sets $MATCH
 
 ### a key of an associative special parameter is not a variable
 #!/bin/zsh
 (( $+commands[git] )) && print -r -- $commands[git]
 print -r -- ${functions[prompt_setup]} ${aliases[ll]} ${options[extendedglob]}
->>- SC1071 1:1 -- shellcheck refuses zsh; these specials are associative arrays, so the subscripts are keys
+>>- SC1071 1:1 -- ShellCheck refuses zsh; these specials are associative arrays, so the subscripts are keys
 
 ### testing whether a parameter is set does not read it
 #!/bin/zsh
 (( ${+unset_thing} )) || print -r -- missing
->>- SC1071 1:1 -- shellcheck refuses zsh; ${+name} tests whether name is set
+>>- SC1071 1:1 -- ShellCheck refuses zsh; ${+name} tests whether name is set
 
 ### a numbered vcs_info message needs digits
 #!/bin/zsh
 print -r -- ${vcs_info_msg_x_}
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2154 2:13 -- vcs_info only sets vcs_info_msg_ followed by a number and an underscore
 
 ### a misspelt zsh parameter is still unassigned
 #!/bin/zsh
 print -r -- $funcstak
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2154 2:13 -- funcstak is not one of zsh's parameters
 
 ### a single-quoted zsh prompt is expanded later
@@ -74,12 +74,12 @@ print -r -- $funcstak
 setopt prompt_subst
 mood=ok
 RPROMPT='${mood} %~'
->>- SC1071 1:1 -- shellcheck refuses zsh; RPROMPT is prompt-expanded, so the single quotes are deliberate and mood is read
+>>- SC1071 1:1 -- ShellCheck refuses zsh; RPROMPT is prompt-expanded, so the single quotes are deliberate and mood is read
 
 ### environment variables are not reported in zsh
 #!/bin/zsh
 print -r -- $LS_COLORS
->>- SC1071 1:1 -- shellcheck refuses zsh; like in bash, an unassigned all-uppercase variable is assumed to come from the environment
+>>- SC1071 1:1 -- ShellCheck refuses zsh; like in bash, an unassigned all-uppercase variable is assumed to come from the environment
 
 ### environment variables are not reported in bash
 #!/bin/bash

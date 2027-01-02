@@ -3,7 +3,7 @@
 helper() { echo help; }
 main() { echo "$1"; }
 main "$@"
->>+ SL2001 2:1 -- shell-lsp native check; shellcheck does not report uncalled functions
+>>+ SL2001 2:1 -- a check of its own
 
 ### only called from an unused function
 #!/bin/bash
@@ -11,8 +11,8 @@ inner() { echo in; }
 outer() { inner; }
 run() { echo "$@"; }
 run "$@"
->>+ SL2001 2:1 -- shell-lsp native check; only an uncalled function calls inner
->>+ SL2001 3:1 -- shell-lsp native check; shellcheck does not report uncalled functions
+>>+ SL2001 2:1 -- only an uncalled function calls inner
+>>+ SL2001 3:1 -- a check of its own
 
 ### dispatch by argument
 #!/bin/bash
@@ -63,7 +63,7 @@ echo "$1"
 precmd() { print -n "\e]0;$PWD\a"; }
 TRAPINT() { return 128; }
 print "$1"
->>- SC1071 1:1 -- shellcheck refuses zsh; shell-lsp lints it, and these are hooks zsh calls itself
+>>- SC1071 1:1 -- ShellCheck refuses zsh; these are hooks zsh calls itself
 
 ### a zsh script that sets up completion configures an interactive shell
 #!/usr/bin/env zsh
@@ -72,7 +72,7 @@ function prompt_setup {
   PROMPT='%~ %# '
 }
 print -r -- ready
->>- SC1071 1:1 -- shellcheck refuses zsh; compinit only makes sense in an interactive shell, whose user calls prompt_setup
+>>- SC1071 1:1 -- ShellCheck refuses zsh; compinit only makes sense in an interactive shell, whose user calls prompt_setup
 
 ### key bindings configure an interactive bash
 #!/bin/bash
@@ -86,11 +86,11 @@ echo ready
 helper() { print -r -- help; }
 [[ $ZSH_EVAL_CONTEXT == *:file ]] && return
 print -r -- run
->>- SC1071 1:1 -- shellcheck refuses zsh; a sourced file defines helper for its caller
+>>- SC1071 1:1 -- ShellCheck refuses zsh; a sourced file defines helper for its caller
 
 ### a zsh script whose helper nothing calls
 #!/bin/zsh
 helper() { print -r -- help; }
 print -r -- "$1"
->>- SC1071 1:1 -- shellcheck refuses zsh
->>+ SL2001 2:1 -- shell-lsp native check; nothing calls helper and nothing marks the file as sourced or interactive
+>>- SC1071 1:1 -- ShellCheck refuses zsh
+>>+ SL2001 2:1 -- nothing calls helper and nothing marks the file as sourced or interactive

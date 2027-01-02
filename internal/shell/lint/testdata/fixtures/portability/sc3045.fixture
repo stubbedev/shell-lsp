@@ -139,7 +139,7 @@ hash -r
 ### hash verbose in dash is not supported
 #!/bin/dash
 hash -v
->>+ SC3045 2:6 -- dash 0.5.13 rejects hash -v with "Illegal option -v"; shellcheck allows it
+>>+ SC3045 2:6 -- dash 0.5.13 has no hash -v
 
 ### type path lookup in busybox is fine
 #!/bin/busybox sh
@@ -167,23 +167,23 @@ ulimit -l 64
 #!/bin/busybox sh
 # shellcheck shell=busybox
 ulimit -p 8
->>+ SC3045 3:8 -- busybox 1.37 ulimit rejects -p ("invalid option"); shellcheck checks busybox ulimit flags against dash's list, which has -p
+>>+ SC3045 3:8 -- BusyBox 1.37 ulimit has no -p
 
 ### ulimit nice limit in busybox is fine
 #!/bin/busybox sh
 # shellcheck shell=busybox
 ulimit -e 0
->>- SC3045 3:8 -- busybox 1.37 ulimit accepts -e; shellcheck checks busybox ulimit flags against dash's list, which lacks it
+>>- SC3045 3:8 -- BusyBox 1.37 ulimit has -e
 
 ### read timeout in busybox is fine
 #!/bin/busybox sh
 # shellcheck shell=busybox
 read -r -t 5 answer
 echo "$answer"
->>- SC3045 3:9 -- busybox 1.37 read takes -t, as well as -s, -n, -d and -u
+>>- SC3045 3:9 -- BusyBox 1.37 read has -t
 
 ### export -n in busybox is fine
 #!/bin/busybox sh
 # shellcheck shell=busybox
 export -n PAGER
->>- SC3045 3:8 -- busybox 1.37 export takes -n to remove the export attribute
+>>- SC3045 3:8 -- BusyBox 1.37 export has -n

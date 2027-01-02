@@ -1,7 +1,7 @@
 ### BASH_REMATCH without =~
 #!/bin/bash
 echo "${BASH_REMATCH[1]}"
->>+ SL2017 2:9 -- shell-lsp native check; shellcheck does not check that capture variables are ever set
+>>+ SL2017 2:9 -- a check of its own
 
 ### BASH_REMATCH after =~
 #!/bin/bash

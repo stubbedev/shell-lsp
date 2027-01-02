@@ -92,7 +92,7 @@ echo $1
 echo $1
 >>> SC1072 2:20
 >>> SC1073 2:1
->>+ SC2086 3:6 -- shellcheck abandons the script at its parse error; this linter parses it and keeps checking
+>>+ SC2086 3:6 -- ShellCheck stops at a parse error the shell does not have
 
 ### keyword followed by more letters breaks the parse
 #!/bin/sh
@@ -100,25 +100,25 @@ echo $1
 echo $1
 >>> SC1072 2:13
 >>> SC1073 2:1
->>+ SC2086 3:6 -- shellcheck abandons the script at its parse error; this linter parses it and keeps checking
+>>+ SC2086 3:6 -- ShellCheck stops at a parse error the shell does not have
 
 ### SC prefix without digits is a syntax error
 #!/bin/sh
 # shellcheck disable=SC
 echo $1
 >>> SC1072 2:24
->>+ SC1125 2:22 -- shellcheck aborts the whole script at a malformed directive (SC1072); this linter reports the invalid code and keeps checking
+>>+ SC1125 2:22 -- ShellCheck stops at a malformed directive
 >>> SC1073 2:1
->>+ SC2086 3:6 -- shellcheck abandons the script at its parse error; this linter parses it and keeps checking
+>>+ SC2086 3:6 -- ShellCheck stops at a parse error the shell does not have
 
 ### range missing its second code is a syntax error
 #!/bin/sh
 # shellcheck disable=2086-
 echo $1
 >>> SC1072 2:27
->>+ SC1125 2:22 -- shellcheck aborts the whole script at a malformed directive (SC1072); this linter reports the invalid range and keeps checking
+>>+ SC1125 2:22 -- ShellCheck stops at a malformed directive
 >>> SC1073 2:1
->>+ SC2086 3:6 -- shellcheck abandons the script at its parse error; this linter parses it and keeps checking
+>>+ SC2086 3:6 -- ShellCheck stops at a parse error the shell does not have
 
 ### empty disable value gives an empty list without error
 #!/bin/sh
@@ -161,8 +161,8 @@ echo $1
 # shellcheck enable=all
 [ "$1" ] && echo "argument given"
 >>> SC2244 3:3
->>+ SL4001 1:1 -- all also enables the Google style checks, which shellcheck does not have
->>+ SL4002 3:1 -- all also enables the Google style checks, which shellcheck does not have
+>>+ SL4001 1:1 -- a check of its own
+>>+ SL4002 3:1 -- a check of its own
 
 ### unknown shell name in a directive
 # shellcheck shell=fish

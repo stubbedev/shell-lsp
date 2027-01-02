@@ -46,7 +46,7 @@ echo $(compgen -v)
 >>> SC2207 9:13
 >>> SC2207 10:13
 >>> SC2207 11:13
->>- SC2207 4:3 -- compgen with these actions prints only names and fixed words, which splitting and globbing leave intact
->>- SC2207 5:3 -- compgen with these actions prints only names and fixed words, which splitting and globbing leave intact
->>- SC2207 6:3 -- compgen with these actions prints only names and fixed words, which splitting and globbing leave intact
->>- SC2046 14:6 -- compgen with these actions prints only names and fixed words, which splitting and globbing leave intact
+>>- SC2207 4:3 -- compgen prints only names here, which splitting and globbing leave intact
+>>- SC2207 5:3 -- compgen prints only names here, which splitting and globbing leave intact
+>>- SC2207 6:3 -- compgen prints only names here, which splitting and globbing leave intact
+>>- SC2046 14:6 -- compgen prints only names here, which splitting and globbing leave intact

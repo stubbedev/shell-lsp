@@ -5,7 +5,7 @@ build() {
   make
 }
 build src
->>+ SL2007 3:3 -- shell-lsp native check; shellcheck does not pair pushd with popd
+>>+ SL2007 3:3 -- a check of its own
 
 ### balanced, isolated and stack-only uses
 #!/bin/bash

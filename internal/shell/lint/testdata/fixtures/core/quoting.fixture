@@ -134,7 +134,7 @@ echo ${#1}
 
 ### default assignment through the colon builtin
 : ${TARGET:=build}
->>+ SC2034 1:3 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count the default that : or true assigns through ${v:=d} as a read; 0.12.0 still does
+>>+ SC2034 1:3 -- ${v:=d} under : or true does not read v (koalaman/shellcheck#3615, unreleased after 0.12.0)
 >>> SC2223 1:3
 
 ### unquoted all-arguments
@@ -188,7 +188,7 @@ echo $v
 ### zsh does not split unquoted parameters
 #!/bin/zsh
 echo $1
->>- SC1071 1:1 -- shellcheck refuses zsh; zsh does not split unquoted parameters, so there is nothing to report
+>>- SC1071 1:1 -- ShellCheck refuses zsh; zsh does not split unquoted parameters, so there is nothing to report
 
 ### an unquoted name looked up with command -v is still split and globbed
 #!/bin/bash

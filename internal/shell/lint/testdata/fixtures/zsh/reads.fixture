@@ -5,12 +5,12 @@ up() {
   cd ${(j:/:)${(s::)${(l:n::.:)}//./..}} || return
 }
 up "$@"
->>- SC1071 1:1 -- shellcheck refuses zsh; the l flag pads to n characters, so n is read
+>>- SC1071 1:1 -- ShellCheck refuses zsh; the l flag pads to n characters, so n is read
 
 ### an unset padding width is reported
 #!/bin/zsh
 print -r -- ${(r:width:)1}
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2154 2:18 -- width is read as the padding width and never assigned
 
 ### arithmetic arguments of subscript and search flags
@@ -21,7 +21,7 @@ f() {
   print -r -- ${words[(n:nth:r)a*]} ${(I:which:)1#a}
 }
 f "$@"
->>- SC1071 1:1 -- shellcheck refuses zsh; the n subscript flag and the I parameter flag take arithmetic expressions
+>>- SC1071 1:1 -- ShellCheck refuses zsh; the n subscript flag and the I parameter flag take arithmetic expressions
 
 ### a parameter named in a flag argument after p
 #!/bin/zsh
@@ -30,7 +30,7 @@ f() {
   print -r -- ${(ps.$sep.)1}
 }
 f "$@"
->>- SC1071 1:1 -- shellcheck refuses zsh; with p, the $sep argument is the value of sep
+>>- SC1071 1:1 -- ShellCheck refuses zsh; with p, the $sep argument is the value of sep
 
 ### the array an expansion zips or filters with is read
 #!/bin/zsh
@@ -39,7 +39,7 @@ f() {
   print -r -- ${keys:^values} ${keys:|skip} ${keys:*keep}
 }
 f
->>- SC1071 1:1 -- shellcheck refuses zsh; the operands of :^, :| and :* are array names
+>>- SC1071 1:1 -- ShellCheck refuses zsh; the operands of :^, :| and :* are array names
 
 ### return and exit take arithmetic expressions
 #!/bin/zsh
@@ -58,7 +58,7 @@ g() {
   exit code
 }
 f "$@" && g
->>- SC1071 1:1 -- shellcheck refuses zsh; zsh evaluates the operands of return, exit, break and repeat arithmetically
+>>- SC1071 1:1 -- ShellCheck refuses zsh; zsh evaluates the operands of return, exit, break and repeat arithmetically
 
 ### a status that is no arithmetic expression is still reported in zsh
 #!/bin/zsh
@@ -66,7 +66,7 @@ f() {
   return "not found"
 }
 f
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2152 3:10 -- not found is neither a number nor an arithmetic expression
 
 ### an unset name in a return expression is reported
@@ -75,7 +75,7 @@ f() {
   return missing
 }
 f
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2154 3:10 -- missing is read as an arithmetic variable and never assigned
 
 ### return takes a number in bash

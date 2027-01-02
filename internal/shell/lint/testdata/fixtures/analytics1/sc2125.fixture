@@ -49,7 +49,7 @@ echo "$e"
 x=${p[i].f}
 echo "$x"
 >>> SC2154 2:3
->>+ SL2008 2:3 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 2:3 -- bash runs into "bad substitution" here and shellcheck does not report it
 
 ### a glob after an expansion bash rejects is still a glob
 #!/bin/bash

@@ -71,25 +71,25 @@ exit 1000
 ### exit negative in mksh
 #!/bin/mksh
 exit -1
->>- SC1008 1:1 -- deliberate: we recognise mksh and lint it as a ksh variant, so the shebang is not unrecognised
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh
 >>> SC2340 2:6
 
 ### exit above 255 in mksh
 #!/bin/mksh
 exit 1000
->>- SC1008 1:1 -- deliberate: we recognise mksh and lint it as a ksh variant, so the shebang is not unrecognised
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh
 >>> SC2340 2:6
 
 ### exit negative in zsh
 #!/bin/zsh
 exit -1
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2340 2:6 -- zsh wraps an exit status to 0 to 255 like every other shell
 
 ### exit above 255 in zsh
 #!/bin/zsh
 exit 1000
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2340 2:6 -- zsh wraps an exit status to 0 to 255 like every other shell
 
 ### exit negative in busybox

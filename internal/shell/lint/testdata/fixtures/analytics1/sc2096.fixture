@@ -22,7 +22,7 @@ echo "split"
 ### env --split-string with a separate argument is still one word
 #!/usr/bin/env --split-string bash -e
 echo "split long"
->>+ SC2096 1:1 -- env receives "--split-string bash -e" as one unknown long option and fails; shellcheck matches the text --split-string
+>>+ SC2096 1:1 -- env takes "--split-string bash -e" as one unknown option
 
 ### env --split-string with an attached argument is fine
 #!/usr/bin/env --split-string=bash -e
@@ -32,7 +32,7 @@ echo "split long"
 ### env -S clustered behind another option is fine
 #!/usr/bin/env -vS bash -e
 echo "split verbosely"
->>- SC2096 1:1 -- env reads the cluster -vS and splits the rest; shellcheck only accepts -S right after env
+>>- SC2096 1:1 -- env splits after the cluster -vS too
 
 ### env -S behind a separate option is still one word
 #!/usr/bin/env -i -S bash -e
@@ -42,4 +42,4 @@ echo "split late"
 ### an interpreter merely ending in env does not split
 #!/usr/local/bin/myenv -S bash -e
 echo "not env"
->>+ SC2096 1:1 -- myenv is not env, so nothing splits its argument; shellcheck matches the text env -S anywhere
+>>+ SC2096 1:1 -- myenv is not env, so nothing splits its argument

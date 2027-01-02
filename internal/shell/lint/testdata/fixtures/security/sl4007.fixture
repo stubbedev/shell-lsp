@@ -14,7 +14,7 @@ main "$@"
 # shellcheck enable=google-main
 greet() { echo "hello $1"; }
 greet "$@"
->>+ SL4007 4:1 -- shell-lsp style guide check; shellcheck does not ask for a main function
+>>+ SL4007 4:1 -- a check of its own
 
 ### main not called last
 #!/bin/bash
@@ -23,7 +23,7 @@ greet() { echo "hello $1"; }
 main() { greet "$@"; }
 main "$@"
 echo finished
->>+ SL4007 6:1 -- shell-lsp style guide check; shellcheck does not ask for a main function
+>>+ SL4007 6:1 -- a check of its own
 
 ### main called the wrong way
 #!/bin/bash
@@ -32,7 +32,7 @@ greet() { echo "hello $1"; }
 main() { greet "$@"; }
 main $@
 >>> SC2068 5:6
->>+ SL4007 5:1 -- shell-lsp style guide check; shellcheck does not ask for a main function
+>>+ SL4007 5:1 -- a check of its own
 
 ### main with a redirect is not the plain call
 #!/bin/bash
@@ -40,7 +40,7 @@ main $@
 greet() { echo "hello $1"; }
 main() { greet "$@"; }
 main "$@" 2>&1
->>+ SL4007 5:1 -- shell-lsp style guide check; shellcheck does not ask for a main function
+>>+ SL4007 5:1 -- a check of its own
 
 ### only main needs no other structure
 #!/bin/bash

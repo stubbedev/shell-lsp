@@ -74,7 +74,7 @@ printf '%d at %(%H:%M)T\n' "$count"
 
 ### attached -v name with a lone time conversion
 printf -vnow '%(%s)T'
->>+ SC2034 1:8 -- shellcheck ignores an attached -vNAME; printf -vnow assigns now, which nothing reads
+>>+ SC2034 1:8 -- printf -vnow assigns now, which nothing reads
 
 ### long decimal conversions counted once each
 printf '%ld %lld\n' "$big"

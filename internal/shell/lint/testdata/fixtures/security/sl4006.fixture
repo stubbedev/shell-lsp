@@ -203,7 +203,7 @@ echo 97
 echo 98
 echo 99
 echo 100
->>+ SL4006 1:1 -- shell-lsp style guide check; shellcheck does not limit script length
+>>+ SL4006 1:1 -- a check of its own
 
 ### a library of 101 lines
 # shellcheck shell=bash
@@ -307,7 +307,7 @@ echo 97
 echo 98
 echo 99
 echo 100
->>+ SL4006 1:1 -- shell-lsp style guide check; shellcheck does not limit script length
+>>+ SL4006 1:1 -- a check of its own
 
 ### off unless enabled
 #!/bin/bash

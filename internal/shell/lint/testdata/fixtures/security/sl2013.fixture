@@ -7,16 +7,16 @@ source lib/common.sh
 >>> SC1091 3:3
 >>> SC1091 4:8
 >>> SC1091 5:3
->>+ SL2013 3:3 -- shell-lsp native check; shellcheck does not report relative source paths
->>+ SL2013 4:8 -- shell-lsp native check; shellcheck does not report relative source paths
->>+ SL2013 5:3 -- shell-lsp native check; shellcheck does not report relative source paths
+>>+ SL2013 3:3 -- a check of its own
+>>+ SL2013 4:8 -- a check of its own
+>>+ SL2013 5:3 -- a check of its own
 
 ### bash looks a name without a slash up in PATH and the working directory
 #!/bin/bash
 # shellcheck enable=check-relative-sources
 source helpers.sh
 >>> SC1091 3:8
->>+ SL2013 3:8 -- shell-lsp native check; shellcheck does not report relative source paths
+>>+ SL2013 3:8 -- a check of its own
 
 ### sh and dash look a name without a slash up only in PATH
 #!/bin/sh
@@ -25,19 +25,19 @@ source helpers.sh
 . ./helpers.sh
 >>> SC1091 3:3
 >>> SC1091 4:3
->>+ SL2013 3:3 -- shell-lsp native check; shellcheck does not report relative source paths
->>+ SL2013 4:3 -- shell-lsp native check; shellcheck does not report relative source paths
+>>+ SL2013 3:3 -- a check of its own
+>>+ SL2013 4:3 -- a check of its own
 
 ### zsh source also tries the working directory, dot does not
 #!/bin/zsh
 # shellcheck enable=check-relative-sources
 source helpers.zsh
 . helpers.zsh
->>- SC1071 1:1 -- shellcheck refuses zsh; shell-lsp lints it
->>+ SC1091 3:8 -- shellcheck refuses zsh; the sourced file is not in the fixture
->>+ SC1091 4:3 -- shellcheck refuses zsh; the sourced file is not in the fixture
->>+ SL2013 3:8 -- shell-lsp native check; shellcheck does not report relative source paths
->>+ SL2013 4:3 -- shell-lsp native check; shellcheck does not report relative source paths
+>>- SC1071 1:1 -- ShellCheck refuses zsh
+>>+ SC1091 3:8 -- ShellCheck refuses zsh; the sourced file is not in the fixture
+>>+ SC1091 4:3 -- ShellCheck refuses zsh; the sourced file is not in the fixture
+>>+ SL2013 3:8 -- a check of its own
+>>+ SL2013 4:3 -- a check of its own
 
 ### a variable holding a relative path
 #!/bin/bash
@@ -45,7 +45,7 @@ source helpers.zsh
 lib=lib
 . "$lib/common.sh"
 >>> SC1091 4:3
->>+ SL2013 4:3 -- shell-lsp native check; shellcheck does not report relative source paths
+>>+ SL2013 4:3 -- a check of its own
 
 ### paths anchored to the script are fine
 #!/bin/bash

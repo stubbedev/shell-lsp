@@ -27,12 +27,12 @@ ps aux | grep -q '[s]shd'
 ### max-count grep in the middle of a pipeline
 set -o pipefail
 dmesg | grep -m 1 usb | cut -c1-40
->>+ SC2337 2:9 -- grep -m stops reading early, so under pipefail the writer upstream can fail with SIGPIPE whether or not set -e is on; shellcheck reports -m and -L only under set -e or in a condition
+>>+ SC2337 2:9 -- grep -m stops reading early, so the writer can fail with SIGPIPE without set -e too
 
 ### files-without-match grep in the middle of a pipeline
 set -o pipefail
 find . -name '*.go' | grep -L TODO | sort
->>+ SC2337 2:23 -- grep -L stops reading early, so under pipefail the writer upstream can fail with SIGPIPE whether or not set -e is on; shellcheck reports -m and -L only under set -e or in a condition
+>>+ SC2337 2:23 -- grep -L stops reading early, so the writer can fail with SIGPIPE without set -e too
 
 ### egrep with -q after a pipe
 set -o pipefail
@@ -97,7 +97,7 @@ cat server.log | grep -- -q
 ### long silent option is not counted
 set -o pipefail
 cat server.log | grep --silent ERROR
->>+ SC2337 2:18 -- --silent is the same as --quiet; shellcheck only knows the -q and --quiet spellings
+>>+ SC2337 2:18 -- --silent is --quiet
 
 ### quiet grep after a pipe with only errexit set
 set -o errexit

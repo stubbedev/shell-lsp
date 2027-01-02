@@ -100,27 +100,27 @@ f
 #!/bin/mksh
 f() { return -1; }
 f
->>- SC1008 1:1 -- deliberate: we recognise mksh and lint it as a ksh variant, so the shebang is not unrecognised
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh
 >>> SC2341 2:14
 
 ### return above 255 in mksh
 #!/bin/mksh
 f() { return 1000; }
 f
->>- SC1008 1:1 -- deliberate: we recognise mksh and lint it as a ksh variant, so the shebang is not unrecognised
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh
 >>> SC2341 2:14
 
 ### return negative in zsh
 #!/bin/zsh
 f() { return -1; }
 f
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 
 ### return above 255 in zsh
 #!/bin/zsh
 f() { return 1000; }
 f
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 
 ### return negative in busybox
 #!/bin/busybox sh

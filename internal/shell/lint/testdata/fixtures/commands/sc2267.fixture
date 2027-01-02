@@ -4,8 +4,8 @@ xargs -i{} echo {}
 
 ### xargs -e consumes a word then -i follows
 xargs -e sed -i foo
->>- SC2267 1:14 -- GNU and BusyBox xargs take the -e end-of-file string only when attached, so -i belongs to sed
->>+ SL3002 1:17 -- shell-lsp native check; GNU xargs takes the -e end-of-file string only when attached, so it runs sed with the script foo
+>>- SC2267 1:14 -- xargs takes -e only with its value attached, so -i belongs to sed
+>>+ SL3002 1:17 -- GNU xargs takes the -e end-of-file string only when attached, so it runs sed with the script foo
 
 ### upper-case -I is the replacement
 xargs -I{} echo {}
@@ -25,4 +25,4 @@ xargs -l1 -i echo {}
 
 ### xargs -i after a long option
 xargs --null -i echo {}
->>+ SC2267 1:14 -- --null is GNU xargs' long spelling of -0; shellcheck does not know long options and gives up on the options
+>>+ SC2267 1:14 -- --null is -0 in GNU xargs

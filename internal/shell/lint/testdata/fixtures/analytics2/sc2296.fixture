@@ -30,8 +30,8 @@ fi
 
 ### an operator right after the brace applies to the empty name
 echo "${+x}" "${%x}" "${=x}" "${/x}" "${:x}"
->>+ SL2008 1:15 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
->>+ SL2008 1:23 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
->>+ SL2008 1:31 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
->>+ SL2008 1:39 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
->>+ SL2008 1:7 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 1:15 -- bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 1:23 -- bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 1:31 -- bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 1:39 -- bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 1:7 -- bash runs into "bad substitution" here and shellcheck does not report it

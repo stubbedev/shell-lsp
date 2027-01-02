@@ -27,4 +27,4 @@ set -"$saved"
 ### brace expansion flag in dash
 #!/bin/dash
 set -B
->>+ SC3041 2:5 -- dash 0.5.13 rejects set -B
+>>+ SC3041 2:5 -- dash 0.5.13 has no set -B

@@ -1,14 +1,14 @@
 ### escaped less than in double brackets
 [[ 3 \< 5 ]] && echo "smaller"
->>- SC2050 1:6 -- mvdan.cc/sh rejects an escaped < inside [[ ]] as a syntax error; only SC2075 is recovered from that error
->>- SC2071 1:6 -- mvdan.cc/sh rejects an escaped < inside [[ ]] as a syntax error; only SC2075 is recovered from that error
+>>- SC2050 1:6 -- a syntax error, reported as one
+>>- SC2071 1:6 -- a syntax error, reported as one
 >>> SC2075 1:6
 
 ### quoted greater than in double brackets
 [[ $a ">" $b ]] && echo "larger"
 >>> SC2075 1:7
->>- SC2154 1:11 -- mvdan rejects the quoted operator as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely
->>- SC2154 1:4 -- mvdan rejects the quoted operator as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely
+>>- SC2154 1:11 -- variables are not checked in a script with a syntax error
+>>- SC2154 1:4 -- variables are not checked in a script with a syntax error
 
 ### unescaped less than in double brackets is fine
 [[ $a < $b ]] && echo "smaller"

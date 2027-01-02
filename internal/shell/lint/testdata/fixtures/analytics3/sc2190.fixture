@@ -3,14 +3,14 @@ declare -A mime
 mime=(text/html)
 echo "${mime[@]}"
 >>> SC2190 2:7
->>+ SL2024 2:7 -- bash 5.1 reads the lone element as a key and gives it an empty value; shellcheck does not count the elements of a key value list
+>>+ SL2024 2:7 -- a check of its own
 
 ### typeset -A then append a plain element
 typeset -A owners
 owners+=(alice)
 echo "${owners[@]}"
 >>> SC2190 2:10
->>+ SL2024 2:10 -- bash 5.1 reads the lone element as a key and gives it an empty value; shellcheck does not count the elements of a key value list
+>>+ SL2024 2:10 -- a check of its own
 
 ### associative array literal with name=value element
 declare -A limits
@@ -42,13 +42,13 @@ echo "${limits[@]}"
 typeset -A limits
 limits=(cpu 2 memory 512)
 print -r -- ${(kv)limits}
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 
 ### zsh rejects a bare element after a bracketed key
 #!/bin/zsh
 typeset -A limits
 limits=([cpu]=2 memory 512)
 print -r -- ${(kv)limits}
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2190 3:17 -- zsh rejects a bare element once the first one has a bracketed key
 >>+ SC2190 3:24 -- zsh rejects a bare element once the first one has a bracketed key

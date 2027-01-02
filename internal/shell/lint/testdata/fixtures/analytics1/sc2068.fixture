@@ -54,9 +54,9 @@ echo ${@"x"} ${@ x} ${a[@](a|b)}
 >>> SC2068 2:14
 >>> SC2068 2:21
 >>> SC2068 2:6
->>+ SL2008 2:14 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
->>+ SL2008 2:21 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
->>+ SL2008 2:6 -- shell-lsp native check; bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 2:14 -- bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 2:21 -- bash runs into "bad substitution" here and shellcheck does not report it
+>>+ SL2008 2:6 -- bash runs into "bad substitution" here and shellcheck does not report it
 
 ### a double-quoted at sign inside the braces still splits the elements
 echo ${"@"}

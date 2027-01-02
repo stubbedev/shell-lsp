@@ -1,7 +1,7 @@
 ### negated grep after a pipe
 #!/bin/sh
 ls /etc | ! grep -q passwd
->>- SC2012 2:1 -- a syntax error; reported as one
+>>- SC2012 2:1 -- a syntax error, reported as one
 >>> SC2326 2:11
 
 ### negation inside subshell stage is fine

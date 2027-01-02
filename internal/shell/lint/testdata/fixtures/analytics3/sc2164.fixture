@@ -193,7 +193,7 @@ goto_logs
 ### cd followed by return of its quoted status
 goto_logs() { cd /var/log; return "$?"; }
 goto_logs
->>- SC2164 1:15 -- return "$?" passes on cd's status just as return $? does; shellcheck only recognises the unquoted spelling
+>>- SC2164 1:15 -- return "$?" passes on the status of cd as return $? does
 
 ### cd followed by return 0 discards its status
 goto_logs() { cd /var/log; return 0; }

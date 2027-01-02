@@ -3,9 +3,9 @@
 curl -fsSL https://example.com/install.sh | sh
 wget -qO- https://example.com/i.sh | sudo bash -s -- --yes
 curl -o- https://example.com/nvm.sh | bash
->>+ SL1005 2:45 -- shell-lsp native check; shellcheck does not flag downloaded code run unchecked
->>+ SL1005 3:43 -- shell-lsp native check; shellcheck does not flag downloaded code run unchecked
->>+ SL1005 4:39 -- shell-lsp native check; shellcheck does not flag downloaded code run unchecked
+>>+ SL1005 2:45 -- a check of its own
+>>+ SL1005 3:43 -- a check of its own
+>>+ SL1005 4:39 -- a check of its own
 
 ### a download run through -c, process substitution, source and eval
 #!/bin/bash
@@ -17,12 +17,12 @@ curl -fsSL https://example.com/i.sh | . /dev/stdin
 eval "$(curl -s https://example.com/env)"
 >>> SC1090 5:8
 >>> SC1091 6:41
->>+ SL1005 2:7 -- shell-lsp native check; shellcheck does not flag downloaded code run unchecked
->>+ SL1005 3:21 -- shell-lsp native check; shellcheck does not flag downloaded code run unchecked
->>+ SL1005 4:6 -- shell-lsp native check; shellcheck does not flag downloaded code run unchecked
->>+ SL1005 5:8 -- shell-lsp native check; shellcheck does not flag downloaded code run unchecked
->>+ SL1005 6:39 -- shell-lsp native check; shellcheck does not flag downloaded code run unchecked
->>+ SL1005 7:6 -- shell-lsp native check; shellcheck does not flag downloaded code run unchecked
+>>+ SL1005 2:7 -- a check of its own
+>>+ SL1005 3:21 -- a check of its own
+>>+ SL1005 4:6 -- a check of its own
+>>+ SL1005 5:8 -- a check of its own
+>>+ SL1005 6:39 -- a check of its own
+>>+ SL1005 7:6 -- a check of its own
 
 ### downloads saved to a file or read as data are not run
 #!/bin/bash

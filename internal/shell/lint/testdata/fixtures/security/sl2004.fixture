@@ -5,8 +5,8 @@ seq 3 | while read -r n; do trap 'echo bye' EXIT; done
 echo "$tmp $n"
 >>> SC2030 3:23
 >>> SC2031 4:12
->>+ SL2004 2:7 -- shell-lsp native check; shellcheck does not flag a trap that only lives in a subshell
->>+ SL2004 3:29 -- shell-lsp native check; shellcheck does not flag a trap that only lives in a subshell
+>>+ SL2004 2:7 -- a check of its own
+>>+ SL2004 3:29 -- a check of its own
 
 ### saving, resetting and subshell-scoped traps are fine
 #!/bin/bash

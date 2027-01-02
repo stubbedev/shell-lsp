@@ -6,7 +6,7 @@ greet() echo hello
 
 ### function keyword followed by a plain command
 function shout echo HELLO
->>- SC1064 1:16 -- mvdan reads function with two words as a zsh multi-name function and reports a syntax error for bash
+>>- SC1064 1:16 -- a syntax error, reported as one
 >>> SC1072 1:16
 >>> SC1073 1:1
 
@@ -18,7 +18,7 @@ greet() ! { echo hello; }
 
 ### loop body in a list
 greet() while read -r x; do echo "$x"; done && echo defined
->>- SC1064 1:9 -- bash takes any compound command as a function body, a loop included
+>>- SC1064 1:9 -- any compound command can be a function body
 >>> SC1072 1:9
 >>> SC1073 1:1
 

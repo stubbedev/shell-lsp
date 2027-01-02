@@ -44,9 +44,6 @@ const (
 
 	// LangZsh corresponds to the Z shell, as described at https://www.zsh.org/.
 	//
-	// Note that its support in internal/shell/syntax is experimental and
-	// incomplete for now. See https://github.com/mvdan/sh/issues/120.
-	//
 	// We currently follow Zsh version 5.9.
 	//
 	// Its string representation is "zsh".

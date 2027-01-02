@@ -7,8 +7,8 @@ mode=slow
 declare -r mode2=1
 mode2=2
 echo "$mode $mode2"
->>+ SL2015 5:1 -- shell-lsp native check; shellcheck does not track reassigned globals
->>+ SL2015 7:1 -- shell-lsp native check; shellcheck does not track reassigned globals
+>>+ SL2015 5:1 -- a check of its own
+>>+ SL2015 7:1 -- a check of its own
 
 ### updates build on the old value
 #!/bin/bash
@@ -64,8 +64,8 @@ fi
 found=false
 for f in *; do [ -e "$f" ] && found=true; done
 echo "$out $found"
->>+ SL2015 5:3 -- shell-lsp native check; shellcheck does not track reassigned globals
->>+ SL2015 8:31 -- shell-lsp native check; shellcheck does not track reassigned globals
+>>+ SL2015 5:3 -- a check of its own
+>>+ SL2015 8:31 -- a check of its own
 
 ### functions that change top-level globals
 #!/bin/bash
@@ -90,9 +90,9 @@ bump a
 scan
 quiet
 echo "$count ${names[*]}"
->>+ SL2015 11:7 -- shell-lsp native check; shellcheck does not track reassigned globals
->>+ SL2015 6:3 -- shell-lsp native check; shellcheck does not track reassigned globals
->>+ SL2015 8:3 -- shell-lsp native check; shellcheck does not track reassigned globals
+>>+ SL2015 11:7 -- a check of its own
+>>+ SL2015 6:3 -- a check of its own
+>>+ SL2015 8:3 -- a check of its own
 
 ### functions writing variables the top level never sets are left to SL2014
 #!/bin/bash

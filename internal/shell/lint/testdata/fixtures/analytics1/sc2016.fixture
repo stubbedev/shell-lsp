@@ -21,7 +21,7 @@ sed 's/N/$((n + 1))/' counter.txt
 ### sed -n with a dollar and a word starting with p
 sed -n '$prefix' names.txt
 >>> SC2016 1:8
->>+ SL3002 1:11 -- shell-lsp native check; sed reads the address $, the command p and then refix as extra characters
+>>+ SL3002 1:11 -- sed reads the address $, the command p and then refix as extra characters
 
 ### find exec echo with a positional parameter
 find . -name '*.c' -exec echo '$1' {} +
@@ -181,7 +181,7 @@ sed '$!N;s/\n/${sep}/' notes.txt
 ### sed rejects a dollar digit so it is reported
 sed '$1' notes.txt
 >>> SC2016 1:5
->>+ SL3002 1:7 -- shell-lsp native check; sed reads the address $ and then the unknown command 1
+>>+ SL3002 1:7 -- sed reads the address $ and then the unknown command 1
 
 ### braced sed group on the last line is fine
 sed '${s/a/b/}' notes.txt
@@ -189,7 +189,7 @@ sed '${s/a/b/}' notes.txt
 
 ### backticks around words that are no command
 echo 'testMirrors `do something bad`'
->>- SC2016 1:6 -- `do something bad` does not parse as a command, so double quotes would be a syntax error rather than a substitution
+>>- SC2016 1:6 -- `do something bad` is no command, so double quotes would not substitute it either
 
 ### braced sed group with a space on the last line is fine
 sed -n '${ p; }' notes.txt

@@ -84,7 +84,7 @@ setopt err_exit
 version() { :; }
 current=$(version)
 print -r -- "${current}"
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 
 ### ksh keeps errexit in command substitutions
 #!/bin/ksh
@@ -93,7 +93,7 @@ set -e
 version() { :; }
 current=$(version)
 print -r -- "${current}"
->>- SC2311 5:11 -- ksh93 and mksh keep errexit in command substitutions; only bash outside posix mode clears it
+>>- SC2311 5:11 -- ksh93 and mksh keep errexit in command substitutions
 
 ### mksh keeps errexit in command substitutions
 #!/bin/mksh
@@ -102,8 +102,8 @@ set -e
 version() { :; }
 current=$(version)
 print -r -- "${current}"
->>- SC1008 1:1 -- deliberate: we recognise mksh and lint it as a ksh variant, so the shebang is not unrecognised
->>- SC2311 5:11 -- ksh93 and mksh keep errexit in command substitutions; only bash outside posix mode clears it
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh
+>>- SC2311 5:11 -- ksh93 and mksh keep errexit in command substitutions
 
 ### busybox sh clears errexit in command substitutions like bash
 #!/bin/busybox sh
@@ -112,4 +112,4 @@ set -e
 version() { :; }
 current=$(version)
 echo "${current}"
->>+ SC2311 5:11 -- shellcheck models SC2311 for bash only, but busybox sh also clears errexit in command substitutions
+>>+ SC2311 5:11 -- BusyBox clears errexit in command substitutions as well

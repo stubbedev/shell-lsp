@@ -1,8 +1,8 @@
 ### leftover input starting with a parenthesis
 echo start
 (echo a) (echo b)
->>- SC1036 2:10 -- bash rejects the unquoted parenthesis, so this is reported as a parser syntax error
->>- SC1088 2:10 -- mvdan rejects this input, so it is reported as a syntax error, not as a lint code; the error stops at the same parenthesis
+>>- SC1036 2:10 -- a syntax error, reported as one
+>>- SC1088 2:10 -- a syntax error, reported as one
 
 ### input fully consumed
 echo start

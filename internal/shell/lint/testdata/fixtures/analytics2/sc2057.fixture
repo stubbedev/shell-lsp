@@ -1,8 +1,8 @@
 ### unknown binary operator in double bracket
 [[ $src -xz $dst ]] && echo odd
 >>> SC2057 1:9
->>- SC2154 1:13 -- mvdan rejects the unknown operator as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely
->>- SC2154 1:4 -- mvdan rejects the unknown operator as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely
+>>- SC2154 1:13 -- variables are not checked in a script with a syntax error
+>>- SC2154 1:4 -- variables are not checked in a script with a syntax error
 
 ### misspelled -nt operator
 [ "$archive" -newer "$source" ] && echo stale

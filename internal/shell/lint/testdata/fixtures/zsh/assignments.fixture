@@ -5,13 +5,13 @@
 1=first
 2=second
 print -r -- $0 $1 $2
->>- SC1071 1:1 -- shellcheck refuses zsh; zsh assigns $0 and the positional parameters with n=value
+>>- SC1071 1:1 -- ShellCheck refuses zsh; zsh assigns $0 and the positional parameters with n=value
 
 ### a dollar on the left of a positional assignment in zsh
 #!/bin/zsh
 $1=first
 print -r -- $1
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2281 2:1 -- zsh assigns positional parameters with 1=value, so only the $ is wrong
 
 ### bash cannot assign $0 or positional parameters
@@ -33,7 +33,7 @@ typeset -A opts
 opts=(a 1 b 2)
 typeset -A subscripted=([a]=1 [b]=2)
 print -r -- $table[one] $keys[Home] $opts[a] $subscripted[b]
->>- SC1071 1:1 -- shellcheck refuses zsh; zsh takes alternating keys and values
+>>- SC1071 1:1 -- ShellCheck refuses zsh; zsh takes alternating keys and values
 
 ### bash needs keys for associative array elements
 #!/bin/bash
@@ -53,4 +53,4 @@ f() {
   (( level > 1 )) && print -r -- $ratio
 }
 f "$@"
->>- SC1071 1:1 -- shellcheck refuses zsh; integer and float assign level and ratio like typeset does
+>>- SC1071 1:1 -- ShellCheck refuses zsh; integer and float assign level and ratio like typeset does

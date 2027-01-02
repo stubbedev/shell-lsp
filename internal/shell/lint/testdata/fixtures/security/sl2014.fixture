@@ -10,11 +10,11 @@ work() {
   echo "$name $answer $count $opt"
 }
 work x
->>+ SL2014 4:3 -- shell-lsp native check; shellcheck does not ask for local
->>+ SL2014 5:7 -- shell-lsp native check; shellcheck does not ask for local
->>+ SL2014 6:11 -- shell-lsp native check; shellcheck does not ask for local
->>+ SL2014 7:6 -- shell-lsp native check; shellcheck does not ask for local
->>+ SL2014 8:16 -- shell-lsp native check; shellcheck does not ask for local
+>>+ SL2014 4:3 -- a check of its own
+>>+ SL2014 5:7 -- a check of its own
+>>+ SL2014 6:11 -- a check of its own
+>>+ SL2014 7:6 -- a check of its own
+>>+ SL2014 8:16 -- a check of its own
 
 ### reported once per variable and function
 #!/bin/bash
@@ -30,8 +30,8 @@ other() {
 }
 work
 other
->>+ SL2014 4:3 -- shell-lsp native check; shellcheck does not ask for local
->>+ SL2014 9:3 -- shell-lsp native check; shellcheck does not ask for local
+>>+ SL2014 4:3 -- a check of its own
+>>+ SL2014 9:3 -- a check of its own
 
 ### local before the assignment is fine, after it is not
 #!/bin/bash
@@ -46,7 +46,7 @@ work() {
   echo "$a $b $c $d"
 }
 work
->>+ SL2014 6:3 -- shell-lsp native check; shellcheck does not ask for local
+>>+ SL2014 6:3 -- a check of its own
 
 ### enclosing function locals cover nested functions
 #!/bin/bash
@@ -103,7 +103,7 @@ show() {
 }
 parse x
 [ -n "$verbose" ] && show
->>+ SC2034 4:3 -- ShellCheck master (koalaman/shellcheck#3615, unreleased after 0.12.0) and shell-lsp do not count a -z/-n test operand as a read of the variable; 0.12.0 still does
+>>+ SC2034 4:3 -- a -z or -n test is no read of the variable (koalaman/shellcheck#3615, unreleased after 0.12.0)
 
 ### a variable read in another function that assigns it too
 #!/bin/bash
@@ -115,8 +115,8 @@ second() {
   for i in a b; do echo "$i"; done
 }
 first
->>+ SL2014 4:7 -- shell-lsp native check; shellcheck does not ask for local
->>+ SL2014 7:7 -- shell-lsp native check; shellcheck does not ask for local
+>>+ SL2014 4:7 -- a check of its own
+>>+ SL2014 7:7 -- a check of its own
 
 ### shell variables are fine
 #!/bin/bash
@@ -155,7 +155,7 @@ work() {
   echo "$name"
 }
 work x
->>+ SL2014 4:3 -- shell-lsp native check; shellcheck does not ask for local
+>>+ SL2014 4:3 -- a check of its own
 
 ### ksh needs the function keyword for typeset to be local
 #!/bin/ksh
@@ -170,7 +170,7 @@ posix() {
 }
 keyword x
 posix y
->>+ SL2014 4:3 -- shell-lsp native check; shellcheck does not ask for local
+>>+ SL2014 4:3 -- a check of its own
 
 ### mksh has local in both function forms
 #!/bin/mksh
@@ -185,9 +185,9 @@ posix() {
 }
 keyword x
 posix y
->>- SC1008 1:1 -- deliberate: we recognise mksh and lint it as a ksh variant, so the shebang is not unrecognised
->>+ SL2014 4:3 -- shell-lsp native check; shellcheck does not ask for local
->>+ SL2014 8:3 -- shell-lsp native check; shellcheck does not ask for local
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh
+>>+ SL2014 4:3 -- a check of its own
+>>+ SL2014 8:3 -- a check of its own
 
 ### zsh
 #!/bin/zsh
@@ -197,8 +197,8 @@ work() {
   print -r -- $name
 }
 work x
->>- SC1071 1:1 -- shellcheck refuses zsh; shell-lsp lints it
->>+ SL2014 4:3 -- shell-lsp native check; shellcheck does not ask for local
+>>- SC1071 1:1 -- ShellCheck refuses zsh
+>>+ SL2014 4:3 -- a check of its own
 
 ### off unless enabled
 #!/bin/bash

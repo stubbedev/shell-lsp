@@ -32,7 +32,7 @@ backup() {
   echo "$BACKUP_DIR/$1"
 }
 backup x
->>+ SL4005 6:1 -- shell-lsp style guide check; shellcheck does not read function comments
+>>+ SL4005 6:1 -- a check of its own
 
 ### arguments through shift and getopts, globals written
 #!/bin/bash
@@ -48,7 +48,7 @@ parse() {
 }
 parse "$@"
 echo "$verbose $opt"
->>+ SL4005 6:1 -- shell-lsp style guide check; shellcheck does not read function comments
+>>+ SL4005 6:1 -- a check of its own
 
 ### output that goes elsewhere is not output
 #!/bin/bash
@@ -77,7 +77,7 @@ complain() {
   printf '%s\n' "$message" > /dev/stderr
 }
 complain
->>+ SL4005 5:1 -- shell-lsp style guide check; shellcheck does not read function comments
+>>+ SL4005 5:1 -- a check of its own
 
 ### locals and shell variables are not globals
 #!/bin/bash

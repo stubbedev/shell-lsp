@@ -4,16 +4,16 @@ dir=$1
 for f in $dir/*.zsh ${dir}/*.sh; do
   print -r -- $f
 done
->>- SC1071 1:1 -- shellcheck refuses zsh; without GLOB_SUBST and SH_WORD_SPLIT the value of dir is used as it is
+>>- SC1071 1:1 -- ShellCheck refuses zsh; without GLOB_SUBST and SH_WORD_SPLIT the value of dir is used as it is
 
 ### zsh still splits a command substitution inside a loop glob
 #!/bin/zsh
 for f in $(pwd)/*.zsh; do
   print -r -- $f
 done
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2231 2:10 -- zsh splits unquoted command substitutions on IFS
->>+ SL2020 2:10 -- shell-lsp native check; $(pwd) forks a subshell for what $PWD holds
+>>+ SL2020 2:10 -- $(pwd) forks a subshell for what $PWD holds
 
 ### a tilde asks for the value to be globbed on purpose
 #!/bin/zsh
@@ -21,7 +21,7 @@ dir=$1
 for f in ${~dir}/*.zsh ${=dir}/*.sh; do
   print -r -- $f
 done
->>- SC1071 1:1 -- shellcheck refuses zsh; ${~dir} and ${=dir} glob and split the value deliberately
+>>- SC1071 1:1 -- ShellCheck refuses zsh; ${~dir} and ${=dir} glob and split the value deliberately
 
 ### glob_subst makes zsh glob the value of a parameter
 #!/bin/zsh
@@ -30,7 +30,7 @@ dir=$1
 for f in $dir/*.zsh; do
   print -r -- $f
 done
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2231 4:10 -- with GLOB_SUBST the value of dir is globbed
 
 ### sh_word_split makes zsh split the value of a parameter
@@ -40,7 +40,7 @@ dir=$1
 for f in $dir/*.zsh; do
   print -r -- $f
 done
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2231 4:10 -- with SH_WORD_SPLIT the value of dir is split
 
 ### sh emulation globs and splits values
@@ -50,7 +50,7 @@ dir=$1
 for f in $dir/*.zsh; do
   print -r -- $f
 done
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2231 4:10 -- emulating sh sets GLOB_SUBST and SH_WORD_SPLIT
 
 ### bash splits and globs a parameter inside a loop glob
@@ -66,14 +66,14 @@ done
 a=$1 b=$2
 [[ $a == $b ]] && print -r -- same
 [[ $a == ${~b} ]] && print -r -- matches
->>- SC1071 1:1 -- shellcheck refuses zsh; without GLOB_SUBST $b is compared literally, and ${~b} is a pattern on purpose
+>>- SC1071 1:1 -- ShellCheck refuses zsh; without GLOB_SUBST $b is compared literally, and ${~b} is a pattern on purpose
 
 ### glob_subst makes the right side of == a pattern
 #!/bin/zsh
 setopt globsubst
 a=$1 b=$2
 [[ $a == $b ]] && print -r -- matches
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2053 4:10 -- with GLOB_SUBST the value of b is a pattern
 
 ### bash matches the right side of == as a pattern
@@ -90,7 +90,7 @@ f() {
   print -r -- ${buffer#$original} ${buffer%$(print -r -- x)} ${buffer#${~original}}
 }
 f "$@"
->>- SC1071 1:1 -- shellcheck refuses zsh; without GLOB_SUBST expansions inside a removal pattern match literally
+>>- SC1071 1:1 -- ShellCheck refuses zsh; without GLOB_SUBST expansions inside a removal pattern match literally
 
 ### glob_subst makes a parameter inside a removal pattern a pattern
 #!/bin/zsh
@@ -100,7 +100,7 @@ f() {
   print -r -- ${buffer#$original}
 }
 f "$@"
->>- SC1071 1:1 -- shellcheck refuses zsh
+>>- SC1071 1:1 -- ShellCheck refuses zsh
 >>+ SC2295 5:24 -- with GLOB_SUBST the value of original is a pattern
 
 ### bash removes a pattern

@@ -19,7 +19,7 @@ echo hi
 #!/bin/bash
 # shellcheck enable=google-file-header
 echo hi
->>+ SL4002 3:1 -- shell-lsp style guide check; shellcheck does not ask for a file header
+>>+ SL4002 3:1 -- a check of its own
 
 ### code after blank and bare comment lines
 #!/bin/bash
@@ -27,12 +27,12 @@ echo hi
 #
 
 set -e
->>+ SL4002 5:1 -- shell-lsp style guide check; shellcheck does not ask for a file header
+>>+ SL4002 5:1 -- a check of its own
 
 ### libraries need a header too
 # shellcheck shell=bash enable=google-file-header
 greet() { echo hi; }
->>+ SL4002 2:1 -- shell-lsp style guide check; shellcheck does not ask for a file header
+>>+ SL4002 2:1 -- a check of its own
 
 ### a library with a header
 # shellcheck shell=bash enable=google-file-header

@@ -1,17 +1,17 @@
 ### if glued to a bang
 if! grep -q admin /etc/group; then echo missing; fi
->>- SC1089 1:31 -- mvdan rejects this input, so it is reported as a syntax error, not as a lint code; the error names the stray keyword
->>- SC1129 1:3 -- mvdan rejects the script at the keyword that follows, so it is reported as a syntax error whose message names the misspelled keyword
+>>- SC1089 1:31 -- a syntax error, reported as one
+>>- SC1129 1:3 -- a syntax error, reported as one
 
 ### while glued to a bang
 while! ping -c1 gateway; do sleep 1; done
->>- SC1089 1:26 -- mvdan rejects this input, so it is reported as a syntax error, not as a lint code; the error names the stray keyword
->>- SC1129 1:6 -- mvdan rejects the script at the keyword that follows, so it is reported as a syntax error whose message names the misspelled keyword
+>>- SC1089 1:26 -- a syntax error, reported as one
+>>- SC1129 1:6 -- a syntax error, reported as one
 
 ### until glued to a bang
 until! test -e /tmp/ready; do sleep 1; done
->>- SC1089 1:28 -- mvdan rejects this input, so it is reported as a syntax error, not as a lint code; the error names the stray keyword
->>- SC1129 1:6 -- mvdan rejects the script at the keyword that follows, so it is reported as a syntax error whose message names the misspelled keyword
+>>- SC1089 1:28 -- a syntax error, reported as one
+>>- SC1129 1:6 -- a syntax error, reported as one
 
 ### keyword and bang separated by a space
 if ! grep -q admin /etc/group; then echo missing; fi

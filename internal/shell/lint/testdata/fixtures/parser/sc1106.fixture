@@ -93,9 +93,9 @@ echo "${x[count -lt + 1]}"
 ### test operator in an arithmetic function body
 f() (( count -lt + 1 ))
 f
->>- SC2205 1:6 -- shell-lsp reads a function body written as (( )) as the arithmetic command bash runs, where ShellCheck reads it as two subshells
->>+ SC2154 1:15 -- shell-lsp reads a function body written as (( )) as the arithmetic command bash runs, where ShellCheck reads it as two subshells
->>+ SC2154 1:8 -- shell-lsp reads a function body written as (( )) as the arithmetic command bash runs, where ShellCheck reads it as two subshells
+>>- SC2205 1:6 -- bash runs a (( )) function body as arithmetic, not as two subshells
+>>+ SC2154 1:15 -- bash runs a (( )) function body as arithmetic, not as two subshells
+>>+ SC2154 1:8 -- bash runs a (( )) function body as arithmetic, not as two subshells
 
 ### test operator in a C-style for loop
 for ((i = 0; i -lt + 3; i++)); do echo "$i"; done

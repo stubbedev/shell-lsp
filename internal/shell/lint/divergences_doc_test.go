@@ -2,68 +2,93 @@ package lint
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/testkit/fixturelabel"
 )
 
-var reporterNames = []struct {
+const (
+	syntaxErrorReason = "a syntax error, reported as one"
+	zshReason         = "ShellCheck refuses zsh"
+	shellcheckIssues  = "https://github.com/koalaman/shellcheck/issues/"
+)
+
+var unreleasedIssue = regexp.MustCompile(`koalaman/shellcheck#([0-9]+)`)
+
+var divergenceSections = []struct {
 	reporters fixturelabel.Reporters
-	name      string
+	title     string
 }{
-	{fixturelabel.Ours, "shell-lsp"},
-	{fixturelabel.Pinned, "the pinned ShellCheck"},
-	{fixturelabel.Master, "ShellCheck master"},
+	{fixturelabel.Pinned | fixturelabel.Master, "Only ShellCheck reports"},
+	{fixturelabel.Ours, "Only shell-lsp reports"},
+	{fixturelabel.Ours | fixturelabel.Master, "Changed on ShellCheck master"},
+	{fixturelabel.Master, "Changed on ShellCheck master, not followed"},
+	{fixturelabel.Ours | fixturelabel.Pinned, "Dropped on ShellCheck master"},
+	{fixturelabel.Pinned, "Dropped on ShellCheck master and here"},
 }
 
-func phrase(r fixturelabel.Reporters) string {
-	var by, notBy []string
-	for _, n := range reporterNames {
-		if r&n.reporters != 0 {
-			by = append(by, n.name)
-		} else {
-			notBy = append(notBy, n.name)
-		}
-	}
-	return "Reported by " + strings.Join(by, " and ") + ", not by " + strings.Join(notBy, " or ")
-}
-
-type divergenceCase struct {
-	c         fixturelabel.Case
-	positions []string
-}
-
-type divergenceGroup struct {
+type divergence struct {
 	reporters fixturelabel.Reporters
 	reason    string
-	cases     []*divergenceCase
+	codes     []string
+	links     []string
 }
 
-func divergenceGroups(cases []fixturelabel.Case) map[string][]*divergenceGroup {
-	out := map[string][]*divergenceGroup{}
+func (d *divergence) add(code, link string) {
+	if !slices.Contains(d.codes, code) {
+		d.codes = append(d.codes, code)
+	}
+	if !slices.Contains(d.links, link) {
+		d.links = append(d.links, link)
+	}
+}
+
+func (d *divergence) numberedLinks() string {
+	links := make([]string, len(d.links))
+	for i, link := range d.links {
+		links[i] = fmt.Sprintf("[%d](%s)", i+1, link)
+	}
+	return strings.Join(links, " ")
+}
+
+func (d *divergence) row() string {
+	slices.Sort(d.codes)
+	reason := unreleasedIssue.ReplaceAllString(markdownCell.Replace(d.reason), "[#$1]("+shellcheckIssues+"$1)")
+	return fmt.Sprintf("| %s | %s | %s |\n", strings.Join(d.codes, ", "), reason, d.numberedLinks())
+}
+
+// Hundreds of labels only say that a check is shell-lsp's own or that the
+// script is zsh; the page says so once.
+func needsNoRow(code, reason string) bool {
+	parsed, err := finding.ParseCode(code)
+	return err == nil && parsed.Native() || strings.HasPrefix(reason, zshReason)
+}
+
+func divergences(cases []fixturelabel.Case) []*divergence {
+	var out []*divergence
 	for _, c := range cases {
+		link := caseLink(c)
 		for _, e := range c.Expected {
-			if e.Reason == "" {
+			code := findingCode(e)
+			if e.Reason == "" || needsNoRow(code, e.Reason) {
 				continue
 			}
-			code, pos, _ := strings.Cut(e.Finding, " ")
-			i := slices.IndexFunc(out[code], func(g *divergenceGroup) bool { return g.reporters == e.Reporters && g.reason == e.Reason })
+			i := slices.IndexFunc(out, func(d *divergence) bool { return d.reporters == e.Reporters && d.reason == e.Reason })
 			if i < 0 {
-				i = len(out[code])
-				out[code] = append(out[code], &divergenceGroup{reporters: e.Reporters, reason: e.Reason})
+				i = len(out)
+				out = append(out, &divergence{reporters: e.Reporters, reason: e.Reason})
 			}
-			g := out[code][i]
-			if n := len(g.cases); n > 0 && g.cases[n-1].c.ID() == c.ID() {
-				g.cases[n-1].positions = append(g.cases[n-1].positions, pos)
-				continue
-			}
-			g.cases = append(g.cases, &divergenceCase{c: c, positions: []string{pos}})
+			out[i].add(code, link)
 		}
 	}
+	slices.SortStableFunc(out, func(a, b *divergence) int { return strings.Compare(slices.Min(a.codes), slices.Min(b.codes)) })
 	return out
 }
 
@@ -71,55 +96,74 @@ func renderDivergences(cases []fixturelabel.Case) string {
 	var sb strings.Builder
 	sb.WriteString(`# Differences from ShellCheck
 
-shell-lsp aims at parity with ShellCheck. For every check code the two share,
-shell-lsp reports what ShellCheck reports, at the same place, and the lint
-fixtures under [internal/shell/lint/testdata/fixtures](../internal/shell/lint/testdata/fixtures)
-hold it to that: each case records ShellCheck's findings, and the tests fail
-when shell-lsp reports anything else.
+For every code the two share, shell-lsp reports what ShellCheck reports, at the
+same place. The [lint fixtures](../internal/shell/lint/testdata/fixtures) hold
+it to that. It departs only where running the shell shows that ShellCheck is
+wrong, and these are all the departures the fixtures know of:
 
-shell-lsp departs from ShellCheck only where ShellCheck is demonstrably wrong
-about what the shell does, as the shell itself or its manual shows. Every such
-departure is a fixture case whose label carries the reason. The other entries
-below follow from what each tool covers rather than from a disagreement:
-shell-lsp's own ` + "`SL`" + ` checks, scripts in shells ShellCheck refuses, such
-as zsh, and malformed scripts that shell-lsp reports as a syntax error from its
-parser instead of under a ShellCheck code.
+| What | Where it shows |
+| --- | --- |
+| Checks of its own | The ` + "`SL`" + ` codes in [rules.md](rules.md) |
+| zsh | ShellCheck refuses it with SC1071; shell-lsp lints it |
+| Scripts the shell cannot parse | [One syntax error](#scripts-with-a-syntax-error) instead of a guess at the cause |
+| Everything else | The tables below, a reason per row with its codes and the cases that prove it |
 
-The fixtures are compared with two ShellChecks: the release that
-nix/shellcheck.nix pins, which labels them, and
-ShellCheck master, which the weekly ` + "`upstream`" + ` job of
-[corpus.yml](../.github/workflows/corpus.yml) checks them against. Where master
-holds an unreleased change that shell-lsp already follows, the entry is
-reported by shell-lsp and ShellCheck master but not by the pinned ShellCheck.
-
-This page is generated from the fixture labels by
-` + "`go test ./internal/shell/lint -run TestDivergencesDoc -update`" + `, so it lists
-every difference the tests know of and nothing else. Each entry gives the
-reason, which side reports the finding, and the cases with the line:column of
-the finding in the case's script. The differences of the command line are in
-[cli.md](cli.md#differences-from-shellcheck).
+ShellCheck is the release pinned in nix/shellcheck.nix; master is its
+development branch, checked every week. The command line is compared in
+[cli.md](cli.md#differences-from-shellcheck). This page is generated by
+` + "`go test ./internal/shell/lint -run TestDivergencesDoc -update`" + `.
 `)
-	groups := divergenceGroups(cases)
-	codes := make([]string, 0, len(groups))
-	for code := range groups {
-		codes = append(codes, code)
-	}
-	slices.Sort(codes)
-	for _, code := range codes {
-		fmt.Fprintf(&sb, "\n## %s\n\n", code)
-		for _, g := range groups[code] {
-			links := make([]string, 0, len(g.cases))
-			for _, dc := range g.cases {
-				links = append(links, fmt.Sprintf("[%s](%s#L%d) (%s)", markdownCell.Replace(dc.c.Name), fixtureLink(dc.c.File), dc.c.Line, strings.Join(dc.positions, ", ")))
+	all := divergences(cases)
+	for _, section := range divergenceSections {
+		var rows strings.Builder
+		for _, d := range all {
+			if d.reporters == section.reporters && d.reason != syntaxErrorReason {
+				rows.WriteString(d.row())
 			}
-			fmt.Fprintf(&sb, "- %s. %s: %s\n", markdownCell.Replace(g.reason), phrase(g.reporters), strings.Join(links, ", "))
+		}
+		if rows.Len() > 0 {
+			fmt.Fprintf(&sb, "\n## %s\n\n| Codes | Why | Cases |\n| --- | --- | --- |\n%s", section.title, rows.String())
 		}
 	}
+	sb.WriteString(`
+## Scripts with a syntax error
+
+ShellCheck reports these codes for scripts the shell rejects; shell-lsp reports
+where the shell stops, as SC1072 with a hint at the cause.
+
+| Code | Cases |
+| --- | --- |
+`)
+	writeSyntaxErrorCases(&sb, cases)
 	return sb.String()
 }
 
-func fixtureLink(file string) string {
-	return "../internal/shell/lint/" + filepath.ToSlash(file)
+func writeSyntaxErrorCases(sb *strings.Builder, cases []fixturelabel.Case) {
+	byCode := map[string]*divergence{}
+	for _, c := range cases {
+		for _, e := range c.Expected {
+			if e.Reason != syntaxErrorReason {
+				continue
+			}
+			code := findingCode(e)
+			if byCode[code] == nil {
+				byCode[code] = &divergence{}
+			}
+			byCode[code].add(code, caseLink(c))
+		}
+	}
+	for _, code := range slices.Sorted(maps.Keys(byCode)) {
+		fmt.Fprintf(sb, "| %s | %s |\n", code, byCode[code].numberedLinks())
+	}
+}
+
+func findingCode(e fixturelabel.Expectation) string {
+	code, _, _ := strings.Cut(e.Finding, " ")
+	return code
+}
+
+func caseLink(c fixturelabel.Case) string {
+	return fmt.Sprintf("../internal/shell/lint/%s#L%d", filepath.ToSlash(c.File), c.Line)
 }
 
 func TestDivergencesDoc(t *testing.T) {

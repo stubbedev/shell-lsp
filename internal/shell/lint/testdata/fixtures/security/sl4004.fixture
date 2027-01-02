@@ -22,7 +22,7 @@ long() {
   echo 9
 }
 long
->>+ SL4004 3:1 -- shell-lsp style guide check; shellcheck does not ask for function comments
+>>+ SL4004 3:1 -- a check of its own
 
 ### a function of exactly ten lines is short
 #!/bin/bash
@@ -78,7 +78,7 @@ long() {
   echo 9
 }
 long x
->>+ SL4004 5:1 -- shell-lsp style guide check; shellcheck does not ask for function comments
+>>+ SL4004 5:1 -- a check of its own
 
 ### every function of a library needs a comment
 # Greeting helpers.
@@ -88,7 +88,7 @@ greet() { echo "hello $1"; }
 
 # Say goodbye.
 part() { echo "bye $1"; }
->>+ SL4004 4:1 -- shell-lsp style guide check; shellcheck does not ask for function comments
+>>+ SL4004 4:1 -- a check of its own
 
 ### off unless enabled
 #!/bin/bash

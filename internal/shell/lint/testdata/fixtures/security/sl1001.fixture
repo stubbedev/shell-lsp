@@ -2,7 +2,7 @@
 #!/bin/bash
 name=$1
 eval "echo hello $name"
->>+ SL1001 3:18 -- shell-lsp native injection check; shellcheck has no taint analysis
+>>+ SL1001 3:18 -- a check of its own
 
 ### eval of the whole argument is deliberate
 #!/bin/bash
@@ -38,13 +38,13 @@ eval "run_$1"
 #!/bin/bash
 read -r answer
 eval "echo $answer"
->>+ SL1001 3:12 -- shell-lsp native injection check; shellcheck has no taint analysis
+>>+ SL1001 3:12 -- a check of its own
 
 ### arguments reach a function parameter
 #!/bin/bash
 greet() { eval "echo hi $1"; }
 greet "$1"
->>+ SL1001 2:25 -- shell-lsp native injection check; shellcheck has no taint analysis
+>>+ SL1001 2:25 -- a check of its own
 
 ### a function only called with constants
 #!/bin/bash
@@ -56,7 +56,7 @@ greet world
 #!/bin/bash
 main() { eval "ls $1"; }
 main "$@"
->>+ SL1001 2:19 -- shell-lsp native injection check; shellcheck has no taint analysis
+>>+ SL1001 2:19 -- a check of its own
 
 ### option values
 #!/bin/bash
@@ -66,13 +66,13 @@ while getopts n: opt; do
   esac
 done
 >>> SC2220 3:3
->>+ SL1001 4:16 -- shell-lsp native injection check; shellcheck has no taint analysis
+>>+ SL1001 4:16 -- a check of its own
 
 ### eval joins its arguments into code
 #!/bin/bash
 for f in "$@"; do eval "$hook" "$f"; done
 >>> SC2154 2:25
->>+ SL1001 2:33 -- shell-lsp native injection check; shellcheck has no taint analysis
+>>+ SL1001 2:33 -- a check of its own
 
 ### a value cleaned by pattern substitution
 #!/bin/bash

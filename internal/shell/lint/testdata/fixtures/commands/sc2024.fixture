@@ -12,8 +12,8 @@ run0 echo "nameserver 1.1.1.1" >> /etc/resolv.conf
 
 ### sudo does not cover the combined output redirection
 sudo apt-get update &> /var/log/apt-refresh.log
->>+ SC2024 1:21 -- reported at the start of the &> operator
->>- SC2024 1:22 -- shellcheck points at the > inside &>; this linter reports the whole &> operator
+>>+ SC2024 1:21 -- placed at the whole &> operator
+>>- SC2024 1:22 -- placed at the whole &> operator
 
 ### duplicating stderr onto stdout is fine
 sudo make install 2>&1

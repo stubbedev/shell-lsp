@@ -1,11 +1,11 @@
 ### if without fi
 if [ -f /etc/os-release ]; then
   . /etc/os-release
->>- SC1046 1:1 -- a missing fi is a parser syntax error
->>- SC1047 3:1 -- a missing fi is a parser syntax error
+>>- SC1046 1:1 -- a syntax error, reported as one
+>>- SC1047 3:1 -- a syntax error, reported as one
 >>> SC1072 3:1
 >>> SC1073 1:1
->>+ SC1091 2:5 -- shellcheck abandons the script at its parse error; this linter parses it and keeps checking
+>>+ SC1091 2:5 -- ShellCheck stops at a parse error the shell does not have
 
 ### if with elif and else but no fi
 if [ "$1" = start ]; then
@@ -14,8 +14,8 @@ elif [ "$1" = stop ]; then
   echo stopping
 else
   echo unknown
->>- SC1046 1:1 -- a missing fi is a parser syntax error
->>- SC1047 7:1 -- a missing fi is a parser syntax error
+>>- SC1046 1:1 -- a syntax error, reported as one
+>>- SC1047 7:1 -- a syntax error, reported as one
 >>> SC1072 7:1
 >>> SC1073 1:1
 

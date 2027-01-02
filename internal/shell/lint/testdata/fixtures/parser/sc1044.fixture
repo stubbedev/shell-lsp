@@ -3,13 +3,13 @@ cat <<EOF
 config follows
 end
 >>> SC1009 1:1
->>- SC1044 1:7 -- an unterminated here-document is a parser syntax error whose message says the end token is missing
+>>- SC1044 1:7 -- a syntax error, reported as one
 >>> SC1072 4:1
 >>> SC1073 1:5
 
 ### here-doc operator on the last line
 cat <<EOF
->>- SC1044 1:7 -- an unterminated here-document is a parser syntax error whose message says the end token is missing
+>>- SC1044 1:7 -- a syntax error, reported as one
 >>> SC1072 2:1
 
 ### token appears with different case
@@ -17,7 +17,7 @@ cat <<EOF
 config follows
 Eof
 >>> SC1009 1:1
->>- SC1043 1:7 -- an unterminated here-document is a parser syntax error whose message names the differently cased end line
+>>- SC1043 1:7 -- a syntax error, reported as one
 >>> SC1072 4:1
 >>> SC1073 1:5
 

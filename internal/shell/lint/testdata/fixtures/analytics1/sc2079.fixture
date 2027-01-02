@@ -1,12 +1,12 @@
 ### decimal times a variable
 (( scaled = 1.5 * factor ))
->>- SC2034 1:11 -- mvdan rejects the decimal literal as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely
+>>- SC2034 1:11 -- variables are not checked in a script with a syntax error
 >>> SC2079 1:13
->>- SC2154 1:19 -- mvdan rejects the decimal literal as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely
+>>- SC2154 1:19 -- variables are not checked in a script with a syntax error
 
 ### decimal used as an array index
 weights[0.5]=light
->>- SC2034 1:1 -- mvdan rejects the decimal subscript as a syntax error, and whole-script variable checks are skipped for scripts that do not parse completely
+>>- SC2034 1:1 -- variables are not checked in a script with a syntax error
 >>> SC2079 1:9
 
 ### associative array key is fine
@@ -18,7 +18,7 @@ weights[0.5]=light
 #!/bin/bash
 half=$(( 1 + .5 ))
 echo "$half"
->>+ SC1072 2:14 -- bash rejects .5 like 0.5 when it evaluates the expression (operand expected), so the parser reports floating point arithmetic; ShellCheck accepts it
+>>+ SC1072 2:14 -- bash has no floating point, .5 included
 
 ### decimal without an integer part in ksh arithmetic
 #!/bin/ksh

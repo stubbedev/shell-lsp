@@ -35,12 +35,12 @@
 ### ksh93 reads a quoted right side as a regex
 #!/bin/ksh
 [[ $file =~ ".*\.txt" ]] && print text
->>- SC2076 2:13 -- ksh93 matches a quoted right side of =~ as a regex, so the quotes do not make it literal
+>>- SC2076 2:13 -- ksh93 matches a quoted right side of =~ as a regex
 >>> SC2154 2:4
 
 ### busybox reads a quoted right side as a regex
 #!/bin/busybox sh
 [[ $file =~ ".*\.txt" ]] && echo text
->>- SC2076 2:13 -- busybox sh matches a quoted right side of =~ as a regex, so the quotes do not make it literal
+>>- SC2076 2:13 -- BusyBox sh matches a quoted right side of =~ as a regex
 >>> SC2154 2:4
->>- SC3015 2:10 -- busybox sh matches =~ as a regex, so it is supported there
+>>- SC3015 2:10 -- BusyBox sh has =~

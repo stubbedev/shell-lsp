@@ -82,7 +82,7 @@ echo "${grid[1][2]}"
 #!/bin/bash
 grid=(1 2)
 echo $(( grid[1][2] ))
->>+ SC2180 3:10 -- bash rejects a second subscript in arithmetic too, failing on an invalid arithmetic operator when it runs; ShellCheck checks it only outside arithmetic
+>>+ SC2180 3:10 -- bash rejects a second subscript in arithmetic too
 
 ### ksh93 multidimensional array in arithmetic
 #!/bin/ksh
@@ -95,4 +95,4 @@ echo $(( grid[1][2] + 1 ))
 grid[1]=2
 echo $(( grid[1][2] ))
 (( grid[1][2] = 3 ))
->>- SC1008 1:1 -- deliberate: we recognise mksh and lint it as a ksh variant, so the shebang is not unrecognised
+>>- SC1008 1:1 -- mksh is a known shell, linted as ksh

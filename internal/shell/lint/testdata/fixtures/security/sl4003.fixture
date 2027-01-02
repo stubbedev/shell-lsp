@@ -15,12 +15,12 @@ echo hi # TODO(team-infra): drop this
 #   Todo(alice) retry
 # Retry here. TODO: handle timeouts
 echo hi # TODO() empty owner
->>+ SL4003 3:3 -- shell-lsp style guide check; shellcheck does not read TODO comments
->>+ SL4003 4:3 -- shell-lsp style guide check; shellcheck does not read TODO comments
->>+ SL4003 5:3 -- shell-lsp style guide check; shellcheck does not read TODO comments
->>+ SL4003 6:5 -- shell-lsp style guide check; shellcheck does not read TODO comments
->>+ SL4003 7:15 -- shell-lsp style guide check; shellcheck does not read TODO comments
->>+ SL4003 8:11 -- shell-lsp style guide check; shellcheck does not read TODO comments
+>>+ SL4003 3:3 -- a check of its own
+>>+ SL4003 4:3 -- a check of its own
+>>+ SL4003 5:3 -- a check of its own
+>>+ SL4003 6:5 -- a check of its own
+>>+ SL4003 7:15 -- a check of its own
+>>+ SL4003 8:11 -- a check of its own
 
 ### prose about things to do is not a todo
 #!/bin/bash
