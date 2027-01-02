@@ -85,7 +85,12 @@ func runShellcheck(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	cmp, err := compareWithShellcheck(ctx, listing)
+	room := shellcheckRoom()
+	listing, leftOut := withinMemory(listing, room)
+	if *update && len(leftOut) > 0 {
+		return fmt.Errorf("rewriting %s: %w", *baselineFile, leftOutError(leftOut))
+	}
+	cmp, err := compareWithShellcheck(ctx, listing, room)
 	if err != nil {
 		return err
 	}
@@ -105,7 +110,7 @@ func runShellcheck(ctx context.Context, args []string) error {
 		return fmt.Errorf("%s: %w", *baselineFile, err)
 	}
 	problems := diffParity(want, got)
-	if len(problems) == 0 {
+	if len(problems) == 0 && len(leftOut) == 0 {
 		fmt.Printf("%d scripts match %s\n", got.compared, *baselineFile)
 		return nil
 	}
@@ -115,7 +120,14 @@ func runShellcheck(ctx context.Context, args []string) error {
 			printMismatches(os.Stdout, mismatchesOf(cmp.mismatches, p.code), failureExamples)
 		}
 	}
+	if len(leftOut) > 0 {
+		return fmt.Errorf("the differences from %s include what is missing: %w", *baselineFile, leftOutError(leftOut))
+	}
 	return fmt.Errorf("the corpus no longer matches %s; fix the regressions, or run `just corpus-baseline` and review the diff", *baselineFile)
+}
+
+func leftOutError(scripts []string) error {
+	return fmt.Errorf("ShellCheck needs more memory than there is for %s", strings.Join(scripts, ", "))
 }
 
 func explainedCode(flag string) (*finding.Code, error) {

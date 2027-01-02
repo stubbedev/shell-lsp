@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -218,7 +219,7 @@ type nixFileComparison struct {
 func compareNixLint(ctx context.Context, files []nixLintFile) (nixLintResult, error) {
 	configs := statix.NewResolver(regularfile.ReadConfig, time.Now, time.Hour)
 	results := make([]nixFileComparison, len(files))
-	parallel.For(referenceWorkers(), len(files), func(i int) {
+	parallel.For(runtime.NumCPU(), len(files), func(i int) {
 		results[i] = compareNixFile(ctx, configs, files[i])
 	})
 	result := nixLintResult{rows: map[string]*nixLintRow{}, alone: map[finding.Code]int{}}

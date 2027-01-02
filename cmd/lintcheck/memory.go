@@ -2,28 +2,62 @@ package main
 
 import (
 	"bufio"
+	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 )
 
 const (
-	bytesPerShellCheck   = 4 << 30
-	reservedForLintcheck = 3 << 30
-	kibibyte             = 1 << 10
+	kibibyte = 1 << 10
+	mebibyte = 1 << 20
+	gibibyte = 1 << 30
+
+	reservedForLintcheck    = 512 * mebibyte
+	shellcheckBase          = 64 * mebibyte
+	shellcheckPerScriptByte = 10 * kibibyte
+	shellcheckCeiling       = 2 * gibibyte
 )
 
-func referenceWorkers() int {
+// outsizedScripts need more than their length accounts for: ShellCheck 0.12.0
+// is killed on each of them with 4 GiB.
+var outsizedScripts = map[string]int64{
+	"acme.sh/acme.sh": 5 * gibibyte,
+	"nvm/nvm.sh":      5 * gibibyte,
+}
+
+func shellcheckMemory(u unit) int64 {
+	if _, supported := shellcheckShell(u.detection.Dialect); !supported {
+		return 0
+	}
+	if need, ok := outsizedScripts[u.name()]; ok {
+		return need
+	}
+	return min(shellcheckCeiling, shellcheckBase+shellcheckPerScriptByte*int64(len(u.text)))
+}
+
+// withinMemory leaves out of a listing what ShellCheck needs more than room
+// for, and names it.
+func withinMemory(listing unitListing, room int64) (unitListing, []string) {
+	var leftOut []string
+	fitting := unitListing{skipped: listing.skipped, units: make([]unit, 0, len(listing.units))}
+	for _, u := range listing.units {
+		if shellcheckMemory(u) > room {
+			leftOut = append(leftOut, u.name())
+			continue
+		}
+		fitting.units = append(fitting.units, u)
+	}
+	return fitting, leftOut
+}
+
+func shellcheckRoom() int64 {
 	available, known := availableMemory()
 	if !known {
-		return runtime.NumCPU()
+		return math.MaxInt64
 	}
-	if available <= reservedForLintcheck {
-		return 1
-	}
-	return max(1, min(runtime.NumCPU(), int((available-reservedForLintcheck)/bytesPerShellCheck))) //nolint:gosec // divided by 4 GiB, so it fits
+	return max(0, int64(min(available, math.MaxInt64))-reservedForLintcheck)
 }
 
 func availableMemory() (uint64, bool) {

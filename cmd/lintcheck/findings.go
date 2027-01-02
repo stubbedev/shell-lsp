@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"math"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -118,7 +119,7 @@ func largestFirst(units []unit) []int {
 	return order
 }
 
-func compareWithShellcheck(ctx context.Context, listing unitListing) (comparison, error) {
+func compareWithShellcheck(ctx context.Context, listing unitListing, room int64) (comparison, error) {
 	implemented := implementedCodes()
 	known := map[finding.Code]bool{}
 	for _, code := range implemented {
@@ -126,8 +127,10 @@ func compareWithShellcheck(ctx context.Context, listing unitListing) (comparison
 	}
 	results := make([]checkResult, len(listing.units))
 	order := largestFirst(listing.units)
-	parallel.For(referenceWorkers(), len(order), func(n int) {
+	memory := parallel.NewBudget(room)
+	parallel.For(runtime.NumCPU(), len(order), func(n int) {
 		i := order[n]
+		defer memory.Hold(shellcheckMemory(listing.units[i]))()
 		results[i] = check(ctx, listing.units[i])
 	})
 	c := comparison{skipped: listing.skipped, tallies: map[finding.Code]tally{}}

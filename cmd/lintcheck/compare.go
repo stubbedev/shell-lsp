@@ -27,11 +27,16 @@ func runCompare(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	c, err := compareWithShellcheck(ctx, listing)
+	room := shellcheckRoom()
+	listing, leftOut := withinMemory(listing, room)
+	c, err := compareWithShellcheck(ctx, listing, room)
 	if err != nil {
 		return err
 	}
 	report(os.Stdout, c, *examples, *only)
+	if len(leftOut) > 0 {
+		return leftOutError(leftOut)
+	}
 	return nil
 }
 
