@@ -669,8 +669,8 @@ var fileTests = []fileTestCase{
 			Loop: &WordIter{
 				Names: lits("1", "2"),
 				Items: []*Word{word(dblQuoted(&ParamExp{
-					Flags: lit("@0"),
-					Param: lit("tmp"),
+					Extras: &ParamExtras{Flags: lit("@0")},
+					Param:  lit("tmp"),
 				}))},
 			},
 			Do: stmts(call(
@@ -4318,14 +4318,14 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{`${var[1][2]}`},
 		langFile(&ParamExp{
-			Param:      lit("var"),
-			Index:      litWord("1"),
-			Subscripts: []ArithmExpr{litWord("2")},
+			Param:  lit("var"),
+			Index:  litWord("1"),
+			Extras: &ParamExtras{Subscripts: []ArithmExpr{litWord("2")}},
 		}, dialect.LangZsh),
 		langFile(&ParamExp{
-			Param: lit("var"),
-			Index: litWord("1"),
-			Elems: []RefElem{{Index: litWord("2")}},
+			Param:  lit("var"),
+			Index:  litWord("1"),
+			Extras: &ParamExtras{Elems: []RefElem{{Index: litWord("2")}}},
 		}, dialect.LangBashLike|dialect.LangKsh93),
 		langErr2("1:9: multiple subscripts are a zsh feature; tried parsing as LANG", dialect.LangMirBSDKorn),
 		langErr2("1:6: arrays are a bash/mksh/zsh/ksh93 feature; tried parsing as LANG", dialect.LangPOSIX),
@@ -4338,17 +4338,19 @@ var fileTests = []fileTestCase{
 				Flags: lit("r"),
 				X:     litWord("f*"),
 			},
-			Subscripts: []ArithmExpr{litWord("1,2"), litWord("-1")},
-			Exp:        &Expansion{Op: DefaultUnsetOrNull, Word: litWord("x")},
+			Extras: &ParamExtras{Subscripts: []ArithmExpr{litWord("1,2"), litWord("-1")}},
+			Exp:    &Expansion{Op: DefaultUnsetOrNull, Word: litWord("x")},
 		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{`${var[1][2]:u}`},
 		langFile(&ParamExp{
-			Param:      lit("var"),
-			Index:      litWord("1"),
-			Subscripts: []ArithmExpr{litWord("2")},
-			Modifiers:  []*Lit{lit("u")},
+			Param: lit("var"),
+			Index: litWord("1"),
+			Extras: &ParamExtras{
+				Subscripts: []ArithmExpr{litWord("2")},
+				Modifiers:  []*Lit{lit("u")},
+			},
 		}, dialect.LangZsh),
 	),
 	fileTest(
@@ -4497,10 +4499,10 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"$((a[1][2]))", "$(( a[1][2] ))"},
 		langFile(arithmExp(word(&ParamExp{
-			Short: true,
-			Param: lit("a"),
-			Index: litWord("1"),
-			Elems: []RefElem{{Index: litWord("2")}},
+			Short:  true,
+			Param:  lit("a"),
+			Index:  litWord("1"),
+			Extras: &ParamExtras{Elems: []RefElem{{Index: litWord("2")}}},
 		})), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
 	),
 	fileTest(
@@ -4508,10 +4510,10 @@ var fileTests = []fileTestCase{
 		langFile(arithmCmd(&BinaryArithm{
 			Op: Assgn,
 			X: word(&ParamExp{
-				Short: true,
-				Param: lit("a"),
-				Index: litWord("1"),
-				Elems: []RefElem{{Index: litWord("2")}},
+				Short:  true,
+				Param:  lit("a"),
+				Index:  litWord("1"),
+				Extras: &ParamExtras{Elems: []RefElem{{Index: litWord("2")}}},
 			}),
 			Y: litWord("3"),
 		}), dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
@@ -5992,7 +5994,7 @@ var fileTests = []fileTestCase{
 		[]string{"${(M)#words[1,CURRENT-1]:#*=*} ${#precommands:|builtin_precommands} ${#words[2,CURRENT-1]:#(-*|*=*)} ${#BUFFER:$highlight_start_index}"},
 		langFile(call(
 			word(&ParamExp{
-				Flags:  lit("M"),
+				Extras: &ParamExtras{Flags: lit("M")},
 				Length: true,
 				Param:  lit("words"),
 				Index:  litWord("1,CURRENT-1"),
@@ -7556,15 +7558,15 @@ var fileTests = []fileTestCase{
 		langFile(call(
 			litWord("echo"),
 			word(dblQuoted(&ParamExp{
-				Param: lit("a"),
-				Index: litWord("1"),
-				Elems: []RefElem{{Index: word(&ParamExp{Short: true, Param: lit("j")})}},
+				Param:  lit("a"),
+				Index:  litWord("1"),
+				Extras: &ParamExtras{Elems: []RefElem{{Index: word(&ParamExp{Short: true, Param: lit("j")})}}},
 			})),
 			word(&ParamExp{
 				Length: true,
 				Param:  lit("a"),
 				Index:  litWord("1"),
-				Elems:  []RefElem{{Index: litWord("2")}},
+				Extras: &ParamExtras{Elems: []RefElem{{Index: litWord("2")}}},
 			}),
 		), dialect.LangBashLike|dialect.LangKsh93),
 	),
@@ -8018,13 +8020,13 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"${${foo#head}%tail}"},
 		langFile(&ParamExp{
-			NestedParam: &ParamExp{
+			Extras: &ParamExtras{NestedParam: &ParamExp{
 				Param: lit("foo"),
 				Exp: &Expansion{
 					Op:   RemSmallPrefix,
 					Word: litWord("head"),
 				},
-			},
+			}},
 			Exp: &Expansion{
 				Op:   RemSmallSuffix,
 				Word: litWord("tail"),
@@ -8034,15 +8036,15 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{`${#"${foo}"}`},
 		langFile(&ParamExp{
-			Length:      true,
-			NestedParam: dblQuoted(&ParamExp{Param: lit("foo")}),
+			Length: true,
+			Extras: &ParamExtras{NestedParam: dblQuoted(&ParamExp{Param: lit("foo")})},
 		}, dialect.LangZsh),
 		flipConfirm2(dialect.LangZsh), // TODO: why is this a bad substitution in zsh?
 	),
 	fileTest(
 		[]string{"${$(echo footail)%tail}"},
 		langFile(&ParamExp{
-			NestedParam: cmdSubst(litStmt("echo", "footail")),
+			Extras: &ParamExtras{NestedParam: cmdSubst(litStmt("echo", "footail"))},
 			Exp: &Expansion{
 				Op:   RemSmallSuffix,
 				Word: litWord("tail"),
@@ -8052,8 +8054,8 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"${foo:u}"},
 		langFile(&ParamExp{
-			Param:     lit("foo"),
-			Modifiers: lits("u"),
+			Param:  lit("foo"),
+			Extras: &ParamExtras{Modifiers: lits("u")},
 		}, dialect.LangZsh),
 		langFile(&ParamExp{
 			Param: lit("foo"),
@@ -8063,8 +8065,8 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"${foo:t5:h2:l}"},
 		langFile(&ParamExp{
-			Param:     lit("foo"),
-			Modifiers: lits("t5", "h2", "l"),
+			Param:  lit("foo"),
+			Extras: &ParamExtras{Modifiers: lits("t5", "h2", "l")},
 		}, dialect.LangZsh),
 	),
 	fileTest(
@@ -8139,21 +8141,21 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"${(o)=items}"},
 		langFile(&ParamExp{
-			Flags: lit("o"),
-			Split: OptOn,
-			Param: lit("items"),
+			Extras: &ParamExtras{Flags: lit("o")},
+			Split:  OptOn,
+			Param:  lit("items"),
 		}, dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"${(aO)foo} ${(s/x/)foo}"},
 		langFile(call(
 			word(&ParamExp{
-				Flags: lit("aO"),
-				Param: lit("foo"),
+				Extras: &ParamExtras{Flags: lit("aO")},
+				Param:  lit("foo"),
 			}),
 			word(&ParamExp{
-				Flags: lit("s/x/"),
-				Param: lit("foo"),
+				Extras: &ParamExtras{Flags: lit("s/x/")},
+				Param:  lit("foo"),
 			}),
 		), dialect.LangZsh),
 	),
@@ -8182,7 +8184,7 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{`${(%):-%N}`},
 		langFile(&ParamExp{
-			Flags: lit("%"),
+			Extras: &ParamExtras{Flags: lit("%")},
 			Exp: &Expansion{
 				Op:   DefaultUnsetOrNull,
 				Word: word(lit("%N")),

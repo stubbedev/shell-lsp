@@ -55,11 +55,11 @@ func TestZshParameterFlags(t *testing.T) {
 	} {
 		tree := Parse(src, dialect.Zsh)
 		pe := firstParamExp(t, tree)
-		if pe.Flags == nil {
+		if pe.Flags() == nil {
 			t.Errorf("%q: no flags", src)
 			continue
 		}
-		got := describeFlags(src, ParameterFlags(pe.Flags))
+		got := describeFlags(src, ParameterFlags(pe.Flags()))
 		if !slices.Equal(got, want) {
 			t.Errorf("%q: flags = %v, want %v", src, got, want)
 		}

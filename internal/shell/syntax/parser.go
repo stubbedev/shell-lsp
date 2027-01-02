@@ -1509,7 +1509,7 @@ func (p *Parser) paramExp() *ParamExp {
 	}
 	if !pe.Short && p.r == char.LeftParen {
 		p.require(pe.Pos(), dialect.ParamFlags)
-		pe.Flags = p.zshFlags()
+		pe.extras().Flags = p.zshFlags()
 	}
 	// Zsh-only prefixes that change how the parameter is expanded.
 	// They may appear in any combination, like ${=^name}.
@@ -1612,12 +1612,14 @@ zshPrefixLoop:
 			for p.r == char.LeftBracket {
 				p.pos = p.nextPos()
 				p.rune()
-				pe.Subscripts = append(pe.Subscripts, p.eitherIndex())
+				pe.extras().Subscripts = append(pe.Subscripts(), p.eitherIndex())
 			}
 		case !p.has(dialect.ElementReferences) && p.r == char.LeftBracket:
 			p.require(p.nextPos(), dialect.MultipleSubscripts)
 		}
-		pe.Elems = p.refElems()
+		if elems := p.refElems(); len(elems) > 0 {
+			pe.extras().Elems = elems
+		}
 	}
 	tokRune := p.r
 	p.pos = p.nextPos()
@@ -1656,12 +1658,12 @@ zshPrefixLoop:
 					p.matchingErr(pe.Dollar, dollBrace, rightBrace)
 					break loop
 				case char.RightBrace:
-					pe.Modifiers = append(pe.Modifiers, p.lit(pos, p.endLit()))
+					pe.extras().Modifiers = append(pe.Modifiers(), p.lit(pos, p.endLit()))
 					pe.Rbrace = p.nextPos()
 					p.rune()
 					break loop
 				case char.Colon:
-					pe.Modifiers = append(pe.Modifiers, p.lit(pos, p.endLit()))
+					pe.extras().Modifiers = append(pe.Modifiers(), p.lit(pos, p.endLit()))
 					p.rune()
 					pos = p.nextPos()
 					p.newLit(p.r)
@@ -1866,14 +1868,14 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 					p.quoteErr(quotePos, dblQuote)
 				}
 			}
-			pe.NestedParam = &DblQuoted{
+			pe.extras().NestedParam = &DblQuoted{
 				Left:  quotePos,
 				Right: p.nextPos(),
 				Parts: []WordPart{wp},
 			}
 			p.rune()
 		} else {
-			pe.NestedParam = wp
+			pe.extras().NestedParam = wp
 		}
 		return pe
 	}

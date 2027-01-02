@@ -1051,7 +1051,7 @@ func (in *interpreter) expansionSpace(pe *syntax.ParamExp, s *state) space {
 	case pe.Excl, pe.Names != 0, pe.Param == nil:
 		return spaceDirty
 	}
-	if pe.Index != nil || pe.Repl != nil || pe.Slice != nil || len(pe.Modifiers) > 0 {
+	if pe.Index != nil || pe.Repl != nil || pe.Slice != nil || len(pe.Modifiers()) > 0 {
 		return spaceDirty
 	}
 	base := in.variable(pe.Param.Value, s)

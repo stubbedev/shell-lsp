@@ -1000,16 +1000,16 @@ func (p *Printer) paramExp(pe *ParamExp) {
 	if pe.nakedIndex() { // arr[x]
 		p.writeLit(pe.Param.Value)
 		p.wroteIndex(pe.Index)
-		p.refElems(pe.Elems)
+		p.refElems(pe.Elems())
 		return
 	}
 	p.w.WriteByte(char.Dollar)
 	if !pe.Short {
 		p.w.WriteByte(char.LeftBrace)
 	}
-	if pe.Flags != nil {
+	if pe.Flags() != nil {
 		p.w.WriteByte(char.LeftParen)
-		p.writeLit(pe.Flags.Value)
+		p.writeLit(pe.Flags().Value)
 		p.w.WriteByte(char.RightParen)
 	}
 	switch {
@@ -1043,22 +1043,22 @@ func (p *Printer) paramExp(pe *ParamExp) {
 	switch {
 	case pe.Param != nil:
 		p.writeLit(pe.Param.Value)
-	case pe.NestedParam != nil:
+	case pe.NestedParam() != nil:
 		// Note that Zsh supports ${${nested}} but not ${$nested},
 		// so we need to avoid that simplification here.
 		saved := p.keepParamBraces
 		p.keepParamBraces = true
-		p.wordPart(pe.NestedParam, nil)
+		p.wordPart(pe.NestedParam(), nil)
 		p.keepParamBraces = saved
 	}
 	p.wroteIndex(pe.Index)
-	for _, sub := range pe.Subscripts {
+	for _, sub := range pe.Subscripts() {
 		p.wroteIndex(sub)
 	}
-	p.refElems(pe.Elems)
+	p.refElems(pe.Elems())
 	switch {
-	case len(pe.Modifiers) > 0:
-		for _, lit := range pe.Modifiers {
+	case len(pe.Modifiers()) > 0:
+		for _, lit := range pe.Modifiers() {
 			p.w.WriteByte(char.Colon)
 			p.writeLit(lit.Value)
 		}

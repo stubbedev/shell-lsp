@@ -22,7 +22,7 @@ func markLit(t *testing.T, root syntax.Node) *syntax.Lit {
 		case *syntax.Lit:
 			lits = append(lits, n)
 		case *syntax.ParamExp:
-			lits = append(lits, n.Modifiers...)
+			lits = append(lits, n.Modifiers()...)
 		}
 		for _, lit := range lits {
 			if strings.Contains(lit.Value, fragmentMark) {
@@ -48,9 +48,9 @@ func TestParseFragmentClosesWhatIsOpenAtItsEnd(t *testing.T) {
 		{d: dialect.Bash, text: "echo ${arr[@]:", describe: "a slice offset", parent: func(n syntax.Node) bool { pe, ok := n.(*syntax.ParamExp); return ok && pe.Slice != nil }},
 		{d: dialect.Bash, text: "echo ${m[", describe: "a subscript", parent: func(n syntax.Node) bool { pe, ok := n.(*syntax.ParamExp); return ok && pe.Index != nil }},
 		{d: dialect.Bash, text: "if [[ $(echo \"${x:-", describe: "an operand nested in a test", parent: func(n syntax.Node) bool { _, ok := n.(*syntax.IfClause); return ok }},
-		{d: dialect.Zsh, text: "print ${(j", describe: "parameter flags", parent: func(n syntax.Node) bool { pe, ok := n.(*syntax.ParamExp); return ok && pe.Flags != nil }},
+		{d: dialect.Zsh, text: "print ${(j", describe: "parameter flags", parent: func(n syntax.Node) bool { pe, ok := n.(*syntax.ParamExp); return ok && pe.Flags() != nil }},
 		{d: dialect.Zsh, text: "print -l *(", describe: "glob qualifiers", parent: func(n syntax.Node) bool { _, ok := n.(*syntax.CallExpr); return ok }},
-		{d: dialect.Zsh, text: "print ${list:", describe: "a modifier", parent: func(n syntax.Node) bool { pe, ok := n.(*syntax.ParamExp); return ok && len(pe.Modifiers) == 1 }},
+		{d: dialect.Zsh, text: "print ${list:", describe: "a modifier", parent: func(n syntax.Node) bool { pe, ok := n.(*syntax.ParamExp); return ok && len(pe.Modifiers()) == 1 }},
 		{d: dialect.Bash, text: "f() {\n\tif true; then\n\t\techo '", describe: "a single-quoted word in a body", parent: func(n syntax.Node) bool { _, ok := n.(*syntax.FuncDecl); return ok }},
 	}
 	for _, tc := range tests {

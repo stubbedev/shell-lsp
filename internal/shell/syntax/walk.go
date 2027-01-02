@@ -106,13 +106,13 @@ func Walk(node Node, f func(Node) bool) {
 		walkList(node.Stmts, f)
 		walkComments(node.Last, f)
 	case *ParamExp:
-		walkNilable(node.Flags, f)
+		walkNilable(node.Flags(), f)
 		walkNilable(node.Param, f)
-		walkNilable(node.NestedParam, f)
+		walkNilable(node.NestedParam(), f)
 		walkNilable(node.Index, f)
-		walkList(node.Subscripts, f)
-		walkRefElems(node.Elems, f)
-		walkList(node.Modifiers, f)
+		walkList(node.Subscripts(), f)
+		walkRefElems(node.Elems(), f)
+		walkList(node.Modifiers(), f)
 		if node.Slice != nil {
 			walkNilable(node.Slice.Offset, f)
 			walkNilable(node.Slice.Length, f)

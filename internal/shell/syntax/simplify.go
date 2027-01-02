@@ -70,7 +70,7 @@ func (s *simplifier) visit(node Node) {
 		}
 	case *ParamExp:
 		s.markIndex(node.Index)
-		for _, sub := range node.Subscripts {
+		for _, sub := range node.Subscripts() {
 			s.markIndex(sub)
 		}
 

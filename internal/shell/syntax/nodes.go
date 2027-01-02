@@ -785,8 +785,6 @@ type ParamExp struct {
 
 	Short bool // $a instead of ${a}
 
-	Flags *Lit // ${(flags)a} with [dialect.LangZsh]
-
 	// Only one of these is set at a time.
 	Excl   bool // ${!a}
 	Length bool // ${#a}
@@ -804,14 +802,31 @@ type ParamExp struct {
 	GlobSubst OptState // ${~a} / ${~~a} treat value as a glob pattern with [dialect.LangZsh]
 	RcExpand  OptState // ${^a} / ${^^a} RC_EXPAND_PARAM-style array expansion with [dialect.LangZsh]
 
-	// Only one of these is set at a time,
+	Names ParNamesOperator // ${!prefix*} or ${!prefix@}
+
+	// Only one of Param and [ParamExtras.NestedParam] is set at a time,
 	// or neither with [dialect.LangZsh] when the name is omitted.
 	Param *Lit
+
+	Index ArithmExpr // ${a[i]}, ${a["k"]}; see [Assign.Index] for [dialect.LangZsh]
+
+	// Only one of these, Names and [ParamExtras.Modifiers] is set at a time.
+	Slice *Slice     // ${a:x:y}
+	Repl  *Replace   // ${a/x/y}
+	Exp   *Expansion // ${a:-b}, ${a#b}, etc
+
+	// Extras is nil unless one of its fields is set. Nearly every expansion
+	// does without them, and they would double the size of the node.
+	Extras *ParamExtras
+}
+
+// ParamExtras holds the parts of a [ParamExp] that few expansions have.
+type ParamExtras struct {
+	Flags *Lit // ${(flags)a} with [dialect.LangZsh]
+
 	// A nested parameter expression in the form of [*ParamExp] or [*CmdSubst],
 	// or either of those in a [*DblQuoted]. Only possible with [dialect.LangZsh].
 	NestedParam WordPart
-
-	Index ArithmExpr // ${a[i]}, ${a["k"]}; see [Assign.Index] for [dialect.LangZsh]
 
 	// Subscripts holds any further subscripts after [ParamExp.Index],
 	// applied in order, as in ${a[1][2]}. Only possible with [dialect.LangZsh].
@@ -823,23 +838,44 @@ type ParamExp struct {
 	// them only when running.
 	Elems []RefElem
 
-	// Only one of these is set at a time.
-	Modifiers []*Lit           // ${a:h2} with [dialect.LangZsh]
-	Slice     *Slice           // ${a:x:y}
-	Repl      *Replace         // ${a/x/y}
-	Names     ParNamesOperator // ${!prefix*} or ${!prefix@}
-	Exp       *Expansion       // ${a:-b}, ${a#b}, etc
+	Modifiers []*Lit // ${a:h2} with [dialect.LangZsh]
 }
+
+func (p *ParamExp) extras() *ParamExtras {
+	if p.Extras == nil {
+		p.Extras = &ParamExtras{}
+	}
+	return p.Extras
+}
+
+var noExtras ParamExtras
+
+func (p *ParamExp) readExtras() *ParamExtras {
+	if p.Extras == nil {
+		return &noExtras
+	}
+	return p.Extras
+}
+
+func (p *ParamExp) Flags() *Lit { return p.readExtras().Flags }
+
+func (p *ParamExp) NestedParam() WordPart { return p.readExtras().NestedParam }
+
+func (p *ParamExp) Subscripts() []ArithmExpr { return p.readExtras().Subscripts }
+
+func (p *ParamExp) Elems() []RefElem { return p.readExtras().Elems }
+
+func (p *ParamExp) Modifiers() []*Lit { return p.readExtras().Modifiers }
 
 // simple returns true if the parameter expansion is of the form $name or ${name},
 // only expanding a name without any further logic.
 func (p *ParamExp) simple() bool {
-	return p.Param != nil && p.Flags == nil &&
+	return p.Param != nil && p.Flags() == nil &&
 		!p.Excl && !p.Length && !p.Width && !p.IsSet && !p.Attributes &&
 		p.Split == OptUnset && p.GlobSubst == OptUnset && p.RcExpand == OptUnset &&
-		p.NestedParam == nil && p.Index == nil && len(p.Subscripts) == 0 &&
-		len(p.Elems) == 0 &&
-		len(p.Modifiers) == 0 && p.Slice == nil &&
+		p.NestedParam() == nil && p.Index == nil && len(p.Subscripts()) == 0 &&
+		len(p.Elems()) == 0 &&
+		len(p.Modifiers()) == 0 && p.Slice == nil &&
 		p.Repl == nil && p.Names == 0 && p.Exp == nil
 }
 
@@ -856,7 +892,7 @@ func (p *ParamExp) End() Pos {
 	}
 	// In short mode, we can only end in either an index or a simple name.
 	if p.Index != nil {
-		return refEnd(p.Index, p.Elems)
+		return refEnd(p.Index, p.Elems())
 	}
 	return p.Param.End()
 }

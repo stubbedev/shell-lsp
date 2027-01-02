@@ -265,7 +265,7 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 		// a[i][j] when parsing, and reject or misread them only when
 		// running.
 		for p.tok == leftBrack && !p.spaced && p.has(dialect.RepeatedSubscripts) {
-			pe.Elems = append(pe.Elems, RefElem{Index: p.eitherIndex()})
+			pe.extras().Elems = append(pe.Elems(), RefElem{Index: p.eitherIndex()})
 		}
 		x = p.wordOne(pe)
 	case bckQuote:

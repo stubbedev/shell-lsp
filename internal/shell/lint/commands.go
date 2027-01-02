@@ -181,7 +181,7 @@ func (sc *script) isSeveralWordsInQuotes(part syntax.WordPart) bool {
 }
 
 func keepsElementsApart(pe *syntax.ParamExp) bool {
-	return pe.Flags != nil && strings.IndexByte(pe.Flags.Value, char.At) >= 0
+	return pe.Flags() != nil && strings.IndexByte(pe.Flags().Value, char.At) >= 0
 }
 
 func soleBareExpansion(w *syntax.Word) (*syntax.ParamExp, bool) {

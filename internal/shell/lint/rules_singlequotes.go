@@ -165,10 +165,10 @@ func namesParameterDirectly(pe *syntax.ParamExp) bool {
 func (sc *script) evaluatedByExpansion() bool {
 	for _, n := range sc.stack {
 		pe, ok := n.(*syntax.ParamExp)
-		if !ok || pe.Flags == nil {
+		if !ok || pe.Flags() == nil {
 			continue
 		}
-		if slices.ContainsFunc(parser.ParameterFlags(pe.Flags), func(f parser.ZshFlag) bool { return f.Name == evaluatingFlag }) {
+		if slices.ContainsFunc(parser.ParameterFlags(pe.Flags()), func(f parser.ZshFlag) bool { return f.Name == evaluatingFlag }) {
 			return true
 		}
 	}

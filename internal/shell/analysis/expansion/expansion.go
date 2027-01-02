@@ -288,13 +288,13 @@ func (s state) arg(name byte) (string, bool) {
 var zshSupportedFlags = "@ACFLMOPUafijnosu"
 
 func (e *Evaluator) paramExp(pe *syntax.ParamExp, quoted bool) (Value, error) {
-	if pe.Width || pe.IsSet || pe.Attributes || pe.Names != 0 || len(pe.Elems) > 0 || pe.RcExpand != syntax.OptUnset {
+	if pe.Width || pe.IsSet || pe.Attributes || pe.Names != 0 || len(pe.Elems()) > 0 || pe.RcExpand != syntax.OptUnset {
 		return Value{}, unsupported("this form of expansion")
 	}
 	at := parser.Offset(pe.Pos())
 	s := state{quoted: quoted}
-	if pe.Flags != nil {
-		s.flags = parser.ParameterFlags(pe.Flags)
+	if pe.Flags() != nil {
+		s.flags = parser.ParameterFlags(pe.Flags())
 		for _, f := range s.flags {
 			if strings.IndexByte(zshSupportedFlags, f.Name) < 0 {
 				return Value{}, unsupported("the (%c) flag", f.Name)
@@ -349,8 +349,8 @@ func (e *Evaluator) paramExp(pe *syntax.ParamExp, quoted bool) (Value, error) {
 
 func (e *Evaluator) base(pe *syntax.ParamExp, s *state, at int) error {
 	switch {
-	case pe.NestedParam != nil:
-		nested, quoted := pe.NestedParam, false
+	case pe.NestedParam() != nil:
+		nested, quoted := pe.NestedParam(), false
 		if dq, ok := nested.(*syntax.DblQuoted); ok && len(dq.Parts) == 1 {
 			nested, quoted = dq.Parts[0], true
 		}

@@ -114,7 +114,7 @@ func (h hoverer) keyword() (Result, bool) {
 func (h hoverer) paramExp() (Result, bool) {
 	for i, located := range slices.Backward(h.path) {
 		exp, ok := located.Node.(*syntax.ParamExp)
-		if !ok || exp.Param == nil && exp.NestedParam == nil {
+		if !ok || exp.Param == nil && exp.NestedParam() == nil {
 			continue
 		}
 		var sections []string
@@ -760,13 +760,13 @@ func expansionDocs(exp *syntax.ParamExp, s dialect.Shell) []string {
 	case exp.Exp != nil:
 		add(shelldocs.ExpansionOperators, exp.Exp.Op.String())
 	}
-	if exp.Flags != nil {
-		if flags := zshFlagDocs(exp.Flags); flags != "" {
+	if exp.Flags() != nil {
+		if flags := zshFlagDocs(exp.Flags()); flags != "" {
 			docs = append(docs, flags)
 		}
 	}
-	if len(exp.Modifiers) > 0 {
-		docs = append(docs, zshModifierDocs(exp.Modifiers))
+	if len(exp.Modifiers()) > 0 {
+		docs = append(docs, zshModifierDocs(exp.Modifiers()))
 	}
 	return docs
 }

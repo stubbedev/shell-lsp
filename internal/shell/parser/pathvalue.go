@@ -75,7 +75,7 @@ func (e pathEvaluator) part(part syntax.WordPart, at, depth int) (string, bool) 
 }
 
 func (e pathEvaluator) param(p *syntax.ParamExp, at, depth int) (string, bool) {
-	if p.Param == nil || p.Excl || p.Length || p.Slice != nil || p.Repl != nil || p.Names != 0 || p.Flags != nil {
+	if p.Param == nil || p.Excl || p.Length || p.Slice != nil || p.Repl != nil || p.Names != 0 || p.Flags() != nil {
 		return "", false
 	}
 	base, known := e.variable(p, at, depth)

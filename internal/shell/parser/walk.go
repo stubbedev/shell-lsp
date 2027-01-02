@@ -258,17 +258,17 @@ func walkLeadingComments(comments []syntax.Comment, trails func(*syntax.Comment)
 }
 
 func walkParamExp(n *syntax.ParamExp, f func(syntax.Node) bool) {
-	if n.Flags != nil {
-		Walk(n.Flags, f)
+	if n.Flags() != nil {
+		Walk(n.Flags(), f)
 	}
 	walkLit(n.Param, f)
-	if n.NestedParam != nil {
-		Walk(n.NestedParam, f)
+	if n.NestedParam() != nil {
+		Walk(n.NestedParam(), f)
 	}
 	walkArithm(n.Index, f)
-	walkArithmList(n.Subscripts, f)
-	walkRefElems(n.Elems, f)
-	for _, m := range n.Modifiers {
+	walkArithmList(n.Subscripts(), f)
+	walkRefElems(n.Elems(), f)
+	for _, m := range n.Modifiers() {
 		Walk(m, f)
 	}
 	if n.Slice != nil {

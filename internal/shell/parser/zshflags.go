@@ -93,8 +93,8 @@ func ZshReads(node syntax.Node) []NameRead {
 	switch n := node.(type) {
 	case *syntax.ParamExp:
 		var reads []NameRead
-		if n.Flags != nil {
-			reads = flagReads(ParameterFlags(n.Flags))
+		if n.Flags() != nil {
+			reads = flagReads(ParameterFlags(n.Flags()))
 		}
 		if name, ok := arrayOperand(n); ok {
 			reads = append(reads, NameRead{Name: name.Value, Span: textspan.Span{Start: offset(name.Pos()), End: offset(name.End())}})

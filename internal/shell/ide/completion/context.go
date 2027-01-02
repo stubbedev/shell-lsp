@@ -345,7 +345,7 @@ func (p probe) expansion(pe *syntax.ParamExp, child syntax.Node) site {
 	}
 	switch {
 	case child == nil:
-		if len(pe.Modifiers) > 0 && p.startsAtCursor(pe.Modifiers[0]) {
+		if len(pe.Modifiers()) > 0 && p.startsAtCursor(pe.Modifiers()[0]) {
 			return p.operator(name, ":")
 		}
 	case isModifier(pe, child):
@@ -355,8 +355,8 @@ func (p probe) expansion(pe *syntax.ParamExp, child syntax.Node) site {
 	case child == pe.Param:
 		start := parser.Offset(pe.Param.Pos())
 		return site{position: positionVariable, prefix: p.text[start:p.cursor], replace: textspan.Span{Start: start, End: p.cursor}}
-	case pe.Flags != nil && child == pe.Flags:
-		return site{position: positionParameterFlags, typed: p.text[parser.Offset(pe.Flags.Pos()):p.cursor], replace: textspan.Span{Start: p.cursor, End: p.cursor}}
+	case pe.Flags() != nil && child == pe.Flags():
+		return site{position: positionParameterFlags, typed: p.text[parser.Offset(pe.Flags().Pos()):p.cursor], replace: textspan.Span{Start: p.cursor, End: p.cursor}}
 	case child == pe.Index:
 		return p.key(name, pe.Index)
 	case pe.Exp != nil && child == pe.Exp.Word:
@@ -378,7 +378,7 @@ func (p probe) expansion(pe *syntax.ParamExp, child syntax.Node) site {
 
 func isModifier(pe *syntax.ParamExp, child syntax.Node) bool {
 	lit, ok := child.(*syntax.Lit)
-	return ok && slices.Contains(pe.Modifiers, lit)
+	return ok && slices.Contains(pe.Modifiers(), lit)
 }
 
 func (p probe) startsAtCursor(n syntax.Node) bool {

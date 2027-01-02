@@ -36,7 +36,7 @@ func checkMultidimensional(p *pass, n syntax.Node) {
 	case *syntax.ArrayElem:
 		elems = n.Elems
 	case *syntax.ParamExp:
-		elems = n.Elems
+		elems = n.Elems()
 	}
 	if len(elems) == 0 {
 		return

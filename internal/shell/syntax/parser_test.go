@@ -2702,8 +2702,8 @@ func TestPosEdgeCases(t *testing.T) {
 	f, err = p.Parse(strings.NewReader("${a:h:t}"), "")
 	qt.Assert(t, qt.IsNil(err))
 	pe := f.Stmts[0].Cmd.(*CallExpr).Args[0].Parts[0].(*ParamExp)
-	qt.Check(t, qt.Equals(pe.Modifiers[0].Pos().String(), "1:5"))
-	qt.Check(t, qt.Equals(pe.Modifiers[1].Pos().String(), "1:7"))
+	qt.Check(t, qt.Equals(pe.Modifiers()[0].Pos().String(), "1:5"))
+	qt.Check(t, qt.Equals(pe.Modifiers()[1].Pos().String(), "1:7"))
 }
 
 func TestLitEndEscapedNewline(t *testing.T) {

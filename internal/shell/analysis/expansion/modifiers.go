@@ -9,7 +9,7 @@ import (
 )
 
 func (e *Evaluator) modifiers(pe *syntax.ParamExp, s *state) error {
-	for _, m := range pe.Modifiers {
+	for _, m := range pe.Modifiers() {
 		f, err := modifier(m.Value)
 		if err != nil {
 			return err
