@@ -194,7 +194,7 @@ func (s *Server) handleCompletion(ctx context.Context, docs *docstore.View, comp
 	if !inside {
 		return lsp.CompletionList{Items: []lsp.CompletionItem{}}, nil
 	}
-	caps := s.clientCapabilities().TextDocument.Completion.CompletionItem
+	caps := s.session.clientCapabilities().TextDocument.Completion.CompletionItem
 	scriptDir := ""
 	if here.Doc.Local {
 		scriptDir = filepath.Dir(here.Doc.Path)

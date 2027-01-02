@@ -57,7 +57,7 @@ func (s *Server) handleCodeLens(_ context.Context, docs *docstore.View, p lsp.Co
 		return nil, err
 	}
 	if file.Native != nil {
-		client := s.clientCapabilities().Experimental.ShellLsp
+		client := s.session.clientCapabilities().Experimental.ShellLsp
 		if out, err = appendRunLenses(out, file, docs.Encoding(), client.PromptsForArguments, client.RunsInTerminal); err != nil {
 			return nil, err
 		}

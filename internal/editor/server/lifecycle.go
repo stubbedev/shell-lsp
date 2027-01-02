@@ -212,23 +212,14 @@ func (s *Server) handleInitialize(_ context.Context, _ *docstore.View, initParam
 		s.delivery = pushDelivery{server: s, scheduler: newPushScheduler(diagnosticsDebounce, s.publishDiagnostics)}
 	}
 	s.workspace.SetRoots(s.workspaceRoots(initParams))
-	s.mu.Lock()
-	s.settings = settings
-	s.client = caps
-	s.phase = running
-	s.mu.Unlock()
+	s.settings.start(settings)
+	s.session.begin(caps)
 	advertised := s.capabilities
 	advertised.PositionEncoding = enc.String()
 	return InitializeResult{
 		Capabilities: advertised,
 		ServerInfo:   ServerInfo{Name: "shell-lsp", Version: s.version},
 	}, nil
-}
-
-func (s *Server) clientCapabilities() ClientCapabilities {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.client
 }
 
 func (s *Server) handleInitialized(ctx context.Context, _ json.RawMessage) error {
@@ -251,9 +242,7 @@ func (s *Server) handleInitialized(ctx context.Context, _ json.RawMessage) error
 }
 
 func (s *Server) handleShutdown(context.Context, *docstore.View, json.RawMessage) (any, error) {
-	s.mu.Lock()
-	s.phase = shutDown
-	s.mu.Unlock()
+	s.session.end()
 	s.delivery.stop()
 	s.stopNixEvaluation()
 	return nil, nil
@@ -267,15 +256,4 @@ func (s *Server) handleCancelRequest(_ context.Context, cancelParams CancelParam
 func (s *Server) handleSetTrace(_ context.Context, traceParams SetTraceParams) error {
 	s.setTrace(traceParams.Value)
 	return nil
-}
-
-func (s *Server) setTrace(value TraceValue) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	switch value {
-	case TraceOff, TraceMessages, TraceVerbose:
-		s.trace = value
-	default:
-		s.logger.Warn("ignoring unknown trace value", "value", string(value))
-	}
 }

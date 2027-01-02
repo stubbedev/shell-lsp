@@ -236,7 +236,7 @@ func TestInvalidConfigurationKeepsSettings(t *testing.T) {
 	c.awaitNotification("window/showMessage", func(raw json.RawMessage) bool {
 		return strings.Contains(string(raw), "fish")
 	})
-	settings, _ := srv.currentSettings()
+	settings, _ := srv.settings.current()
 	if settings.Dialect == nil || settings.Dialect.Name() != "zsh" {
 		t.Errorf("settings changed by invalid configuration: %+v", settings)
 	}

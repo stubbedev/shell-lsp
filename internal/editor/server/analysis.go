@@ -131,7 +131,7 @@ func (s *Server) snapshot(docs *docstore.View, uri string) (*snapshot, error) {
 		return nil, jsonrpc.NewError(jsonrpc.CodeInvalidParams, "document %s is not open", uri)
 	}
 	uri = doc.URI
-	settings, generation := s.settingsFor(doc.Location)
+	settings, generation := s.settings.at(doc.Location)
 	return s.snapshots.get(uri, doc, generation, func(previous *snapshot) *snapshot {
 		path := doc.Path
 		var like *workspace.File
@@ -163,7 +163,7 @@ func (s *Server) snapshot(docs *docstore.View, uri string) (*snapshot, error) {
 }
 
 func (s *Server) resolveProject(path string, forced *dialect.Detection, in dialect.Input) (project.Resolution, error) {
-	resolved, err := project.Resolve(s.editorconfig, path, forced, in)
+	resolved, err := project.Resolve(s.configs.editorconfig, path, forced, in)
 	if err != nil {
 		s.noticeOnce("editorconfig:"+err.Error(), lsp.MessageWarning, err.Error())
 	}

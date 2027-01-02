@@ -63,12 +63,12 @@ func (s *Server) handleDocumentSymbol(_ context.Context, docs *docstore.View, sy
 	symbols := workspace.Memo(snap.File, "structure.symbols", 0, func() []structure.Symbol { return structure.Symbols(snap.Tree) })
 	if snap.Native != nil {
 		tree := nestShellSymbols(s.nativeSymbols(snap), documentSymbols(snap.positions(), authoredSymbols(snap.Doc, symbols)))
-		if s.clientCapabilities().TextDocument.DocumentSymbol.HierarchicalDocumentSymbolSupport {
+		if s.session.clientCapabilities().TextDocument.DocumentSymbol.HierarchicalDocumentSymbolSupport {
 			return tree, nil
 		}
 		return flatten([]lsp.SymbolInformation{}, snap.URI, tree, ""), nil
 	}
-	if s.clientCapabilities().TextDocument.DocumentSymbol.HierarchicalDocumentSymbolSupport {
+	if s.session.clientCapabilities().TextDocument.DocumentSymbol.HierarchicalDocumentSymbolSupport {
 		return documentSymbols(snap.positions(), symbols), nil
 	}
 	return appendFlatSymbols([]lsp.SymbolInformation{}, snap.URI, snap.positions(), symbols, ""), nil
@@ -150,7 +150,7 @@ func (s *Server) handleFoldingRange(_ context.Context, docs *docstore.View, fold
 	if snap.Native != nil {
 		folds = mergeFolds(nativeFolds(snap), folds)
 	}
-	return limitFolds(folds, s.clientCapabilities().TextDocument.FoldingRange.RangeLimit), nil
+	return limitFolds(folds, s.session.clientCapabilities().TextDocument.FoldingRange.RangeLimit), nil
 }
 
 func foldRanges(folds []structure.Fold) []lsp.FoldingRange {

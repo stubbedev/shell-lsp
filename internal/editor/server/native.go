@@ -236,7 +236,7 @@ func (s *Server) linkLanded() {
 	if !s.partialShown.Swap(false) {
 		return
 	}
-	caps := s.clientCapabilities().Workspace
+	caps := s.session.clientCapabilities().Workspace
 	ctx := context.Background()
 	if caps.InlayHint.RefreshSupport {
 		s.requestRefresh(ctx, inlayHintRefreshMethod)
@@ -417,7 +417,7 @@ func (s *Server) nixLibrary(file *workspace.File) (*nix.Library, bool) {
 	if !ok {
 		return nil, false
 	}
-	source, ok := s.flakeLocks.SourceOf(dir, nixpkgsInput)
+	source, ok := s.configs.flakeLocks.SourceOf(dir, nixpkgsInput)
 	if !ok {
 		if !nixpkgsCheckout(dir) {
 			return nil, false
@@ -840,7 +840,7 @@ func (s *Server) nativeFindings(h hostnav.Host, settings config.Settings, docker
 		findings = g.Findings()
 	}
 	checks := s.lintSettings(file.Path, settings)
-	locked, err := hostnav.FlakeLockFindings(h, s.flakeLocks, checks)
+	locked, err := hostnav.FlakeLockFindings(h, s.configs.flakeLocks, checks)
 	if err != nil {
 		s.noticeOnce("flake-lock:"+err.Error(), lsp.MessageWarning, "Ignoring the flake.lock next to "+file.Path+": "+err.Error())
 	}
@@ -1006,7 +1006,7 @@ func (s *Server) nativeFixes(ctx context.Context, docs *docstore.View, h hostnav
 	enc := docs.Encoding()
 	source := sourcePositions(file, enc)
 	within, _ := source.Span(p.Range)
-	caps := s.clientCapabilities().Workspace.WorkspaceEdit
+	caps := s.session.clientCapabilities().Workspace.WorkspaceEdit
 	creates := caps.DocumentChanges && slices.Contains(caps.ResourceOperations, "create")
 	_, open := docs.Document(file.URI)
 	var out []lsp.CodeAction
@@ -1105,7 +1105,7 @@ func (s *Server) nixProvenFindings(file *workspace.File) ([]finding.Finding, *wo
 	if wrapped == nil {
 		return nil, nil
 	}
-	settings, generation := s.settingsFor(file.Doc.Location)
+	settings, generation := s.settings.at(file.Doc.Location)
 	findings, _ := s.findings(wrapped, settings, generation)
 	return findings, wrapped
 }

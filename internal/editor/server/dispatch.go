@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,17 +16,11 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
 	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
 	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
-	"github.com/stubbedev/shell-lsp/internal/files/editorconfig"
-	"github.com/stubbedev/shell-lsp/internal/files/regularfile"
 	"github.com/stubbedev/shell-lsp/internal/files/watch/diskwatch"
 	"github.com/stubbedev/shell-lsp/internal/files/workspace"
 	"github.com/stubbedev/shell-lsp/internal/host"
-	"github.com/stubbedev/shell-lsp/internal/host/dockerfile/hadolint"
 	"github.com/stubbedev/shell-lsp/internal/host/hostnav"
-	"github.com/stubbedev/shell-lsp/internal/host/nix"
-	"github.com/stubbedev/shell-lsp/internal/host/nix/statix"
 	"github.com/stubbedev/shell-lsp/internal/shell/builtin/manpage"
-	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
 )
 
 const (
@@ -89,14 +81,16 @@ const (
 )
 
 type Server struct {
-	conn         *jsonrpc.Conn
+	*clientLink
+	session  session
+	settings settingsStore
+	configs  projectFiles
+
 	version      string
-	logger       *slog.Logger
 	docs         *docstore.Store
 	snapshots    *snapshotCache
 	warming      *coalescer
 	warmth       *pushScheduler
-	outbound     *coalescer
 	delivery     diagnosticDelivery
 	commandDocs  commandDocs
 	prefetch     *prefetcher
@@ -113,63 +107,36 @@ type Server struct {
 	symbols      symbolIndex
 	nixEval      nixEvaluation
 
-	mu             sync.Mutex
-	phase          phase
-	trace          TraceValue
-	settings       config.Settings
-	folderSettings map[string]config.Settings
-	generation     uint64
-	client         ClientCapabilities
-	capabilities   ServerCapabilities
+	capabilities ServerCapabilities
 
 	requests      map[string]requestHandler
 	notifications map[string]notificationHandler
 
-	pending  *registry[chan *jsonrpc.Message]
-	nextID   atomic.Int64
-	cancels  cancelRegistry
-	progress cancelRegistry
-	notices  *registry[struct{}]
+	cancels cancelRegistry
 
 	process      Process
-	editorconfig *editorconfig.Resolver
-	shellcheckrc *shellcheckrc.Resolver
-	hadolint     *hadolint.Resolver
-	statix       *statix.Resolver
 	lintMemories lintMemories
-	flakeLocks   *nix.LockFiles
 	library      heldLibrary
 	sem          chan struct{}
-	exiting      chan struct{}
 	wg           sync.WaitGroup
 }
 
 func New(conn *jsonrpc.Conn, version string, process Process) *Server {
 	docs := docstore.NewStore()
 	s := &Server{
-		conn:         conn,
-		version:      version,
-		process:      process,
-		logger:       slog.New(slog.NewTextHandler(os.Stderr, nil)),
-		docs:         docs,
-		projects:     hostnav.NewProjects(),
-		snapshots:    newSnapshotCache(docs.Has),
-		warming:      newCoalescer(),
-		outbound:     newCoalescer(),
-		semantic:     newSemanticCache(docs.Has),
-		bats:         newBatsResults(),
-		settings:     config.Default(),
-		editorconfig: editorconfig.NewResolver(regularfile.ReadConfig, time.Now, workspace.DiskRecheck),
-		shellcheckrc: newShellcheckrcResolver(shellcheckrc.Fallback(process.dirs())),
-		hadolint:     newHadolintResolver(hadolint.ConfigFallback(process.dirs()), process.git()),
-		statix:       newStatixResolver(),
-		flakeLocks:   newFlakeLocks(),
-		pending:      newRegistry[chan *jsonrpc.Message](),
-		cancels:      newCancelRegistry(),
-		progress:     newCancelRegistry(),
-		notices:      newRegistry[struct{}](),
-		sem:          make(chan struct{}, maxConcurrency),
-		exiting:      make(chan struct{}),
+		clientLink: newClientLink(conn),
+		version:    version,
+		process:    process,
+		docs:       docs,
+		projects:   hostnav.NewProjects(),
+		snapshots:  newSnapshotCache(docs.Has),
+		warming:    newCoalescer(),
+		semantic:   newSemanticCache(docs.Has),
+		bats:       newBatsResults(),
+		settings:   settingsStore{global: config.Default()},
+		configs:    newProjectFiles(process.dirs(), process.git()),
+		cancels:    newCancelRegistry(),
+		sem:        make(chan struct{}, maxConcurrency),
 	}
 	s.warmth = newPushScheduler(warmQuiet, func(ctx context.Context, uri string) {
 		s.warmNow(uri)
@@ -207,11 +174,7 @@ func (s *Server) watchDisk() {
 	}
 	s.disk = disk
 	disk.TrustImmutable(host.NixStoreFile)
-	s.editorconfig.Watch(disk)
-	s.shellcheckrc.Watch(disk)
-	s.hadolint.Watch(disk)
-	s.statix.Watch(disk)
-	s.flakeLocks.Watch(disk)
+	s.configs.watch(disk)
 }
 
 func (s *Server) SetLogger(logger *slog.Logger) {
@@ -245,7 +208,7 @@ func (s *Server) Run(ctx context.Context) error {
 		s.disk.Drain()
 		if err != nil {
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-				if s.isShutdown() {
+				if s.session.isShutdown() {
 					return nil
 				}
 				return errors.New("client closed input without exit")
@@ -260,7 +223,7 @@ func (s *Server) Run(ctx context.Context) error {
 			if msg.Method == exitMethod {
 				close(s.exiting)
 				s.wg.Wait()
-				if s.isShutdown() {
+				if s.session.isShutdown() {
 					return nil
 				}
 				return errors.New("exit before shutdown")
@@ -283,12 +246,12 @@ func (s *Server) Run(ctx context.Context) error {
 var nullID = json.RawMessage("null")
 
 func (s *Server) handleLifecycleRequest(msg *jsonrpc.Message) {
-	if s.isShutdown() {
+	if s.session.isShutdown() {
 		s.replyError(msg, jsonrpc.NewError(jsonrpc.CodeInvalidRequest,
 			"request %q after shutdown", msg.Method))
 		return
 	}
-	initialized := s.isInitialized()
+	initialized := s.session.isInitialized()
 	if msg.Method == "initialize" && initialized {
 		s.replyError(msg, jsonrpc.NewError(jsonrpc.CodeInvalidRequest, "the server is already initialized"))
 		return
@@ -314,12 +277,12 @@ func (s *Server) handleLifecycleRequest(msg *jsonrpc.Message) {
 }
 
 func (s *Server) dispatchRequest(ctx context.Context, msg *jsonrpc.Message) {
-	if s.isShutdown() {
+	if s.session.isShutdown() {
 		s.replyError(msg, jsonrpc.NewError(jsonrpc.CodeInvalidRequest,
 			"request %q after shutdown", msg.Method))
 		return
 	}
-	if !s.isInitialized() {
+	if !s.session.isInitialized() {
 		s.replyError(msg, jsonrpc.NewError(jsonrpc.CodeServerNotInitialized,
 			"request %q before initialize", msg.Method))
 		return
@@ -380,7 +343,7 @@ func (s *Server) invoke(ctx context.Context, handler requestHandler, docs *docst
 }
 
 func (s *Server) dispatchNotification(ctx context.Context, msg *jsonrpc.Message) {
-	if !s.isInitialized() {
+	if !s.session.isInitialized() {
 		s.logger.Warn("dropping notification before initialize", "method", msg.Method)
 		return
 	}
@@ -395,77 +358,4 @@ func (s *Server) dispatchNotification(ctx context.Context, msg *jsonrpc.Message)
 	if err := handler(ctx, msg.Params); err != nil {
 		s.logger.Error("handling notification", "method", msg.Method, "err", err)
 	}
-}
-
-func (s *Server) replyError(msg *jsonrpc.Message, err error) {
-	rpcErr, isRPC := errors.AsType[*jsonrpc.Error](err)
-	if isRPC {
-		if writeErr := s.conn.Reply(msg.ID, nil, rpcErr); writeErr != nil {
-			s.logger.Error("writing error response", "method", msg.Method, "err", writeErr)
-		}
-		return
-	}
-	if writeErr := s.conn.Reply(msg.ID, nil, jsonrpc.NewError(jsonrpc.CodeInternalError, "%v", err)); writeErr != nil {
-		s.logger.Error("writing error response", "method", msg.Method, "err", writeErr)
-	}
-}
-
-func (s *Server) routeResponse(msg *jsonrpc.Message) {
-	waiter, ok := s.pending.take(string(msg.ID))
-	if !ok {
-		s.logger.Warn("response with unknown request id", "id", string(msg.ID))
-		return
-	}
-	select {
-	case waiter <- msg:
-	default:
-		s.logger.Warn("dropping response for expired call", "id", string(msg.ID))
-	}
-}
-
-func (s *Server) call(ctx context.Context, method string, params, result any) error {
-	id := json.RawMessage(strconv.FormatInt(s.nextID.Add(1), 10))
-	waiter := make(chan *jsonrpc.Message, 1)
-	s.pending.store(string(id), waiter)
-	defer s.pending.remove(string(id))
-	if err := s.conn.Request(id, method, params); err != nil {
-		return fmt.Errorf("sending %s request: %w", method, err)
-	}
-	select {
-	case msg := <-waiter:
-		if msg.Error != nil {
-			return fmt.Errorf("%s failed: %w", method, msg.Error)
-		}
-		if result == nil || len(msg.Result) == 0 || string(msg.Result) == "null" {
-			return nil
-		}
-		if err := json.Unmarshal(msg.Result, result); err != nil {
-			return fmt.Errorf("parsing %s result: %w", method, err)
-		}
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-s.exiting:
-		return fmt.Errorf("%s: the client sent exit before answering", method)
-	}
-}
-
-type phase uint8
-
-const (
-	starting phase = iota
-	running
-	shutDown
-)
-
-func (s *Server) isInitialized() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.phase != starting
-}
-
-func (s *Server) isShutdown() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.phase == shutDown
 }

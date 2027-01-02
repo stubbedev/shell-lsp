@@ -12,6 +12,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
 	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/files/platform"
 	"github.com/stubbedev/shell-lsp/internal/files/workspace"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
@@ -208,11 +209,11 @@ func TestAFullInvalidationRereadsTheGitConfigurationOfBakeFiles(t *testing.T) {
 	})
 	process := Process{Home: filepath.Join(dir, "home")}
 	srv := New(jsonrpc.NewConn(nil, nil), "test", process)
-	srv.hadolint = newHadolintResolver(nil, process.git())
+	srv.configs.hadolint = newProjectFiles(platform.UserDirs{}, process.git()).hadolint
 	build := filepath.Join(dir, "repo", "build")
 	contexts := func() []string {
 		t.Helper()
-		cfg, _, err := srv.hadolint.Nearest(build)
+		cfg, _, err := srv.configs.hadolint.Nearest(build)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -246,19 +247,19 @@ func TestAFullInvalidationRereadsEveryConfigurationFile(t *testing.T) {
 		load                func() error
 	}{
 		{".editorconfig", "not a property\n", "root = true\n", func() error {
-			_, err := srv.editorconfig.Properties(filepath.Join(dir, "x.sh"), nil)
+			_, err := srv.configs.editorconfig.Properties(filepath.Join(dir, "x.sh"), nil)
 			return err
 		}},
 		{".shellcheckrc", "not a setting\n", "disable=SC2034\n", func() error {
-			_, _, err := srv.shellcheckrc.Nearest(dir)
+			_, _, err := srv.configs.shellcheckrc.Nearest(dir)
 			return err
 		}},
 		{"statix.toml", "disabled = [\n", "disabled = []\n", func() error {
-			_, err := srv.statix.ExcludedFor(filepath.Join(dir, "x.nix"))
+			_, err := srv.configs.statix.ExcludedFor(filepath.Join(dir, "x.nix"))
 			return err
 		}},
 		{"flake.lock", "{", `{"nodes": {"root": {}}, "root": "root", "version": 7}`, func() error {
-			_, err := srv.flakeLocks.FindingsFor(flake, flakeText, finding.CodeSet{})
+			_, err := srv.configs.flakeLocks.FindingsFor(flake, flakeText, finding.CodeSet{})
 			return err
 		}},
 	} {

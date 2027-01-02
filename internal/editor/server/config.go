@@ -3,14 +3,11 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/editor/config"
-	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
 	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
-	"github.com/stubbedev/shell-lsp/internal/files/workspace"
 )
 
 type configurationItem struct {
@@ -20,28 +17,6 @@ type configurationItem struct {
 
 type configurationParams struct {
 	Items []configurationItem `json:"items"`
-}
-
-func (s *Server) currentSettings() (config.Settings, uint64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.settings, s.generation
-}
-
-func (s *Server) settingsFor(at docstore.Location) (config.Settings, uint64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !at.Local {
-		return s.settings, s.generation
-	}
-	return settingsForPath(s.settings, s.folderSettings, at.Path), s.generation
-}
-
-func settingsForPath(global config.Settings, folders map[string]config.Settings, path string) config.Settings {
-	if root, ok := workspace.InnermostRoot(path, maps.Keys(folders)); ok {
-		return folders[root]
-	}
-	return global
 }
 
 func (s *Server) handleDidChangeConfiguration(ctx context.Context, changeParams lsp.DidChangeConfigurationParams) error {
@@ -54,7 +29,8 @@ func (s *Server) handleDidChangeConfiguration(ctx context.Context, changeParams 
 		s.pullConfiguration(ctx)
 		return nil
 	}
-	s.applySettings(ctx, func() { s.settings = settings })
+	s.settings.setGlobal(settings)
+	s.settingsChanged(ctx)
 	return nil
 }
 
@@ -65,12 +41,8 @@ func (s *Server) rejectConfiguration(err error) {
 	})
 }
 
-func (s *Server) applySettings(ctx context.Context, update func()) {
-	s.mu.Lock()
-	update()
-	s.generation++
-	caps := s.client.Workspace
-	s.mu.Unlock()
+func (s *Server) settingsChanged(ctx context.Context) {
+	caps := s.session.clientCapabilities().Workspace
 	s.invalidateAll()
 	s.syncNixEvaluation()
 	s.refreshDiagnostics(ctx)
@@ -88,20 +60,12 @@ func (s *Server) applySettings(ctx context.Context, update func()) {
 	}
 }
 
-func (s *Server) requestRefresh(ctx context.Context, method string) {
-	s.outbound.run(method, func() {
-		if err := s.call(ctx, method, nil, nil); err != nil {
-			s.logger.Warn("requesting refresh", "method", method, "err", err)
-		}
-	})
-}
-
 func (s *Server) pullConfiguration(ctx context.Context) {
 	s.outbound.run(configurationMethod, func() { s.loadConfiguration(ctx) })
 }
 
 func (s *Server) loadConfiguration(ctx context.Context) {
-	if !s.clientCapabilities().Workspace.Configuration {
+	if !s.session.clientCapabilities().Workspace.Configuration {
 		return
 	}
 	roots := s.workspace.Roots()
@@ -135,12 +99,8 @@ func (s *Server) loadConfiguration(ctx context.Context) {
 		}
 		folders[roots[i-1]] = parsed
 	}
-	s.applySettings(ctx, func() {
-		if global != nil {
-			s.settings = *global
-		}
-		s.folderSettings = folders
-	})
+	s.settings.setAll(global, folders)
+	s.settingsChanged(ctx)
 }
 
 func (s *Server) handleDidChangeWorkspaceFolders(ctx context.Context, change lsp.DidChangeWorkspaceFoldersParams) error {

@@ -86,7 +86,7 @@ func (s *Server) hoverResult(snap *snapshot, markdown string, span textspan.Span
 }
 
 func (s *Server) hoverFormat() lsp.MarkupKind {
-	formats := s.clientCapabilities().TextDocument.Hover.ContentFormat
+	formats := s.session.clientCapabilities().TextDocument.Hover.ContentFormat
 	if len(formats) == 0 || slices.Contains(formats, lsp.MarkupMarkdown) {
 		return lsp.MarkupMarkdown
 	}

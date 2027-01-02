@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"strconv"
 )
 
@@ -32,20 +31,20 @@ type progressValue struct {
 }
 
 type Progress struct {
-	server *Server
+	client *clientLink
 	token  string
 	ctx    context.Context
 	cancel context.CancelFunc
 }
 
-func (s *Server) StartProgress(ctx context.Context, title string) (*Progress, error) {
-	token := "shell-lsp/progress-" + strconv.FormatInt(s.nextID.Add(1), 10)
-	if err := s.call(ctx, progressCreateMethod, progressCreateParams{Token: token}, nil); err != nil {
+func (c *clientLink) StartProgress(ctx context.Context, title string) (*Progress, error) {
+	token := "shell-lsp/progress-" + strconv.FormatInt(c.nextID.Add(1), 10)
+	if err := c.call(ctx, progressCreateMethod, progressCreateParams{Token: token}, nil); err != nil {
 		return nil, err
 	}
 	pctx, cancel := context.WithCancel(ctx)
-	p := &Progress{server: s, token: token, ctx: pctx, cancel: cancel}
-	s.progress.store(token, cancel)
+	p := &Progress{client: c, token: token, ctx: pctx, cancel: cancel}
+	c.progress.store(token, cancel)
 	return p, p.notify(progressValue{Kind: progressBegin, Title: title, Cancellable: true})
 }
 
@@ -56,29 +55,29 @@ func (p *Progress) Report(message string, percentage int) error {
 }
 
 func (p *Progress) End(message string) error {
-	p.server.progress.remove(p.token)
+	p.client.progress.remove(p.token)
 	p.cancel()
 	return p.notify(progressValue{Kind: progressEnd, Message: message})
 }
 
 func (p *Progress) notify(value progressValue) error {
-	return p.server.conn.Notify(progressMethod, progressParams{Token: p.token, Value: value})
+	return p.client.conn.Notify(progressMethod, progressParams{Token: p.token, Value: value})
 }
 
 type workDone struct {
-	server   *Server
+	client   *clientLink
 	progress *Progress
 }
 
 func (s *Server) beginWorkDone(ctx context.Context, title string) (*workDone, context.Context, error) {
-	if !s.clientCapabilities().Window.WorkDoneProgress {
-		return &workDone{server: s}, ctx, nil
+	if !s.session.clientCapabilities().Window.WorkDoneProgress {
+		return &workDone{client: s.clientLink}, ctx, nil
 	}
 	progress, err := s.StartProgress(ctx, title)
 	if err != nil {
 		return nil, nil, err
 	}
-	return &workDone{server: s, progress: progress}, progress.Context(), nil
+	return &workDone{client: s.clientLink, progress: progress}, progress.Context(), nil
 }
 
 func (w *workDone) report(message string, percentage int) {
@@ -86,7 +85,7 @@ func (w *workDone) report(message string, percentage int) {
 		return
 	}
 	if err := w.progress.Report(message, percentage); err != nil {
-		w.server.logger.Warn("reporting progress", "err", err)
+		w.client.logger.Warn("reporting progress", "err", err)
 	}
 }
 
@@ -95,34 +94,11 @@ func (w *workDone) end(message string) {
 		return
 	}
 	if err := w.progress.End(message); err != nil {
-		w.server.logger.Warn("ending progress", "err", err)
+		w.client.logger.Warn("ending progress", "err", err)
 	}
 }
 
 func (s *Server) handleWorkDoneProgressCancel(_ context.Context, cancelParams progressCreateParams) error {
 	s.progress.cancel(cancelParams.Token)
 	return nil
-}
-
-type logTraceParams struct {
-	Message string `json:"message"`
-	Verbose string `json:"verbose,omitempty"`
-}
-
-func (s *Server) traceIncoming(kind, method string, id, params json.RawMessage) {
-	s.mu.Lock()
-	trace := s.trace
-	s.mu.Unlock()
-	if trace == TraceOff || trace == "" {
-		return
-	}
-	message := "Received " + kind + " '" + method + "'."
-	if len(id) > 0 {
-		message = "Received " + kind + " '" + method + " - (" + string(id) + ")'."
-	}
-	entry := logTraceParams{Message: message}
-	if trace == TraceVerbose && len(params) > 0 {
-		entry.Verbose = "Params: " + string(params)
-	}
-	s.notify(logTraceMethod, entry)
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
 	"github.com/stubbedev/shell-lsp/internal/files/git/gitrepo"
+	"github.com/stubbedev/shell-lsp/internal/files/platform"
 )
 
 const clientTimeout = 10 * time.Second
@@ -41,8 +42,8 @@ func startClientIn(t testing.TB, process Process, initializeParams string, setup
 	clientReader, serverWriter := io.Pipe()
 	serverReader, clientWriter := io.Pipe()
 	srv := New(jsonrpc.NewConn(serverReader, serverWriter), "test", process)
-	srv.shellcheckrc = newShellcheckrcResolver(nil)
-	srv.hadolint = newHadolintResolver(nil, process.git())
+	homeless := newProjectFiles(platform.UserDirs{}, process.git())
+	srv.configs.shellcheckrc, srv.configs.hadolint = homeless.shellcheckrc, homeless.hadolint
 	srv.linkPatience = clientTimeout
 	for _, fn := range setup {
 		fn(srv)

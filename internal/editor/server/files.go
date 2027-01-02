@@ -11,18 +11,12 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
 	"github.com/stubbedev/shell-lsp/internal/editor/protocol/jsonrpc"
 	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
-	"github.com/stubbedev/shell-lsp/internal/files/editorconfig"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
 	"github.com/stubbedev/shell-lsp/internal/files/platform"
 	"github.com/stubbedev/shell-lsp/internal/files/workspace"
-	"github.com/stubbedev/shell-lsp/internal/host/dockerfile/hadolint"
-	"github.com/stubbedev/shell-lsp/internal/host/hcl/bake"
-	"github.com/stubbedev/shell-lsp/internal/host/nix"
-	"github.com/stubbedev/shell-lsp/internal/host/nix/statix"
 	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
-	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
@@ -89,10 +83,10 @@ type registrationParams struct {
 }
 
 func (s *Server) registerCapabilities(ctx context.Context) {
-	caps := s.clientCapabilities().Workspace
+	caps := s.session.clientCapabilities().Workspace
 	var params registrationParams
 	if caps.DidChangeWatchedFiles.DynamicRegistration {
-		params.Registrations = append(params.Registrations, watchedFilesRegistration())
+		params.Registrations = append(params.Registrations, watchedFilesRegistration(s.configs.globs()))
 	}
 	if caps.DidChangeConfiguration.DynamicRegistration {
 		params.Registrations = append(params.Registrations, registration{
@@ -113,11 +107,8 @@ func (s *Server) registerCapabilities(ctx context.Context) {
 	}
 }
 
-func watchedFilesRegistration() registration {
-	globs := append(workspace.WatchGlobs(), "**/"+editorconfig.FileName)
-	for _, name := range slices.Concat(shellcheckrc.Names, hadolint.ConfigNames, bake.Patterns, []string{statix.FileName, nix.LockFileName}) {
-		globs = append(globs, "**/"+name)
-	}
+func watchedFilesRegistration(configs []string) registration {
+	globs := append(workspace.WatchGlobs(), configs...)
 	watchers := make([]fileWatcher, len(globs))
 	for i, glob := range globs {
 		watchers[i] = fileWatcher{GlobPattern: glob}
@@ -127,11 +118,7 @@ func watchedFilesRegistration() registration {
 
 func (s *Server) invalidateAll() {
 	s.workspace.InvalidateAll()
-	s.editorconfig.InvalidateAll()
-	s.shellcheckrc.InvalidateAll()
-	s.hadolint.InvalidateAll()
-	s.statix.InvalidateAll()
-	s.flakeLocks.InvalidateAll()
+	s.configs.invalidateAll()
 }
 
 func (s *Server) handleFilesChanged(_ context.Context, _ lsp.FileOperationsParams) error {

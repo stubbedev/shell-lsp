@@ -163,7 +163,7 @@ func TestDockerfileWarnsOnceWhereTheBakeFileSearchStopped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(root)+`", `+nativeCapabilities+`}`, func(s *Server) { s.hadolint.StopAfter(limit) })
+	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(root)+`", `+nativeCapabilities+`}`, func(s *Server) { s.configs.hadolint.StopAfter(limit) })
 	p := &nativeProject{t: t, root: root, files: files, c: c}
 	for _, name := range []string{"Dockerfile", "sub/Dockerfile"} {
 		c.notify("textDocument/didOpen", openLanguageParams(p.uri(name), "", files[name]))

@@ -2,23 +2,17 @@ package server
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
 	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
-	"github.com/stubbedev/shell-lsp/internal/files/editorconfig"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
 	"github.com/stubbedev/shell-lsp/internal/files/workspace"
 	"github.com/stubbedev/shell-lsp/internal/host"
-	"github.com/stubbedev/shell-lsp/internal/host/dockerfile/hadolint"
-	"github.com/stubbedev/shell-lsp/internal/host/nix"
-	"github.com/stubbedev/shell-lsp/internal/host/nix/statix"
 	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
 	"github.com/stubbedev/shell-lsp/internal/shell/builtin/shelloptions"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
-	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
@@ -29,9 +23,7 @@ func newWorkspace(s *Server) *workspace.Workspace {
 			return file, err == nil
 		},
 		func(path string, in dialect.Input) dialect.Detection {
-			s.mu.Lock()
-			settings := settingsForPath(s.settings, s.folderSettings, path)
-			s.mu.Unlock()
+			settings, _ := s.settings.under(path)
 			resolved, _ := s.resolveProject(path, s.lintSettings(path, settings).Forced(), in)
 			return resolved.Detection
 		},
@@ -98,35 +90,15 @@ func (s *Server) handleDidChangeWatchedFiles(ctx context.Context, watched lsp.Di
 			s.logger.Warn("ignoring watched file event", "uri", change.URI, "err", err)
 			continue
 		}
-		if filepath.Base(path) == editorconfig.FileName {
-			s.editorconfig.Invalidate(path)
-			projectChanged = true
-			continue
-		}
-		if shellcheckrc.IsName(path) {
-			s.shellcheckrc.Invalidate(path)
-			projectChanged = true
-			continue
-		}
-		if hadolint.IsConfigName(path) {
-			s.hadolint.Invalidate(path)
-			projectChanged = true
-			continue
-		}
-		if filepath.Base(path) == statix.FileName {
-			s.statix.Invalidate(path)
-			projectChanged = true
-			continue
-		}
-		if filepath.Base(path) == nix.LockFileName {
-			s.flakeLocks.Invalidate(path)
+		if s.configs.invalidate(path) {
 			projectChanged = true
 			continue
 		}
 		s.workspace.Invalidate(path)
 	}
 	if projectChanged {
-		s.applySettings(ctx, func() {})
+		s.settings.outdate()
+		s.settingsChanged(ctx)
 		return nil
 	}
 	s.refreshDiagnostics(ctx)

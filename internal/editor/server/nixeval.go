@@ -220,7 +220,7 @@ func (s *Server) redeliverNixStrings() {
 		uris[i] = doc.URI
 	}
 	s.delivery.redeliver(ctx, uris)
-	if s.clientCapabilities().Workspace.SemanticTokens.RefreshSupport {
+	if s.session.clientCapabilities().Workspace.SemanticTokens.RefreshSupport {
 		s.requestRefresh(ctx, semanticTokensRefreshMethod)
 	}
 }
@@ -424,9 +424,7 @@ func (s *Server) stopNixEvaluation() {
 }
 
 func (s *Server) nixEvaluationWanted() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.settings.Nix.Evaluate || slices.ContainsFunc(slices.Collect(maps.Values(s.folderSettings)), func(settings config.Settings) bool { return settings.Nix.Evaluate })
+	return s.settings.any(func(settings config.Settings) bool { return settings.Nix.Evaluate })
 }
 
 func (s *Server) syncNixEvaluation() {
@@ -469,7 +467,7 @@ func (s *Server) warmFlakeOf(at docstore.Location, force bool) {
 	if l, ok := host.FromName(at.Path); !at.Local || !ok || l != host.Nix {
 		return
 	}
-	if settings, _ := s.settingsFor(at); !settings.Nix.Evaluate {
+	if settings, _ := s.settings.at(at); !settings.Nix.Evaluate {
 		return
 	}
 	dir, ok := s.nixFlakeDir(at.Path)

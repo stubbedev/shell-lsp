@@ -97,7 +97,7 @@ func lintKey(settings filelint.Settings, generation uint64) string {
 }
 
 func (s *Server) nearestShellcheckrc(path string) (shellcheckrc.File, bool, error) {
-	rc, found, err := s.shellcheckrc.Nearest(filepath.Dir(path))
+	rc, found, err := s.configs.shellcheckrc.Nearest(filepath.Dir(path))
 	if err != nil {
 		s.noticeOnce("shellcheckrc:"+err.Error(), lsp.MessageWarning, "Ignoring the .shellcheckrc that applies to "+path+": "+err.Error())
 	}
@@ -105,7 +105,7 @@ func (s *Server) nearestShellcheckrc(path string) (shellcheckrc.File, bool, erro
 }
 
 func (s *Server) statixExcluded(path string) []finding.Code {
-	codes, err := s.statix.ExcludedFor(path)
+	codes, err := s.configs.statix.ExcludedFor(path)
 	if err != nil {
 		s.noticeOnce("statix:"+err.Error(), lsp.MessageWarning, "Ignoring the statix.toml that applies to "+path+": "+err.Error())
 		return nil
@@ -122,7 +122,7 @@ func (s *Server) hadolintOf(file *workspace.File, settings config.Settings) host
 }
 
 func (s *Server) hadolintConfig(path string, settings config.Settings) hadolint.Config {
-	cfg, _, err := s.hadolint.Nearest(filepath.Dir(path))
+	cfg, _, err := s.configs.hadolint.Nearest(filepath.Dir(path))
 	if err != nil {
 		s.noticeOnce("hadolint:"+err.Error(), lsp.MessageWarning, "Ignoring the Hadolint configuration that applies to "+path+": "+err.Error())
 		cfg = hadolint.Config{}
@@ -155,14 +155,14 @@ func (s *Server) diagnose(snap *snapshot) diagnosticReport {
 }
 
 func (s *Server) diagnoseClosed(ctx context.Context, docs *docstore.View, file *workspace.File, at docstore.Positions) diagnosticReport {
-	settings, generation := s.settingsFor(file.Doc.Location)
+	settings, generation := s.settings.at(file.Doc.Location)
 	return s.report(file, settings, generation, at, "h"+strconv.FormatUint(hashOf(file.Doc.Text()), 16), s.closedProvenFile(ctx, docs, file))
 }
 
 func (s *Server) report(file *workspace.File, settings config.Settings, generation uint64, at docstore.Positions, identity string, proven provenFile) diagnosticReport {
 	findings, stamp := s.findings(file, settings, generation)
 	tests := s.bats.of(file.URI)
-	codeDescriptions := s.clientCapabilities().TextDocument.PublishDiagnostics.CodeDescriptionSupport
+	codeDescriptions := s.session.clientCapabilities().TextDocument.PublishDiagnostics.CodeDescriptionSupport
 	docker := s.hadolintOf(file, settings)
 	items := diagnostics.Lint(docker.Shell(findings), at, codeDescriptions)
 	items = append(items, diagnostics.Bats(tests.placedOn(file.Tree), at)...)
@@ -321,20 +321,6 @@ func (s *Server) publish(uri string, report diagnosticReport) {
 		Version:     &report.version,
 		Diagnostics: report.items,
 	})
-}
-
-func (s *Server) noticeOnce(key string, kind lsp.MessageType, message string) {
-	if !s.notices.add(key, struct{}{}) {
-		return
-	}
-	s.logger.Warn("client notice", "message", message)
-	s.notify(logMessageMethod, lsp.LogMessageParams{Type: kind, Message: message})
-}
-
-func (s *Server) notify(method string, params any) {
-	if err := s.conn.Notify(method, params); err != nil {
-		s.logger.Error("sending notification", "method", method, "err", err)
-	}
 }
 
 type diagnosticDelivery interface {

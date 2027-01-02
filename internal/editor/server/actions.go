@@ -50,7 +50,7 @@ func (s *Server) handleCodeAction(ctx context.Context, docs *docstore.View, acti
 	}
 	settings := sync.OnceValues(func() (actions.SettingsFile, bool) { return s.settingsFileFor(snap.Path) })
 	in.Settings = settings
-	caps := s.clientCapabilities()
+	caps := s.session.clientCapabilities()
 	literal := caps.TextDocument.CodeAction.CodeActionLiteralSupport != nil
 	lazy := slices.Contains(caps.TextDocument.CodeAction.ResolveSupport.Properties, "edit") && !snap.Doc.Projected()
 	out := []any{}
@@ -155,7 +155,7 @@ func (s *Server) nixRefactorings(snap *snapshot, p lsp.CodeActionParams) ([]lsp.
 }
 
 func (s *Server) nixExtractEdit(snap *snapshot, a actions.Action) (lsp.WorkspaceEdit, bool, error) {
-	caps := s.clientCapabilities().Workspace.WorkspaceEdit
+	caps := s.session.clientCapabilities().Workspace.WorkspaceEdit
 	if !snap.Doc.Local || !caps.DocumentChanges || !slices.Contains(caps.ResourceOperations, "create") {
 		return lsp.WorkspaceEdit{}, false, nil
 	}
@@ -294,7 +294,7 @@ func (s *Server) changeEdit(docs *docstore.View, snap *snapshot, sources func() 
 const crossFileAnnotation = "crossFile"
 
 func (s *Server) annotateForConfirmation(edit *lsp.WorkspaceEdit, label string) {
-	caps := s.clientCapabilities().Workspace.WorkspaceEdit
+	caps := s.session.clientCapabilities().Workspace.WorkspaceEdit
 	if caps.ChangeAnnotationSupport == nil || len(edit.DocumentChanges) == 0 {
 		return
 	}
@@ -321,7 +321,7 @@ func (s *Server) settingsFileFor(path string) (actions.SettingsFile, bool) {
 	if found && platform.Native.Within(rc.Path, root) {
 		return actions.SettingsFile{URI: fileuri.FromPath(rc.Path), Text: rc.Text, Exists: true}, true
 	}
-	caps := s.clientCapabilities().Workspace.WorkspaceEdit
+	caps := s.session.clientCapabilities().Workspace.WorkspaceEdit
 	if !caps.DocumentChanges || !slices.Contains(caps.ResourceOperations, "create") || !rc.Relocatable() {
 		return actions.SettingsFile{}, false
 	}
@@ -402,7 +402,7 @@ func (s *Server) workspaceEdit(doc *docstore.Document, enc docstore.Encoding, ed
 }
 
 func (s *Server) multiFileEdit(enc docstore.Encoding, files []fileEdits) (lsp.WorkspaceEdit, error) {
-	documentChanges := s.clientCapabilities().Workspace.WorkspaceEdit.DocumentChanges
+	documentChanges := s.session.clientCapabilities().Workspace.WorkspaceEdit.DocumentChanges
 	out := lsp.WorkspaceEdit{}
 	for _, f := range files {
 		lspEdits, ok := f.doc.TextEdits(f.edits, enc)
