@@ -6,17 +6,17 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 )
 
-const langVariantsCount = 7
+const langVariantsCount = 9
 
 func langCount(l dialect.Language) int {
 	return bits.OnesCount32(uint32(l))
 }
 
-// withPOSIXReading adds [dialect.LangBashPOSIX] to a set with [dialect.LangBash],
-// whose expectations it shares unless a later option names it.
+// withPOSIXReading adds [dialect.LangAsPOSIX] to a set with [dialect.LangBash],
+// whose expectations they share unless the set or a later option names any.
 func withPOSIXReading(langs dialect.Language) dialect.Language {
-	if dialect.LangBash.In(langs) {
-		return langs | dialect.LangBashPOSIX
+	if dialect.LangBash.In(langs) && langs&dialect.LangAsPOSIX == 0 {
+		return langs | dialect.LangAsPOSIX
 	}
 	return langs
 }

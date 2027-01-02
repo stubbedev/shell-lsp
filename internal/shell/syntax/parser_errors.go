@@ -279,8 +279,8 @@ func (p *Parser) require(pos Pos, construct dialect.Construct, args ...any) {
 	langs := construct.Languages()
 	if dialect.LangBashLike.In(langs) {
 		// If we're reporting an error because a feature is for bash-like funcs,
-		// just mention "bash" rather than "bash/bats/sh" for the sake of clarity.
-		langs &^= dialect.LangBats | dialect.LangBashPOSIX
+		// just mention "bash" rather than every shell which shares its grammar for the sake of clarity.
+		langs &^= dialect.LangBats | dialect.LangAsPOSIX
 	}
 	p.errPass(LangError{
 		Filename: p.f.Name,

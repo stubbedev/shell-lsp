@@ -15,6 +15,7 @@ const (
 	CaseResume
 	ProcessSubstitution
 	ElementRedirect
+	LongDescriptors
 	ParenEndsHeredoc
 	EmptyList
 	EmptyBranch
@@ -115,6 +116,7 @@ var constructs = [...]constructSpec{
 	CaseResume:               {languages: LangMirBSDKorn | LangZsh},
 	ProcessSubstitution:      {languages: LangBashLike | LangZsh | LangKsh93},
 	ElementRedirect:          {languages: LangBashLike},
+	LongDescriptors:          {languages: LangBashLike&^LangDash | LangPOSIX},
 	ParenEndsHeredoc:         {languages: LangKshLike},
 	EmptyList:                {languages: LangMirBSDKorn | LangZsh},
 	EmptyBranch:              {languages: LangZsh},
@@ -122,7 +124,7 @@ var constructs = [...]constructSpec{
 	RepeatedBang:             {languages: LangBashLike | LangKshLike},
 	StageBang:                {languages: LangKshLike},
 	LazyParamExpansion:       {languages: LangBashLike | LangPOSIX | LangMirBSDKorn},
-	LiteralOperandQuotes:     {languages: LangPOSIX | LangBashPOSIX | LangMirBSDKorn | LangZsh},
+	LiteralOperandQuotes:     {languages: LangPOSIX | LangAsPOSIX | LangMirBSDKorn | LangZsh},
 	Namespaces:               {languages: LangKsh93 | LangZsh},
 	ElementReferences:        {languages: LangBashLike | LangKsh93},
 	RepeatedSubscripts:       {languages: LangBashLike | LangMirBSDKorn | LangKsh93},
@@ -131,9 +133,9 @@ var constructs = [...]constructSpec{
 	ArrayElementIndexes:      {languages: LangBashLike | LangZsh | LangKsh93},
 	QuotedFuncNames:          {languages: LangKshLike | LangZsh},
 	ComputedFuncNames:        {languages: LangZsh},
-	SimpleFuncBody:           {languages: LangPOSIX | LangBashPOSIX | LangKshLike | LangZsh},
-	RedirectFuncBody:         {languages: LangPOSIX | LangBashPOSIX | LangMirBSDKorn | LangZsh},
-	TimedFuncBody:            {languages: LangPOSIX | LangBashPOSIX | LangMirBSDKorn | LangZsh},
+	SimpleFuncBody:           {languages: LangPOSIX | LangAsPOSIX | LangKshLike | LangZsh},
+	RedirectFuncBody:         {languages: LangPOSIX | LangAsPOSIX | LangMirBSDKorn | LangZsh},
+	TimedFuncBody:            {languages: LangPOSIX | LangAsPOSIX | LangMirBSDKorn | LangZsh},
 	PrefixedFuncBody:         {languages: LangPOSIX | LangMirBSDKorn},
 	KeywordFuncBody:          {languages: LangBashLike | LangZsh},
 	BodylessFunctions:        {languages: LangMirBSDKorn},

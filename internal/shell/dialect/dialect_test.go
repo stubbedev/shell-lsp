@@ -258,7 +258,7 @@ func TestEveryDialectIsDescribedOnce(t *testing.T) {
 		}
 	}
 	languages := map[Dialect]Language{
-		Bash: LangBash, Posix: LangBashPOSIX, Dash: LangBashPOSIX, Busybox: LangBashPOSIX,
+		Bash: LangBash, Posix: LangBashPOSIX, Dash: LangDash, Busybox: LangBusybox,
 		Zsh: LangZsh, Ksh: LangKsh93,
 	}
 	for d, want := range languages {

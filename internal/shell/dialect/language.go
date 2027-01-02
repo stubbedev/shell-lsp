@@ -60,19 +60,35 @@ const (
 	LangKsh93
 
 	// LangBashPOSIX is the grammar of [LangBash] read with the rules of POSIX,
-	// as sh, dash and BusyBox ash do where the two conflict. Unlike
-	// [LangPOSIX], it still has a tree for what those shells lack.
+	// as sh does where the two conflict. Unlike
+	// [LangPOSIX], it still has a tree for what POSIX lacks.
 	//
 	// Its string representation is "sh".
 	LangBashPOSIX
 
-	LangAll = LangBash | LangPOSIX | LangMirBSDKorn | LangBats | LangZsh | LangKsh93 | LangBashPOSIX
+	// LangDash corresponds to the Debian Almquist Shell. Like
+	// [LangBashPOSIX], it has a tree for what the shell lacks.
+	//
+	// Its string representation is "dash".
+	LangDash
+
+	// LangBusybox corresponds to BusyBox ash. Like [LangBashPOSIX], it has a
+	// tree for what the shell lacks.
+	//
+	// Its string representation is "busybox".
+	LangBusybox
+
+	LangAll = LangBash | LangPOSIX | LangMirBSDKorn | LangBats | LangZsh | LangKsh93 | LangAsPOSIX
 
 	// LangKshLike contains the Korn shell variants.
 	LangKshLike = LangMirBSDKorn | LangKsh93
 
+	// LangAsPOSIX contains the grammars of Bash which are read with the rules
+	// of POSIX.
+	LangAsPOSIX = LangBashPOSIX | LangDash | LangBusybox
+
 	// LangBashLike contains Bash plus all variants which are extensions of it.
-	LangBashLike = LangBash | LangBats | LangBashPOSIX
+	LangBashLike = LangBash | LangBats | LangAsPOSIX
 )
 
 func (l Language) String() string {
@@ -100,13 +116,15 @@ func (l Language) Members() iter.Seq[Language] {
 }
 
 const (
-	langNameBash  = "bash"
-	langNamePOSIX = "posix"
-	langNameMksh  = "mksh"
-	langNameBats  = "bats"
-	langNameZsh   = "zsh"
-	langNameKsh93 = "ksh93"
-	langNameSh    = "sh"
+	langNameBash    = "bash"
+	langNamePOSIX   = "posix"
+	langNameMksh    = "mksh"
+	langNameBats    = "bats"
+	langNameZsh     = "zsh"
+	langNameKsh93   = "ksh93"
+	langNameSh      = "sh"
+	langNameDash    = "dash"
+	langNameBusybox = "busybox"
 )
 
 const msgUnknownLanguage = "unknown shell language"
@@ -119,4 +137,6 @@ var languageNames = map[Language]string{
 	LangZsh:        langNameZsh,
 	LangKsh93:      langNameKsh93,
 	LangBashPOSIX:  langNameSh,
+	LangDash:       langNameDash,
+	LangBusybox:    langNameBusybox,
 }

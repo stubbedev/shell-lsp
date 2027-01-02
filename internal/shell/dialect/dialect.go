@@ -72,8 +72,8 @@ var specs = [...]spec{
 		features: Features{SplitsUnquoted: true, GlobsUnquoted: true, QuotedRegexLiteral: true},
 	},
 	Dash: {
-		name: "dash", interpreters: []string{"ash"},
-		family: posixFamily, width: 1, language: LangBashPOSIX,
+		name: langNameDash, interpreters: []string{"ash"},
+		family: posixFamily, width: 1, language: LangDash,
 		features: Features{Local: true, SplitsUnquoted: true, GlobsUnquoted: true, DeclarationAssigns: true, QuotedRegexLiteral: true},
 	},
 	Ksh: {
@@ -85,8 +85,8 @@ var specs = [...]spec{
 		},
 	},
 	Busybox: {
-		name: "busybox", aliases: []string{"busybox sh", "busybox ash"},
-		family: posixFamily, width: 2, language: LangBashPOSIX,
+		name: langNameBusybox, aliases: []string{"busybox sh", "busybox ash"},
+		family: posixFamily, width: 2, language: LangBusybox,
 		features: Features{
 			DoubleBracket: true, Local: true, SplitsUnquoted: true, GlobsUnquoted: true, DeclarationAssigns: true,
 			ClearsErrexitInSubstitutions: true, WrapsReturnStatus: true,

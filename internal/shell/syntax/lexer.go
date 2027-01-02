@@ -1394,7 +1394,7 @@ func (p *Parser) isLitRedir() bool {
 		}
 		return validName(name)
 	}
-	return numberLiteral(lit)
+	return numberLiteral(lit) && (len(lit) == 1 || p.has(dialect.LongDescriptors))
 }
 
 func singleRuneParam[T rune | byte](r T) bool {

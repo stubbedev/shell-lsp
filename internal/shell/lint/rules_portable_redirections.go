@@ -1,6 +1,8 @@
 package lint
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
@@ -36,6 +38,8 @@ func checkPortableRedirection(p *pass, r *syntax.Redirect) {
 	}
 	if r.N != nil {
 		checkDescriptorPrefix(p, r.N, span)
+	} else if n, ok := numberBefore(p, r); ok {
+		p.reportLongDescriptor(n.Value, textspan.Span{Start: parser.Offset(n.Pos()), End: span.End})
 	}
 	switch r.Op {
 	case syntax.WordHdoc:
@@ -69,8 +73,33 @@ func checkDescriptorPrefix(p *pass, n *syntax.Lit, span textspan.Span) {
 	case strings.HasPrefix(n.Value, "{"):
 		p.nonPortable(portabilityIssue{code: 3022, feature: "The named descriptor " + n.Value}, span)
 	case len(n.Value) > 1:
-		p.nonPortable(portabilityIssue{code: 3023, feature: "The descriptor number " + n.Value + " (above 9)"}, span)
+		p.reportLongDescriptor(n.Value, span)
 	}
+}
+
+func (p *pass) reportLongDescriptor(number string, span textspan.Span) {
+	p.nonPortable(portabilityIssue{code: 3023, feature: "The descriptor number " + number + " (above 9)"}, span)
+}
+
+// numberBefore returns the number which touches the operator of r, and which a
+// shell without longer descriptors reads as an argument, as in `echo a 12>f`.
+func numberBefore(p *pass, r *syntax.Redirect) (*syntax.Lit, bool) {
+	stmt, ok := p.parent().(*syntax.Stmt)
+	if !ok {
+		return nil, false
+	}
+	call, ok := stmt.Cmd.(*syntax.CallExpr)
+	if !ok {
+		return nil, false
+	}
+	i, found := slices.BinarySearchFunc(call.Args, r.OpPos, func(arg *syntax.Word, op syntax.Pos) int {
+		return cmp.Compare(arg.End().Offset(), op.Offset())
+	})
+	if !found || len(call.Args[i].Parts) != 1 {
+		return nil, false
+	}
+	lit, ok := call.Args[i].Parts[0].(*syntax.Lit)
+	return lit, ok && parser.IsDigits(lit.Value)
 }
 
 func isDescriptorTarget(w *syntax.Word) bool {

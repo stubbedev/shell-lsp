@@ -2948,7 +2948,17 @@ var fileTests = []fileTestCase{
 				{Op: RdrOut, N: lit("345"), Word: litWord("file")},
 				{Op: RdrInOut, Word: litWord("f2")},
 			},
-		}),
+		}, dialect.LongDescriptors.Languages()),
+	),
+	fileTest(
+		[]string{"foo 345 >file 2>f2", "foo 345>file 2>f2"},
+		langFile(&Stmt{
+			Cmd: litCall("foo", "345"),
+			Redirs: []*Redirect{
+				{Op: RdrOut, Word: litWord("file")},
+				{Op: RdrOut, N: lit("2"), Word: litWord("f2")},
+			},
+		}, dialect.LangAll&^dialect.LongDescriptors.Languages()),
 	),
 	fileTest(
 		[]string{
@@ -8839,7 +8849,7 @@ var fileTests = []fileTestCase{
 		langFile(dblQuoted(&ParamExp{
 			Param: lit("x"),
 			Exp:   &Expansion{Op: DefaultUnsetOrNull, Word: litWord("it's")},
-		}), dialect.LangPOSIX|dialect.LangBashPOSIX|dialect.LangMirBSDKorn|dialect.LangZsh),
+		}), dialect.LangPOSIX|dialect.LangAsPOSIX|dialect.LangMirBSDKorn|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"$((${x:-it's}))"},
@@ -8847,11 +8857,11 @@ var fileTests = []fileTestCase{
 		langFile(arithmExp(word(&ParamExp{
 			Param: lit("x"),
 			Exp:   &Expansion{Op: DefaultUnsetOrNull, Word: litWord("it's")},
-		})), dialect.LangPOSIX|dialect.LangBashPOSIX|dialect.LangZsh),
+		})), dialect.LangPOSIX|dialect.LangAsPOSIX|dialect.LangZsh),
 	),
 	fileTest(
 		[]string{"f() a b"},
-		langFile(&FuncDecl{Parens: true, Name: lit("f"), Body: stmt(litCall("a", "b"))}, dialect.LangPOSIX|dialect.LangBashPOSIX),
+		langFile(&FuncDecl{Parens: true, Name: lit("f"), Body: stmt(litCall("a", "b"))}, dialect.LangPOSIX|dialect.LangAsPOSIX),
 	),
 	fileTest(
 		[]string{`"${x#'a'}"`},
