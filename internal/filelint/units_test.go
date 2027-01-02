@@ -17,8 +17,8 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/navigation"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/workspace"
-	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
 )
 
 func nixFile(t testing.TB, text string) *workspace.File {

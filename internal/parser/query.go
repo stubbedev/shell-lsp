@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
+	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 func (ix *Index) ScopeAt(offset int) ScopeID {

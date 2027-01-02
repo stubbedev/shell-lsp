@@ -1,6 +1,6 @@
 package parser
 
-import "github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
+import "github.com/stubbedev/shell-lsp/internal/syntax"
 
 func IsSourceName(name string) bool { return name == "source" || name == "." }
 

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/dialect"
-	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
+	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 var allDialects = []dialect.Dialect{dialect.Bash, dialect.Zsh, dialect.Posix, dialect.Dash, dialect.Ksh, dialect.Busybox}

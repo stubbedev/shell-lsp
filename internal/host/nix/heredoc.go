@@ -8,7 +8,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/lint"
 	"github.com/stubbedev/shell-lsp/internal/parser"
 	"github.com/stubbedev/shell-lsp/internal/projection"
-	shellsyntax "github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
+	shellsyntax "github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 const (

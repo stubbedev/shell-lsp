@@ -476,7 +476,7 @@ observably do, real shells settling disagreements, and the same gates for every 
 
 ShellCheck, bash-language-server, Hadolint and the Nix tools were treated as black boxes;
 [CLEAN_ROOM.md](CLEAN_ROOM.md) states what may and may not be used. Parsing and shell formatting reuse a fork
-of [mvdan.cc/sh](https://github.com/mvdan/sh) under its BSD license, in [third_party/mvdan-sh](third_party/mvdan-sh).
+of [mvdan.cc/sh](https://github.com/mvdan/sh) under its BSD license, in [internal/syntax](internal/syntax).
 The full account is in [docs/how-it-was-built.md](docs/how-it-was-built.md).
 
 ## License

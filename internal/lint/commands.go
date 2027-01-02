@@ -7,7 +7,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
+	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 type command struct {

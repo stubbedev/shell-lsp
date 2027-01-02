@@ -3,7 +3,7 @@ package parser
 import (
 	"fmt"
 
-	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
+	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 func Walk(node syntax.Node, f func(syntax.Node) bool) {

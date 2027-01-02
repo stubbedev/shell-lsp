@@ -3,7 +3,7 @@ package lint
 import (
 	"slices"
 
-	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
+	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 func stmtLists(n syntax.Node) [][]*syntax.Stmt {

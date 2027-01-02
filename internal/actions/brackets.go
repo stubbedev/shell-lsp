@@ -4,7 +4,7 @@ import (
 	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/lint"
-	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
+	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 func doubleBrackets(s *site) (Change, bool) {

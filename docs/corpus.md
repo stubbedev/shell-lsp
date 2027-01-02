@@ -221,9 +221,9 @@ Every entry carries one of these categories:
   one has classified yet. The check fails until each gets one of the
   categories above.
 
-Fixes to the forked parser that this check found are listed in
-[third_party/mvdan-sh/README.md](../third_party/mvdan-sh/README.md), patches
-0020 to 0026.
+What the parser reads differently from the library it started from, much of it
+found by this check, is listed in
+[internal/syntax/README.md](../internal/syntax/README.md).
 
 ## Justfiles, Makefiles and Dockerfiles
 

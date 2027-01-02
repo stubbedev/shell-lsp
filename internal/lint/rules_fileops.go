@@ -6,9 +6,8 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/getopt"
 	"github.com/stubbedev/shell-lsp/internal/parser"
+	"github.com/stubbedev/shell-lsp/internal/syntax"
 	"github.com/stubbedev/shell-lsp/internal/textedit"
-	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/expand"
-	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
 )
 
 var fileOpsFamily = family{
@@ -85,7 +84,7 @@ func checkRemovedPath(p *pass, arg *syntax.Word, recursive bool) {
 	split := *arg
 	syntax.SplitBraces(&split)
 	count := 0
-	for alternative, err := range expand.BracesSeq(nil, &split) {
+	for alternative, err := range syntax.ExpandBraces(&split) {
 		if count++; err != nil || count > maxBraceAlternatives {
 			return
 		}

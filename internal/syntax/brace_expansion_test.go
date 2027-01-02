@@ -1,0 +1,375 @@
+// Copyright (c) 2018, Daniel Martí <mvdan@mvdan.cc>
+// See LICENSE for licensing information
+
+package syntax_test
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/go-quicktest/qt"
+
+	"github.com/stubbedev/shell-lsp/internal/syntax"
+)
+
+func lit(s string) *syntax.Lit                { return &syntax.Lit{Value: s} }
+func word(ps ...syntax.WordPart) *syntax.Word { return &syntax.Word{Parts: ps} }
+func litWord(s string) *syntax.Word           { return word(lit(s)) }
+func litWords(strs ...string) []*syntax.Word {
+	l := make([]*syntax.Word, 0, len(strs))
+	for _, s := range strs {
+		l = append(l, litWord(s))
+	}
+	return l
+}
+
+var braceTests = []struct {
+	in   *syntax.Word
+	want []*syntax.Word
+}{
+	{
+		litWord("a{b"),
+		litWords("a{b"),
+	},
+	{
+		litWord("a}b"),
+		litWords("a}b"),
+	},
+	{
+		litWord("{a,b{c,d}"),
+		litWords("{a,bc", "{a,bd"),
+	},
+	{
+		litWord("{a{b"),
+		litWords("{a{b"),
+	},
+	{
+		litWord("a{}"),
+		litWords("a{}"),
+	},
+	{
+		litWord("a{b}"),
+		litWords("a{b}"),
+	},
+	{
+		litWord("a{b,c}"),
+		litWords("ab", "ac"),
+	},
+	{
+		litWord("{foo},1}"),
+		litWords("foo}", "1"),
+	},
+	{
+		litWord("{a},b}"),
+		litWords("a}", "b"),
+	},
+	{
+		litWord("{{a}},b}"),
+		litWords("{a}}", "b"),
+	},
+	{
+		litWord("{a..},b}"),
+		litWords("a..}", "b"),
+	},
+	{
+		litWord("x{a},b}"),
+		litWords("xa}", "xb"),
+	},
+	{
+		litWord("{x{a},b}"),
+		litWords("x{a}", "b"),
+	},
+	{
+		litWord("{a..c},d}"),
+		litWords("a,d}", "b,d}", "c,d}"),
+	},
+	{
+		litWord("{},a}"),
+		litWords("{},a}"),
+	},
+	{
+		litWord("x{},a}"),
+		litWords("x}", "xa"),
+	},
+	{
+		litWord("{a,b}{},c}"),
+		litWords("a{},c}", "b{},c}"),
+	},
+	{
+		litWord("a{à,世界}"),
+		litWords("aà", "a世界"),
+	},
+	{
+		litWord("a{b,c}d{e,f}g"),
+		litWords("abdeg", "abdfg", "acdeg", "acdfg"),
+	},
+	{
+		litWord("a{b{x,y},c}d"),
+		litWords("abxd", "abyd", "acd"),
+	},
+	{
+		litWord("a{1,2,3,4,5}"),
+		litWords("a1", "a2", "a3", "a4", "a5"),
+	},
+	{
+		litWord("a{1.."),
+		litWords("a{1.."),
+	},
+	{
+		litWord("a{1..4"),
+		litWords("a{1..4"),
+	},
+	{
+		litWord("a{1.4}"),
+		litWords("a{1.4}"),
+	},
+	{
+		litWord("{a,b}{1..4"),
+		litWords("a{1..4", "b{1..4"),
+	},
+	{
+		litWord("a{1..4}"),
+		litWords("a1", "a2", "a3", "a4"),
+	},
+	{
+		litWord("a{1..2}b{4..5}c"),
+		litWords("a1b4c", "a1b5c", "a2b4c", "a2b5c"),
+	},
+	{
+		litWord("a{1..f}"),
+		litWords("a{1..f}"),
+	},
+	{
+		litWord("a{c..f}"),
+		litWords("ac", "ad", "ae", "af"),
+	},
+	{
+		litWord("a{H..K}"),
+		litWords("aH", "aI", "aJ", "aK"),
+	},
+	{
+		litWord("a{-..f}"),
+		litWords("a{-..f}"),
+	},
+	{
+		litWord("a{3..-}"),
+		litWords("a{3..-}"),
+	},
+	{
+		litWord("a{1..10..3}"),
+		litWords("a1", "a4", "a7", "a10"),
+	},
+	{
+		litWord("a{1..4..0}"),
+		litWords("a1", "a2", "a3", "a4"),
+	},
+	{
+		litWord("a{4..1}"),
+		litWords("a4", "a3", "a2", "a1"),
+	},
+	{
+		litWord("a{4..1..-2}"),
+		litWords("a4", "a2"),
+	},
+	{
+		litWord("a{4..1..1}"),
+		litWords("a4", "a3", "a2", "a1"),
+	},
+	{
+		litWord("{1..005}"),
+		litWords("001", "002", "003", "004", "005"),
+	},
+	{
+		litWord("{0001..05..2}"),
+		litWords("0001", "0003", "0005"),
+	},
+	{
+		litWord("{0..1}"),
+		litWords("0", "1"),
+	},
+	{
+		litWord("{00..2}"),
+		litWords("00", "01", "02"),
+	},
+	{
+		litWord("{01..10}"),
+		litWords("01", "02", "03", "04", "05", "06", "07", "08", "09", "10"),
+	},
+	{
+		litWord("{-03..3..3}"),
+		litWords("-03", "000", "003"),
+	},
+	{
+		litWord("a{1..10..-3}"),
+		litWords("a1", "a4", "a7", "a10"),
+	},
+	{
+		litWord("a{10..1..3}"),
+		litWords("a10", "a7", "a4", "a1"),
+	},
+	{
+		litWord("a{d..k..3}"),
+		litWords("ad", "ag", "aj"),
+	},
+	{
+		litWord("a{d..k..n}"),
+		litWords("a{d..k..n}"),
+	},
+	{
+		litWord("a{k..d..-2}"),
+		litWords("ak", "ai", "ag", "ae"),
+	},
+	{
+		litWord("{1..1}"),
+		litWords("1"),
+	},
+	{
+		litWord("{1,2..3}"),
+		litWords("1", "2..3"),
+	},
+	{
+		litWord("{1..2,3}"),
+		litWords("1..2", "3"),
+	},
+	{
+		litWord("{1..2..3,4}"),
+		litWords("1..2..3", "4"),
+	},
+	{
+		litWord("a{1..2..3..4}"),
+		litWords("a{1..2..3..4}"),
+	},
+	{
+		litWord("{1..2{a,b}}"),
+		litWords("{1..2{a,b}}"),
+	},
+	{
+		litWord("{x..2{a,b}}"),
+		litWords("{x..2a}", "{x..2b}"),
+	},
+	{
+		litWord("{a.{x,y}..b}"),
+		litWords("{a.{x,y}..b}"),
+	},
+	{
+		litWord("{9223372036854775806..9223372036854775807}"),
+		litWords("9223372036854775806", "9223372036854775807"),
+	},
+	{
+		litWord("{-9223372036854775807..-9223372036854775808}"),
+		litWords("-9223372036854775807", "-9223372036854775808"),
+	},
+	{
+		litWord("{9223372036854775800..9223372036854775807..5}"),
+		litWords("9223372036854775800", "9223372036854775805"),
+	},
+	{
+		litWord("{1..10..9223372036854775807}"),
+		litWords("1"),
+	},
+	{
+		litWord("{1..5..-9223372036854775808}"),
+		litWords("1"),
+	},
+	{
+		litWord("{a..z..9223372036854775807}"),
+		litWords("a"),
+	},
+	{
+		litWord("{a..c..256}"),
+		litWords("a"),
+	},
+	{
+		litWord("{z..x}"),
+		litWords("z", "y", "x"),
+	},
+}
+
+func TestExpandBraces(t *testing.T) {
+	t.Parallel()
+	for _, tc := range braceTests {
+		t.Run("", func(t *testing.T) {
+			inStr := printWords(tc.in)
+			wantStr := printWords(tc.want...)
+			wantBraceExpParts(t, tc.in, false)
+
+			inBraces := *tc.in
+			syntax.SplitBraces(&inBraces)
+			wantBraceExpParts(t, &inBraces, inStr != wantStr)
+
+			var got []*syntax.Word
+			for w, err := range syntax.ExpandBraces(&inBraces) {
+				qt.Assert(t, qt.IsNil(err), qt.Commentf("input: %q", inStr))
+				got = append(got, w)
+			}
+			qt.Assert(t, qt.Equals(printWords(got...), wantStr), qt.Commentf("input: %q", inStr))
+		})
+	}
+}
+
+func TestExpandBracesError(t *testing.T) {
+	t.Parallel()
+	tests := []string{
+		"{1..2000000}",
+		"a{0..9223372036854775807}b",
+		"{-9223372036854775808..9223372036854775807}",
+		"{1..1000000000..1}",
+		"{1..200}{1..100}{1..100}",
+		"{a,b,c,d}{1..100}{1..100}{1..50}",
+		strings.Repeat("{", 10_001) + "a" + strings.Repeat(",b}", 10_001),
+		strings.Repeat("{a,b}", 10_001),
+	}
+	for _, in := range tests {
+		t.Run(in[:min(len(in), 50)], func(t *testing.T) {
+			t.Parallel()
+			word := &syntax.Word{Parts: []syntax.WordPart{lit(in)}}
+			syntax.SplitBraces(word)
+			var gotErr error
+			for _, err := range syntax.ExpandBraces(word) {
+				if err != nil {
+					gotErr = err
+					break
+				}
+			}
+			qt.Assert(t, qt.IsNotNil(gotErr))
+		})
+	}
+}
+
+func TestExpandBracesDeep(t *testing.T) {
+	t.Parallel()
+	const depth = 10_000
+	word := litWord(strings.Repeat("{", depth-1) + "{a,b}" + strings.Repeat(",c}", depth-1))
+	syntax.SplitBraces(word)
+	var got []string
+	for w, err := range syntax.ExpandBraces(word) {
+		qt.Assert(t, qt.IsNil(err))
+		got = append(got, w.Lit())
+	}
+	qt.Assert(t, qt.HasLen(got, depth+1))
+	qt.Assert(t, qt.DeepEquals(got[:3], []string{"a", "b", "c"}))
+}
+
+func wantBraceExpParts(t *testing.T, word *syntax.Word, want bool) {
+	t.Helper()
+	anyBrace := false
+	for _, part := range word.Parts {
+		if _, anyBrace = part.(*syntax.BraceExp); anyBrace {
+			break
+		}
+	}
+	if anyBrace && !want {
+		t.Fatalf("didn't want any BraceExp node, but found one")
+	} else if !anyBrace && want {
+		t.Fatalf("wanted a BraceExp node, but found none")
+	}
+}
+
+func printWords(words ...*syntax.Word) string {
+	p := syntax.NewPrinter()
+	var buf bytes.Buffer
+	call := &syntax.CallExpr{Args: words}
+	p.Print(&buf, call)
+	return buf.String()
+}

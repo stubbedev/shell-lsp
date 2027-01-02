@@ -30,10 +30,7 @@
 
           vendorHash = "sha256-PkILE63+GugL/GFu7NPMUPHH2hOAwdHwrFqdLojWWow=";
 
-          excludedPackages = [
-            "third_party"
-            "tools"
-          ];
+          excludedPackages = [ "tools" ];
 
           env.CGO_ENABLED = 0;
 

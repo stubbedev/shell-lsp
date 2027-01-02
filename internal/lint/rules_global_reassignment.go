@@ -5,7 +5,7 @@ import (
 	"strconv"
 
 	"github.com/stubbedev/shell-lsp/internal/parser"
-	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
+	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 const codeReassignedGlobal = nativeBase + 2015

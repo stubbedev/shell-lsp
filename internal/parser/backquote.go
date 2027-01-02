@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stubbedev/shell-lsp/third_party/mvdan-sh/syntax"
+	"github.com/stubbedev/shell-lsp/internal/syntax"
 )
 
 func DollarSubstitution(text string, cs *syntax.CmdSubst, ancestors []syntax.Node) (string, bool) {
