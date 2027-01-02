@@ -110,6 +110,9 @@ func (sc *script) separateDeclarationFix(c command, flags options, a *syntax.Ass
 		if !arg.Naked {
 			assignments++
 		}
+		if assignments > 1 {
+			return nil
+		}
 	}
 	stmt, ok := sc.parent().(*syntax.Stmt)
 	if !ok || stmt.Cmd != c.decl || assignments != 1 || a.Append || a.Index != nil || a.Array != nil || stmt.Negated || stmt.Background || len(stmt.Redirs) > 0 {

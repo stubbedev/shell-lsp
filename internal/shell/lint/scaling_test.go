@@ -134,6 +134,15 @@ func TestCheckTimeGrowsLinearlyWithInputSize(t *testing.T) {
 		{"sourced files with a source directive each", dialect.Bash, 1_000, nil, func(n int) string {
 			return strings.Repeat("# shellcheck source=\n. \"$x\"\n", n)
 		}},
+		{"many elif arms which set a variable each", dialect.Bash, 300, nil, func(n int) string {
+			return "if a; then b=1\n" + numbered(n, func(i string) string { return "elif a; then x" + i + "=1\n" }) + "fi\n"
+		}},
+		{"many case arms which set a variable each", dialect.Bash, 300, nil, func(n int) string {
+			return "case $1 in\n" + numbered(n, func(i string) string { return "p" + i + ") x" + i + "=1 ;;\n" }) + "esac\n"
+		}},
+		{"many masked assignments in one declaration", dialect.Bash, 800, nil, func(n int) string {
+			return "f() {\nlocal" + strings.Repeat(" a=$(x)", n) + "\n}\n"
+		}},
 		{"many functions which call each other", dialect.Bash, 500, nil, func(n int) string {
 			return "#!/bin/bash\n" + numbered(n, func(i string) string { return "f" + i + "() { f" + i + "0; }\n" }) + numbered(n, func(i string) string { return "f" + i + "\n" })
 		}},

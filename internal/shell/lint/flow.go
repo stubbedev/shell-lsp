@@ -280,6 +280,16 @@ func join(a, b *state) *state {
 	return out
 }
 
+// joinAll joins halves rather than one state after another, so that a variable
+// which one of many branches sets is compared a logarithmic number of times.
+func joinAll(states []*state) *state {
+	if len(states) == 1 {
+		return states[0]
+	}
+	half := len(states) / 2
+	return join(joinAll(states[:half]), joinAll(states[half:]))
+}
+
 func (s *state) equal(o *state) bool {
 	if s.live != o.live || !slices.Equal(s.status, o.status) {
 		return false
@@ -1292,16 +1302,19 @@ func (in *interpreter) binary(cmd *syntax.BinaryCmd, s *state) *state {
 }
 
 func (in *interpreter) ifClause(cmd *syntax.IfClause, s *state) *state {
-	in.markConditionList(cmd.Cond, cmd.End())
-	cond := in.stmts(cmd.Cond, s)
-	then := in.stmts(cmd.Then, cond.clone())
-	switch {
-	case cmd.Else == nil:
-		return join(then, cond)
-	case len(cmd.Else.Cond) == 0:
-		return join(then, in.stmts(cmd.Else.Then, cond.clone()))
+	var exits []*state
+	for {
+		in.markConditionList(cmd.Cond, cmd.End())
+		cond := in.stmts(cmd.Cond, s)
+		exits = append(exits, in.stmts(cmd.Then, cond.clone()))
+		switch {
+		case cmd.Else == nil:
+			return joinAll(append(exits, cond))
+		case len(cmd.Else.Cond) == 0:
+			return joinAll(append(exits, in.stmts(cmd.Else.Then, cond.clone())))
+		}
+		cmd, s = cmd.Else, cond.clone()
 	}
-	return join(then, in.ifClause(cmd.Else, cond.clone()))
 }
 
 func (in *interpreter) loop(s *state, round func(head *state) *state, exitFrom func(head *state) *state) *state {
@@ -1407,7 +1420,7 @@ func (in *interpreter) tryClause(cmd *syntax.TryClause, s *state) *state {
 
 func (in *interpreter) caseClause(cmd *syntax.CaseClause, s *state) *state {
 	s = in.evaluate(cmd.Word, s)
-	exit := deadState(s.symbolic)
+	exits := []*state{deadState(s.symbolic)}
 	carry := deadState(s.symbolic)
 	catchAll := false
 	for _, item := range cmd.Items {
@@ -1424,12 +1437,12 @@ func (in *interpreter) caseClause(cmd *syntax.CaseClause, s *state) *state {
 			carry = body
 		default:
 			carry = deadState(s.symbolic)
-			exit = join(exit, body)
+			exits = append(exits, body)
 		}
 	}
-	exit = join(exit, carry)
+	exits = append(exits, carry)
 	if !catchAll {
-		exit = join(exit, s)
+		exits = append(exits, s)
 	}
-	return exit
+	return joinAll(exits)
 }
