@@ -549,3 +549,6 @@ a=(1 2) b
 a=(1 2) export b=1
 a=(1 2) >f b
 a[1]=2 b
+nameref a=(1 2)
+nameref a=b
+nameref() { a; }

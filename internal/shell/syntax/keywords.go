@@ -86,7 +86,7 @@ func isBashCompoundCommand(tok token, val string) bool {
 		switch val {
 		case TextLeftBrace, TextIf, TextWhile, TextUntil, TextFor, TextCase, TextDoubleLeftBracket,
 			TextCoproc, TextLet, TextFunction, TextDeclare, TextLocal,
-			TextExport, TextReadonly, TextTypeset, TextNameref:
+			TextExport, TextReadonly, TextTypeset:
 			return true
 		}
 	}

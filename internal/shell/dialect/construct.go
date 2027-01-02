@@ -51,6 +51,7 @@ const (
 	DeclareBuiltin
 	LocalBuiltin
 	TypesetBuiltins
+	NamerefBuiltin
 	UnseparatedFunsubEnd
 	DoubleBracketTest
 	FunctionKeyword
@@ -152,6 +153,7 @@ var constructs = [...]constructSpec{
 	DeclareBuiltin:           {languages: LangBashLike | LangZsh},
 	LocalBuiltin:             {languages: LangBashLike | LangMirBSDKorn | LangZsh},
 	TypesetBuiltins:          {languages: LangBashLike | LangKshLike | LangZsh},
+	NamerefBuiltin:           {languages: LangKshLike},
 	UnseparatedFunsubEnd:     {languages: LangKshLike},
 	DoubleBracketTest:        {name: featureTest, languages: LangBashLike | LangKshLike | LangZsh},
 	FunctionKeyword:          {name: featureFunction, languages: LangBashLike | LangKshLike | LangZsh},

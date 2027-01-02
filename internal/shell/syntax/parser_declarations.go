@@ -17,8 +17,10 @@ func (p *Parser) isDeclKeyword() bool {
 		return p.has(dialect.DeclareBuiltin) // Note that mksh lacks this one.
 	case TextLocal: // ksh93 lacks this one.
 		return p.has(dialect.LocalBuiltin)
-	case TextExport, TextReadonly, TextTypeset, TextNameref:
+	case TextExport, TextReadonly, TextTypeset:
 		return p.has(dialect.TypesetBuiltins)
+	case TextNameref:
+		return p.has(dialect.NamerefBuiltin)
 	}
 	return false
 }

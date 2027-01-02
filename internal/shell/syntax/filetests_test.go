@@ -7426,14 +7426,18 @@ var fileTests = []fileTestCase{
 		langFile(litStmt("readonly", "-n"), dialect.LangPOSIX),
 	),
 	fileTest(
+		[]string{"coproc nameref { a; }"},
+		langFile(&CoprocClause{Name: litWord("nameref"), Stmt: stmt(block(litStmt("a")))}, dialect.LangBash),
+	),
+	fileTest(
 		[]string{"nameref bar="},
 		langFile(&DeclClause{
 			Variant: lit("nameref"),
 			Args: []*Assign{{
 				Name: lit("bar"),
 			}},
-		}, dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
-		langFile(litStmt("nameref", "bar="), dialect.LangPOSIX),
+		}, dialect.LangKshLike),
+		langFile(litStmt("nameref", "bar="), dialect.LangAll&^dialect.LangKshLike),
 	),
 	fileTest(
 		[]string{"declare -a +n -b$o foo=bar"},
