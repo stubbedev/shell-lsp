@@ -154,6 +154,7 @@ func newChecker(env Env, opts checkOptions) *checker {
 		resolved: map[string]error{},
 	}
 	c.ws = workspace.New(c.namedStdin, c.resolve, env.git())
+	c.ws.HoldOnlyReused()
 	c.projects = hostnav.NewProjects()
 	if opts.filename != "" {
 		c.namedPath = absolute(env.Dir, opts.filename)
@@ -287,8 +288,7 @@ func (staticLoader) Lookups() uint64 { return 0 }
 
 type linted struct {
 	report  fileReport
-	file    *workspace.File
-	env     navigation.Env
+	sourced []string
 	failure string
 	config  error
 }
@@ -409,11 +409,13 @@ func (c *checker) lint(t target) linted {
 		findings = slices.Concat(findings, hostnav.HostFindings(h, g.Findings(), locked, docker, s.lint), c.provenFindings(h, s, env))
 	}
 	findings = c.filter(s.lint.Excluded(), docker.Host(findings))
-	return linted{
-		report: fileReport{name: t.name, doc: file.Doc.Source(), findings: findings},
-		file:   file,
-		env:    env,
+	out := linted{report: fileReport{name: t.name, doc: file.Doc.Source(), findings: findings}}
+	if c.opts.checkSourced {
+		for _, f := range navigation.Chain(file, env) {
+			out.sourced = append(out.sourced, f.Path)
+		}
 	}
+	return out
 }
 
 func (c *checker) hostEnv(language host.Language) hostnav.Env {
@@ -565,13 +567,10 @@ func (c *checker) sourcedTargets(primary []target, results []linted) []target {
 	}
 	var out []target
 	for _, r := range results {
-		if r.file == nil {
-			continue
-		}
-		for _, f := range navigation.Chain(r.file, r.env) {
-			if !seen[f.Path] {
-				seen[f.Path] = true
-				out = append(out, target{name: c.display(f.Path), path: f.Path})
+		for _, path := range r.sourced {
+			if !seen[path] {
+				seen[path] = true
+				out = append(out, target{name: c.display(path), path: path})
 			}
 		}
 	}

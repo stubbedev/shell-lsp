@@ -176,6 +176,7 @@ type Workspace struct {
 	generation atomic.Uint64
 	watched    atomic.Bool
 	scanCut    atomic.Bool
+	holding    holding
 	lastScan   atomic.Pointer[scanned]
 }
 
@@ -221,14 +222,32 @@ type missingEntry struct {
 	stamp diskwatch.Stamp
 }
 
-func newDiskEntry(file *File, info fs.FileInfo, checked time.Time, stamp diskwatch.Stamp) diskEntry {
+type holding uint8
+
+const (
+	holdEvery holding = iota
+	holdReused
+)
+
+func (w *Workspace) HoldOnlyReused() { w.holding = holdReused }
+
+func (w *Workspace) newDiskEntry(file *File, reused bool, info fs.FileInfo, checked time.Time, stamp diskwatch.Stamp) diskEntry {
 	entry := diskEntry{size: info.Size(), modTime: info.ModTime(), checked: checked, stamp: stamp}
-	if file.Native != nil && file.Native.Language == host.Nix {
+	if !file.holdable() || (w.holding == holdReused && !reused) {
 		entry.dropped = weak.Make(file)
 		return entry
 	}
 	entry.held = file
 	return entry
+}
+
+func (f *File) holdable() bool { return f.Native == nil || f.Native.Language != host.Nix }
+
+func (w *Workspace) holdReusedLocked(key string, entry diskEntry, file *File) {
+	if entry.held == nil && file.holdable() {
+		entry.held = file
+		w.files[key] = entry
+	}
 }
 
 func (e diskEntry) file() *File {
@@ -475,7 +494,7 @@ func (w *Workspace) Adopt(path string, file *File) {
 	if known := w.files[key].file(); known != nil && known.Native == file.Native {
 		file = known
 	}
-	w.files[key] = newDiskEntry(file, info, w.now(), stamp)
+	w.files[key] = w.newDiskEntry(file, true, info, w.now(), stamp)
 }
 
 func (f *File) parsedAs(languageID string) bool {
@@ -491,10 +510,13 @@ func (w *Workspace) load(path, languageID string) (*File, error) {
 	key := platform.Native.Fold(path)
 	w.disk.Track(path)
 	w.mu.Lock()
-	cached, ok := w.files[key]
+	cached, seen := w.files[key]
 	known := cached.file()
-	ok = ok && known != nil && known.parsedAs(languageID)
+	ok := known != nil && known.parsedAs(languageID)
 	fresh := ok && (w.watchedLocked(path) || w.disk.Fresh(cached.stamp, now.Sub(cached.checked), DiskRecheck))
+	if fresh {
+		w.holdReusedLocked(key, cached, known)
+	}
 	w.mu.Unlock()
 	var uri string
 	if ok {
@@ -545,7 +567,7 @@ func (w *Workspace) load(path, languageID string) (*File, error) {
 	}
 	file := w.parseDisk(path, docstore.NewDocument(uri, languageID, 0, text), kept.parsed)
 	w.mu.Lock()
-	w.files[key] = newDiskEntry(file, info, now, stamp)
+	w.files[key] = w.newDiskEntry(file, seen, info, now, stamp)
 	w.mu.Unlock()
 	return file, nil
 }
