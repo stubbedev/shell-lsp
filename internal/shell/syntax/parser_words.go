@@ -291,10 +291,14 @@ func (p *Parser) groupStart() *Lit {
 }
 
 // startsGlob reports whether the current literal word goes on with a zsh
-// group, like `!(a|b)` or `then(a)`, and is thus not a reserved word. Braces
-// are words of their own, as in `{(a)}`.
-func (p *Parser) startsGlob() bool {
-	return p.r == char.LeftParen && p.lang.In(dialect.LangZsh) &&
+// group, like `!(a|b)` or `then(a)`, and is thus not a reserved word. Every
+// command asks, so the first byte is compared inline.
+func (p *Parser) startsGlob() bool { return p.r == char.LeftParen && p.groupFollows() }
+
+// groupFollows is [Parser.startsGlob] once a '(' follows the word. Braces are
+// words of their own, as in `{(a)}`.
+func (p *Parser) groupFollows() bool {
+	return p.lang.In(dialect.LangZsh) &&
 		p.val != TextLeftBrace && p.val != TextRightBrace && p.peek() != char.RightParen
 }
 
