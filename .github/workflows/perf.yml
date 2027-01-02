@@ -2,6 +2,9 @@ name: "perf"
 
 on:
   workflow_call:
+    secrets:
+      XILO_TOKEN:
+        required: false
   workflow_dispatch:
 
 permissions:
@@ -32,6 +35,7 @@ jobs:
         with:
           url: https://xilos.dev
           cache: stubbedev/main
+          token: ${{ secrets.XILO_TOKEN }}
       - name: Measure
         run: nix develop --command go run ./cmd/perfreport run -runner "GitHub Actions ${ImageOS:?} ${ImageVersion:?}" -out "$RUNNER_TEMP/perf/perf.json"
       - name: Summarise

@@ -348,6 +348,9 @@ release level:
     git add docs/cli.md README.md nix/package.nix
     git commit -m "Point pre-commit and the quick start at $tag"
     git push origin HEAD:main
+    for workflow in corpus release-assets security; do
+        gh workflow run "$workflow.yml" --ref main
+    done
 
     sha="$(git rev-parse HEAD)"
     runs=()

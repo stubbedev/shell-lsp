@@ -43,8 +43,8 @@
             "-X main.version=${version}"
           ];
 
-          doCheck = true;
-          checkFlags = [ "-skip=^TestBudgets$" ];
+          # CI runs the tests against the reference tools on the same commit.
+          doCheck = false;
 
           meta = {
             description = "Language server for bash, zsh and POSIX sh";

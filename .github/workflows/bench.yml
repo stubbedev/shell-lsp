@@ -1,13 +1,17 @@
 name: "bench"
 
 on:
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "The commit or branch to compare with"
+        default: origin/main
 
 permissions:
   contents: read
 
 concurrency:
-  group: bench-${{ github.event.pull_request.number }}
+  group: bench-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -31,11 +35,11 @@ jobs:
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
       - name: Compare the benchmarks with the base branch
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ inputs.base }}
         run: |
           just bench-compare "$BASE" | tee "$RUNNER_TEMP/benchstat.txt"
           {
-            echo "### Benchmarks, base $BASE against this pull request"
+            echo "### Benchmarks, base $BASE against $GITHUB_REF_NAME"
             echo
             echo "Shared runners are noisy; the budget tests of internal/perf are the gate."
             echo

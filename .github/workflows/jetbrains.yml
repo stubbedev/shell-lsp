@@ -48,6 +48,10 @@ jobs:
           distribution: temurin
           java-version-file: editors/jetbrains/.java-version
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        # The IDEs the verifier downloads are 9 GB of the 10 GB of caches a
+        # repository has, and pushed out the Go caches and the fuzz corpora.
+        with:
+          cache-disabled: true
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -95,7 +99,7 @@ jobs:
           java-version-file: editors/jetbrains/.java-version
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-read-only: true
+          cache-disabled: true
       - name: Fetch the released servers
         env:
           GH_TOKEN: ${{ github.token }}

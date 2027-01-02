@@ -48,6 +48,8 @@ jobs:
   perf:
     needs: release
     uses: ./.github/workflows/perf.yml
+    secrets:
+      XILO_TOKEN: ${{ secrets.XILO_TOKEN }}
 
   perf-notes:
     needs: perf
