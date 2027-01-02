@@ -217,7 +217,7 @@ func TestParsePosOverflow(t *testing.T) {
 			t.Parallel()
 
 			p := NewParser()
-			_, err := p.Parse(strings.NewReader(test.in), "")
+			_, err := p.Parse(strings.NewReader(test.in))
 			got := fmt.Sprint(err)
 			if got != test.want {
 				t.Fatalf("want error %q, got %q", test.want, got)
@@ -246,7 +246,7 @@ func TestPrintPosOverflow(t *testing.T) {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
 
-			f, err := NewParser(Variant(test.lang)).Parse(strings.NewReader(prefix+test.in), "")
+			f, err := NewParser(Variant(test.lang)).Parse(strings.NewReader(prefix + test.in))
 			got := ""
 			if err != nil {
 				got = err.Error()
@@ -292,9 +292,9 @@ func TestParseNestingLimit(t *testing.T) {
 			t.Parallel()
 
 			p := NewParser()
-			_, err := p.Parse(strings.NewReader(test.in(1000)), "")
+			_, err := p.Parse(strings.NewReader(test.in(1000)))
 			qt.Assert(t, qt.IsNil(err))
-			_, err = p.Parse(strings.NewReader(test.in(maxNesting+1)), "")
+			_, err = p.Parse(strings.NewReader(test.in(MaxNesting + 1)))
 			qt.Assert(t, qt.ErrorMatches(err, `.*: nesting is deeper than 10000 levels`))
 		})
 	}
@@ -465,7 +465,7 @@ func singleParse(p *Parser, in string, want *File) func(t *testing.T) {
 	return func(t *testing.T) {
 		t.Helper()
 		t.Logf("input: %s", in)
-		got, err := p.Parse(newStrictReader(in), "")
+		got, err := p.Parse(newStrictReader(in))
 		if err != nil {
 			t.Fatalf("Unexpected error: %v", err)
 		}
@@ -481,7 +481,7 @@ func singleParseErr(p *Parser, in, want string) func(t *testing.T) {
 		t.Helper()
 		t.Logf("input: %s", in)
 		want = strings.Replace(want, "LANG", p.lang.String(), 1)
-		_, err := p.Parse(newStrictReader(in), "")
+		_, err := p.Parse(newStrictReader(in))
 		qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(want)))
 	}
 }
@@ -2544,22 +2544,6 @@ var errorCases = []errorCase{
 	),
 }
 
-func TestInputName(t *testing.T) {
-	t.Parallel()
-	in := "("
-	want := "some-file.sh:1:1: `(` must be followed by a statement list"
-	p := NewParser()
-	_, err := p.Parse(strings.NewReader(in), "some-file.sh")
-	if err == nil {
-		t.Fatalf("Expected error in %q: %v", in, want)
-	}
-	got := err.Error()
-	if got != want {
-		t.Fatalf("Error mismatch in %q\nwant: %s\ngot:  %s",
-			in, want, got)
-	}
-}
-
 var errBadReader = errors.New("write: expected error")
 
 type badReader struct{}
@@ -2569,7 +2553,7 @@ func (b badReader) Read(p []byte) (int, error) { return 0, errBadReader }
 func TestReadErr(t *testing.T) {
 	t.Parallel()
 	p := NewParser()
-	_, err := p.Parse(badReader{}, "")
+	_, err := p.Parse(badReader{})
 	if err == nil {
 		t.Fatalf("Expected error with bad reader")
 	}
@@ -2853,7 +2837,7 @@ func TestParseErrorIncomplete(t *testing.T) {
 	p := NewParser()
 	for _, tc := range tests {
 		t.Run(tc.in, func(t *testing.T) {
-			_, err := p.Parse(strings.NewReader(tc.in), "")
+			_, err := p.Parse(strings.NewReader(tc.in))
 			if got := incomplete(err); got != tc.want {
 				t.Fatalf("%q got %t, wanted %t", tc.in, got, tc.want)
 			}
@@ -2865,7 +2849,7 @@ func TestPosEdgeCases(t *testing.T) {
 	in := "`\\\\foo`\n" + // one escaped backslash and 3 bytes
 		"\x00foo\x00bar\n" // 8 bytes and newline
 	p := NewParser()
-	f, err := p.Parse(strings.NewReader(in), "")
+	f, err := p.Parse(strings.NewReader(in))
 	qt.Assert(t, qt.IsNil(err))
 	cmdSubst := f.Stmts[0].Cmd.(*CallExpr).Args[0].Parts[0].(*CmdSubst)
 	lit := cmdSubst.Stmts[0].Cmd.(*CallExpr).Args[0].Parts[0].(*Lit)
@@ -2884,7 +2868,7 @@ func TestPosEdgeCases(t *testing.T) {
 
 	// Each zsh modifier starts after its colon.
 	p = NewParser(Variant(dialect.LangZsh))
-	f, err = p.Parse(strings.NewReader("${a:h:t}"), "")
+	f, err = p.Parse(strings.NewReader("${a:h:t}"))
 	qt.Assert(t, qt.IsNil(err))
 	pe := f.Stmts[0].Cmd.(*CallExpr).Args[0].Parts[0].(*ParamExp)
 	qt.Check(t, qt.Equals(pe.Modifiers()[0].Pos().String(), "1:5"))
@@ -2927,7 +2911,7 @@ func TestLitEndEscapedNewline(t *testing.T) {
 				strings.NewReader(tc.in),
 				iotest.OneByteReader(strings.NewReader(tc.in)),
 			} {
-				f, err := NewParser(Variant(tc.lang)).Parse(r, "")
+				f, err := NewParser(Variant(tc.lang)).Parse(r)
 				qt.Assert(t, qt.IsNil(err))
 				Walk(f, sanityChecker{tb: t, src: tc.in, lang: tc.lang}.visit)
 				var lit *Lit
@@ -2964,7 +2948,7 @@ func TestStmtEndHeredoc(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(fmt.Sprintf("%q", tc.in), func(t *testing.T) {
-			f, err := NewParser().Parse(strings.NewReader(tc.in), "")
+			f, err := NewParser().Parse(strings.NewReader(tc.in))
 			if tc.wantErr == "" {
 				qt.Assert(t, qt.IsNil(err))
 			} else {
@@ -3023,7 +3007,7 @@ func TestParseHighControlRunes(t *testing.T) {
 	p := NewParser()
 	printer := NewPrinter()
 	for _, tc := range tests {
-		f, err := p.Parse(strings.NewReader(tc.in), "")
+		f, err := p.Parse(strings.NewReader(tc.in))
 		if tc.wantErr {
 			qt.Assert(t, qt.ErrorMatches(err, regexp.QuoteMeta(tc.want)), qt.Commentf("input: %q", tc.in))
 			continue
@@ -3039,12 +3023,12 @@ func TestAssocArraysDoNotOutliveAParse(t *testing.T) {
 	t.Parallel()
 
 	p := NewParser()
-	f, err := p.Parse(strings.NewReader("declare -A m; m[x-y]=1"), "")
+	f, err := p.Parse(strings.NewReader("declare -A m; m[x-y]=1"))
 	qt.Assert(t, qt.IsNil(err))
 	_, isKey := f.Stmts[1].Cmd.(*CallExpr).Assigns[0].Index.(*Word)
 	qt.Check(t, qt.IsTrue(isKey), qt.Commentf("a subscript of an associative array is a key"))
 
-	f, err = p.Parse(strings.NewReader("m[x-y]=1"), "")
+	f, err = p.Parse(strings.NewReader("m[x-y]=1"))
 	qt.Assert(t, qt.IsNil(err))
 	_, isArithm := f.Stmts[0].Cmd.(*CallExpr).Assigns[0].Index.(*BinaryArithm)
 	qt.Check(t, qt.IsTrue(isArithm), qt.Commentf("the declaration of an earlier parse made the subscript a key"))
@@ -3055,45 +3039,45 @@ func TestNodeEndPos(t *testing.T) {
 
 	// An array element with an index but no value ends after the "]=".
 	p := NewParser()
-	f, err := p.Parse(strings.NewReader("declare -A x=([index]=)"), "")
+	f, err := p.Parse(strings.NewReader("declare -A x=([index]=)"))
 	qt.Assert(t, qt.IsNil(err))
 	elem := f.Stmts[0].Cmd.(*DeclClause).Args[1].Array.Elems[0]
 	qt.Check(t, qt.Equals(elem.End().Offset(), uint(22)))
 
 	// A trailing comment ends the file even when a leading comment exists.
 	p = NewParser(KeepComments)
-	f, err = p.Parse(strings.NewReader("# lead\nfoo # trail\n"), "")
+	f, err = p.Parse(strings.NewReader("# lead\nfoo # trail\n"))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(f.End().Offset(), uint(18)))
 
 	// A naked indexed assignment ends after the "]"; there is no "=".
-	f, err = p.Parse(strings.NewReader("declare a[1]"), "")
+	f, err = p.Parse(strings.NewReader("declare a[1]"))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*DeclClause).Args[0].End().Offset(), uint(12)))
 
 	// The mksh brace forms of for and case clauses end after the "}",
 	// not four bytes as if it were "done" or "esac".
 	p = NewParser(Variant(dialect.LangMirBSDKorn))
-	f, err = p.Parse(strings.NewReader("for i in a; { b; }"), "")
+	f, err = p.Parse(strings.NewReader("for i in a; { b; }"))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*ForClause).End().Offset(), uint(18)))
 
-	f, err = p.Parse(strings.NewReader("case x { a) b ;; }"), "")
+	f, err = p.Parse(strings.NewReader("case x { a) b ;; }"))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*CaseClause).End().Offset(), uint(18)))
 
 	// The short forms of zsh repeat loops end with their body, if any.
 	p = NewParser(Variant(dialect.LangZsh), RecoverErrors(1))
-	f, err = p.Parse(strings.NewReader("repeat 3 foo"), "")
+	f, err = p.Parse(strings.NewReader("repeat 3 foo"))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*RepeatClause).End().Offset(), uint(12)))
 
-	f, err = p.Parse(strings.NewReader("repeat 3"), "")
+	f, err = p.Parse(strings.NewReader("repeat 3"))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(f.Stmts[0].Cmd.(*RepeatClause).End().Offset(), uint(8)))
 
 	// The long form ends with its recovered "done", not its last statement.
-	f, err = p.Parse(strings.NewReader("repeat 3; do foo"), "")
+	f, err = p.Parse(strings.NewReader("repeat 3; do foo"))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(f.Stmts[0].Cmd.(*RepeatClause).End().IsRecovered()))
 
@@ -3108,7 +3092,7 @@ func TestNodeEndPos(t *testing.T) {
 		{"while ((x))", 11},
 		{"while", 5},
 	} {
-		f, err = p.Parse(strings.NewReader(tc.src), "")
+		f, err = p.Parse(strings.NewReader(tc.src))
 		qt.Assert(t, qt.IsNil(err))
 		qt.Check(t, qt.Equals(f.Stmts[0].Cmd.End().Offset(), tc.want), qt.Commentf("%q", tc.src))
 	}
@@ -3119,7 +3103,7 @@ func TestNodeEndPos(t *testing.T) {
 		"${a:1}", "${a:1:2}", "${a:h:t}", "${a:-b}", "${a#b}", "${a[1]}",
 	} {
 		for _, rest := range []string{"", " d", "d", "\"d\"", "\nd"} {
-			f, err = p.Parse(strings.NewReader(src+rest), "")
+			f, err = p.Parse(strings.NewReader(src + rest))
 			qt.Assert(t, qt.IsNil(err))
 			pe := f.Stmts[0].Cmd.(*CallExpr).Args[0].Parts[0]
 			qt.Check(t, qt.Equals(pe.End().Offset(), uint(len(src))), qt.Commentf("%q", src+rest))
@@ -3279,7 +3263,7 @@ func TestParseRecoverErrors(t *testing.T) {
 			}
 			parser := NewParser(RecoverErrors(3), Variant(lang))
 			r := strings.NewReader(tc.src)
-			f, err := parser.Parse(r, "")
+			f, err := parser.Parse(r)
 			if tc.wantErr {
 				qt.Assert(t, qt.Not(qt.IsNil(err)))
 			} else {

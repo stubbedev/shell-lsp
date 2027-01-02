@@ -28,6 +28,13 @@ var simplifyTests = [...]simplifyTest{
 	{"$(((b - c)))", "$((b - c))"},
 	{"(((b - c)))", "((b - c))"},
 	{"${foo:(1):(2)}", "${foo:1:2}"},
+	// A variable which the same expression sets is expanded beforehand.
+	noSimple("((a++ + $a))"),
+	noSimple("((a = $a + 1, b = $a))"),
+	noSimple("${foo:x=1:$x}"),
+	{"((a = $a + 1))", "((a = a + 1))"},
+	{"((a = b = $b))", "((a = b = b))"},
+	{"((a += $a, $b))", "((a += $a, b))"},
 	// Parentheses in an index are part of an associative array's key.
 	noSimple("${foo[(1)]}"),
 	noSimple("a[(1)]=2"),
@@ -98,26 +105,28 @@ var simplifyTestsZsh = [...]simplifyTest{
 
 func TestSimplify(t *testing.T) {
 	t.Parallel()
-	printer := NewPrinter()
 	for lang, tests := range map[dialect.Language][]simplifyTest{
 		dialect.LangBash: simplifyTests[:],
 		dialect.LangZsh:  simplifyTestsZsh[:],
 	} {
 		parser := NewParser(Variant(lang))
+		printer := NewPrinter(PrinterVariant(lang))
 		for _, tc := range tests {
 			t.Run("", func(t *testing.T) {
 				comment := qt.Commentf("input: %q", tc.in)
-				prog, err := parser.Parse(strings.NewReader(tc.in), "")
+				prog, err := parser.Parse(strings.NewReader(tc.in))
 				qt.Assert(t, qt.IsNil(err), comment)
-				simplified := Simplify(prog)
+				Simplify(prog)
 				var buf bytes.Buffer
 				printer.Print(&buf, prog)
 				qt.Assert(t, qt.Equals(buf.String(), tc.want+"\n"), comment)
-				qt.Assert(t, qt.Equals(simplified, tc.in != tc.want), qt.Commentf("Simplify return value for %q", tc.in))
 
-				again, err := parser.Parse(strings.NewReader(tc.want), "")
+				again, err := parser.Parse(strings.NewReader(tc.want))
 				qt.Assert(t, qt.IsNil(err), comment)
-				qt.Assert(t, qt.IsFalse(Simplify(again)), qt.Commentf("simplifying %q again", tc.want))
+				Simplify(again)
+				buf.Reset()
+				printer.Print(&buf, again)
+				qt.Assert(t, qt.Equals(buf.String(), tc.want+"\n"), qt.Commentf("simplifying %q again", tc.want))
 			})
 		}
 	}

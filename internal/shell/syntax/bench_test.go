@@ -29,7 +29,7 @@ func BenchmarkParse(b *testing.B) {
 	p := NewParser(KeepComments)
 	in := strings.NewReader(src)
 	for b.Loop() {
-		if _, err := p.Parse(in, ""); err != nil {
+		if _, err := p.Parse(in); err != nil {
 			b.Fatal(err)
 		}
 		in.Reset(src)

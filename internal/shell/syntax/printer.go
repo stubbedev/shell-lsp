@@ -12,7 +12,9 @@ import (
 	"strings"
 	"text/tabwriter"
 	"unicode"
+	"unicode/utf8"
 
+	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
@@ -85,6 +87,19 @@ func Minify(enabled bool) PrinterOption {
 // FunctionNextLine will place a function's opening braces on the next line.
 func FunctionNextLine(enabled bool) PrinterOption {
 	return func(p *Printer) { p.funcNextLine = enabled }
+}
+
+func (p *Printer) namesHoldAnyLetter() bool {
+	return p.mayBe(dialect.LangZsh | dialect.LangKsh93)
+}
+
+func (p *Printer) expandsBracesFirst() bool { return p.mayBe(dialect.LangBashLike) }
+
+// PrinterVariant tells the printer which shell language it prints, so that it
+// only spends bytes on what that language needs, and leaves out what it lacks.
+// Without it, the output suits any language which reads the tree.
+func PrinterVariant(l dialect.Language) PrinterOption {
+	return func(p *Printer) { p.lang = l }
 }
 
 // NewPrinter allocates a new Printer and applies any number of options.
@@ -184,6 +199,7 @@ func (c *colCounter) addByte(b byte) {
 		c.lineStart = true
 	case tabwriter.Escape:
 		c.escaped = !c.escaped
+		return // stripped from the output
 	case char.Tab, char.VerticalTab, char.Space:
 	default:
 		c.lineStart = false
@@ -226,6 +242,12 @@ type printerOptions struct {
 	keepPadding    bool
 	minify         bool
 	funcNextLine   bool
+	lang           dialect.Language // zero if unknown
+}
+
+// mayBe reports whether the printed language may be one of langs.
+func (p *Printer) mayBe(langs dialect.Language) bool {
+	return p.lang == 0 || p.lang.In(langs)
 }
 
 // Printer holds the internal state of the printing mechanism of a
@@ -770,7 +792,9 @@ func (p *Printer) closingParen(stmts []*Stmt, closePos Pos) {
 	if len(stmts) == 1 && endsWithRparen(stmts[0]) && !p.rightParenNewline(closePos) {
 		p.wantSpace = spaceRequired
 	}
-	p.spacePad(closePos)
+	if !p.rightParenNewline(closePos) {
+		p.spacePad(closePos)
+	}
 	p.rightParen(closePos)
 }
 
@@ -913,8 +937,10 @@ func (p *Printer) wordPart(wp, next WordPart) {
 			switch {
 			case len(name) > 1 && !ValidName(name): // ${10}
 			case ValidName(name + litCont): // ${var}cont
-			case litCont[0] == char.LeftBracket: // zsh would read $var[cont] as a subscript
-			case startsLikeModifier(after): // $var:h as its directory
+			case p.mayBe(dialect.LangZsh) && readByZsh(name, after): // $var[cont], $var:h and $10
+			case p.namesHoldAnyLetter() && ValidName(name) && startsWithAnyLetter(after):
+			case litCont[0] == char.LeftBrace && (name == TextDollar || p.expandsBracesFirst()):
+			case name == TextAsterisk && litCont[0] == char.Dollar && p.mayBe(dialect.LangBashLike): // bash only splits $*$
 			case name == TextHash && next != nil: // and $#cont as the length of $cont
 			default:
 				x2 := *wp
@@ -955,8 +981,26 @@ func (p *Printer) wordPart(wp, next WordPart) {
 	}
 }
 
+// readByZsh reports whether zsh would read text right after the parameter name
+// as part of the expansion: as a subscript, like the `[1]` of `$a[1]`, as a
+// modifier, like the `:h` of `$file:h`, or as more digits, like those of `$10`.
+func readByZsh(name, text string) bool {
+	if text == textNone {
+		return false
+	}
+	return text[0] == char.LeftBracket || startsLikeModifier(text) ||
+		char.Digit(name[0]) && char.Digit(text[0])
+}
+
+// startsWithAnyLetter reports whether text starts with a letter or digit beyond
+// ASCII, which zsh and ksh93 take in names, like the `é` of `$até`.
+func startsWithAnyLetter(text string) bool {
+	r, _ := utf8.DecodeRuneInString(text)
+	return r >= utf8.RuneSelf && unicode.In(r, unicode.Letter, unicode.Number, unicode.Mark, unicode.Other_Alphabetic)
+}
+
 // startsLikeModifier reports whether zsh would read text right after a parameter
-// as one of its modifiers, like the `:h` of `$file:h`.
+// as one of its modifiers.
 func startsLikeModifier(text string) bool {
 	return len(text) > 1 && text[0] == char.Colon && (char.Letter(text[1]) || text[1] == char.Ampersand)
 }
@@ -1095,11 +1139,9 @@ func (p *Printer) paramExp(pe *ParamExp) {
 	case pe.Slice != nil:
 		saved := p.escapeArithmNewlines
 		p.escapeArithmNewlines = true
-		p.w.WriteByte(char.Colon)
-		p.arithmExpr(pe.Slice.Offset, true, true)
+		p.sliceBound(pe.Slice.Offset, true)
 		if pe.Slice.Length != nil {
-			p.w.WriteByte(char.Colon)
-			p.arithmExpr(pe.Slice.Length, true, false)
+			p.sliceBound(pe.Slice.Length, false)
 		}
 		p.escapeArithmNewlines = saved
 	case pe.Repl != nil:
@@ -1142,14 +1184,10 @@ func (p *Printer) cmdSubst(cs *CmdSubst) {
 	case cs.TempFile:
 		p.w.WriteString(TextParamStart)
 		p.wantSpace = spaceRequired
-		p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
-		p.wantSpace = spaceNotRequired
-		p.semiRsrv(TextRightBrace, cs.Right)
+		p.funsubBody(cs)
 	case cs.ReplyVar:
 		p.w.WriteString(TextReplyVarStart)
-		p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
-		p.wantSpace = spaceNotRequired
-		p.semiRsrv(TextRightBrace, cs.Right)
+		p.funsubBody(cs)
 	// Special case: `# inline comment`
 	case cs.Backquotes && len(cs.Stmts) == 0 &&
 		len(cs.Last) == 1 && cs.Right.Line() == p.line:
@@ -1172,6 +1210,34 @@ func (p *Printer) cmdSubst(cs *CmdSubst) {
 		}
 		p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
 		p.closingParen(cs.Stmts, cs.Right)
+	}
+}
+
+// funsubBody prints the commands of a `${ cmds;}` or `${|cmds;}` and its brace.
+func (p *Printer) funsubBody(cs *CmdSubst) {
+	p.nestedStmts(cs.Stmts, cs.Last, cs.Right)
+	p.wantSpace = spaceNotRequired
+	if len(cs.Stmts) == 0 {
+		p.wantSpace = spaceRequired // `${}` is an error
+		p.closeEmptyList(cs.Right)
+	}
+	p.semiRsrv(TextRightBrace, cs.Right)
+}
+
+// closeEmptyList separates the keyword which opens a list without commands from
+// the one at closing, which a `;` may not do.
+func (p *Printer) closeEmptyList(closing Pos) {
+	p.wroteSemi = true
+	if p.minify && !p.wantsNewline(closing, false) {
+		p.space()
+	}
+}
+
+// closeSkippedList is [Printer.closeEmptyList] for stmts which the language
+// lets a script leave out, if it does not take a `;` for them.
+func (p *Printer) closeSkippedList(stmts []*Stmt, closing Pos) {
+	if len(stmts) == 0 && !p.mayBe(dialect.EmptyCommand.Languages()) {
+		p.closeEmptyList(closing)
 	}
 }
 
@@ -1266,24 +1332,92 @@ func (w *Word) startsLikeOperator() bool {
 	return ok && (strings.HasPrefix(lit.Value, TextHash) || lit.Value == quest.String())
 }
 
-// startsLikeParam reports whether zsh would read `$#` right before the operator
-// as the length of a parameter, like `$*` in `$#*2`.
-func (o BinAritOperator) startsLikeParam() bool {
-	return o == Mul || o == Pow || o == Neq
+// readsOperator reports whether the shell would read the operator of expr, if
+// printed right after the left operand, as part of the parameter ending that:
+// zsh takes `$*` of `$#*2` and `$-` of `$#-1` as the parameter to count, and the
+// `:h` of `1?$v:h` as a modifier.
+func (p *Printer) readsOperator(expr *BinaryArithm) bool {
+	switch expr.Op {
+	case Mul, Pow, Neq:
+	case Sub, TernQuest:
+		if !p.mayBe(dialect.LangZsh) {
+			return false
+		}
+	case TernColon:
+		if !p.mayBe(dialect.LangZsh) || !startsWithLetter(expr.Y) {
+			return false
+		}
+		param := lastParam(expr.X)
+		return param != nil && (param.Short || param.simple())
+	default:
+		return false
+	}
+	param := lastParam(expr.X)
+	return p.minify && param != nil && param.Param != nil && param.Param.Value == TextHash && param.simple()
 }
 
-// endsInArgCount reports whether expr ends in the parameter `$#`.
-func endsInArgCount(expr ArithmExpr) bool {
-	switch expr := expr.(type) {
-	case *BinaryArithm:
-		return endsInArgCount(expr.Y)
-	case *UnaryArithm:
-		return !expr.Post && endsInArgCount(expr.X)
+// joinsSign reports whether op right before expr would read as another operator,
+// like the `--` of `- -a` without its space.
+func joinsSign(op string, expr ArithmExpr) bool {
+	if op != Plus.String() && op != Minus.String() {
+		return false
+	}
+	unary, ok := firstOperand(expr).(*UnaryArithm)
+	return ok && unary.Op.String()[0] == op[0]
+}
+
+// firstOperand returns the operand or prefix operator which expr starts with.
+func firstOperand(expr ArithmExpr) ArithmExpr {
+	for {
+		switch x := expr.(type) {
+		case *BinaryArithm:
+			expr = x.X
+		case *UnaryArithm:
+			if !x.Post {
+				return x
+			}
+			expr = x.X
+		default:
+			return expr
+		}
+	}
+}
+
+// sliceBound prints an operand of a slice after its colon. Zsh would read a
+// letter right there as a modifier, like the `h` of `${a:h}`.
+func (p *Printer) sliceBound(expr ArithmExpr, spacePlusMinus bool) {
+	p.w.WriteByte(char.Colon)
+	if p.mayBe(dialect.LangZsh) && startsWithLetter(expr) {
+		p.space()
+	}
+	p.arithmExpr(expr, true, spacePlusMinus)
+}
+
+func startsWithLetter(expr ArithmExpr) bool {
+	switch first := firstOperand(expr).(type) {
+	case *CallArithm:
+		return true
 	case *Word:
-		pe, ok := expr.Parts[len(expr.Parts)-1].(*ParamExp)
-		return ok && pe.Param != nil && pe.Param.Value == TextHash && pe.simple()
+		lit, ok := first.Parts[0].(*Lit)
+		return ok && char.Letter(lit.Value[0])
 	}
 	return false
+}
+
+// lastParam returns the parameter which expr ends in, or nil.
+func lastParam(expr ArithmExpr) *ParamExp {
+	switch expr := expr.(type) {
+	case *BinaryArithm:
+		return lastParam(expr.Y)
+	case *UnaryArithm:
+		if !expr.Post {
+			return lastParam(expr.X)
+		}
+	case *Word:
+		param, _ := expr.Parts[len(expr.Parts)-1].(*ParamExp)
+		return param
+	}
+	return nil
 }
 
 func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus bool) {
@@ -1304,11 +1438,20 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 		p.word(expr)
 	case *BinaryArithm:
 		if compact {
+			separate := p.readsOperator(expr)
+			saved := p.keepParamBraces
+			if separate && p.letArithm && p.mayBe(dialect.LangZsh) {
+				p.keepParamBraces = true
+			}
 			p.arithmExprRecurse(expr.X, compact, spacePlusMinus)
-			if p.minify && !p.letArithm && expr.Op.startsLikeParam() && endsInArgCount(expr.X) {
+			p.keepParamBraces = saved
+			if separate && !p.letArithm {
 				p.space()
 			}
 			p.w.WriteString(expr.Op.String())
+			if joinsSign(expr.Op.String(), expr.Y) {
+				p.arithmSpace(expr.Y)
+			}
 			p.arithmExprRecurse(expr.Y, compact, false)
 		} else {
 			p.arithmExprRecurse(expr.X, compact, spacePlusMinus)
@@ -1336,12 +1479,12 @@ func (p *Printer) arithmExprRecurse(expr ArithmExpr, compact, spacePlusMinus boo
 		} else {
 			if spacePlusMinus {
 				switch expr.Op {
-				case Plus, Minus, CharCode, LitCharCode:
+				case Plus, Minus, Inc, Dec, CharCode, LitCharCode:
 					p.space()
 				}
 			}
 			p.w.WriteString(expr.Op.String())
-			if expr.Op == Not && !compact {
+			if expr.Op == Not && !compact || joinsSign(expr.Op.String(), expr.X) {
 				// "!" followed by a word triggers history expansion
 				// in interactive shells; a space prevents that.
 				p.arithmSpace(expr.X)
@@ -1639,7 +1782,7 @@ func (p *Printer) elemJoin(elems []*ArrayElem, last []Comment) {
 		before, left := splitComments(el.Comments, el.Pos())
 		p.comments(before...)
 		// Multi-line array expressions don't need to escape newlines.
-		p.heldSeparate(el.Pos(), nil)
+		p.heldSeparate(el.open(), nil)
 		if p.wroteIndex(el.Index) {
 			p.refElems(el.Elems)
 			if el.Append {
@@ -1670,6 +1813,12 @@ func (p *Printer) closingComments(coms []Comment) {
 
 func (p *Printer) stmt(s *Stmt) {
 	p.wroteSemi = false
+	if s.Empty() {
+		p.w.WriteByte(char.Semicolon)
+		p.wroteSemi = true
+		p.wantSpace = spaceRequired
+		return
+	}
 	for range 2 * s.CancelledBangs {
 		p.spacedString(TextBang, s.Pos())
 	}
@@ -1687,7 +1836,7 @@ func (p *Printer) stmt(s *Stmt) {
 			p.bslashNewl()
 		}
 		p.redirect(r)
-		if r.Op == Hdoc || r.Op == DashHdoc || r.Op == HashHdoc {
+		if r.Op.startsHeredoc() {
 			p.pendingHdocs = append(p.pendingHdocs, r)
 		}
 	}
@@ -1745,7 +1894,7 @@ func (p *Printer) redirect(r *Redirect) {
 
 func (p *Printer) printRedirsUntil(redirs []*Redirect, startRedirs int, pos Pos) int {
 	for _, r := range redirs[startRedirs:] {
-		if r.Pos().After(pos) || r.Op == Hdoc || r.Op == DashHdoc || r.Op == HashHdoc {
+		if r.Pos().After(pos) || r.Op.startsHeredoc() {
 			break
 		}
 		p.redirect(r)
@@ -1754,9 +1903,19 @@ func (p *Printer) printRedirsUntil(redirs []*Redirect, startRedirs int, pos Pos)
 	return startRedirs
 }
 
+// printsFirst reports whether the redirection r is printed before the first word of cmd.
+func printsFirst(r *Redirect, cmd Command) bool {
+	_, call := cmd.(*CallExpr)
+	return call && cmd.Pos().After(r.Pos()) && !r.Op.startsHeredoc()
+}
+
 func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 	p.advanceLine(cmd.Pos().Line())
-	p.spacePad(cmd.Pos())
+	if len(redirs) > 0 && printsFirst(redirs[0], cmd) {
+		p.spacePad(redirs[0].Pos())
+	} else {
+		p.spacePad(cmd.Pos())
+	}
 	switch cmd := cmd.(type) {
 	case *CallExpr:
 		p.assigns(cmd.Assigns)
@@ -1779,16 +1938,14 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		p.wordJoin(cmd.Args[1:])
 	case *Block:
 		p.w.WriteByte(char.LeftBrace)
-		// avoid ; in an empty block
-		p.wroteSemi = true
 		p.wantSpace = spaceRequired
 		// Forbid "foo()\n{ bar; }"
 		p.wantNewline = p.wantNewline || p.funcNextLine
 		p.nestedStmts(cmd.Stmts, cmd.Last, cmd.Rbrace)
-		if p.minify && len(cmd.Stmts) == 0 && !p.wantsNewline(cmd.Rbrace, false) {
+		if len(cmd.Stmts) == 0 {
 			// `{}` is a word in mksh, and with zsh's `function f {}`
 			// one more function name, whose body is the next command.
-			p.space()
+			p.closeEmptyList(cmd.Rbrace)
 		}
 		p.semiRsrv(TextRightBrace, cmd.Rbrace)
 	case *TryClause:
@@ -1840,6 +1997,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		}
 		condStart := p.progress()
 		p.nestedStmts(cmd.Cond, cmd.CondLast, Pos{})
+		p.closeSkippedList(cmd.Cond, Pos{})
 		p.doBlock(condStart, cmd.Short, cmd.DoPos, cmd.Do, cmd.DoLast, cmd.DonePos)
 	case *ForClause:
 		if cmd.Select {
@@ -2094,6 +2252,7 @@ func (p *Printer) ifClause(ic *IfClause, elif bool) {
 	}
 	condStart := p.progress()
 	p.nestedStmts(ic.Cond, ic.CondLast, Pos{})
+	p.closeSkippedList(ic.Cond, Pos{})
 	thenEnd := ic.FiPos
 	el := ic.Else
 	if el != nil {
@@ -2263,6 +2422,7 @@ func (p *Printer) doBlock(start progress, short bool, doPos Pos, do []*Stmt, las
 	}
 	p.semiOrNewl(TextDo, doPos)
 	p.nestedStmts(do, last, donePos)
+	p.closeSkippedList(do, donePos)
 	p.semiRsrv(TextDone, donePos)
 }
 

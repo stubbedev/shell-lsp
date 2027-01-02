@@ -662,10 +662,7 @@ func (p *Parser) peek() byte {
 }
 
 func (p *Parser) peekTwo() (byte, byte) {
-	// TODO: This should loop for slow readers, e.g. those providing one byte at
-	// a time. Use a loop and test it with [testing/iotest.OneByteReader].
-	if int(p.bsp+1) >= len(p.bs) {
-		p.fill()
+	for int(p.bsp+1) >= len(p.bs) && p.fill() > 0 {
 	}
 	if int(p.bsp) >= len(p.bs) {
 		return utf8.RuneSelf, utf8.RuneSelf
@@ -1390,24 +1387,20 @@ loop:
 // zshNumRange peeks at the bytes after '<' to check for a zsh numeric
 // range glob pattern like <->, <5->, <-10>, or <5-10>.
 func (p *Parser) zshNumRange() bool {
-	// Peeking a handful of bytes here should be enough.
-	// TODO: This should loop for slow readers, e.g. those providing one byte at
-	// a time. Use a loop and test it with [testing/iotest.OneByteReader].
-	if int(p.bsp) >= len(p.bs) {
-		p.fill()
+	minus := p.digitsEnd(0)
+	return p.byteAhead(minus) == char.Minus && p.byteAhead(p.digitsEnd(minus+1)) == char.GreaterThan
+}
+
+// digitsEnd returns the index of the first byte after [Parser.r], from index
+// start on, which is no digit.
+func (p *Parser) digitsEnd(start int) int {
+	for {
+		b := p.byteAhead(start)
+		if b < 0 || !char.Digit(byte(b)) {
+			return start
+		}
+		start++
 	}
-	rest := p.bs[p.bsp:]
-	for len(rest) > 0 && char.Digit(rest[0]) {
-		rest = rest[1:]
-	}
-	if len(rest) == 0 || rest[0] != char.Minus {
-		return false
-	}
-	rest = rest[1:]
-	for len(rest) > 0 && char.Digit(rest[0]) {
-		rest = rest[1:]
-	}
-	return len(rest) > 0 && rest[0] == char.GreaterThan
 }
 
 // skipNumRange consumes the text of a range which [Parser.zshNumRange] found,

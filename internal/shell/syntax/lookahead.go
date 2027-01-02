@@ -269,7 +269,7 @@ type parseFailure struct {
 	// notName is set when an arithmetic operator which assigns, like `=` or
 	// `++`, follows something other than a name.
 	notName bool
-	// tooDeep is set when the nesting exceeds [maxNesting].
+	// tooDeep is set when the nesting exceeds [MaxNesting].
 	tooDeep bool
 	// badParamText is set for text which a parameter expansion cannot hold,
 	// like the quotes in ${x"y"}, which bash, POSIX shells and mksh only

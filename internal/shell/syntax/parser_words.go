@@ -90,6 +90,7 @@ func (p *Parser) wordPart() WordPart {
 			old := p.preNested(subCmdBraces)
 			p.rune() // don't tokenize '|'
 			p.next()
+			p.noLoneSemi = true
 			cs.Stmts, cs.Last = p.stmtList(TextRightBrace)
 			p.postNested(old)
 			cs.Right = p.matchedRsrv(cs.Left, dollBrace, rightBrace)
@@ -128,6 +129,7 @@ func (p *Parser) wordPart() WordPart {
 		ps := &ProcSubst{Op: ProcOperator(p.tok), OpPos: p.pos}
 		old := p.preNested(subCmd)
 		p.next()
+		p.noLoneSemi = true
 		ps.Stmts, ps.Last = p.stmtList()
 		p.postNested(old)
 		ps.Rparen = p.matched(ps.OpPos, token(ps.Op), rightParen)
@@ -244,6 +246,7 @@ func (p *Parser) cmdSubst() *CmdSubst {
 	cs.Left = p.pos
 	old := p.preNested(subCmd)
 	p.next()
+	p.noLoneSemi = true
 	cs.Stmts, cs.Last = p.stmtList()
 	p.postNested(old)
 	cs.Right = p.matched(cs.Left, dollParen, rightParen)

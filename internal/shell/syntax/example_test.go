@@ -14,7 +14,7 @@ import (
 
 func Example() {
 	r := strings.NewReader("{ foo; bar; }")
-	f, err := syntax.NewParser().Parse(r, "")
+	f, err := syntax.NewParser().Parse(r)
 	if err != nil {
 		return
 	}
@@ -28,7 +28,7 @@ func Example() {
 
 func ExampleWord() {
 	r := strings.NewReader("echo foo${bar}'baz'")
-	f, err := syntax.NewParser().Parse(r, "")
+	f, err := syntax.NewParser().Parse(r)
 	if err != nil {
 		return
 	}
@@ -57,7 +57,7 @@ func ExampleWord() {
 
 func ExampleCommand() {
 	r := strings.NewReader("echo foo; if x; then y; fi; foo | bar")
-	f, err := syntax.NewParser().Parse(r, "")
+	f, err := syntax.NewParser().Parse(r)
 	if err != nil {
 		return
 	}
@@ -80,12 +80,12 @@ func ExampleNewParser_options() {
 
 	// LangBash is the default
 	r := strings.NewReader(src)
-	f, err := syntax.NewParser().Parse(r, "")
+	f, err := syntax.NewParser().Parse(r)
 	fmt.Println(err)
 
 	// Parser errors with LangPOSIX
 	r = strings.NewReader(src)
-	_, err = syntax.NewParser(syntax.Variant(dialect.LangPOSIX)).Parse(r, "")
+	_, err = syntax.NewParser(syntax.Variant(dialect.LangPOSIX)).Parse(r)
 	fmt.Println(err)
 
 	syntax.NewPrinter().Print(os.Stdout, f)
@@ -137,7 +137,7 @@ func ExampleQuote() {
 
 func ExampleWalk() {
 	in := strings.NewReader(`echo $foo "and $bar"`)
-	f, err := syntax.NewParser().Parse(in, "")
+	f, err := syntax.NewParser().Parse(in)
 	if err != nil {
 		return
 	}

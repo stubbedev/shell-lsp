@@ -44,7 +44,7 @@ func FuzzQuote(f *testing.F) {
 		external.require(t)
 
 		// Verify that our parser ends up with a simple command with one word.
-		f, err := NewParser(Variant(lang)).Parse(strings.NewReader(quoted), "")
+		f, err := NewParser(Variant(lang)).Parse(strings.NewReader(quoted))
 		if err != nil {
 			t.Fatalf("parse error on %q quoted as %s: %v", s, quoted, err)
 		}
@@ -141,7 +141,7 @@ func FuzzParsePrint(f *testing.F) {
 		t.Logf("Minify: %v", minify)
 		t.Logf("FunctionNextLine: %v", functionNextLine)
 
-		prog, err := parser.Parse(strings.NewReader(src), "")
+		prog, err := parser.Parse(strings.NewReader(src))
 		if err != nil {
 			t.Skip() // not valid shell syntax
 		}

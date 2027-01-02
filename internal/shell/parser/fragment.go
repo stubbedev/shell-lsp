@@ -15,7 +15,7 @@ const maxClosers = 32
 
 func (t *Tree) ParseFragment(span textspan.Span, suffix string) (*syntax.File, error) {
 	return t.parseClosed(span, suffix, func(p *syntax.Parser, src []byte) (*syntax.File, error) {
-		return p.Parse(bytes.NewReader(src), "")
+		return p.Parse(bytes.NewReader(src))
 	})
 }
 

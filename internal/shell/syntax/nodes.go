@@ -24,8 +24,6 @@ type Node interface {
 
 // File represents a shell source file.
 type File struct {
-	Name string
-
 	Stmts []*Stmt
 	Last  []Comment
 }
@@ -286,6 +284,12 @@ type Stmt struct {
 	CancelledBangs uint32
 
 	Redirs []*Redirect // stmt >a <b
+}
+
+// Empty reports whether s is a lone `;`, which [dialect.LangKsh93] takes for the
+// commands of a list that must not be left out, as in `{ ; }`.
+func (s *Stmt) Empty() bool {
+	return s.Cmd == nil && len(s.Redirs) == 0 && s.Semicolon.IsValid()
 }
 
 func (s *Stmt) Pos() Pos { return s.Position }
@@ -1434,6 +1438,14 @@ func (a *ArrayElem) Pos() Pos {
 		return a.Array.Pos()
 	}
 	return a.Value.Pos()
+}
+
+// open returns where the text of the element starts, with the bracket of its index.
+func (a *ArrayElem) open() Pos {
+	if a.Index != nil {
+		return posAddCol(a.Pos(), -len(leftBrack.String()))
+	}
+	return a.Pos()
 }
 
 func (a *ArrayElem) End() Pos {

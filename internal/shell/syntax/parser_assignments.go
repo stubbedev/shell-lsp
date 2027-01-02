@@ -149,6 +149,7 @@ func (p *Parser) arrayExpr(name *Lit) *ArrayExpr {
 	p.arraySeparators()
 	if p.lang.In(dialect.LangKsh93) && p.kshCompoundStart() {
 		p.quote = subCmd
+		p.noLoneSemi = true
 		ae.Stmts, ae.Last = p.stmtList()
 		p.postNested(old)
 		ae.Rparen = p.matched(ae.Lparen, leftParen, rightParen)

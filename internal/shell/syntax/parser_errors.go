@@ -14,6 +14,9 @@ import (
 // Recovered reports whether the last parse went on past an error.
 func (p *Parser) Recovered() bool { return p.recoveredErrors > 0 }
 
+// TooDeep reports whether the last parse failed as the input nests too deeply.
+func (p *Parser) TooDeep() bool { return p.tooDeep }
+
 func (p *Parser) recoverError() bool {
 	if p.recoveredErrors < p.recoverErrorsMax {
 		p.recoveredErrors++
@@ -68,7 +71,7 @@ func (p *Parser) followStmts(left string, lpos Pos, stops ...string) ([]*Stmt, [
 	// takes none at all, mksh takes none but in a branch of an if, as in `{ }`,
 	// and ksh93 counts a lone `;` as a command, but not as a condition.
 	empty := dialect.EmptyList
-	semi := p.tok == semicolon && p.has(dialect.EmptyCommand)
+	semi := p.has(dialect.EmptyCommand)
 	switch left {
 	case TextThen, TextElse:
 		empty = dialect.EmptyBranch
@@ -79,8 +82,15 @@ func (p *Parser) followStmts(left string, lpos Pos, stops ...string) ([]*Stmt, [
 		p.followErr(lpos, left, noQuote(descStmtList))
 		return nil, nil
 	}
+	p.noLoneSemi = p.noLoneSemi || !semi
 	stmts, last := p.stmtList(stops...)
-	if len(stmts) < 1 && !semi && !p.has(empty) {
+	if len(stmts) < 1 && !p.has(empty) {
+		if p.loneSemi.IsValid() {
+			s := p.stmtAt(p.loneSemi)
+			s.Semicolon = p.loneSemi
+			s.Comments, last = splitComments(last, p.loneSemi)
+			return []*Stmt{s}, last
+		}
 		if p.recoverError() {
 			return []*Stmt{{Position: recoveredPos}}, nil
 		}
@@ -190,9 +200,8 @@ func (p *Parser) errPass(err error) {
 // ParseError represents an error found when parsing a source file, from which
 // the parser cannot recover.
 type ParseError struct {
-	Filename string
-	Pos      Pos
-	Text     string
+	Pos  Pos
+	Text string
 
 	Incomplete bool
 
@@ -203,18 +212,14 @@ type ParseError struct {
 }
 
 func (e ParseError) Error() string {
-	if e.Filename == textNone {
-		return fmt.Sprintf(errPosition, e.Pos, e.Text)
-	}
-	return fmt.Sprintf(errFilePosition, e.Filename, e.Pos, e.Text)
+	return fmt.Sprintf(errPosition, e.Pos, e.Text)
 }
 
 // LangError is returned when the parser encounters code that is only valid in
 // other shell language variants. The error includes what feature is not present
 // in the current language variant, and what languages support it.
 type LangError struct {
-	Filename string
-	Pos      Pos
+	Pos Pos
 
 	// Feature briefly describes which language feature caused the error.
 	Feature string
@@ -226,10 +231,6 @@ type LangError struct {
 
 func (e LangError) Error() string {
 	var sb strings.Builder
-	if e.Filename != textNone {
-		sb.WriteString(e.Filename)
-		sb.WriteString(errPathSeparator)
-	}
 	sb.WriteString(e.Pos.String())
 	sb.WriteString(errTextSeparator)
 	sb.WriteString(e.Feature)
@@ -251,7 +252,6 @@ func (e LangError) Error() string {
 
 func (p *Parser) posErr(pos Pos, format string, args ...any) {
 	p.errPass(ParseError{
-		Filename:   p.f.Name,
 		Pos:        pos,
 		Text:       fmt.Sprintf(format, args...),
 		Incomplete: p.tok == _EOF && p.incomplete(),
@@ -286,7 +286,6 @@ func (p *Parser) require(pos Pos, construct dialect.Construct, args ...any) {
 		langs &^= dialect.LangBats | dialect.LangAsPOSIX
 	}
 	p.errPass(LangError{
-		Filename: p.f.Name,
 		Pos:      pos,
 		Feature:  fmt.Sprintf(construct.Name(), args...),
 		Langs:    slices.Collect(langs.Members()),
@@ -297,7 +296,6 @@ func (p *Parser) require(pos Pos, construct dialect.Construct, args ...any) {
 // closerErr is [Parser.posErr] for a construct which is missing its closer.
 func (p *Parser) closerErr(pos Pos, closer string, format string, args ...any) {
 	err := ParseError{
-		Filename:   p.f.Name,
 		Pos:        pos,
 		Text:       fmt.Sprintf(format, args...),
 		Incomplete: p.tok == _EOF && p.incomplete(),

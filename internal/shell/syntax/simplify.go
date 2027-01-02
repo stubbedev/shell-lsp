@@ -9,8 +9,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
-// Simplify modifies a node to remove redundant pieces of syntax, and returns
-// whether any changes were made.
+// Simplify modifies a node to remove redundant pieces of syntax.
 //
 // The changes currently applied are:
 //
@@ -20,7 +19,7 @@ import (
 //	Remove redundant quotes                  [[ "$var" == str ]]
 //	Merge negations with unary operators     [[ ! -n $var ]]
 //	Use single quotes to shorten literals    "\$foo"
-func Simplify(n Node) bool {
+func Simplify(n Node) {
 	s := simplifier{inIndex: make(map[ArithmExpr]bool)}
 	for node := range Preorder(n) {
 		s.visit(node)
@@ -28,7 +27,6 @@ func Simplify(n Node) bool {
 	if s.modified {
 		Settle(n)
 	}
-	return s.modified
 }
 
 type simplifier struct {
@@ -37,6 +35,90 @@ type simplifier struct {
 	// inIndex holds arithmetic nodes within an array index
 	// or a math function call; see [simplifier.markIndex].
 	inIndex map[ArithmExpr]bool
+
+	// assigned holds the variables set within the outermost arithmetic up to
+	// arithmEnd; see [simplifier.noteAssigned].
+	assigned  map[string]bool
+	arithmEnd Pos
+}
+
+// noteAssigned collects the variables which the arithmetic exprs of root set. The
+// shell expands `$a` before it evaluates anything, and `a` only once it gets to
+// it, so these must keep their dollars, as in `a++ + $a`.
+func (s *simplifier) noteAssigned(root Node, exprs ...ArithmExpr) {
+	end := root.End()
+	if !end.After(s.arithmEnd) {
+		return // within the last root
+	}
+	s.arithmEnd = end
+	clear(s.assigned)
+	for i, expr := range exprs {
+		// An assignment around the whole last expression follows all else.
+		for i == len(exprs)-1 {
+			assign, ok := withoutParens(expr).(*BinaryArithm)
+			if !ok || !assign.Op.Assigns() {
+				break
+			}
+			s.noteAssignedIn(assign.X)
+			expr = assign.Y
+		}
+		s.noteAssignedIn(expr)
+	}
+}
+
+func withoutParens(expr ArithmExpr) ArithmExpr {
+	for {
+		paren, ok := expr.(*ParenArithm)
+		if !ok {
+			return expr
+		}
+		expr = paren.X
+	}
+}
+
+func (s *simplifier) noteAssignedIn(expr ArithmExpr) {
+	if expr == nil {
+		return
+	}
+	Walk(expr, func(node Node) bool {
+		switch node := node.(type) {
+		case *BinaryArithm:
+			if node.Op.Assigns() {
+				s.noteTarget(node.X)
+			}
+		case *UnaryArithm:
+			if node.Op == Inc || node.Op == Dec {
+				s.noteTarget(node.X)
+			}
+		case *ParamExp:
+			if node.Param != nil && node.Exp != nil && node.Exp.Op.assigns() {
+				s.noteName(node.Param)
+			}
+		}
+		return true
+	})
+}
+
+func (s *simplifier) noteTarget(target ArithmExpr) {
+	w, ok := target.(*Word)
+	if !ok {
+		return
+	}
+	switch part := w.Parts[0].(type) {
+	case *Lit:
+		s.noteName(part)
+	case *ParamExp:
+		if part.Param != nil {
+			s.noteName(part.Param)
+		}
+	}
+}
+
+func (s *simplifier) noteName(name *Lit) {
+	if s.assigned == nil {
+		s.assigned = make(map[string]bool)
+	}
+	s.assigned[name.Value] = true
 }
 
 // markIndex records an array index so that its parentheses are not removed
@@ -80,14 +162,17 @@ func (s *simplifier) visit(node Node) {
 		if node.Slice == nil {
 			break
 		}
+		s.noteAssigned(node, node.Slice.Offset, node.Slice.Length)
 		node.Slice.Offset = s.removeParensArithm(node.Slice.Offset)
 		node.Slice.Offset = s.inlineSimpleParams(node.Slice.Offset)
 		node.Slice.Length = s.removeParensArithm(node.Slice.Length)
 		node.Slice.Length = s.inlineSimpleParams(node.Slice.Length)
 	case *ArithmExp:
+		s.noteAssigned(node, node.X)
 		node.X = s.removeParensArithm(node.X)
 		node.X = s.inlineSimpleParams(node.X)
 	case *ArithmCmd:
+		s.noteAssigned(node, node.X)
 		node.X = s.removeParensArithm(node.X)
 		node.X = s.inlineSimpleParams(node.X)
 	case *ParenArithm:
@@ -96,6 +181,7 @@ func (s *simplifier) visit(node Node) {
 			node.X = s.inlineSimpleParams(node.X)
 		}
 	case *BinaryArithm:
+		s.noteAssigned(node, node)
 		if !s.inIndex[node] {
 			node.X = s.inlineSimpleParams(node.X)
 			node.Y = s.inlineSimpleParams(node.Y)
@@ -205,6 +291,9 @@ func (s *simplifier) inlineSimpleParams(x ArithmExpr) ArithmExpr {
 		// Note that index expressions can't generally be simplified
 		// either. It's fine to turn ${a[0]} into a[0], but others like
 		// a[*] are invalid in many shells including Bash.
+		return x
+	}
+	if s.assigned[pe.Param.Value] {
 		return x
 	}
 	s.modified = true

@@ -3757,7 +3757,8 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"while false; do; done"},
 		langErr2("1:14: `do` must be followed by a statement list"),
-		langFile(&WhileClause{Cond: litStmts("false")}, dialect.LangZsh|dialect.LangMirBSDKorn|dialect.LangKsh93),
+		langFile(&WhileClause{Cond: litStmts("false")}, dialect.LangZsh|dialect.LangMirBSDKorn),
+		langFile(&WhileClause{Cond: litStmts("false"), Do: []*Stmt{{}}}, dialect.LangKsh93),
 		langSkip(dialect.LangMirBSDKorn), // only allows empty lists with newlines?
 	),
 	fileTest(
@@ -6365,12 +6366,12 @@ var fileTests = []fileTestCase{
 			Items: []*CaseItem{
 				{
 					Op:       Break,
-					Patterns: []*Word{word(lit("("), lit("#i"), lit(")"), lit("n"), lit("(o|)"))},
+					Patterns: []*Word{litWord("(#i)n(o|)")},
 					Stmts:    litStmts("foo"),
 				},
 				{
 					Op:       Break,
-					Patterns: []*Word{word(lit("("), lit("#i"), lit(")"), lit("(y(es|)|)"))},
+					Patterns: []*Word{litWord("(#i)(y(es|)|)")},
 					Stmts:    litStmts("bar"),
 				},
 			},
@@ -6381,9 +6382,9 @@ var fileTests = []fileTestCase{
 		langFile(&CaseClause{
 			Word: litWord("i"),
 			Items: []*CaseItem{
-				{Op: Break, Patterns: []*Word{word(lit("("), lit("a"), lit("|"), lit("b"), lit(")"), lit("c"))}, Stmts: litStmts("foo")},
-				{Op: Break, Patterns: []*Word{word(lit("("), lit("d"), lit(")"), lit("#"))}, Stmts: litStmts("bar")},
-				{Op: Break, Patterns: []*Word{word(lit("("), lit("e"), lit(")"))}, Stmts: litStmts("baz")},
+				{Op: Break, Patterns: []*Word{litWord("(a|b)c")}, Stmts: litStmts("foo")},
+				{Op: Break, Patterns: []*Word{litWord("(d)#")}, Stmts: litStmts("bar")},
+				{Op: Break, Patterns: []*Word{litWord("(e)")}, Stmts: litStmts("baz")},
 			},
 		}, dialect.LangZsh),
 	),
@@ -6396,7 +6397,7 @@ var fileTests = []fileTestCase{
 			Word: litWord("i"),
 			Items: []*CaseItem{{
 				Op:       Break,
-				Patterns: []*Word{word(lit("("), lit("a"), lit(")")), litWord("b")},
+				Patterns: []*Word{litWord("(a)"), litWord("b")},
 				Stmts:    litStmts("foo"),
 			}},
 		}, dialect.LangZsh),
@@ -6408,9 +6409,9 @@ var fileTests = []fileTestCase{
 		langFile(&CaseClause{
 			Word: litWord("i"),
 			Items: []*CaseItem{
-				{Op: Break, Patterns: []*Word{word(lit("("), lit("|"), lit("l"), lit(")"), lit("server"))}, Stmts: litStmts("a")},
-				{Op: Break, Patterns: []*Word{word(lit("("), lit("un"), lit("|"), lit(")"), lit("esc"), lit("(|ape)"))}, Stmts: litStmts("b")},
-				{Op: Break, Patterns: []*Word{word(lit("("), lit("|"), lit("scalar*"), lit(")"))}, Stmts: litStmts("c")},
+				{Op: Break, Patterns: []*Word{litWord("(|l)server")}, Stmts: litStmts("a")},
+				{Op: Break, Patterns: []*Word{litWord("(un|)esc(|ape)")}, Stmts: litStmts("b")},
+				{Op: Break, Patterns: []*Word{litWord("(|scalar*)")}, Stmts: litStmts("c")},
 			},
 		}, dialect.LangZsh),
 	),
@@ -6471,10 +6472,10 @@ var fileTests = []fileTestCase{
 		langFile(&CaseClause{
 			Word: word(litParamExp("cmd")),
 			Items: []*CaseItem{
-				{Op: Break, Patterns: []*Word{word(lit("(#b)"), lit("([[:alpha:]]##)"), lit(":*"))}, Stmts: litStmts("a")},
-				{Op: Break, Patterns: []*Word{word(lit("(scp|http(|s)|(|s)ftp)"), lit(":*"))}, Stmts: litStmts("b")},
-				{Op: Break, Patterns: []*Word{word(lit("(#i)"), lit("include"))}, Stmts: litStmts("c")},
-				{Op: Break, Patterns: []*Word{word(lit("(input|owner|user)"), lit("_pw"))}, Stmts: litStmts("d")},
+				{Op: Break, Patterns: []*Word{litWord("(#b)([[:alpha:]]##):*")}, Stmts: litStmts("a")},
+				{Op: Break, Patterns: []*Word{litWord("(scp|http(|s)|(|s)ftp):*")}, Stmts: litStmts("b")},
+				{Op: Break, Patterns: []*Word{litWord("(#i)include")}, Stmts: litStmts("c")},
+				{Op: Break, Patterns: []*Word{litWord("(input|owner|user)_pw")}, Stmts: litStmts("d")},
 			},
 		}, dialect.LangZsh),
 	),
@@ -6512,7 +6513,7 @@ var fileTests = []fileTestCase{
 			Word: litWord("a"),
 			Items: []*CaseItem{{
 				Op:       Break,
-				Patterns: []*Word{word(lit("\n"), lit("(#b)"), lit("b ##"), lit("(*)"))},
+				Patterns: []*Word{litWord("\n(#b)b ##(*)")},
 				Stmts:    litStmts("c"),
 			}},
 		}, dialect.LangZsh),
@@ -6523,7 +6524,7 @@ var fileTests = []fileTestCase{
 		langFile(&CaseClause{
 			Word: litWord("a"),
 			Items: []*CaseItem{
-				{Op: Break, Patterns: []*Word{litWord(""), word(lit("b"), lit("(|c)")), litWord("d")}, Stmts: litStmts("e")},
+				{Op: Break, Patterns: []*Word{litWord(""), litWord("b(|c)"), litWord("d")}, Stmts: litStmts("e")},
 				{Op: Break, Patterns: litWords("f", ""), Stmts: litStmts("g")},
 				{Op: Break, Patterns: litWords("h", "", "i"), Stmts: litStmts("j")},
 			},
@@ -6547,9 +6548,9 @@ var fileTests = []fileTestCase{
 		langFile(&CaseClause{
 			Word: litWord("a"),
 			Items: []*CaseItem{
-				{Op: Break, Patterns: []*Word{word(lit("("), lit("b c"), lit(")"), lit("d"))}, Stmts: litStmts("e")},
-				{Op: Break, Patterns: []*Word{word(lit("("), lit("f g"), lit(")")), litWord("h")}, Stmts: litStmts("i")},
-				{Op: Break, Patterns: []*Word{word(lit("("), lit("j"), lit(")"), lit("<->"))}, Stmts: litStmts("k")},
+				{Op: Break, Patterns: []*Word{litWord("(b c)d")}, Stmts: litStmts("e")},
+				{Op: Break, Patterns: []*Word{litWord("(f g)"), litWord("h")}, Stmts: litStmts("i")},
+				{Op: Break, Patterns: []*Word{litWord("(j)<->")}, Stmts: litStmts("k")},
 				{Op: Break, Patterns: litWords("l"), Stmts: []*Stmt{{Redirs: []*Redirect{{Op: RdrOut, Word: litWord("m")}}}}},
 			},
 		}, dialect.LangZsh),
@@ -9118,7 +9119,7 @@ var fileTestsNoPrint = []fileTestCase{
 			Op: Add,
 			X:  litWord("1"),
 			Y:  litWord("3"),
-		})), dialect.LangBash),
+		})), dialect.LangBash|dialect.LangZsh),
 	),
 }
 

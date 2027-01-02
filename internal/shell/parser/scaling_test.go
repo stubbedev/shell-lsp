@@ -23,6 +23,7 @@ func TestParseTimeGrowsLinearlyWithInputSize(t *testing.T) {
 		{"nested short loops before a stray done", dialect.Zsh, 150, "", "for x (a) ", "b\ndone\n"},
 		{"one test with many expansions", dialect.Bash, 300, "[ ", `"$a" = 1 -o `, "x ]\n"},
 		{"functions that share a local name", dialect.Bash, 300, "", "f() { local v=1; echo $v; }\n", ""},
+		{"a chain of commands past the nesting limit", dialect.Bash, 2_000, "", "a && \\\n", "b\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

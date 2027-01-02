@@ -52,6 +52,7 @@ const (
 	TextRightParen   = string(char.RightParen)
 	TextHash         = string(char.Hash)
 	TextDollar       = string(char.Dollar)
+	TextAsterisk     = string(char.Asterisk)
 	TextDot          = string(char.Dot)
 	TextComma        = string(char.Comma)
 	TextPlus         = string(char.Plus)

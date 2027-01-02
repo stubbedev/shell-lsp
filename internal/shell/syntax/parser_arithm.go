@@ -28,13 +28,7 @@ func (p *Parser) arithmExprAssign(compact bool) ArithmExpr {
 	// Assign is different from the other binary operators because it's
 	// right-associative and needs to check that it's placed after a name
 	value := p.arithmExprTernary(compact)
-	switch BinAritOperator(p.tok) {
-	case AddAssgn, SubAssgn, MulAssgn, QuoAssgn, RemAssgn, AndAssgn,
-		OrAssgn, XorAssgn, ShlAssgn, ShrAssgn, Assgn,
-		AndBoolAssgn, OrBoolAssgn, XorBoolAssgn, PowAssgn:
-		if compact && p.spaced {
-			return value
-		}
+	if BinAritOperator(p.tok).Assigns() && (!compact || !p.spaced) {
 		if !p.isArithName(value) {
 			p.notName = true
 			p.posErr(p.pos, msgFollowName, p.tok)
@@ -650,6 +644,6 @@ func decimalBefore(src []byte, dot int) bool {
 
 // parsesStmts reports whether src parses as a non-empty list of statements.
 func (p *Parser) parsesStmts(src []byte) bool {
-	f, err := p.Parse(bytes.NewReader(src), textNone)
+	f, err := p.Parse(bytes.NewReader(src))
 	return err == nil && len(f.Stmts) > 0
 }

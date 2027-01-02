@@ -78,13 +78,11 @@ const (
 const (
 	errUnknownVariant = msgUnknownVariant + ": %#b"
 	errPosition       = "%s: %s"
-	errFilePosition   = "%s:%s: %s"
 	errFeatureOne     = " is a "
 	errFeatureMany    = " are a "
 	errFeatureParsing = " feature; tried parsing as "
 	errFeaturePlural  = "s"
 	errLangSeparator  = "/"
-	errPathSeparator  = ":"
 	errTextSeparator  = ": "
 )
 

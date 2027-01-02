@@ -79,7 +79,7 @@ func newSyntaxParser(lang dialect.Language, more ...syntax.ParserOption) *syntax
 }
 
 func ParseSnippet(text string, lang dialect.Language) (*syntax.File, error) {
-	return newSyntaxParser(lang, syntax.SharedText(text, 0)).Parse(strings.NewReader(text), "")
+	return newSyntaxParser(lang, syntax.SharedText(text, 0)).Parse(strings.NewReader(text))
 }
 
 func ParseDocument(text string, lang dialect.Language) (*syntax.Word, error) {
@@ -133,7 +133,7 @@ func (p SyntaxParser) Parse(text string) *syntax.File {
 func (p SyntaxParser) ParseFragment(text string, at FragmentStart) (*syntax.File, bool) {
 	syntax.StartAt(uint(at.Offset), uint(at.Line), 1)(p.parser)
 	syntax.SharedText(text, uint(at.Offset))(p.parser)
-	file, err := p.parser.Parse(strings.NewReader(text), "")
+	file, err := p.parser.Parse(strings.NewReader(text))
 	return file, err == nil
 }
 
@@ -204,9 +204,11 @@ func parseSource(parser *syntax.Parser, src []byte, base int, text string, shell
 	parsedSrc := src
 	closedAt := -1
 	recovered := false
+	unnested := -syntax.MaxNesting
 	for range maxUnrecoverable {
-		parsed, err := parser.Parse(bytes.NewReader(src), "")
+		parsed, err := parser.Parse(bytes.NewReader(src))
 		recovered = recovered || parser.Recovered()
+		tooDeep := parser.TooDeep()
 		if len(src) > len(text)-base && parsedPastText(parsed, err, text) {
 			break
 		}
@@ -232,6 +234,17 @@ func parseSource(parser *syntax.Parser, src []byte, base int, text string, shell
 			src, closedAt = endAtEndOfFile(src, delimiter), at
 			continue
 		}
+		if tooDeep {
+			if at-unnested < syntax.MaxNesting {
+				break // still within what nests too deeply
+			}
+			rest := restOfChain(src, at-base)
+			if !blank(src[rest.Start:rest.End]) {
+				break
+			}
+			unnested = base + rest.End
+			continue
+		}
 		if at >= len(text) || !blankLines(src, recoveryStart(parser, src, base, at)-base, at-base) {
 			break
 		}
@@ -246,6 +259,35 @@ func parseSource(parser *syntax.Parser, src []byte, base int, text string, shell
 	return file, errs, closedAtEnd
 }
 
+// restOfChain returns the commands chained after the one at offset at, along
+// with it and the operator before it. Each operator nests its commands one level
+// deeper, so that past the limit no line of the rest would parse.
+func restOfChain(src []byte, at int) textspan.Span {
+	start := bytes.LastIndexByte(src[:at], char.Newline) + 1
+	if before, chained := chainedLine(src[:start]); chained {
+		start = len(before)
+	}
+	for end := at; ; end++ {
+		length := bytes.IndexByte(src[end:], char.Newline)
+		if length < 0 {
+			return textspan.Span{Start: start, End: len(src)}
+		}
+		if _, chained := chainedLine(src[end : end+length]); !chained {
+			return textspan.Span{Start: start, End: end + length}
+		}
+		end += length
+	}
+}
+
+// chainedLine returns what stands before the operator which ends a line, and
+// whether the command goes on after the line.
+func chainedLine(line []byte) ([]byte, bool) {
+	text := bytes.TrimRight(line, " \t\n")
+	command := bytes.TrimRight(text, " \t\n\\&|")
+	operator := text[len(command):]
+	return command, bytes.ContainsAny(operator, "\\|") || bytes.Contains(operator, []byte("&&"))
+}
+
 const strayDoneText = "`done` can only be used to end a loop"
 
 func doListedBeforeStrayDone(parser *syntax.Parser, src []byte, base int, err error) *syntax.Word {
@@ -253,7 +295,7 @@ func doListedBeforeStrayDone(parser *syntax.Parser, src []byte, base int, err er
 	if !ok || parseErr.Text != strayDoneText || !parseErr.Pos.IsValid() {
 		return nil
 	}
-	prefix, _ := parser.Parse(bytes.NewReader(src[:offset(parseErr.Pos)-base]), "")
+	prefix, _ := parser.Parse(bytes.NewReader(src[:offset(parseErr.Pos)-base]))
 	var closest *syntax.ForClause
 	Walk(prefix, func(n syntax.Node) bool {
 		if loop, ok := n.(*syntax.ForClause); ok && loop.Short && (closest == nil || !closest.End().After(loop.End())) {
@@ -397,7 +439,7 @@ func recoveryStart(parser *syntax.Parser, src []byte, base, at int) int {
 	if !bytes.Contains(before, []byte("=(")) && !bytes.Contains(before, []byte("=\\")) {
 		return at
 	}
-	prefix, _ := parser.Parse(bytes.NewReader(before), "")
+	prefix, _ := parser.Parse(bytes.NewReader(before))
 	start := at
 	Walk(prefix, func(n syntax.Node) bool {
 		if array, ok := n.(*syntax.ArrayExpr); ok && array.Rparen.IsRecovered() {
@@ -417,9 +459,13 @@ func blankLines(src []byte, from, at int) bool {
 	if i := bytes.IndexByte(src[at:], char.Newline); i >= 0 {
 		end = at + i
 	}
+	return blank(src[start:end])
+}
+
+func blank(src []byte) bool {
 	changed := false
-	for i := start; i < end; i++ {
-		if src[i] != char.Space && src[i] != char.Newline {
+	for i, c := range src {
+		if c != char.Space && c != char.Newline {
 			src[i] = char.Space
 			changed = true
 		}

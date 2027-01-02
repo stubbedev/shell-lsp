@@ -10,13 +10,19 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
-func (p *Parser) stmts(yield func(*Stmt, error) bool, stops ...string) {
+// stmts reads statements up to one of stops onto [Parser.openStmts].
+func (p *Parser) stmts(stops ...string) {
 	defer func(old [3]string) { p.stops = old }(p.stops)
 	p.stops = [3]string{}
 	copy(p.stops[:], stops)
 	unsepEnds := p.unsepEnds
 	p.unsepEnds = false
-	gotEnd := true
+	// Zsh takes any number of lone semicolons anywhere, but ksh93 only one in
+	// a row on a line, and none directly in a condition or a substitution.
+	manySemis := p.has(dialect.EmptyList)
+	loneSemis := p.has(dialect.EmptyCommand) && (manySemis || !p.noLoneSemi)
+	p.noLoneSemi, p.loneSemi = false, Pos{}
+	gotEnd, gotSemi := true, false
 loop:
 	for p.tok != _EOF {
 		newLine := p.got(_Newl)
@@ -25,9 +31,12 @@ loop:
 		}
 		switch p.tok {
 		case semicolon:
-			if p.has(dialect.EmptyCommand) {
+			if loneSemis && (manySemis || newLine || !gotSemi) {
+				if !p.loneSemi.IsValid() {
+					p.loneSemi = p.pos
+				}
 				p.next()
-				gotEnd = true
+				gotEnd, gotSemi = true, true
 				continue
 			}
 		case _LitWord:
@@ -62,20 +71,15 @@ loop:
 			p.invalidStmtStart()
 			break
 		}
-		gotEnd = s.Semicolon.IsValid()
-		if !yield(s, p.err) {
-			return
-		}
+		gotEnd, gotSemi = s.Semicolon.IsValid(), false
+		p.openStmts = append(p.openStmts, s)
 	}
 }
 
 func (p *Parser) stmtList(stops ...string) ([]*Stmt, []Comment) {
 	var last []Comment
 	outer := len(p.openStmts)
-	p.stmts(func(s *Stmt, err error) bool {
-		p.openStmts = append(p.openStmts, s)
-		return true
-	}, stops...)
+	p.stmts(stops...)
 	var stmts []*Stmt
 	if own := p.openStmts[outer:]; len(own) > 0 {
 		stmts = p.nodes.stmtLists.in(p.text).AllocSlice(len(own))

@@ -31,7 +31,7 @@ func TestParseTimeGrowsLinearlyWithInputSize(t *testing.T) {
 			scalingtest.Linear(t, "parsing "+tc.name, tc.base, func(n int) func() {
 				src := tc.head + strings.Repeat(tc.unit, n) + tc.middle + strings.Repeat(tc.closer, n)
 				p := NewParser(Variant(tc.language))
-				return func() { _, _ = p.Parse(strings.NewReader(src), "") }
+				return func() { _, _ = p.Parse(strings.NewReader(src)) }
 			})
 		})
 	}
@@ -54,7 +54,7 @@ func TestReadingEveryPositionTakesTimeLinearInTheTree(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			scalingtest.Linear(t, "reading the positions of "+tc.name, 200, func(n int) func() {
 				src := tc.head + strings.Repeat(tc.unit, n) + tc.tail
-				f, err := NewParser(Variant(tc.language)).Parse(strings.NewReader(src), "")
+				f, err := NewParser(Variant(tc.language)).Parse(strings.NewReader(src))
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -596,11 +596,12 @@ func (p *Parser) zshCoprocClause(s *Stmt) {
 	s.Cmd = cc
 }
 
-// braceGroup parses a list of statements in braces, starting at the current
-// "{" token.
+// braceGroup parses the list of statements in braces of a namespace, starting
+// at the current "{" token.
 func (p *Parser) braceGroup() *Block {
 	b := &Block{Lbrace: p.pos}
 	p.next()
+	p.noLoneSemi = true
 	b.Stmts, b.Last = p.followStmts(TextLeftBrace, b.Lbrace, TextRightBrace)
 	if pos, ok := p.gotRsrv(TextRightBrace); ok {
 		b.Rbrace = pos

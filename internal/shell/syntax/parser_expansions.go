@@ -477,7 +477,11 @@ func (p *Parser) paramExpParameter(pe *ParamExp) *ParamExp {
 	// The parameter name itself, like $foo or $?.
 	switch p.r {
 	case char.Question, char.Minus, char.Hash:
-		if pe.Length && p.peek() != char.RightBrace {
+		named := p.peek() == char.RightBrace
+		if pe.Short {
+			named = p.r != char.Hash // zsh reads $#- as ${#-}, but $## as ${#}#
+		}
+		if pe.Length && !named {
 			// actually ${#-default} or ${##prefix}, not ${#-} or ${##};
 			// fix the ambiguity
 			pe.Length = false

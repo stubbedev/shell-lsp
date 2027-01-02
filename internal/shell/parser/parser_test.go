@@ -205,6 +205,37 @@ func TestUnrecoverableErrorsKeepParsingLaterLines(t *testing.T) {
 	}
 }
 
+func TestNestingErrorsAreReportedOncePerNest(t *testing.T) {
+	const over = syntax.MaxNesting * 3 / 2
+	chain := func(link string) string { return strings.Repeat(link, over) + "b\n" }
+	cases := []struct {
+		name   string
+		src    string
+		errors int
+		last   bool
+	}{
+		{"continued lines", chain("a && \\\n"), 1, true},
+		{"lines ending in an operator", chain("a &&\n"), 1, true},
+		{"pipelines", chain("a |\n"), 1, true},
+		{"lines starting with an operator", chain("a \\\n|| "), 1, true},
+		{"one line", chain("a && "), 1, true},
+		{"two chains", chain("a &&\n") + chain("a || \\\n"), 2, true},
+		{"subshells", strings.Repeat("(\n", over) + strings.Repeat(")\n", over), 2, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tree := Parse("#!/bin/bash\n"+tc.src+"last\n", dialect.Bash)
+			if len(tree.Errors) != tc.errors {
+				t.Errorf("got %d errors, want %d: %v", len(tree.Errors), tc.errors, tree.Errors[:min(3, len(tree.Errors))])
+			}
+			stmts := tree.File.Stmts
+			if last := len(stmts) > 0 && int(stmts[len(stmts)-1].Pos().Offset()) == len(tree.Text())-len("last\n"); last != tc.last {
+				t.Errorf("the command after the nest is parsed: %v, want %v", last, tc.last)
+			}
+		})
+	}
+}
+
 func TestDialectErrorsAreTyped(t *testing.T) {
 	t.Parallel()
 
@@ -706,7 +737,7 @@ func TestLiteral(t *testing.T) {
 		{src: `$'ansi'`, ok: false},
 	}
 	for _, tc := range tests {
-		file, err := syntax.NewParser().Parse(strings.NewReader("echo "+tc.src), "")
+		file, err := syntax.NewParser().Parse(strings.NewReader("echo " + tc.src))
 		if err != nil {
 			t.Fatalf("parsing %q: %v", tc.src, err)
 		}
@@ -740,7 +771,7 @@ func TestLiteralChars(t *testing.T) {
 		`'a b'\ c"\$d"`:    "a b c$d",
 		`$x$(y)`:           "",
 	} {
-		file, err := syntax.NewParser().Parse(strings.NewReader("echo "+src), "")
+		file, err := syntax.NewParser().Parse(strings.NewReader("echo " + src))
 		if err != nil {
 			t.Fatalf("parsing %q: %v", src, err)
 		}
@@ -770,7 +801,7 @@ func TestText(t *testing.T) {
 		{src: `$'\777\x4142\0'`, want: "\xff" + "A42" + "\x00", literal: true},
 	}
 	for _, tc := range tests {
-		file, err := syntax.NewParser().Parse(strings.NewReader("echo "+tc.src), "")
+		file, err := syntax.NewParser().Parse(strings.NewReader("echo " + tc.src))
 		if err != nil {
 			t.Fatalf("parsing %q: %v", tc.src, err)
 		}

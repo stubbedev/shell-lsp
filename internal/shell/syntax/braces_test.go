@@ -16,12 +16,12 @@ import (
 func TestSplitBracesDeep(t *testing.T) {
 	t.Parallel()
 
-	// Nesting deeper than the parser's maxNesting is left literal so that a
+	// Nesting deeper than the parser's MaxNesting is left literal so that a
 	// long word cannot overflow the stack, plus one level for expand's limit.
 	const wantDepth = 10_001
 	depth := wantDepth * 2
 	src := strings.Repeat("{a,", depth) + "a" + strings.Repeat("}", depth)
-	f, err := syntax.NewParser().Parse(strings.NewReader(src), "")
+	f, err := syntax.NewParser().Parse(strings.NewReader(src))
 	qt.Assert(t, qt.IsNil(err))
 	word := f.Stmts[0].Cmd.(*syntax.CallExpr).Args[0]
 	qt.Assert(t, qt.IsTrue(syntax.SplitBraces(word)))
@@ -75,7 +75,7 @@ func TestSplitBracesPos(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.in, func(t *testing.T) {
-			f, err := syntax.NewParser().Parse(strings.NewReader(tc.in), "")
+			f, err := syntax.NewParser().Parse(strings.NewReader(tc.in))
 			qt.Assert(t, qt.IsNil(err))
 			word := f.Stmts[0].Cmd.(*syntax.CallExpr).Args[0]
 			qt.Assert(t, qt.IsTrue(syntax.SplitBraces(word)))

@@ -75,7 +75,7 @@ func TestWalkFileTests(t *testing.T) {
 	unordered := make(map[string]bool)
 	walkTest := func(p *Parser, lang dialect.Language, in string) {
 		comment := qt.Commentf("%s: %q", lang, in)
-		f, err := p.Parse(strings.NewReader(in), "")
+		f, err := p.Parse(strings.NewReader(in))
 		qt.Assert(t, qt.IsNil(err), comment)
 		// The parser never produces BraceExp nodes.
 		for node := range Preorder(f) {
@@ -205,7 +205,7 @@ func TestWalkComments(t *testing.T) {
 		},
 	}
 	for _, test := range tests {
-		prog, err := NewParser(KeepComments).Parse(strings.NewReader(test.in), "")
+		prog, err := NewParser(KeepComments).Parse(strings.NewReader(test.in))
 		qt.Assert(t, qt.IsNil(err))
 		var comments []string
 		for node := range Preorder(prog) {
@@ -220,7 +220,7 @@ func TestWalkComments(t *testing.T) {
 func TestPreorder(t *testing.T) {
 	t.Parallel()
 	in := "echo ${foo:-bar}; { baz >f; } # comment"
-	prog, err := NewParser(KeepComments).Parse(strings.NewReader(in), "")
+	prog, err := NewParser(KeepComments).Parse(strings.NewReader(in))
 	qt.Assert(t, qt.IsNil(err))
 	describe := func(node Node) string {
 		return fmt.Sprintf("%T@%d", node, node.Pos().Offset())

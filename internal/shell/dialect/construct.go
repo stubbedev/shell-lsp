@@ -113,7 +113,7 @@ var constructs = [...]constructSpec{
 	PipeAll:                  {languages: LangBashLike | LangKshLike | LangZsh},
 	AnsiQuotes:               {languages: LangBashLike | LangKshLike | LangZsh},
 	LocalizedQuotes:          {languages: LangBashLike | LangKshLike},
-	DollarBracketArithm:      {languages: LangBashLike},
+	DollarBracketArithm:      {languages: LangBashLike | LangZsh},
 	CaseFallthrough:          {languages: LangBashLike | LangKshLike | LangZsh},
 	CaseContinue:             {name: featureTerminator, languages: LangBashLike | LangMirBSDKorn},
 	CaseResume:               {languages: LangMirBSDKorn | LangZsh},

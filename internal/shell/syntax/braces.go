@@ -182,7 +182,7 @@ func (s *braceSplitter) span(from, to int) (start, end int) {
 // split returns the parts for the text between tokens from and to
 // with brace expansions split.
 func (s *braceSplitter) split(from, to int) []WordPart {
-	if s.depth > maxNesting {
+	if s.depth > MaxNesting {
 		// Like the parser, leave deeper nesting literal so that a long word
 		// cannot overflow the stack. One more level than the parser's is
 		// split, so that expand can still report its own depth limit.

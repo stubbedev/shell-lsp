@@ -365,12 +365,4 @@ func AssignedElement(pe *syntax.ParamExp, ancestors []syntax.Node) bool {
 	return ok && element == pe
 }
 
-func IsArithmeticAssignment(op syntax.BinAritOperator) bool {
-	switch op {
-	case syntax.Assgn, syntax.AddAssgn, syntax.SubAssgn, syntax.MulAssgn, syntax.QuoAssgn,
-		syntax.RemAssgn, syntax.AndAssgn, syntax.OrAssgn, syntax.XorAssgn, syntax.ShlAssgn,
-		syntax.ShrAssgn, syntax.AndBoolAssgn, syntax.OrBoolAssgn, syntax.XorBoolAssgn, syntax.PowAssgn:
-		return true
-	}
-	return false
-}
+func IsArithmeticAssignment(op syntax.BinAritOperator) bool { return op.Assigns() }

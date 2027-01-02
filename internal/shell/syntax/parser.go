@@ -86,15 +86,15 @@ func NewParser(options ...ParserOption) *Parser {
 	return p
 }
 
-// Parse reads and parses a shell program with an optional name. It
+// Parse reads and parses a shell program. It
 // returns the parsed program if no issues were encountered. Otherwise,
 // an error is returned. Reads from r are buffered.
 //
 // Parse can be called more than once, but not concurrently. That is, a
 // Parser can be reused once it is done working.
-func (p *Parser) Parse(r io.Reader, name string) (*File, error) {
+func (p *Parser) Parse(r io.Reader) (*File, error) {
 	p.reset()
-	p.f = &File{Name: name}
+	p.f = &File{}
 	p.src = r
 	p.rune()
 	p.next()
@@ -318,7 +318,7 @@ type Parser struct {
 	// we're currently parsing.
 	// A non-zero number means that we require certain tokens or words before
 	// reaching EOF, used for [Parser.incomplete].
-	// It is also the nesting depth, limited by [maxNesting].
+	// It is also the nesting depth, limited by [MaxNesting].
 	openNodes int
 	// openBquotes is how many levels of backquotes are open at the moment.
 	openBquotes int
@@ -354,6 +354,13 @@ type Parser struct {
 	// The list consumes it, so that nested lists do not see it.
 	unsepEnds bool
 
+	// noLoneSemi is set before parsing a statement list in which ksh93 takes no
+	// lone `;`. The list consumes it, like [Parser.unsepEnds].
+	noLoneSemi bool
+	// loneSemi is the first lone `;` in the last statement list, if the list
+	// holds no statement.
+	loneSemi Pos
+
 	// lineCom is the position of the comment which ended the logical line
 	// of the token before the current one, if any. Such a comment may be
 	// on a later line when it follows escaped newlines.
@@ -385,20 +392,20 @@ func (p *Parser) incomplete() bool {
 
 const bufSize = 1 << 10
 
-// maxNesting is how deeply statements, words, and expressions may be nested,
+// MaxNesting is how deeply statements, words, and expressions may be nested,
 // so that a small input cannot overflow the Go stack when recursively parsing
 // or walking the syntax tree. Bash fails at a few thousand nested subshells.
 // [SplitBraces] applies it to brace expansions too.
-const maxNesting = 10_000
+const MaxNesting = 10_000
 
-// enterNode increments [Parser.openNodes], failing if [maxNesting] is exceeded.
+// enterNode increments [Parser.openNodes], failing if [MaxNesting] is exceeded.
 // It must be paired with a call to [Parser.leaveNode],
 // or with restoring [Parser.openNodes] to its previous value.
 func (p *Parser) enterNode() {
 	p.openNodes++
-	if p.openNodes > maxNesting {
+	if p.openNodes > MaxNesting {
 		p.tooDeep = true
-		p.curErr(msgNesting, maxNesting)
+		p.curErr(msgNesting, MaxNesting)
 	}
 }
 

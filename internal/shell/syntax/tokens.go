@@ -419,3 +419,21 @@ func (o UnAritOperator) String() string   { return token(o).String() }
 func (o BinAritOperator) String() string  { return token(o).String() }
 func (o UnTestOperator) String() string   { return token(o).String() }
 func (o BinTestOperator) String() string  { return token(o).String() }
+
+// startsHeredoc reports whether a body follows the line of the operator.
+func (o RedirOperator) startsHeredoc() bool { return o == Hdoc || o == DashHdoc || o == HashHdoc }
+
+// Assigns reports whether the operator sets the variable on its left.
+func (o BinAritOperator) Assigns() bool {
+	switch o {
+	case Assgn, AddAssgn, SubAssgn, MulAssgn, QuoAssgn, RemAssgn, AndAssgn,
+		OrAssgn, XorAssgn, ShlAssgn, ShrAssgn,
+		AndBoolAssgn, OrBoolAssgn, XorBoolAssgn, PowAssgn:
+		return true
+	}
+	return false
+}
+
+func (o ParExpOperator) assigns() bool {
+	return o == AssignUnset || o == AssignUnsetOrNull || o == AssignAlways
+}

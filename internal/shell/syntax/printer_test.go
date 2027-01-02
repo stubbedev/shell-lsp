@@ -23,7 +23,7 @@ func TestPrintFiles(t *testing.T) {
 	for lang := range dialect.LangAll.Members() {
 		t.Run(lang.String(), func(t *testing.T) {
 			parser := NewParser(Variant(lang), KeepComments)
-			printer := NewPrinter()
+			printer := NewPrinter(PrinterVariant(lang))
 			for _, c := range slices.Concat(fileTests, fileTestsKeepComments) {
 				want, _ := c.byLangIndex[langIndex(lang)].(*File)
 				if want == nil {
@@ -1230,7 +1230,7 @@ var printTests = []printCase{
 func TestPrintTable(t *testing.T) {
 	t.Parallel()
 	parser := NewParser(KeepComments)
-	printer := NewPrinter()
+	printer := NewPrinter(PrinterVariant(dialect.LangBash))
 	for i, tc := range printTests {
 		t.Run(fmt.Sprintf("#%03d", i), func(t *testing.T) {
 			printTest(t, parser, printer, tc.in, tc.want)
@@ -1250,7 +1250,7 @@ func parsePath(tb testing.TB, path string) *File {
 		tb.Fatal(err)
 	}
 	defer f.Close()
-	prog, err := NewParser(KeepComments).Parse(f, "")
+	prog, err := NewParser(KeepComments).Parse(f)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -1562,7 +1562,7 @@ func TestPrintSpaceRedirects(t *testing.T) {
 func TestPrintKeepPadding(t *testing.T) {
 	t.Parallel()
 	tests := [...]printCase{
-		{"( a |\n\tb\n)", "(\n\ta |\n\t\tb\n)"},
+		{"( a |\n\tb\n)", "(\n\ta  |\n\t\tb\n)"},
 		samePrint("echo foo bar"),
 		samePrint("echo  foo   bar"),
 		samePrint("a=b  c=d   bar"),
@@ -1579,10 +1579,15 @@ func TestPrintKeepPadding(t *testing.T) {
 		samePrint("{  a;  }"),
 		samePrint("(  a   )"),
 		samePrint("'foo\nbar'   # x"),
-		// The escape bytes around the formfeed count as padding columns.
-		{"'a\fb'   # x", "'a\fb' # x"},
+		samePrint("'a\fb'   # x"),
 		samePrint("{\n\tfoo\n}   >bar"),
 		{"\tfoo", "foo"},
+		samePrint("{\n\tfoo   bar\n}"),
+		samePrint("{\n\tfoo   'a\tb'   bar\n}"),
+		{"{\n  foo   bar\n}", "{\n\tfoo    bar\n}"},
+		{"foo | (\n\tbar\n          )", "foo | (\n\tbar\n)"},
+		samePrint("foo || { >&2   echo bar; }"),
+		{"if a; then\n    >&2 b\nfi", "if a; then\n\t>&2    b\nfi"},
 		{"  if foo; then bar; fi", "if   foo; then bar; fi"},
 		samePrint("echo '★'  || true"),
 		{
@@ -1610,6 +1615,8 @@ func TestPrintKeepPaddingSpaces(t *testing.T) {
 	t.Parallel()
 	tests := [...]printCase{
 		samePrint("array=('one'\n        # 'two'\n        'three')"),
+		samePrint("a=(\n  [b]=c\n  [d]=e\n)"),
+		samePrint("if a; then\n      >&2 b\nfi"),
 		samePrint("    abc=123"),
 		samePrint("foo \\\n  bar \\\n    baz"),
 		samePrint("{\n  foo\n    bar\n}"),
@@ -1824,13 +1831,13 @@ func TestPrintMinifyNotBroken(t *testing.T) {
 			t.Run(fmt.Sprintf("File/%s", lang), func(t *testing.T) {
 				in := tc.inputs[0]
 				t.Logf("input: %s", in)
-				prog, err := parser.Parse(strings.NewReader(in), "")
+				prog, err := parser.Parse(strings.NewReader(in))
 				if err != nil {
 					t.Skipf("skipping due to error; TestParsePass should catch this")
 				}
 				got, err := strPrint(printer, prog)
 				qt.Assert(t, qt.IsNil(err))
-				_, err = parser.Parse(strings.NewReader(got), "")
+				_, err = parser.Parse(strings.NewReader(got))
 				qt.Assert(t, qt.IsNil(err), qt.Commentf("program was broken\noriginal:\n%s\nfinal:\n%s", in, got))
 			})
 		}
@@ -1838,13 +1845,13 @@ func TestPrintMinifyNotBroken(t *testing.T) {
 	parser := NewParser(KeepComments)
 	for _, tc := range printTests {
 		t.Run("Print", func(t *testing.T) {
-			prog, err := parser.Parse(strings.NewReader(tc.in), "")
+			prog, err := parser.Parse(strings.NewReader(tc.in))
 			if err != nil {
 				t.Skipf("skipping due to error; TestPrintTable should catch this")
 			}
 			got, err := strPrint(printer, prog)
 			qt.Assert(t, qt.IsNil(err))
-			_, err = parser.Parse(strings.NewReader(got), "")
+			_, err = parser.Parse(strings.NewReader(got))
 			qt.Assert(t, qt.IsNil(err), qt.Commentf("program was broken\noriginal:\n%s\nfinal:\n%s", tc.in, got))
 		})
 	}
@@ -1853,7 +1860,7 @@ func TestPrintMinifyNotBroken(t *testing.T) {
 func printTest(t *testing.T, parser *Parser, printer *Printer, in, want string) {
 	t.Helper()
 	t.Logf("input: %s", in)
-	prog, err := parser.Parse(strings.NewReader(in), "")
+	prog, err := parser.Parse(strings.NewReader(in))
 	qt.Assert(t, qt.IsNil(err))
 	want += "\n"
 	got, err := strPrint(printer, prog)
@@ -1862,7 +1869,7 @@ func printTest(t *testing.T, parser *Parser, printer *Printer, in, want string) 
 
 	// With the "want" output string, including the added trailing newline,
 	// make sure that it's idempotent when formatted again.
-	progAgain, err := parser.Parse(strings.NewReader(want), "")
+	progAgain, err := parser.Parse(strings.NewReader(want))
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("result is not valid shell"))
 	gotAgain, err := strPrint(printer, progAgain)
 	qt.Assert(t, qt.IsNil(err))
@@ -1874,7 +1881,7 @@ func TestPrintNodeTypes(t *testing.T) {
 
 	multiline, err := NewParser().Parse(strings.NewReader(`
 		echo foo
-	`), "")
+	`))
 	qt.Assert(t, qt.IsNil(err))
 
 	tests := [...]struct {
@@ -1961,7 +1968,7 @@ func TestPrintManyStmts(t *testing.T) {
 	printer := NewPrinter()
 	for _, tc := range tests {
 		t.Run("", func(t *testing.T) {
-			f, err := parser.Parse(strings.NewReader(tc.in), "")
+			f, err := parser.Parse(strings.NewReader(tc.in))
 			qt.Assert(t, qt.IsNil(err))
 			var buf bytes.Buffer
 			for _, stmt := range f.Stmts {
@@ -2136,14 +2143,14 @@ func TestPrintStable(t *testing.T) {
 				for _, context := range contexts {
 					for _, command := range commands {
 						in := strings.ReplaceAll(context, "%s", command)
-						prog, err := parser.Parse(strings.NewReader(in), "")
+						prog, err := parser.Parse(strings.NewReader(in))
 						if err != nil {
 							continue
 						}
 						want := nodeShape(prog)
 						once, err := strPrint(printer, prog)
 						qt.Assert(t, qt.IsNil(err))
-						again, err := parser.Parse(strings.NewReader(once), "")
+						again, err := parser.Parse(strings.NewReader(once))
 						if err != nil {
 							t.Errorf("%s: %q prints as %q: %v", lang, in, once, err)
 							continue

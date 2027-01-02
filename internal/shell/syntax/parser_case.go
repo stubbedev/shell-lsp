@@ -160,6 +160,7 @@ func (p *Parser) zshCasePatterns() (pats []*Word, listLparen Pos) {
 func (p *Parser) zshCasePattern() *Word {
 	pos := p.pos
 	if w := p.getWord(); w != nil {
+		w.Parts = joinLits(w.Parts)
 		return w
 	}
 	return emptyPattern(pos)
@@ -224,13 +225,14 @@ func (p *Parser) zshCaseListEnd() bool {
 	return p.zshWordEnd(p.r)
 }
 
-// trimPattern drops the blanks around a pattern of a list in parentheses,
-// which ends at end and is nil if empty. Like in zsh, a newline is kept.
+// trimPattern joins the literals of a pattern of a list in parentheses, which
+// ends at end and is nil if empty, and drops the blanks around it. Like in zsh, a newline is kept.
 func trimPattern(w *Word, end Pos) *Word {
 	const blanks = " \t"
 	if w == nil {
 		return emptyPattern(end)
 	}
+	w.Parts = joinLits(w.Parts)
 	if first, ok := w.Parts[0].(*Lit); ok {
 		text := strings.TrimLeft(first.Value, blanks)
 		first.ValuePos = posAddCol(first.ValuePos, len(first.Value)-len(text))
@@ -275,5 +277,36 @@ func (p *Parser) zshGroupPattern(lparen Pos, group []*Word, bars []Pos) *Word {
 	if !p.spaced {
 		parts = p.wordParts(parts)
 	}
-	return &Word{Parts: parts}
+	return &Word{Parts: joinLits(parts)}
+}
+
+// joinLits makes one literal of each run of them, as how the lexer splits the
+// text of a pattern depends on whether parentheses surround the pattern list.
+func joinLits(parts []WordPart) []WordPart {
+	joined := parts[:0]
+	for len(parts) > 0 {
+		var text strings.Builder
+		first, run := (*Lit)(nil), 0
+		for ; run < len(parts); run++ {
+			lit, ok := parts[run].(*Lit)
+			if !ok {
+				break
+			}
+			switch run {
+			case 0:
+				first = lit
+				continue
+			case 1:
+				text.WriteString(first.Value)
+			}
+			text.WriteString(lit.Value)
+			first.ValueEnd = lit.ValueEnd
+		}
+		if run > 1 {
+			first.Value = text.String()
+		}
+		joined = append(joined, parts[0])
+		parts = parts[max(run, 1):]
+	}
+	return joined
 }

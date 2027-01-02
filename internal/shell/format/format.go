@@ -81,7 +81,7 @@ func Format(script *parser.Parsed, opts Options) (string, error) {
 		}
 		file = fresh
 	}
-	once, err := render(file, script.Dialect, opts, len(script.Text()))
+	once, err := render(file, script.Shell, opts, len(script.Text()))
 	if err != nil {
 		return "", err
 	}
@@ -92,7 +92,7 @@ func Format(script *parser.Parsed, opts Options) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: the formatted %s no longer parses: %w", ErrNotIdempotent, script.Dialect, err)
 	}
-	twice, err := render(reparsed, script.Dialect, opts, len(once))
+	twice, err := render(reparsed, script.Shell, opts, len(once))
 	if err != nil {
 		return "", err
 	}
@@ -103,7 +103,7 @@ func Format(script *parser.Parsed, opts Options) (string, error) {
 }
 
 func parse(text string, lang dialect.Language, simplify bool) (*syntax.File, error) {
-	file, err := syntax.NewParser(syntax.Variant(lang), syntax.KeepComments, syntax.SharedText(text, 0)).Parse(strings.NewReader(text), "")
+	file, err := syntax.NewParser(syntax.Variant(lang), syntax.KeepComments, syntax.SharedText(text, 0)).Parse(strings.NewReader(text))
 	if err != nil {
 		return nil, fmt.Errorf("parsing %s for formatting: %w", lang, err)
 	}
@@ -113,8 +113,9 @@ func parse(text string, lang dialect.Language, simplify bool) (*syntax.File, err
 	return file, nil
 }
 
-func render(file *syntax.File, d dialect.Dialect, opts Options, sizeHint int) (string, error) {
+func render(file *syntax.File, shell dialect.Shell, opts Options, sizeHint int) (string, error) {
 	printer := syntax.NewPrinter(
+		syntax.PrinterVariant(shell.Lang()),
 		syntax.Indent(opts.Indent),
 		syntax.BinaryNextLine(opts.BinaryNextLine),
 		syntax.SwitchCaseIndent(opts.SwitchCaseIndent),
@@ -126,7 +127,7 @@ func render(file *syntax.File, d dialect.Dialect, opts Options, sizeHint int) (s
 	var out strings.Builder
 	out.Grow(sizeHint)
 	if err := printer.Print(&out, file); err != nil {
-		return "", fmt.Errorf("printing formatted %s: %w", d, err)
+		return "", fmt.Errorf("printing formatted %s: %w", shell.Dialect, err)
 	}
 	return out.String(), nil
 }
