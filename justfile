@@ -90,6 +90,14 @@ corpus-shellcheck: corpus-fetch
 corpus-shells: corpus-fetch
     go run ./cmd/lintcheck shells
 
+# Ask every release of every shell in containers about corpus/probes.txt and the lint fixtures; fails on differences corpus/shell-versions.txt lacks.
+shell-versions:
+    go run ./cmd/lintcheck versions
+
+# Rewrite corpus/shell-versions.txt; classify new entries by hand.
+shell-versions-baseline:
+    go run ./cmd/lintcheck versions -update
+
 # Analyse the corpus justfiles, Makefiles and Dockerfiles, checking them against just, make and BuildKit; fails when corpus/hosts.txt no longer matches.
 corpus-hosts: corpus-fetch
     go run ./cmd/lintcheck hosts

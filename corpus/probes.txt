@@ -1,0 +1,544 @@
+# One script per line, which every release of every shell is asked about with -n
+# and compared with the parser; docs/corpus.md describes it. ␤ is a newline.
+; ls
+ls; ; ls
+ls & ; ls
+if a; then; fi
+if a; then ; b; fi
+{ ; }
+{ ; ls; }
+( ; ls )
+while a; do; done
+while a; do ; b; done
+if ; then a; fi
+if a; then b; else; fi
+f() { ; }
+a &&; b
+if a; then␤;␤b; fi
+if a; then fi
+while a; do done
+while ; do a; done
+while do a; done
+if then a; fi
+{ }
+f() { }
+( )
+x=$( )
+if a; then b; else fi
+if a; then b; elif c; then fi
+! ! ! a
+a | ! ! b
+a | ! b | c
+! a | ! b
+a || ! ! b
+a=(=x)
+a=(= b)
+a=(b = c)
+a=([0]=x)
+a=([0]+=x)
+a=($b==c)
+a=("a"=)
+a=(x$y=(z))
+a=($[1+1]=x)
+declare a=($b=c)
+a[$i]
+a[$i]x b
+a["x y"]z
+a[$(echo 1)] c
+a[$i]+=b
+a[$((i+1))]=b
+a[ $i ]=b
+a["x]"]=b
+a[$i]= b
+a[$i] = b
+a[1]b=c
+x=1 a[$i]b c
+a[$i]b() { c; }
+a[$i]b
+a[${i}]/x
+for x in a; do; b; done
+until a; do; b; done
+case x in x) ; esac
+a &; b
+a ;
+ls |& ! b
+echo a[$i]=b
+a[$i]$x=b
+a[i]$x
+export a=(b)
+readonly a=(b)
+typeset a=(b)
+local a=(b)
+a[$i] b
+a[$i]+ b
+a[1 2]x
+cells=(a$x=b c)
+x=(${y}=(z))
+x=("a"=b)
+x=(`echo a`=b)
+local_=1; readonly items=(a b)
+! ! true
+foo() ! { :; }
+foo() while false; do :; done
+function foo if true; then :; fi
+function foo [[ a ]]
+let x=(1)
+export items=(a b)
+command items=(a b)
+echo items=(a b)
+${pfx}::from () { :; }
+function -$0-rand() { :; }
+function x"${1:-}"() { :; }
+function $0_error { :; }
+foo$x() { :; }
+foo $x() { :; }
+$hooks[@] () { : }
+f"x y"() { :; }
+'a b'() { :; }
+f$(x)() { :; }
+(( 1 )) || _x_$fun()␤{ :; }
+unset foo␤foo
+f()
+function f
+function f g
+f() g
+f() { :; }; f g h() { :; }
+local f() { :; }
+local f g() { :; }
+typeset f() { :; }
+export f() { :; }
+if a; then f() fi
+print ${x/{f}/a}
+print ${x//{_F_}/. {f} b}
+print ${x//a/{x,y,z}}
+print ${x/{f/a}
+print "${x/{f}/a}"
+print ${x:-{a}}
+print ${x/a/{b}
+print ${x#{a}}
+print ${x:-{a}
+print "${x:-{a}"
+if [[ a == b␤ || c == d ]]; then :; fi
+if [[ a == b␤ && c == d ]]; then :; fi
+if [[ ( a == b␤ || c == d␤ )␤ ]]; then :; fi
+[[ a␤ ]]
+[[␤a ]]
+[[ a =~ ^[0-7]{1,3} ]]
+[[ a =~ "b"␤ || a =~ c ]]
+print ${(l.3..-.)}
+print ${(l.((3-${#X}-5))..-.)}
+print ${(l:$(( 2 * 3 ))::=0:):-}
+print ${(l.${#a[1,(r)(#i)b]}..?.)~:-}
+print ${(j(|))x}
+print "(${(j(|))x})"
+print "a(*:|)(${(j(|))x})(|:*)"
+(( ? ))
+(( ? == 0 ))
+(( ! ? ))
+(( x = ? ))
+(( # ))
+(( # > 2 ))
+(( ! # ))
+(( #x ))
+(( #_x == 0 ))
+(( #x < 1 * $1 ))
+(( ( #x == 0 ) || 1 ))
+if ( (( #x == 0 )) || a); then :; fi
+(( ##a ))
+(( x + ##a ))
+(( x + ##$c ))
+(( [##8] 5 ))
+(( [##8] ##$P ))
+print $(( [#16] 5 ))
+print $(( [#16_4] 5 ))
+(( ++_X_$n ))
+(( --_X_$n ))
+(( _X_$n++ ))
+(( .shadow.depth+1 ))
+print $((.shadow.depth+1))
+((.shadow.depth++))
+print ${.shadow.stack}
+print ${.shadow.stack[1]?no x}
+print ${.shadow.stack[1]#?@}
+print ${.a}
+.a.b=1
+a.b=1
+.a=1
+declare $var=1
+declare $var="${v@Q}"
+typeset x$y=z
+local $a $b
+case x in (|ftp(|s)|git) a;; esac
+case x in (a | b) a;; esac
+case x in (del-a | del-b\\ c) a;; esac
+case x in (*# SKIP*) a;; esac
+case x in (not ok*) a;; esac
+case x in ((#b)([0-9]##) ##(*)) a;; esac
+case x in ((#b)a) b;; esac
+case x in (␤(#b)([0-9a-f]##) ##(*)) a;; esac
+case x in (\# N a*|\# e*) a;; esac
+case x in (f@*) a ;& ([bc]@*) b;; esac
+case x in a b) c;; esac
+case x in (a|b) c;; esac
+case x in (a)b) c;; esac
+case x in (a|b)c) d;; esac
+case x in a|(b|c)) d;; esac
+for i in {$#d[@]..1}; do :; done
+for i in {1..$#d[@]}; do :; done
+a=(b;c)
+a=(b;c d)
+a=(b&c)
+a=(b;)
+a=(;b)
+a=(b|c)
+a=(b␤;c)
+if (( 1 )) { a } elif (( 2 )) { b } elif (( 3 )) { c } else { d }
+if (($4==0)){c=1;} elif (($4==1)){c=2;}
+if (($4==0)){c=1;} elif (($4==1)){c=2;} else {c=3;}
+f() { local c;if (($4==0)){c=1;} elif (($4==1)){c=2;} ; }
+local -a _a=( ${(f)"$({{LIB}}/x --no 2>/dev/null)"} )
+print $({{LIB}}/x)
+{{a}}
+print ${(@f)"$(echo "${(Fk)z[@]}" | eval "$f")"}
+print ${^${(u@f)"$(<"$a[b]")":gs:@:}}
+print "${(k)z[@]:gs:@::}"
+print ${x:gs/a/b/}
+print ${x:gs:a:b:}
+print ${x:s:a:b}
+print "$fg[red]\n"
+print "$fg[red]==> x!$y\n"
+print "$fg_bold[default] ==> Up!$reset_color\n"
+print "$a[b]c"
+print "$a[$b]"
+print "$a[$b[1]]"
+print "$a[x y]"
+print "$a[${b}]: d"
+print "${a}[b"
+print "$a[b"
+print "$a [b"
+print x$a[b]/c
+for p in ${^path}/z-*(N-.)␤do :; done
+for p in ${^p}/z-*(N-.); do :; done
+for p in ${^p}/z-*(N-.)␤␤do␤    if [[ -x $p ]]; then␤        a␤    fi␤done
+d=( ${${(M)${(f)"$(g l)"}\:#G n\:*}#*\: } )
+print ${x\:#a}
+print ${x\:-a}
+t=${t//(#b)\\\$\\\{(([^\{\}]|\\\\{|\\\\})#)([^\\])\\\}/\\$\\\\{${m[1]}${m[3]}\\\\}}
+eval e\=\( ${t:gs/\\{/\{/:gs/\\}/\}/} \)
+print ${${(Mo)$(a b):%<*>}//(<|>)/}
+print ${$(a):%<*>}
+print ${x:%a}
+if [[ $w[C] = (|[A-Z]) ]]; then :; fi
+if [[ $w = (|Z) ]]; then :; fi
+p=${(#)$(( #p + 1 ))}
+print ${(#)x}
+case $n in␤a)␤  if [[ $w[C] = (|[A-Z]) ]]; then␤    :␤  fi␤  ;;␤esac
+p=( "${(@)${(@M)o#${(l.3..?.)~:-}[^x]#}##*[x]}" )
+if [[ $S -le 0 ]]; then a; fi
+if ! [[ -z $d ]] && p "%s" "$d"␤then a; fi
+if ! [[ -z $d ]] && p "%s" "$d"; then a; fi
+if ! [[ -z $d ]] && p; then a; fi
+if ! [[ -z $d ]]; then a; fi
+if ! { a }; then a; fi
+if ! ( a ); then a; fi
+if $x; then a; fi
+builtin p "$fg[blue] => $r"
+a=( "u[$t[use]]:use:->use" "b" )
+(( x )) && { a } &!
+{ a } >&$fd
+{ a } always { b }
+{ a } always { b } < c
+x=(a) && { a }
+FOO=b for
+FOO=b if
+FOO=b while
+FOO=b do
+FOO=b {
+FOO=b [[ a ]]
+FOO=b (( 1 ))
+if !($a && $b); then :; fi
+!(a)
+! (a)
+!(a && b)
+for - in a; do :; done
+for i.j in a; do :; done
+for 1 in a; do :; done
+for a-b in a; do :; done
+for $x in a; do :; done
+for 'x' in a; do :; done
+select a-b in a; do :; done
+[[ b =~ foo|bar ]]
+[[ b =~ c|a ]]
+[[ b =~ (< >) ]]
+[[ b =~ (a b) ]]
+[[ b =~ a-(b| >>)-c ]]
+[[ b =~ (a|b) ]]
+[[ b =~ (a|b)|c ]]
+[[ b =~ (a;b) ]]
+[[ b =~ a;b ]]
+[[ b =~ (a&b) ]]
+[[ b =~ ([a-z]+)() ]]
+[[ b =~ a(b) ]]
+[[ b =~ ^a$ ]]
+[[ b =~ a<b ]]
+[[ b =~ a>b ]]
+[[ b =~ (a>b) ]]
+[[ b =~ (a<b) ]]
+a= (1 2)
+a= (b)
+[[ a 3< b ]]
+[[ a 3> b ]]
+[[ a 3 < b ]]
+typeset s+=(a b)
+typeset a=(x y)
+local a=(1 2)
+local -a a=(1 2)
+export a=(1 2)
+readonly a=(1 2)
+typeset -a a=(1)
+a=(1 2)
+a+=(1 2)
+x=1 a=(1 2)
+function a/b#c { :; }
+function a#b { :; }
+function a/b { :; }
+function a-b { :; }
+function a:b { :; }
+function a.b { :; }
+function a+b { :; }
+function a=b { :; }
+function a,b { :; }
+function a@b { :; }
+function a%b { :; }
+function a^b { :; }
+function a]b { :; }
+function !a { :; }
+function é { :; }
+a/b#c() { :; }
+a=b() { :; }
+a-n=e ( ) { :; }
+a/b() { :; }
+a,b() { :; }
+a.b() { :; }
+a:b() { :; }
+a@b() { :; }
+a%b() { :; }
+a+b() { :; }
+é() { :; }
+a]b() { :; }
+1a() { :; }
+1() { :; }
+-a() { :; }
+.a() { :; }
+@() { :; }
+%() { :; }
+[() { :; }
+d="${l##*([}"
+d="${l##*([a)}"
+d=${l##*([}
+d="${l##*(a)}"
+d="${l##*(a}"
+d="${l#@(a}"
+d="${l##[}"
+d="${l%(}"
+d="${l/([/x}"
+f() g() { :; }
+f() ( a )
+f() a
+f() x=1
+f() [[ a ]]
+f() if a; then b; fi
+f()␤␤{ :; }
+cat <<< a
+cat <<<a
+cat <<'E'␤x␤E
+cat <<-E␤	x␤	E
+a=$(cat <<E␤x␤E␤)
+a=$(cat <<E␤x␤E)
+a |& b
+a &> f
+a &>> f
+a >& f
+a <> f
+a >| f
+a {fd}> f
+a <(b)
+a > >(b)
+a=$(<f)
+a=${ b; }
+a=${| b; }
+a=`b`
+a=$'x\ny'
+a=$"x"
+a=$((1+2))
+a=$[1+2]
+a=$((a ? b : c))
+a=$((a, b))
+a=$((a ** b))
+a=$((2#101))
+a=$((a[1]++))
+((a++))
+((a)); b
+(( (a) || (b) ))
+((a) ; (b))
+( (a) )
+let a=1+2
+[[ a == b && c != d ]]
+[[ a == (b|c) ]]
+[[ a == @(b|c) ]]
+[[ a -nt b ]]
+[[ -v a ]]
+[[ -R a ]]
+[[ a == b ]] && c
+[[ ! a ]]
+[[ ( a ) ]]
+[[ ]]
+[ a == b ]
+case a in b) c;; esac
+case a in b) c;& d) e;; esac
+case a in b) c;;& d) e;; esac
+case a in b) c;| d) e;; esac
+case a in (b) c;; esac
+case a in b) c; esac
+case a in esac
+case a { b) c;; }
+for a; do b; done
+for a in b; do c; done
+for a in b c␤do d; done
+for a { b }
+for a in b; { c; }
+for ((i=0;i<3;i++)); do a; done
+for ((;;)); do a; done
+for ((i=0;i<3;i++)) { a; }
+for a (b c) d
+for a b in c d; do e; done
+foreach a (b c)␤d␤end
+repeat 3 a
+select a in b; do c; done
+select a; do b; done
+while a; do b; done
+until a; do b; done
+if a; then b; elif c; then d; else e; fi
+if a { b }
+if [[ a ]] b
+time a
+time -p a
+time { a; }
+time a | b
+time
+coproc a
+coproc n { a; }
+coproc { a; }
+function f { a; }
+function f() { a; }
+function f () ( a )
+function { a }
+() { a }
+() { a } b c
+f() { a; } > b
+f() ((1))
+f() for a in b; do c; done
+f() { a; }; f
+{ a; } | b
+( a; b )
+{ a; b; } > c
+a && b || c
+a; b; c
+a &␤b
+a=1 b=2 c
+a=(1 2 3)
+a=([0]=1 [2]=3)
+a[0]=1
+a[1+2]=3
+a+=b
+a+=(b)
+declare -A a=([x]=y)
+typeset -A a=([x]=y)
+a=b=c
+a.b=c
+echo ${a}
+echo ${a:-b} ${a:=b} ${a:?b} ${a:+b}
+echo ${a-b} ${a=b} ${a?b} ${a+b}
+echo ${#a} ${a%b} ${a%%b} ${a#b} ${a##b}
+echo ${a/b/c} ${a//b/c} ${a/#b/c} ${a/%b/c}
+echo ${a:1} ${a:1:2} ${a: -1}
+echo ${a^} ${a^^} ${a,} ${a,,}
+echo ${a@Q} ${a@U}
+echo ${!a} ${!a*} ${!a[@]}
+echo ${a[0]} ${a[@]} ${#a[@]}
+echo ${a[i+1]} ${a[$i]} ${a["x y"]}
+echo ${(f)a} ${(@)a} ${=a} ${~a} ${^a}
+echo ${${a}#b} ${a:t:r}
+echo ${a:|b} ${a:*b} ${a:^b}
+echo $a[1] $a[1,2]
+echo @(a|b) *(a) +(a) ?(a) !(a)
+echo {a,b} {1..3} {a..z..2}
+echo a{b,c}d{e,f}
+echo *(.) **/*(N)
+echo ~ ~a ~+ ~-
+echo =a
+echo "a$b${c}$(d)`e`$((1))"
+echo "a\"b" 'c' \d
+echo a#b #c
+echo "a␤b"
+echo a \␤b
+a >b 2>&1
+a 2>&1 >b
+a >&-
+a <&0-
+> a b
+>a
+a=b >c
+alias a=b
+a: b
+namespace a { b=1; }
+a=(b=1 c=2)
+typeset -T A=(b=1)
+echo ${.sh.version}
+while a; do b; done <<E␤c␤E
+a || ␤b
+a |␤b
+a␤| b
+a; ␤; b
+;;
+)
+}
+fi
+done
+then
+esac
+do a
+{ a
+( a
+"a
+'a
+$(a
+${a
+if a
+if a; then b
+while a; do b
+case a in
+for a in b
+f() {
+a |
+a &&
+a ;; b
+a & & b
+a | | b
+< 
+>> 
+cat <<
+[[ a
+(( a
+$((a
+`a
+echo "${x:-it's}"
+echo "${x+it's}"
+echo "${x#it's}"
+cat <<E␤${x:-it's}␤E
+: $(( ${x:-it's} ))
+f() echo hi
+f() >x
+a['x]']=b
+case a { (b) c;; d) e; }
+[[ x =~ (a)|^(b) ]]

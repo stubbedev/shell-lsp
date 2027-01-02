@@ -39,22 +39,33 @@ const (
 )
 
 type realShellSpec struct {
-	name        string
-	argv        []string
-	syntaxError string
-	ours        dialect.Shell
+	name string
+	argv []string
+	// syntaxErrors are what the shell says about syntax, for one whose status
+	// does not tell.
+	syntaxErrors []string
+	ours         dialect.Shell
 }
 
 var realShells = [...]realShellSpec{
 	bashShell:    {name: "bash", argv: []string{"bash", "-O", "extglob", "-n"}, ours: dialect.Shell{Dialect: dialect.Bash}},
 	dashShell:    {name: "dash", argv: []string{"dash", "-n"}, ours: dialect.Shell{Dialect: dialect.Dash}},
-	zshShell:     {name: "zsh", argv: []string{"zsh", "-f", "-n"}, syntaxError: "parse error", ours: dialect.Shell{Dialect: dialect.Zsh}},
+	zshShell:     {name: "zsh", argv: []string{"zsh", "-f", "-n"}, syntaxErrors: []string{"parse error", "unmatched ", "closing brace expected"}, ours: dialect.Shell{Dialect: dialect.Zsh}},
 	kshShell:     {name: "ksh", argv: []string{"ksh", "-n"}, ours: dialect.Shell{Dialect: dialect.Ksh}},
 	mkshShell:    {name: "mksh", argv: []string{"mksh", "-n"}, ours: dialect.FlavorMksh.Shell()},
 	busyboxShell: {name: "busybox", argv: []string{"busybox", "sh", "-n"}, ours: dialect.Shell{Dialect: dialect.Busybox}},
 }
 
 const oilsBusyboxName = "ash"
+
+// accepts reads the shell's answer. zsh also fails for what is no syntax, and
+// goes on after a syntax error to end with the status of the last command.
+func (s realShellSpec) accepts(status int, stderr string) bool {
+	if s.syntaxErrors == nil {
+		return status == 0
+	}
+	return !slices.ContainsFunc(s.syntaxErrors, func(said string) bool { return strings.Contains(stderr, said) })
+}
 
 func (s realShell) String() string { return realShells[s].name }
 
@@ -110,20 +121,36 @@ var verdictNames = [...]string{shellRejects: "shell-rejects", parserRejects: "pa
 
 func (v verdict) String() string { return verdictNames[v] }
 
+const releasesMark = "@"
+
+// A difference names its releases only when it does not hold for all that
+// were asked, and is outdated when the newest one agrees with the parser.
 type difference struct {
-	id      string
-	shell   realShell
-	verdict verdict
-	detail  string
+	id       string
+	shell    realShell
+	releases string
+	outdated bool
+	verdict  verdict
+	detail   string
 }
 
-func (d difference) key() string { return d.shell.String() + " " + d.verdict.String() + " " + d.id }
+func (d difference) subject() string {
+	return d.shell.String() + " " + d.verdict.String() + " " + d.id
+}
+
+func (d difference) key() string {
+	shell := d.shell.String()
+	if d.releases != "" {
+		shell += releasesMark + d.releases
+	}
+	return shell + " " + d.verdict.String() + " " + d.id
+}
 
 func cmpDifference(a, b difference) int {
 	if n := strings.Compare(a.id, b.id); n != 0 {
 		return n
 	}
-	return cmp.Compare(a.shell, b.shell)
+	return cmp.Or(cmp.Compare(a.shell, b.shell), cmp.Compare(a.verdict, b.verdict))
 }
 
 func runShells(ctx context.Context, args []string) error {
@@ -152,38 +179,50 @@ func runShells(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if *explain {
+	return shellsFormat.check(baselineRun{file: *baselineFile, update: *update, explain: *explain, count: len(items), refresh: "just corpus-baseline"}, got)
+}
+
+type baselineRun struct {
+	file    string
+	update  bool
+	explain bool
+	count   int
+	refresh string
+}
+
+func (f baselineFormat) check(run baselineRun, got []difference) error {
+	if run.explain {
 		for _, d := range got {
 			fmt.Printf("%s: %s\n", d.key(), d.detail)
 		}
 	}
-	want, err := readShellsBaseline(*baselineFile, *update)
+	want, err := f.read(run.file, run.update)
 	if err != nil {
 		return err
 	}
-	if *update {
-		return atomicfile.Write(*baselineFile, []byte(renderShellsBaseline(reclassify(want, len(items), got))))
+	if run.update {
+		return atomicfile.Write(run.file, []byte(f.render(reclassify(want, run.count, got))))
 	}
-	problems := diffShells(want, len(items), got)
+	problems := f.diff(want, run.count, got)
 	if len(problems) == 0 {
-		fmt.Printf("%d parses match %s\n", len(items), *baselineFile)
+		fmt.Printf("%s: %d, matching %s\n", f.counted, run.count, run.file)
 		return nil
 	}
 	for _, p := range problems {
 		fmt.Println(p)
 	}
-	return fmt.Errorf("the parser no longer matches %s; fix the new differences, or run `just corpus-baseline`, classify the new entries and review the diff", *baselineFile)
+	return fmt.Errorf("the parser no longer matches %s; fix the new differences, or run `%s`, classify the new entries and review the diff", run.file, run.refresh)
 }
 
-func readShellsBaseline(file string, missingOK bool) (shellsBaseline, error) {
+func (f baselineFormat) read(file string, missingOK bool) (shellsBaseline, error) {
 	raw, err := os.ReadFile(file) //nolint:gosec
 	if errors.Is(err, os.ErrNotExist) && missingOK {
 		return shellsBaseline{}, nil
 	}
 	if err != nil {
-		return shellsBaseline{}, fmt.Errorf("reading the shells baseline: %w", err)
+		return shellsBaseline{}, fmt.Errorf("reading the baseline: %w", err)
 	}
-	b, err := parseShellsBaseline(string(raw))
+	b, err := f.parse(string(raw))
 	if err != nil {
 		return shellsBaseline{}, fmt.Errorf("%s: %w", file, err)
 	}
@@ -256,10 +295,10 @@ func runShell(ctx context.Context, shell realShell, text string) (accepted bool,
 	runErr := cmd.Run()
 	message, _, _ = strings.Cut(stderr.String(), "\n")
 	if runErr == nil {
-		return true, message, nil
+		return spec.accepts(0, stderr.String()), message, nil
 	}
 	if exitErr, ok := errors.AsType[*exec.ExitError](runErr); ok && exitErr.ExitCode() > 0 && ctx.Err() == nil {
-		return spec.syntaxError != "" && !strings.Contains(stderr.String(), spec.syntaxError), message, nil
+		return spec.accepts(exitErr.ExitCode(), stderr.String()), message, nil
 	}
 	return false, "", fmt.Errorf("%s: %w: %s", strings.Join(spec.argv, " "), runErr, strings.TrimSpace(stderr.String()))
 }

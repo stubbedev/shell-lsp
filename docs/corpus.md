@@ -167,7 +167,7 @@ runs the shell for that dialect with `-n`:
 | --- | --- |
 | bash | `bash -O extglob -n` (bash 5.3); the parser always accepts extended globs |
 | sh, dash | `dash -n` |
-| zsh | `zsh -f -n`; only a "parse error" counts, since zsh -n also exits non-zero after `! cmd` and on some checks of constant expressions |
+| zsh | `zsh -f -n`; its messages about syntax count rather than its status, since zsh -n also exits non-zero after `! cmd` and zero when more commands follow an error |
 | ksh | `ksh -n`, ksh93u+m 1.0.10, which the flake builds from `nix/ksh93.nix` because nixpkgs packages only the abandoned ksh 2020 |
 | mksh | `mksh -n` |
 | BusyBox | `busybox sh -n` |
@@ -190,8 +190,8 @@ Every entry carries one of these categories:
 
 - `posix-extension`: the script is POSIX sh, dash or BusyBox ash and uses
   bash, ksh or zsh syntax that the shell rejects, such as arrays, `function`,
-  `[[` or names with `-`. The parser reads every POSIX dialect with the bash grammar, so the
-  rest of the file still gets a syntax tree, and the linter reports each such
+  `[[` or names with `-`. The parser reads every POSIX dialect with the grammar
+  of bash, under the rules of POSIX where the two conflict, so the rest of the file still gets a syntax tree, and the linter reports each such
   construct as a portability finding (SC3xxx) instead.
 - `other-dialect`: the parser reports a construct of another dialect, such as
   bash's `${x@P}` or `${!name}` in zsh, as a dialect error, while the shell's
@@ -212,17 +212,50 @@ Every entry carries one of these categories:
   parses as an arithmetic expression or not as commands.
 - `stricter-by-design`: the parser rejects on purpose what the shell accepts
   but has no useful meaning, such as an expansion in a here-document
-  delimiter or an array assigned before a bash command.
-- `parser-gap`: the parser is wrong for that shell, rejecting valid syntax
-  (zsh function names built from expansions, `&|`, arithmetic on `#` and
-  `?`) or accepting invalid syntax (array declarations in mksh). These are
-  known bugs, not decisions; fixing one removes its entries.
+  delimiter, an array assigned before a bash command, a zsh `if` without
+  `then` or body, or the digit in `[[ a 3< b ]]` that mksh drops.
+- `lenient`: the parser accepts what the shell rejects, so that the rest of the
+  file has a syntax tree, a check can report it, as SC2111 does `function f()`
+  in ksh, or a tool can preprocess it, as Bats does `@test`.
+- `parser-gap`: the parser is wrong for that shell. These are known bugs, not
+  decisions; fixing one removes its entries, and there are none at the moment.
+- `older-release`: the newest release agrees with the parser and an older one
+  does not. Only the comparison with every release, below, has these, and it
+  assigns them by itself.
 - `unclassified`: a new difference that `just corpus-baseline` wrote and no
   one has classified yet. The check fails until each gets one of the
   categories above.
 
-What the parser reads differently from the library it started from, much of it
-found by this check, is listed in
+### Every release of every shell
+
+The comparison above asks one release of each shell. Systems ship others:
+macOS has bash 3.2, and enterprise distributions keep a shell for a decade.
+`just shell-versions` asks every release listed in
+[cmd/lintcheck/releases.go](../cmd/lintcheck/releases.go), each in its own
+container, about
+
+- every line of [corpus/probes.txt](../corpus/probes.txt), for all six shells,
+- every lint fixture, for the shell it is written in.
+
+| Shell | Releases |
+| --- | --- |
+| bash | 3.0 to 5.3, every minor release |
+| zsh | 5.0.8 to 5.9 |
+| BusyBox | 1.31 to 1.38 |
+| dash | 0.5.8 to 0.5.13 |
+| ksh93 | 93u+, 93u+m 1.0.4 and 1.0.10 |
+| mksh | R54, R57 and R59 |
+
+[corpus/shell-versions.txt](../corpus/shell-versions.txt) lists the
+differences in the format and categories of `corpus/shells.txt`. An entry that
+does not hold for all releases names those it holds for, as in
+`bash@3.00.22..4.1.17`. CI runs the comparison whenever the parser, the
+fixtures or the probes change. `go run ./cmd/lintcheck versions -shell bash`
+prints the differences of one shell, and `just shell-versions-baseline`
+rewrites the file. A new construct gets its probes, the forms the shells reject
+included.
+
+How the parser reads what the shells leave open is in
 [internal/shell/syntax/README.md](../internal/shell/syntax/README.md).
 
 ## Justfiles, Makefiles and Dockerfiles

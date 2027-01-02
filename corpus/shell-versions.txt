@@ -1,0 +1,630 @@
+# Known differences between the parser and every release of every shell, written
+# by `just shell-versions-baseline` and classified by hand as docs/corpus.md describes.
+# Each line: category shell[@releases] verdict probe
+# releases asked: 41
+older-release bash@3.00.22..4.1.17 shell-rejects ! ! ! a
+posix-extension dash shell-rejects ! ! ! a
+posix-extension busybox shell-rejects ! ! ! a
+older-release bash@3.00.22..4.1.17 shell-rejects ! ! true
+posix-extension dash shell-rejects ! ! true
+posix-extension busybox shell-rejects ! ! true
+runtime-check bash parser-rejects ${pfx}::from () { :; }
+runtime-check busybox@1.37.0..1.38.0 parser-rejects ${pfx}::from () { :; }
+posix-extension dash shell-rejects %() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects %() { :; }
+runtime-check bash parser-rejects 'a b'() { :; }
+runtime-check busybox@1.37.0..1.38.0 parser-rejects 'a b'() { :; }
+runtime-check bash parser-rejects (( ! # ))
+runtime-check ksh parser-rejects (( ! # ))
+runtime-check mksh parser-rejects (( ! # ))
+runtime-check bash parser-rejects (( # ))
+runtime-check ksh parser-rejects (( # ))
+runtime-check mksh parser-rejects (( # ))
+runtime-check bash parser-rejects (( # > 2 ))
+runtime-check ksh parser-rejects (( # > 2 ))
+runtime-check mksh parser-rejects (( # > 2 ))
+runtime-check bash parser-rejects (( ##a ))
+runtime-check ksh parser-rejects (( ##a ))
+runtime-check bash parser-rejects (( #_x == 0 ))
+runtime-check ksh parser-rejects (( #_x == 0 ))
+runtime-check bash parser-rejects (( #x ))
+runtime-check ksh parser-rejects (( #x ))
+runtime-check bash parser-rejects (( #x < 1 * $1 ))
+runtime-check ksh parser-rejects (( #x < 1 * $1 ))
+runtime-check bash parser-rejects (( ( #x == 0 ) || 1 ))
+runtime-check ksh parser-rejects (( ( #x == 0 ) || 1 ))
+runtime-check mksh parser-rejects (( ( #x == 0 ) || 1 ))
+runtime-check bash parser-rejects (( .shadow.depth+1 ))
+runtime-check dash parser-rejects (( .shadow.depth+1 ))
+runtime-check mksh parser-rejects (( .shadow.depth+1 ))
+runtime-check busybox parser-rejects (( .shadow.depth+1 ))
+runtime-check bash parser-rejects (( 1 )) || _x_$fun()␤{ :; }
+runtime-check busybox@1.37.0..1.38.0 parser-rejects (( 1 )) || _x_$fun()␤{ :; }
+runtime-check bash parser-rejects (( [##8] ##$P ))
+runtime-check ksh parser-rejects (( [##8] ##$P ))
+runtime-check mksh parser-rejects (( [##8] ##$P ))
+stricter-by-design mksh parser-rejects (( a
+runtime-check bash parser-rejects (( x + ##$c ))
+runtime-check ksh parser-rejects (( x + ##$c ))
+runtime-check mksh parser-rejects (( x + ##$c ))
+runtime-check bash parser-rejects (( x + ##a ))
+runtime-check ksh parser-rejects (( x + ##a ))
+runtime-check mksh parser-rejects (( x + ##a ))
+runtime-check bash parser-rejects ((.shadow.depth++))
+runtime-check dash parser-rejects ((.shadow.depth++))
+runtime-check mksh parser-rejects ((.shadow.depth++))
+runtime-check busybox parser-rejects ((.shadow.depth++))
+posix-extension dash shell-rejects -a() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects -a() { :; }
+posix-extension dash shell-rejects .a() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects .a() { :; }
+posix-extension dash shell-rejects 1() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects 1() { :; }
+posix-extension dash shell-rejects 1a() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects 1a() { :; }
+runtime-check busybox@1.37.0..1.38.0 parser-rejects @() { :; }
+posix-extension dash shell-rejects [() { :; }
+runtime-check ksh parser-rejects [() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects [() { :; }
+posix-extension dash shell-rejects [[ ( a ) ]]
+posix-extension busybox shell-rejects [[ ( a ) ]]
+older-release bash@3.00.22..4.2.53 shell-rejects [[ -R a ]]
+runtime-check zsh parser-rejects [[ -R a ]]
+older-release bash@3.00.22..4.1.17 shell-rejects [[ -v a ]]
+older-release mksh@R54 shell-rejects [[ -v a ]]
+other-dialect dash parser-rejects [[ ]]
+other-dialect busybox parser-rejects [[ ]]
+other-dialect dash parser-rejects [[ a
+other-dialect busybox parser-rejects [[ a
+other-dialect dash parser-rejects [[ a 3 < b ]]
+other-dialect busybox parser-rejects [[ a 3 < b ]]
+other-dialect dash parser-rejects [[ a 3< b ]]
+stricter-by-design zsh parser-rejects [[ a 3< b ]]
+older-release ksh@93u+ parser-rejects [[ a 3< b ]]
+stricter-by-design mksh parser-rejects [[ a 3< b ]]
+other-dialect busybox parser-rejects [[ a 3< b ]]
+other-dialect dash parser-rejects [[ a 3> b ]]
+stricter-by-design zsh parser-rejects [[ a 3> b ]]
+older-release ksh@93u+ parser-rejects [[ a 3> b ]]
+stricter-by-design mksh parser-rejects [[ a 3> b ]]
+other-dialect busybox parser-rejects [[ a 3> b ]]
+posix-extension dash shell-rejects [[ a == @(b|c) ]]
+posix-extension busybox shell-rejects [[ a == @(b|c) ]]
+posix-extension dash shell-rejects [[ a =~ "b"␤ || a =~ c ]]
+posix-extension busybox shell-rejects [[ a =~ "b"␤ || a =~ c ]]
+older-release ksh@93u+ shell-rejects [[ a =~ ^[0-7]{1,3} ]]
+other-dialect dash parser-rejects [[ a␤ ]]
+other-dialect busybox parser-rejects [[ a␤ ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ (< >) ]]
+posix-extension dash shell-rejects [[ b =~ (< >) ]]
+posix-extension busybox shell-rejects [[ b =~ (< >) ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ ([a-z]+)() ]]
+posix-extension dash shell-rejects [[ b =~ ([a-z]+)() ]]
+posix-extension busybox shell-rejects [[ b =~ ([a-z]+)() ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ (a b) ]]
+posix-extension dash shell-rejects [[ b =~ (a b) ]]
+posix-extension busybox shell-rejects [[ b =~ (a b) ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ (a&b) ]]
+posix-extension dash shell-rejects [[ b =~ (a&b) ]]
+posix-extension busybox shell-rejects [[ b =~ (a&b) ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ (a;b) ]]
+posix-extension dash shell-rejects [[ b =~ (a;b) ]]
+posix-extension busybox shell-rejects [[ b =~ (a;b) ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ (a<b) ]]
+posix-extension dash shell-rejects [[ b =~ (a<b) ]]
+posix-extension busybox shell-rejects [[ b =~ (a<b) ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ (a>b) ]]
+posix-extension dash shell-rejects [[ b =~ (a>b) ]]
+posix-extension busybox shell-rejects [[ b =~ (a>b) ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ (a|b) ]]
+posix-extension dash shell-rejects [[ b =~ (a|b) ]]
+posix-extension busybox shell-rejects [[ b =~ (a|b) ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ (a|b)|c ]]
+posix-extension dash shell-rejects [[ b =~ (a|b)|c ]]
+posix-extension busybox shell-rejects [[ b =~ (a|b)|c ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ a(b) ]]
+posix-extension dash shell-rejects [[ b =~ a(b) ]]
+posix-extension busybox shell-rejects [[ b =~ a(b) ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ a-(b| >>)-c ]]
+posix-extension dash shell-rejects [[ b =~ a-(b| >>)-c ]]
+posix-extension busybox shell-rejects [[ b =~ a-(b| >>)-c ]]
+other-dialect dash parser-rejects [[ b =~ a;b ]]
+other-dialect busybox parser-rejects [[ b =~ a;b ]]
+other-dialect dash parser-rejects [[ b =~ a<b ]]
+other-dialect busybox parser-rejects [[ b =~ a<b ]]
+other-dialect dash parser-rejects [[ b =~ a>b ]]
+other-dialect busybox parser-rejects [[ b =~ a>b ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ c|a ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ b =~ foo|bar ]]
+older-release bash@3.00.22..3.1.23 shell-rejects [[ x =~ (a)|^(b) ]]
+posix-extension dash shell-rejects [[ x =~ (a)|^(b) ]]
+posix-extension busybox shell-rejects [[ x =~ (a)|^(b) ]]
+older-release zsh@5.0.8..5.2 shell-rejects [[␤a ]]
+older-release ksh@93u+ parser-rejects a & & b
+stricter-by-design zsh parser-rejects a &&
+stricter-by-design zsh parser-rejects a &&; b
+stricter-by-design ksh parser-rejects a &&; b
+older-release bash@3.00.22..3.2.57 shell-rejects a &>> f
+older-release ksh@93u+ parser-rejects a &>> f
+posix-extension busybox shell-rejects a &>> f
+posix-extension dash shell-rejects a <(b)
+older-release busybox@1.31.1..1.33.1 shell-rejects a <(b)
+posix-extension dash shell-rejects a > >(b)
+older-release busybox@1.31.1..1.33.1 shell-rejects a > >(b)
+other-dialect mksh parser-rejects a {fd}> f
+older-release bash@3.00.22..3.2.57 shell-rejects a |& b
+posix-extension dash shell-rejects a |& b
+posix-extension busybox shell-rejects a |& b
+older-release bash@3.00.22..4.1.17 shell-rejects a || ! ! b
+posix-extension dash shell-rejects a || ! ! b
+posix-extension busybox shell-rejects a || ! ! b
+posix-extension dash shell-rejects a%b() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects a%b() { :; }
+older-release bash@3.00.22 shell-rejects a+=(1 2)
+posix-extension dash shell-rejects a+=(1 2)
+posix-extension busybox shell-rejects a+=(1 2)
+older-release bash@3.00.22 shell-rejects a+=(b)
+posix-extension dash shell-rejects a+=(b)
+posix-extension busybox shell-rejects a+=(b)
+posix-extension dash shell-rejects a+b() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects a+b() { :; }
+posix-extension dash shell-rejects a,b() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects a,b() { :; }
+posix-extension dash shell-rejects a-n=e ( ) { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects a-n=e ( ) { :; }
+posix-extension dash shell-rejects a.b() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects a.b() { :; }
+posix-extension dash shell-rejects a/b#c() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects a/b#c() { :; }
+posix-extension dash shell-rejects a/b() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects a/b() { :; }
+posix-extension dash shell-rejects a:b() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects a:b() { :; }
+stricter-by-design bash@3.00.22..3.2.57,4.1.17..5.3.20 parser-rejects a=$(cat <<E␤x␤E)
+other-dialect zsh parser-rejects a=${ b; }
+other-dialect zsh parser-rejects a=${| b; }
+other-dialect ksh parser-rejects a=${| b; }
+posix-extension dash shell-rejects a=( "u[$t[use]]:use:->use" "b" )
+posix-extension busybox shell-rejects a=( "u[$t[use]]:use:->use" "b" )
+posix-extension dash shell-rejects a=("a"=)
+posix-extension busybox shell-rejects a=("a"=)
+posix-extension dash shell-rejects a=($[1+1]=x)
+posix-extension busybox shell-rejects a=($[1+1]=x)
+posix-extension dash shell-rejects a=($b==c)
+posix-extension busybox shell-rejects a=($b==c)
+posix-extension dash shell-rejects a=(1 2 3)
+posix-extension busybox shell-rejects a=(1 2 3)
+posix-extension dash shell-rejects a=(1 2)
+posix-extension busybox shell-rejects a=(1 2)
+older-release bash@3.00.22..5.1.16 parser-rejects a=(;b)
+posix-extension dash shell-rejects a=(= b)
+posix-extension busybox shell-rejects a=(= b)
+posix-extension dash shell-rejects a=(=x)
+posix-extension busybox shell-rejects a=(=x)
+posix-extension dash shell-rejects a=([0]+=x)
+older-release ksh@93u+m/1.0.4 shell-rejects a=([0]+=x)
+posix-extension busybox shell-rejects a=([0]+=x)
+posix-extension dash shell-rejects a=([0]=1 [2]=3)
+posix-extension busybox shell-rejects a=([0]=1 [2]=3)
+posix-extension dash shell-rejects a=([0]=x)
+posix-extension busybox shell-rejects a=([0]=x)
+posix-extension dash shell-rejects a=(b = c)
+posix-extension busybox shell-rejects a=(b = c)
+older-release bash@3.00.22..5.1.16 parser-rejects a=(b&c)
+older-release bash@3.00.22..5.1.16 parser-rejects a=(b;)
+older-release bash@3.00.22..5.1.16 parser-rejects a=(b;c d)
+older-release bash@3.00.22..5.1.16 parser-rejects a=(b;c)
+posix-extension dash shell-rejects a=(b=1 c=2)
+posix-extension busybox shell-rejects a=(b=1 c=2)
+older-release bash@3.00.22..5.1.16 parser-rejects a=(b|c)
+older-release bash@3.00.22..5.1.16 parser-rejects a=(b␤;c)
+older-release bash@3.00.22..5.1.16 parser-rejects a=(x$y=(z))
+other-dialect ksh parser-rejects a=(x$y=(z))
+posix-extension dash shell-rejects a@b() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects a@b() { :; }
+runtime-check zsh parser-rejects a["x]"]=b
+lenient mksh shell-rejects a["x]"]=b
+stricter-by-design bash parser-rejects a[$i]= b
+stricter-by-design dash parser-rejects a[$i]= b
+stricter-by-design ksh parser-rejects a[$i]= b
+stricter-by-design mksh parser-rejects a[$i]= b
+stricter-by-design busybox parser-rejects a[$i]= b
+runtime-check bash parser-rejects a[$i]b() { c; }
+runtime-check busybox@1.37.0..1.38.0 parser-rejects a[$i]b() { c; }
+runtime-check zsh parser-rejects a['x]']=b
+lenient mksh shell-rejects a['x]']=b
+stricter-by-design bash parser-rejects a[1 2]x
+stricter-by-design dash parser-rejects a[1 2]x
+stricter-by-design zsh parser-rejects a[1 2]x
+stricter-by-design ksh parser-rejects a[1 2]x
+stricter-by-design mksh parser-rejects a[1 2]x
+stricter-by-design busybox parser-rejects a[1 2]x
+posix-extension dash shell-rejects a]b() { :; }
+runtime-check ksh parser-rejects a]b() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects a]b() { :; }
+older-release bash@3.00.22..3.1.23 shell-rejects acceptance.fixture#anchored group with an escaped space
+older-release bash@3.00.22..5.1.16 parser-rejects acceptance.fixture#array value with odd bracketed elements
+older-release bash@3.00.22..5.1.16 parser-rejects acceptance.fixture#array value with two parenthesised sub-lists
+older-release bash@3.1.23 shell-rejects acceptance.fixture#backtick holding only a comment
+lenient ksh shell-rejects acceptance.fixture#bats test block in a ksh script
+posix-extension dash shell-rejects acceptance.fixture#bats test block in a sh script
+lenient bash shell-rejects acceptance.fixture#bats test block nested in a loop
+older-release bash@3.00.22..3.2.57 shell-rejects acceptance.fixture#case continue-matching terminator
+older-release bash@3.00.22..3.2.57 shell-rejects acceptance.fixture#case fall-through terminator
+stricter-by-design bash parser-rejects acceptance.fixture#command substitution after the operator starting with the token
+older-release bash@3.00.22..3.2.57 shell-rejects acceptance.fixture#coproc double-quoted name with a while loop
+older-release bash@3.00.22..3.2.57 shell-rejects acceptance.fixture#coproc single-quoted name with a subshell
+older-release bash@3.00.22..3.2.57 shell-rejects acceptance.fixture#coproc with a brace body and no name
+older-release bash@3.00.22..3.2.57 shell-rejects acceptance.fixture#coproc with a double-quoted pid name
+older-release bash@3.00.22..3.2.57 shell-rejects acceptance.fixture#coproc with a name and brace body
+older-release bash@3.00.22..3.2.57 shell-rejects acceptance.fixture#coproc with a single-quoted name
+older-release bash@3.00.22..3.1.23 shell-rejects acceptance.fixture#double closing bracket inside a regex group
+older-release bash@3.1.23 shell-rejects acceptance.fixture#echo of a comment backtick then continued arguments
+stricter-by-design bash parser-rejects acceptance.fixture#function named @test
+older-release bash@3.00.22..5.1.16 parser-rejects acceptance.fixture#indexed element holding a list, with spaces
+older-release bash@3.00.22..5.1.16 parser-rejects acceptance.fixture#indexed element holding a list, without outer spaces
+other-dialect ksh parser-rejects acceptance.fixture#ksh value substitution assigning REPLY
+older-release bash@3.00.22..3.1.23 shell-rejects acceptance.fixture#nested regex group holding a variable and brackets
+runtime-check bash parser-rejects acceptance.fixture#number with chained compound assignments and logical and
+older-release bash@3.00.22..3.1.23 shell-rejects acceptance.fixture#regex alternation between two words
+older-release bash@3.00.22..3.1.23 shell-rejects acceptance.fixture#regex with a parenthesised letter
+stricter-by-design bash parser-rejects acceptance.fixture#rejected: bats test block without a brace body
+stricter-by-design bash parser-rejects acceptance.fixture#rejected: lone backtick in an unquoted here document
+older-release bash@3.00.22..3.2.57 shell-rejects case a in b) c;& d) e;; esac
+posix-extension dash shell-rejects case a in b) c;& d) e;; esac
+posix-extension busybox shell-rejects case a in b) c;& d) e;; esac
+older-release bash@3.00.22..3.2.57 shell-rejects case a in b) c;;& d) e;; esac
+posix-extension dash shell-rejects case a in b) c;;& d) e;; esac
+posix-extension busybox shell-rejects case a in b) c;;& d) e;; esac
+older-release ksh@93u+ shell-rejects case a in esac
+older-release bash@3.00.22..3.2.57 shell-rejects case x in (f@*) a ;& ([bc]@*) b;; esac
+posix-extension dash shell-rejects case x in (f@*) a ;& ([bc]@*) b;; esac
+posix-extension busybox shell-rejects case x in (f@*) a ;& ([bc]@*) b;; esac
+posix-extension dash shell-rejects cat <<< a
+older-release busybox@1.31.1..1.37.0 shell-rejects cat <<< a
+posix-extension dash shell-rejects cat <<<a
+older-release busybox@1.31.1..1.37.0 shell-rejects cat <<<a
+runtime-check bash parser-rejects cat <<E␤${x:-it's}␤E
+runtime-check ksh parser-rejects cat <<E␤${x:-it's}␤E
+posix-extension dash shell-rejects cells=(a$x=b c)
+posix-extension busybox shell-rejects cells=(a$x=b c)
+older-release bash@3.00.22 parser-rejects command items=(a b)
+older-release bash@3.00.22..3.2.57 shell-rejects coproc n { a; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects coproc n { a; }
+posix-extension busybox shell-rejects coproc n { a; }
+older-release bash@3.00.22..3.2.57 shell-rejects coproc { a; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects coproc { a; }
+posix-extension busybox shell-rejects coproc { a; }
+posix-extension dash shell-rejects d=( ${${(M)${(f)"$(g l)"}\:#G n\:*}#*\: } )
+posix-extension busybox shell-rejects d=( ${${(M)${(f)"$(g l)"}\:#G n\:*}#*\: } )
+other-dialect zsh parser-rejects declare $var="${v@Q}"
+other-dialect ksh parser-rejects declare $var="${v@Q}"
+posix-extension dash shell-rejects declare -A a=([x]=y)
+posix-extension busybox shell-rejects declare -A a=([x]=y)
+posix-extension dash shell-rejects declare a=($b=c)
+posix-extension busybox shell-rejects declare a=($b=c)
+older-release dash@0.5.8 parser-rejects echo "${x#it's}"
+older-release ksh@93u+ parser-rejects echo "${x+it's}"
+older-release ksh@93u+ parser-rejects echo "${x:-it's}"
+other-dialect zsh parser-rejects echo ${!a} ${!a*} ${!a[@]}
+other-dialect mksh parser-rejects echo ${!a} ${!a*} ${!a[@]}
+other-dialect bash parser-rejects echo ${a:|b} ${a:*b} ${a:^b}
+other-dialect dash parser-rejects echo ${a:|b} ${a:*b} ${a:^b}
+other-dialect ksh parser-rejects echo ${a:|b} ${a:*b} ${a:^b}
+other-dialect mksh parser-rejects echo ${a:|b} ${a:*b} ${a:^b}
+other-dialect busybox parser-rejects echo ${a:|b} ${a:*b} ${a:^b}
+other-dialect zsh parser-rejects echo ${a@Q} ${a@U}
+other-dialect ksh parser-rejects echo ${a@Q} ${a@U}
+other-dialect mksh parser-rejects echo ${a@Q} ${a@U}
+other-dialect zsh parser-rejects echo ${a^} ${a^^} ${a,} ${a,,}
+other-dialect mksh parser-rejects echo ${a^} ${a^^} ${a,} ${a,,}
+posix-extension dash shell-rejects echo *(.) **/*(N)
+posix-extension busybox shell-rejects echo *(.) **/*(N)
+posix-extension dash shell-rejects echo @(a|b) *(a) +(a) ?(a) !(a)
+posix-extension busybox shell-rejects echo @(a|b) *(a) +(a) ?(a) !(a)
+older-release bash@3.00.22 parser-rejects echo items=(a b)
+stricter-by-design bash parser-rejects end-to-end.fixture#here-doc operator and token as the whole script
+runtime-check bash parser-rejects eval e\=\( ${t:gs/\\{/\{/:gs/\\}/\}/} \)
+runtime-check dash parser-rejects eval e\=\( ${t:gs/\\{/\{/:gs/\\}/\}/} \)
+runtime-check ksh parser-rejects eval e\=\( ${t:gs/\\{/\{/:gs/\\}/\}/} \)
+runtime-check mksh parser-rejects eval e\=\( ${t:gs/\\{/\{/:gs/\\}/\}/} \)
+runtime-check busybox parser-rejects eval e\=\( ${t:gs/\\{/\{/:gs/\\}/\}/} \)
+posix-extension dash shell-rejects export a=(1 2)
+posix-extension busybox shell-rejects export a=(1 2)
+posix-extension dash shell-rejects export a=(b)
+posix-extension busybox shell-rejects export a=(b)
+posix-extension dash shell-rejects export items=(a b)
+posix-extension busybox shell-rejects export items=(a b)
+runtime-check bash parser-rejects f"x y"() { :; }
+runtime-check busybox@1.37.0..1.38.0 parser-rejects f"x y"() { :; }
+runtime-check bash parser-rejects f$(x)() { :; }
+runtime-check busybox@1.37.0..1.38.0 parser-rejects f$(x)() { :; }
+runtime-check bash parser-rejects foo$x() { :; }
+runtime-check busybox@1.37.0..1.38.0 parser-rejects foo$x() { :; }
+runtime-check bash parser-rejects for $x in a; do :; done
+runtime-check ksh parser-rejects for $x in a; do :; done
+runtime-check bash parser-rejects for 'x' in a; do :; done
+runtime-check ksh parser-rejects for 'x' in a; do :; done
+posix-extension dash shell-rejects for ((;;)); do a; done
+posix-extension busybox shell-rejects for ((;;)); do a; done
+posix-extension dash shell-rejects for ((i=0;i<3;i++)) { a; }
+posix-extension busybox shell-rejects for ((i=0;i<3;i++)) { a; }
+posix-extension dash shell-rejects for ((i=0;i<3;i++)); do a; done
+posix-extension busybox shell-rejects for ((i=0;i<3;i++)); do a; done
+posix-extension dash shell-rejects for - in a; do :; done
+posix-extension busybox shell-rejects for - in a; do :; done
+posix-extension dash shell-rejects for 1 in a; do :; done
+posix-extension busybox shell-rejects for 1 in a; do :; done
+posix-extension dash shell-rejects for a in b; { c; }
+posix-extension busybox shell-rejects for a in b; { c; }
+posix-extension dash shell-rejects for a-b in a; do :; done
+posix-extension busybox shell-rejects for a-b in a; do :; done
+posix-extension dash shell-rejects for i.j in a; do :; done
+posix-extension busybox shell-rejects for i.j in a; do :; done
+posix-extension dash shell-rejects for p in ${^path}/z-*(N-.)␤do :; done
+posix-extension busybox shell-rejects for p in ${^path}/z-*(N-.)␤do :; done
+posix-extension dash shell-rejects for p in ${^p}/z-*(N-.); do :; done
+posix-extension busybox shell-rejects for p in ${^p}/z-*(N-.); do :; done
+posix-extension dash shell-rejects for p in ${^p}/z-*(N-.)␤␤do␤    if [[ -x $p ]]; then␤        a␤    fi␤done
+posix-extension busybox shell-rejects for p in ${^p}/z-*(N-.)␤␤do␤    if [[ -x $p ]]; then␤        a␤    fi␤done
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function !a { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function !a { :; }
+runtime-check bash parser-rejects function $0_error { :; }
+older-release dash@0.5.8 parser-rejects function $0_error { :; }
+runtime-check ksh parser-rejects function $0_error { :; }
+runtime-check busybox@1.37.0..1.38.0 parser-rejects function $0_error { :; }
+runtime-check bash parser-rejects function -$0-rand() { :; }
+runtime-check busybox@1.37.0..1.38.0 parser-rejects function -$0-rand() { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a#b { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function a#b { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a%b { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function a%b { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a+b { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function a+b { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a,b { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function a,b { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a-b { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function a-b { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a.b { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function a.b { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a/b { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function a/b { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a/b#c { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function a/b#c { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a:b { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function a:b { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a=b { :; }
+posix-extension busybox shell-rejects function a=b { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a@b { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function a@b { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a]b { :; }
+runtime-check ksh parser-rejects function a]b { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function a]b { :; }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function a^b { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function a^b { :; }
+other-dialect dash parser-rejects function f
+posix-extension dash shell-rejects function f () ( a )
+other-dialect dash parser-rejects function f g
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function f { a; }
+posix-extension dash shell-rejects function f() { a; }
+lenient ksh shell-rejects function f() { a; }
+older-release bash@3.00.22..4.1.17 shell-rejects function foo [[ a ]]
+older-release bash@3.00.22..4.1.17 shell-rejects function foo if true; then :; fi
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function foo if true; then :; fi
+older-release zsh@5.0.8 parser-rejects function foo if true; then :; fi
+runtime-check bash parser-rejects function x"${1:-}"() { :; }
+runtime-check busybox@1.37.0..1.38.0 parser-rejects function x"${1:-}"() { :; }
+other-dialect dash parser-rejects function { a }
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects function é { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects function é { :; }
+runtime-check bash parser-rejects if ( (( #x == 0 )) || a); then :; fi
+runtime-check ksh parser-rejects if ( (( #x == 0 )) || a); then :; fi
+posix-extension dash shell-rejects if [[ ( a == b␤ || c == d␤ )␤ ]]; then :; fi
+posix-extension busybox shell-rejects if [[ ( a == b␤ || c == d␤ )␤ ]]; then :; fi
+posix-extension dash shell-rejects if [[ a == b␤ && c == d ]]; then :; fi
+posix-extension busybox shell-rejects if [[ a == b␤ && c == d ]]; then :; fi
+posix-extension dash shell-rejects if [[ a == b␤ || c == d ]]; then :; fi
+posix-extension busybox shell-rejects if [[ a == b␤ || c == d ]]; then :; fi
+stricter-by-design ksh parser-rejects if a; then f() fi
+posix-extension dash shell-rejects let x=(1)
+lenient mksh shell-rejects let x=(1)
+posix-extension busybox shell-rejects let x=(1)
+posix-extension dash shell-rejects local -a _a=( ${(f)"$({{LIB}}/x --no 2>/dev/null)"} )
+other-dialect ksh parser-rejects local -a _a=( ${(f)"$({{LIB}}/x --no 2>/dev/null)"} )
+posix-extension busybox shell-rejects local -a _a=( ${(f)"$({{LIB}}/x --no 2>/dev/null)"} )
+posix-extension dash shell-rejects local -a a=(1 2)
+posix-extension busybox shell-rejects local -a a=(1 2)
+posix-extension dash shell-rejects local a=(1 2)
+posix-extension busybox shell-rejects local a=(1 2)
+posix-extension dash shell-rejects local a=(b)
+posix-extension busybox shell-rejects local a=(b)
+posix-extension dash shell-rejects local_=1; readonly items=(a b)
+posix-extension busybox shell-rejects local_=1; readonly items=(a b)
+older-release dash@0.5.8 parser-rejects namespace a { b=1; }
+posix-extension dash shell-rejects p=( "${(@)${(@M)o#${(l.3..?.)~:-}[^x]#}##*[x]}" )
+other-dialect ksh parser-rejects p=( "${(@)${(@M)o#${(l.3..?.)~:-}[^x]#}##*[x]}" )
+posix-extension busybox shell-rejects p=( "${(@)${(@M)o#${(l.3..?.)~:-}[^x]#}##*[x]}" )
+other-dialect ksh parser-rejects print "${(k)z[@]:gs:@::}"
+other-dialect ksh parser-rejects print "(${(j(|))x})"
+other-dialect ksh parser-rejects print "a(*:|)(${(j(|))x})(|:*)"
+runtime-check bash parser-rejects print $((.shadow.depth+1))
+runtime-check dash parser-rejects print $((.shadow.depth+1))
+runtime-check mksh parser-rejects print $((.shadow.depth+1))
+runtime-check busybox parser-rejects print $((.shadow.depth+1))
+other-dialect ksh parser-rejects print ${$(a):%<*>}
+posix-extension dash shell-rejects print ${${(Mo)$(a b):%<*>}//(<|>)/}
+lenient mksh shell-rejects print ${${(Mo)$(a b):%<*>}//(<|>)/}
+posix-extension busybox shell-rejects print ${${(Mo)$(a b):%<*>}//(<|>)/}
+other-dialect ksh parser-rejects print ${(@f)"$(echo "${(Fk)z[@]}" | eval "$f")"}
+other-dialect ksh parser-rejects print ${(j(|))x}
+other-dialect ksh parser-rejects print ${(l.${#a[1,(r)(#i)b]}..?.)~:-}
+other-dialect ksh parser-rejects print ${(l.((3-${#X}-5))..-.)}
+other-dialect ksh parser-rejects print ${(l.3..-.)}
+other-dialect ksh parser-rejects print ${(l:$(( 2 * 3 ))::=0:):-}
+runtime-check zsh parser-rejects print ${.a}
+other-dialect bash parser-rejects print ${x:%a}
+other-dialect dash parser-rejects print ${x:%a}
+other-dialect ksh parser-rejects print ${x:%a}
+other-dialect mksh parser-rejects print ${x:%a}
+other-dialect busybox parser-rejects print ${x:%a}
+older-release ksh@93u+ shell-rejects print ${x:-{a}
+runtime-check bash parser-rejects print ${x:gs/a/b/}
+runtime-check dash parser-rejects print ${x:gs/a/b/}
+runtime-check ksh parser-rejects print ${x:gs/a/b/}
+runtime-check mksh parser-rejects print ${x:gs/a/b/}
+runtime-check busybox parser-rejects print ${x:gs/a/b/}
+runtime-check bash parser-rejects print ${x:gs:a:b:}
+runtime-check dash parser-rejects print ${x:gs:a:b:}
+runtime-check ksh parser-rejects print ${x:gs:a:b:}
+runtime-check mksh parser-rejects print ${x:gs:a:b:}
+runtime-check busybox parser-rejects print ${x:gs:a:b:}
+runtime-check bash parser-rejects print ${x:s:a:b}
+runtime-check dash parser-rejects print ${x:s:a:b}
+runtime-check ksh parser-rejects print ${x:s:a:b}
+runtime-check mksh parser-rejects print ${x:s:a:b}
+runtime-check busybox parser-rejects print ${x:s:a:b}
+runtime-check ksh parser-rejects print ${x\:#a}
+runtime-check ksh parser-rejects print ${x\:-a}
+posix-extension dash shell-rejects readonly a=(1 2)
+posix-extension busybox shell-rejects readonly a=(1 2)
+posix-extension dash shell-rejects readonly a=(b)
+posix-extension busybox shell-rejects readonly a=(b)
+older-release bash@3.00.22..4.3.48 shell-rejects sc1010.fixture#esac as an alternative in a case pattern
+older-release bash@3.00.22..4.1.17 shell-rejects sc1020.fixture#variable-is-set test on an indexed array element
+older-release bash@3.00.22..4.1.17 shell-rejects sc1035.fixture#double negation with spaces
+stricter-by-design bash parser-rejects sc1039.fixture#indented end token with no proper terminator
+stricter-by-design bash parser-rejects sc1040.fixture#dash here document indented with spaces and never terminated
+stricter-by-design bash parser-rejects sc1041.fixture#end token in the middle of a body line
+stricter-by-design bash parser-rejects sc1041.fixture#end token with a suffix on its line
+stricter-by-design bash parser-rejects sc1041.fixture#indentation already reported
+stricter-by-design bash parser-rejects sc1042.fixture#token not in the body at all
+stricter-by-design bash parser-rejects sc1042.fixture#two body lines containing the token
+stricter-by-design bash parser-rejects sc1043.fixture#end token found as a substring instead
+stricter-by-design bash parser-rejects sc1043.fixture#end token with mixed case
+stricter-by-design bash parser-rejects sc1043.fixture#end token written in lower case
+stricter-by-design bash parser-rejects sc1043.fixture#no case-insensitive match
+stricter-by-design bash parser-rejects sc1044.fixture#end token never appears
+stricter-by-design bash parser-rejects sc1044.fixture#here-doc operator on the last line
+stricter-by-design bash parser-rejects sc1044.fixture#indentation already reported
+stricter-by-design bash parser-rejects sc1044.fixture#token appears with different case
+older-release bash@3.00.22..3.2.57 shell-rejects sc1074.fixture#every branch terminated
+runtime-check bash parser-rejects sc1086.fixture#dollar on the loop variable
+stricter-by-design bash parser-rejects sc1098.fixture#unquoted array assignment passed to eval
+runtime-check bash parser-rejects sc1102.fixture#name starting with a digit built at run time
+older-release bash@3.00.22..5.1.16 parser-rejects sc1116.fixture#assignment value starting with double parentheses
+older-release bash@3.00.22..5.1.16 parser-rejects sc1116.fixture#nested array with a space between the parentheses
+stricter-by-design bash parser-rejects sc1118.fixture#trailing space after the end token
+stricter-by-design bash parser-rejects sc1118.fixture#trailing tab after the end token
+stricter-by-design bash@3.00.22..3.2.57,5.2.37..5.3.20 parser-rejects sc1119.fixture#closing parenthesis after spaces on the end token line
+stricter-by-design bash@3.00.22..3.2.57,4.1.17..5.3.20 parser-rejects sc1119.fixture#closing parenthesis on the end token line
+stricter-by-design bash parser-rejects sc1131.fixture#elseif glued to a test
+older-release bash@3.00.22..5.1.16 shell-rejects sc1140.fixture#keyword after the test
+older-release bash@3.1.23 shell-rejects sc2006.fixture#backticks containing only a comment
+lenient bash shell-rejects sc2034.fixture#bats test block implicitly references its variables
+older-release bash@3.00.22..4.1.17 shell-rejects sc2034.fixture#key variable used in a -v subscript on an associative array
+older-release bash@3.00.22..4.1.17 shell-rejects sc2034.fixture#only operand of double-bracket -v in an if condition
+older-release bash@3.1.23 shell-rejects sc2046.fixture#backticks holding only a comment are fine
+older-release bash@3.00.22..3.1.23 shell-rejects sc2049.fixture#group with a star is fine
+older-release bash@3.00.22 shell-rejects sc2054.fixture#append with commas and no spaces
+older-release bash@3.00.22..4.1.17 shell-rejects sc2058.fixture#negated -v test is accepted
+other-dialect bash parser-rejects sc2079.fixture#decimal index into indexed array
+runtime-check dash parser-rejects sc2079.fixture#decimal literal in arithmetic expansion in dash
+runtime-check bash parser-rejects sc2079.fixture#decimal times a variable
+other-dialect bash parser-rejects sc2079.fixture#decimal used as an array index
+other-dialect bash parser-rejects sc2079.fixture#decimal without an integer part in bash arithmetic
+runtime-check bash parser-rejects sc2079.fixture#pi literal in arithmetic command
+older-release bash@3.00.22..4.1.17 shell-rejects sc2102.fixture#array subscript in a double-bracket -v operand
+lenient ksh shell-rejects sc2111.fixture#ksh function with keyword and parentheses
+posix-extension dash shell-rejects sc2112.fixture#sh function with keyword and parentheses
+posix-extension dash shell-rejects sc2113.fixture#dash function with keyword and no parentheses
+older-release bash@3.00.22..3.2.57 shell-rejects sc2118.fixture#bash script uses pipe-stderr operator
+posix-extension dash shell-rejects sc2127.fixture#sh case branch with fall-through terminator
+older-release bash@3.00.22..3.2.57 shell-rejects sc2128.fixture#named coproc expanded without an index
+older-release bash@3.00.22..3.1.23 shell-rejects sc2140.fixture#regex metacharacters between quoted parts
+older-release bash@3.00.22..4.1.17 shell-rejects sc2144.fixture#-v on an array element in double brackets
+older-release bash@3.00.22..4.1.17 shell-rejects sc2154.fixture#double-bracket -v on a double-quoted operand
+older-release bash@3.00.22..4.1.17 shell-rejects sc2154.fixture#double-bracket -v on a plain name
+older-release bash@3.00.22..4.1.17 shell-rejects sc2154.fixture#double-bracket -v on an element whose subscript expands an assigned variable
+older-release bash@3.00.22..4.1.17 shell-rejects sc2154.fixture#double-bracket -v on an element with a literal subscript
+lenient bash shell-rejects sc2154.fixture#run variables in a test block of a bash script
+posix-extension dash shell-rejects sc2177.fixture#timing a compound first stage of a pipeline in sh
+posix-extension dash shell-rejects sc2177.fixture#timing a subshell in dash
+older-release bash@3.00.22 shell-rejects sc2179.fixture#appending an element in parentheses is fine
+posix-extension dash shell-rejects sc2180.fixture#sh leaves arrays to the portability checks
+older-release bash@3.00.22 shell-rejects sc2190.fixture#typeset -A then append a plain element
+older-release bash@3.00.22..4.1.17 shell-rejects sc2208.fixture#double-bracket -v on an unquoted array element
+older-release bash@3.00.22..3.2.57 shell-rejects sc2216.fixture#pipe-ampersand into sleep
+older-release bash@3.00.22..3.2.57 shell-rejects sc2221.fixture#first branch uses the continue-testing terminator
+older-release bash@3.00.22..3.2.57 shell-rejects sc2222.fixture#continue-testing terminator on the first branch
+older-release bash@3.00.22..3.2.57 shell-rejects sc2260.fixture#pipe-ampersand carries stderr onward
+older-release bash@3.00.22..3.2.57 shell-rejects sc2266.fixture#pipe-ampersand next to a test
+runtime-check bash parser-rejects sc2290.fixture#let with spaces around equals
+runtime-check bash parser-rejects sc2296.fixture#expansion starting with a second brace
+posix-extension dash shell-rejects sc2314.fixture#negated command in a test block of a plain sh script
+posix-extension dash shell-rejects sc2315.fixture#negated test in a test block of a script without a shebang
+posix-extension dash shell-rejects sc2325.fixture#double negation in dash
+posix-extension dash shell-rejects sc2325.fixture#double negation in sh
+posix-extension dash shell-rejects sc2326.fixture#leading bangs negate the whole pipeline
+posix-extension busybox shell-rejects sc2330.fixture#busybox globs of every kind on the right
+older-release busybox@1.31.1..1.33.1 shell-rejects sc3001.fixture#output process substitution is supported in busybox
+posix-extension dash shell-rejects sc3001.fixture#reading lines from an input process substitution in dash
+posix-extension dash shell-rejects sc3001.fixture#reading lines from an input process substitution in sh
+posix-extension dash shell-rejects sc3002.fixture#removing everything except logs with negated extglob in dash
+posix-extension dash shell-rejects sc3002.fixture#removing everything except logs with negated extglob in sh
+posix-extension dash shell-rejects sc3005.fixture#endless c-style for loop in dash
+posix-extension dash shell-rejects sc3005.fixture#endless c-style for loop in sh
+posix-extension dash shell-rejects sc3008.fixture#select over positional parameters in dash
+posix-extension dash shell-rejects sc3008.fixture#select over positional parameters in sh
+posix-extension dash shell-rejects sc3011.fixture#here-string to cat in dash
+posix-extension dash shell-rejects sc3011.fixture#here-string to cat in sh
+posix-extension dash shell-rejects sc3029.fixture#piping make output with stderr in dash
+posix-extension dash shell-rejects sc3029.fixture#piping make output with stderr in sh
+posix-extension dash shell-rejects sc3030.fixture#array literal in dash
+posix-extension dash shell-rejects sc3030.fixture#array literal in sh
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects sc3032.fixture#named coprocess in dash
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects sc3032.fixture#named coprocess in sh
+posix-extension dash shell-rejects sc3033.fixture#hyphenated function name in dash
+posix-extension dash shell-rejects sc3033.fixture#hyphenated function name in sh
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects select a in b; do c; done
+posix-extension busybox shell-rejects select a in b; do c; done
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects select a-b in a; do :; done
+posix-extension busybox shell-rejects select a-b in a; do :; done
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects select a; do b; done
+posix-extension busybox shell-rejects select a; do b; done
+runtime-check bash parser-rejects shell-directive.fixture#bash shebang reports fractional arithmetic
+posix-extension busybox shell-rejects shell-directive.fixture#busybox ash selects busybox sh but is not a recognised shebang prefix
+posix-extension busybox shell-rejects shell-directive.fixture#busybox directive maps to busybox sh
+posix-extension busybox shell-rejects shell-directive.fixture#busybox sh is distinct from plain sh
+runtime-check bash parser-rejects shell-directive.fixture#no shebang and no shell anywhere defaults to bash
+posix-extension busybox shell-rejects shell-directive.fixture#quoted busybox sh directive
+runtime-check bash parser-rejects shell-directive.fixture#unknown shell directive alone falls back to bash
+older-release bash@3.00.22 shell-rejects sl2015.fixture#functions that change top-level globals
+older-release bash@3.00.22 shell-rejects sl2015.fixture#updates build on the old value
+older-release bash@3.00.22..3.1.23 shell-rejects sl2017.fixture#BASH_REMATCH after =~
+older-release bash@3.00.22 shell-rejects sl2023.fixture#a pair list appended to an associative array
+posix-extension dash@0.5.10.2..0.5.13.1 shell-rejects time { a; }
+posix-extension busybox shell-rejects time { a; }
+posix-extension dash shell-rejects typeset -A a=([x]=y)
+posix-extension busybox shell-rejects typeset -A a=([x]=y)
+posix-extension dash shell-rejects typeset -T A=(b=1)
+posix-extension busybox shell-rejects typeset -T A=(b=1)
+posix-extension dash shell-rejects typeset -a a=(1)
+posix-extension busybox shell-rejects typeset -a a=(1)
+posix-extension dash shell-rejects typeset a=(b)
+posix-extension busybox shell-rejects typeset a=(b)
+posix-extension dash shell-rejects typeset a=(x y)
+posix-extension busybox shell-rejects typeset a=(x y)
+older-release bash@3.00.22 shell-rejects typeset s+=(a b)
+posix-extension dash shell-rejects typeset s+=(a b)
+posix-extension busybox shell-rejects typeset s+=(a b)
+older-release zsh@5.0.8..5.2 shell-rejects x=$( )
+posix-extension dash shell-rejects x=("a"=b)
+posix-extension busybox shell-rejects x=("a"=b)
+older-release bash@3.00.22..5.1.16 parser-rejects x=(${y}=(z))
+other-dialect ksh parser-rejects x=(${y}=(z))
+posix-extension dash shell-rejects x=(`echo a`=b)
+posix-extension busybox shell-rejects x=(`echo a`=b)
+posix-extension dash shell-rejects x=1 a=(1 2)
+posix-extension busybox shell-rejects x=1 a=(1 2)
+posix-extension dash shell-rejects é() { :; }
+older-release busybox@1.31.1..1.36.1 shell-rejects é() { :; }
