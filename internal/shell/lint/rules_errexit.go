@@ -179,8 +179,13 @@ func checkMaskedReturns(p *pass, n syntax.Node) {
 	if !p.settings.enabled(rule.OptionalMaskedReturns) {
 		return
 	}
-	for _, unit := range p.maskedUnits(n) {
-		p.reportMaskedIn(n, unit)
+	units := slices.DeleteFunc(p.maskedUnits(n), func(unit syntax.Node) bool { return p.maskWalked[unit] })
+	if len(units) == 0 {
+		return
+	}
+	context := p.maskGuards.along(p.stack, func(outer maskGuard, _, n syntax.Node) maskGuard { return outer.within(n) }).within(n)
+	for _, unit := range units {
+		p.reportMaskedIn(context, unit)
 	}
 }
 
@@ -277,59 +282,32 @@ func containsCommand(root syntax.Node) bool {
 	})
 }
 
-func (p *pass) reportMaskedIn(context, unit syntax.Node) {
-	if p.maskWalked[unit] {
-		return
-	}
+func (p *pass) reportMaskedIn(context maskGuard, unit syntax.Node) {
 	if p.maskWalked == nil {
 		p.maskWalked = map[syntax.Node]bool{}
 	}
-	var guards maskGuards
-	for _, n := range p.stack {
-		guards.push(n)
-	}
-	guards.push(context)
+	guards := []maskGuard{context}
 	parser.Walk(unit, func(n syntax.Node) bool {
 		if n == nil {
-			guards.pop()
+			guards = guards[:len(guards)-1]
 			return true
 		}
 		p.maskWalked[n] = true
-		if isMaskableCommand(n) && guards.declaring == 0 && guards.ignoring == 0 && !ignoresFailure(n) {
+		guard := guards[len(guards)-1]
+		if isMaskableCommand(n) && !guard.declaring && !guard.ignoring && !ignoresFailure(n) {
 			p.reportNode(2312, n, "This command's exit status is masked by its context; run it separately or append || true if failure does not matter.")
 		}
-		guards.push(n)
+		guards = append(guards, guard.within(n))
 		return true
 	})
 }
 
-type maskGuards struct {
-	pushed    []maskGuard
-	declaring int
-	ignoring  int
-}
-
+// maskGuard tells whether a node is below one which keeps the masked failures
+// under it from being reported.
 type maskGuard struct{ declaring, ignoring bool }
 
-func (g *maskGuards) push(n syntax.Node) {
-	guard := maskGuard{declaring: isDeclaringCommand(n), ignoring: ignoresFailure(n)}
-	g.pushed = append(g.pushed, guard)
-	g.count(guard, 1)
-}
-
-func (g *maskGuards) pop() {
-	last := len(g.pushed) - 1
-	g.count(g.pushed[last], -1)
-	g.pushed = g.pushed[:last]
-}
-
-func (g *maskGuards) count(guard maskGuard, delta int) {
-	if guard.declaring {
-		g.declaring += delta
-	}
-	if guard.ignoring {
-		g.ignoring += delta
-	}
+func (g maskGuard) within(n syntax.Node) maskGuard {
+	return maskGuard{declaring: g.declaring || isDeclaringCommand(n), ignoring: g.ignoring || ignoresFailure(n)}
 }
 
 func isMaskableCommand(n syntax.Node) bool {

@@ -1,7 +1,6 @@
 package lint
 
 import (
-	"slices"
 	"strconv"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
@@ -20,60 +19,26 @@ var globalReassignmentFamily = family{
 	finish: []func(*pass){checkGlobalReassignments},
 }
 
-const conditionArm = 0
-
-type branchArm struct {
-	container syntax.Node
-	arm       int
-}
-
 func recordAssignmentBranches(p *pass, a *syntax.Assign) {
 	if !p.active(codeReassignedGlobal) {
 		return
 	}
-	var arms []branchArm
-	for i, n := range p.stack {
-		child := syntax.Node(a)
-		if i+1 < len(p.stack) {
-			child = p.stack[i+1]
-		}
-		switch n := n.(type) {
-		case *syntax.IfClause:
-			arms = append(arms, branchArm{container: n, arm: ifArm(n, child)})
-		case *syntax.CaseClause:
-			arms = append(arms, branchArm{container: n, arm: 1 + slices.IndexFunc(n.Items, func(item *syntax.CaseItem) bool { return syntax.Node(item) == child })})
-		}
+	innermost := p.branches.along(p.stack, enterBranch)
+	if innermost == nil {
+		return
 	}
-	if p.assignmentArms == nil {
-		p.assignmentArms = map[*syntax.Assign][]branchArm{}
+	if p.assignmentBranches == nil {
+		p.assignmentBranches = map[*syntax.Assign]*branch{}
 	}
-	p.assignmentArms[a] = arms
+	p.assignmentBranches[a] = innermost
 }
 
-func ifArm(n *syntax.IfClause, child syntax.Node) int {
-	switch {
-	case n.Else != nil && syntax.Node(n.Else) == child:
-		return 2
-	case slices.ContainsFunc(n.Then, func(s *syntax.Stmt) bool { return syntax.Node(s) == child }):
-		return 1
+func (p *pass) branchOf(def *parser.Definition) *branch {
+	a, ok := def.Node.(*syntax.Assign)
+	if !ok {
+		return nil
 	}
-	return conditionArm
-}
-
-func (p *pass) exclusiveBranches(a, b syntax.Node) bool {
-	first, okFirst := a.(*syntax.Assign)
-	second, okSecond := b.(*syntax.Assign)
-	if !okFirst || !okSecond {
-		return false
-	}
-	for _, x := range p.assignmentArms[first] {
-		for _, y := range p.assignmentArms[second] {
-			if x.container == y.container && x.arm != y.arm && x.arm != conditionArm && y.arm != conditionArm {
-				return true
-			}
-		}
-	}
-	return false
+	return p.assignmentBranches[a]
 }
 
 func overwritesGlobal(def *parser.Definition) bool {
@@ -116,53 +81,64 @@ func readsVariable(root syntax.Node, name string) bool {
 	})
 }
 
+type topLevelWrites struct {
+	first      *parser.Definition
+	frozen     *parser.Definition
+	overwrites branchedWrites
+}
+
+func (p *pass) topLevelWrites() map[string]*topLevelWrites {
+	topLevel := map[string]*topLevelWrites{}
+	for i := range p.tree.Definitions {
+		def := &p.tree.Definitions[i]
+		if def.Within != parser.FileScope || def.Kind == parser.DefCommandEnv || p.parameters.Has(def.Name) {
+			continue
+		}
+		writes, known := topLevel[def.Name]
+		if !known {
+			writes = &topLevelWrites{first: def, overwrites: newBranchedWrites()}
+			topLevel[def.Name] = writes
+		}
+		if writes.frozen == nil && def.Kind == parser.DefDeclare && def.Attrs.Has(parser.AttrReadonly) {
+			writes.frozen = def
+		}
+	}
+	return topLevel
+}
+
 func checkGlobalReassignments(p *pass) {
 	if !p.active(codeReassignedGlobal) {
 		return
 	}
-	topLevel := map[string][]*parser.Definition{}
-	for i := range p.tree.Definitions {
-		def := &p.tree.Definitions[i]
-		if def.Within == parser.FileScope && def.Kind != parser.DefCommandEnv && !p.parameters.Has(def.Name) {
-			topLevel[def.Name] = append(topLevel[def.Name], def)
-		}
-	}
+	topLevel := p.topLevelWrites()
 	reported := map[string]map[parser.ScopeID]bool{}
 	for i := range p.tree.Definitions {
 		def := &p.tree.Definitions[i]
-		writes := topLevel[def.Name]
-		if len(writes) == 0 {
+		writes, known := topLevel[def.Name]
+		if !known {
 			continue
 		}
-		frozen := slices.IndexFunc(writes, func(w *parser.Definition) bool {
-			return w.Kind == parser.DefDeclare && w.Attrs.Has(parser.AttrReadonly)
-		})
 		if def.Within == parser.FileScope {
-			if frozen < 0 || writes[frozen].Span.Start <= def.Span.Start {
-				p.checkTopLevelReassignment(def, writes)
-			}
+			p.checkTopLevelReassignment(i, writes)
 			continue
 		}
-		if frozen >= 0 || def.Local || !writesVariable(def.Kind) && !overwritesGlobal(def) || reported[def.Name][def.Within] || p.localBefore(*def) {
+		if writes.frozen != nil || def.Local || !writesVariable(def.Kind) && !overwritesGlobal(def) || reported[def.Name][def.Within] || p.localBefore(*def) {
 			continue
 		}
 		addScope(reported, def.Name, def.Within)
 		fn, _ := p.tree.EnclosingFunction(def.Within)
-		p.report(codeReassignedGlobal, def.NameSpan, fn.Name+" changes the global "+def.Name+", which the top level sets on line "+strconv.Itoa(p.tree.SourceLine(writes[0].Span.Start))+"; pass values in as arguments and out on standard output, or keep the global constant.")
+		p.report(codeReassignedGlobal, def.NameSpan, fn.Name+" changes the global "+def.Name+", which the top level sets on line "+strconv.Itoa(p.tree.SourceLine(writes.first.Span.Start))+"; pass values in as arguments and out on standard output, or keep the global constant.")
 	}
 }
 
-func (p *pass) checkTopLevelReassignment(def *parser.Definition, writes []*parser.Definition) {
-	if !overwritesGlobal(def) || updatesItself(def) {
+func (p *pass) checkTopLevelReassignment(write int, writes *topLevelWrites) {
+	def := &p.tree.Definitions[write]
+	if !overwritesGlobal(def) {
 		return
 	}
-	for _, earlier := range writes {
-		if earlier == def {
-			return
-		}
-		if overwritesGlobal(earlier) && !p.exclusiveBranches(earlier.Node, def.Node) {
-			p.report(codeReassignedGlobal, def.NameSpan, def.Name+" is set again after line "+strconv.Itoa(p.tree.SourceLine(earlier.Span.Start))+"; a global that keeps one value can be made readonly, so give the new value its own name.")
-			return
-		}
+	earlier := writes.overwrites.add(write, p.branchOf(def))
+	if earlier == noWrite || writes.frozen != nil && writes.frozen.Span.Start > def.Span.Start || updatesItself(def) {
+		return
 	}
+	p.report(codeReassignedGlobal, def.NameSpan, def.Name+" is set again after line "+strconv.Itoa(p.tree.SourceLine(p.tree.Definitions[earlier].Span.Start))+"; a global that keeps one value can be made readonly, so give the new value its own name.")
 }

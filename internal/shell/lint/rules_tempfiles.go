@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"iter"
 	"slices"
 	"strings"
 
@@ -12,14 +13,17 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
-const codeLeakedTempFile = finding.NativeBase + 2006
+const (
+	codeLeakedTempFile = finding.NativeBase + 2006
+	tempFileCommand    = "mktemp"
+)
 
 var tempFileFamily = family{
 	codes: map[finding.Code]rule.Spec{
 		codeLeakedTempFile: {Severity: finding.SeverityInfo, Bug: true},
 	},
 	commands: []commandRule{
-		{match: matchExact, names: []string{"mktemp"}, check: checkLeakedTempFile},
+		{match: matchExact, names: []string{tempFileCommand}, check: checkLeakedTempFile},
 	},
 }
 
@@ -111,74 +115,138 @@ func (sc *script) tempFileVariable() (string, *syntax.Stmt, int, bool) {
 	return "", nil, 0, false
 }
 
-func (sc *script) disposesOf(name string, creator *syntax.CallExpr) bool {
-	return sc.tree.AnyExpanding(sc.tree.File, func(n syntax.Node) bool {
-		switch n := n.(type) {
-		case *syntax.CallExpr:
-			return n != creator && sc.callDisposes(n, name)
-		case *syntax.Assign:
-			reassigns := n.Name != nil && n.Name.Value == name && !n.Naked
-			if !assignsCreator(n, creator) && (reassigns || (n.Value != nil && copiesVariable(n.Value, name))) {
-				return true
-			}
-			return n.Array != nil && slices.ContainsFunc(n.Array.Elems, func(elem *syntax.ArrayElem) bool {
-				return elem.Value != nil && copiesVariable(elem.Value, name)
-			})
-		case *syntax.WordIter:
-			return slices.ContainsFunc(n.Items, func(item *syntax.Word) bool { return referencesVariable(item, name) })
-		}
-		return false
+// variableDisposals holds the variables whose value is removed, handed on or
+// replaced somewhere, which ends the watch over a temporary file they name.
+type variableDisposals struct {
+	certain map[string]bool
+	// unlessCreating lists the nodes which dispose of a variable, unless they
+	// are what creates the temporary file in question.
+	unlessCreating map[string][]syntax.Node
+	exitTrapped    bool
+}
+
+func (p *pass) variableDisposals() *variableDisposals {
+	if p.disposals == nil {
+		p.disposals = p.findDisposals()
+	}
+	return p.disposals
+}
+
+func (p *pass) disposesOf(name string, creator *syntax.CallExpr) bool {
+	d := p.variableDisposals()
+	return d.certain[name] || slices.ContainsFunc(d.unlessCreating[name], func(n syntax.Node) bool {
+		return n != creator && !p.assigning(n)
 	})
 }
 
-func (sc *script) callDisposes(call *syntax.CallExpr, name string) bool {
-	command, ok := sc.runs(call.Args)
-	if !ok {
+func (sc *script) assigning(n syntax.Node) bool {
+	a, ok := n.(*syntax.Assign)
+	if !ok || a.Value == nil {
 		return false
 	}
-	if command.name == "trap" {
-		return mentionsVariable(sc.wordsText(command.args), name)
-	}
-	if !disposingCommands[command.name] && !handOffCommands[command.name] {
-		if _, defined := sc.tree.FunctionNamed(command.name); !defined {
+	var below syntax.Node
+	for _, above := range slices.Backward(sc.stack) {
+		if _, expanded := above.(*syntax.Lit); expanded {
 			return false
 		}
-	}
-	for _, arg := range command.args {
-		if referencesVariable(arg, name) {
-			return true
+		if above == n {
+			return below == a.Value
 		}
+		below = above
 	}
 	return false
 }
 
-func assignsCreator(a *syntax.Assign, creator *syntax.CallExpr) bool {
-	if a.Value == nil {
-		return false
+func (sc *script) findDisposals() *variableDisposals {
+	d := &variableDisposals{certain: map[string]bool{}, unlessCreating: map[string][]syntax.Node{}}
+	handedOn := map[syntax.Node]bool{}
+	handOn := func(words []*syntax.Word) {
+		for _, w := range words {
+			parser.Walk(w, func(n syntax.Node) bool {
+				switch n := n.(type) {
+				case *syntax.CallExpr, *syntax.WordIter:
+					handedOn[n] = true
+				case *syntax.ParamExp:
+					if n.Param != nil {
+						d.certain[n.Param.Value] = true
+					}
+				}
+				return true
+			})
+		}
 	}
-	return parser.Any(a.Value, func(n syntax.Node) bool { return n == creator })
+	sc.tree.WalkExpanding(sc.tree.File, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.CallExpr:
+			command, ok := sc.runs(n.Args)
+			switch {
+			case !ok:
+			case command.name == "trap":
+				d.exitTrapped = d.exitTrapped || trapsExit(command.args)
+				for name := range mentionedVariables(sc.wordsText(command.args)) {
+					d.certain[name] = true
+				}
+			case handedOn[n] || !sc.disposesOfArguments(command.name):
+			case createsTempFile(n):
+				for _, arg := range command.args {
+					d.disposeUnlessCreating(n, arg, true)
+				}
+			default:
+				handOn(command.args)
+			}
+		case *syntax.Assign:
+			if n.Name != nil && !n.Naked {
+				d.unlessCreating[n.Name.Value] = append(d.unlessCreating[n.Name.Value], n)
+			}
+			if n.Value != nil {
+				d.disposeUnlessCreating(n, n.Value, false)
+			}
+			if n.Array != nil {
+				for _, elem := range n.Array.Elems {
+					if elem.Value != nil {
+						eachVariable(elem.Value, false, func(name string) { d.certain[name] = true })
+					}
+				}
+			}
+		case *syntax.WordIter:
+			if !handedOn[n] {
+				handOn(n.Items)
+			}
+		}
+		return true
+	})
+	return d
 }
 
-func referencesVariable(w *syntax.Word, name string) bool {
-	return findsVariable(w, name, true)
+func (d *variableDisposals) disposeUnlessCreating(by syntax.Node, w *syntax.Word, inCommands bool) {
+	eachVariable(w, inCommands, func(name string) { d.unlessCreating[name] = append(d.unlessCreating[name], by) })
 }
 
-func copiesVariable(w *syntax.Word, name string) bool {
-	return findsVariable(w, name, false)
+func (sc *script) disposesOfArguments(command string) bool {
+	if disposingCommands[command] || handOffCommands[command] {
+		return true
+	}
+	_, defined := sc.tree.FunctionNamed(command)
+	return defined
 }
 
-func findsVariable(w *syntax.Word, name string, inCommands bool) bool {
-	found := false
+func createsTempFile(call *syntax.CallExpr) bool {
+	c, ok := commandOf(call)
+	return ok && c.name == tempFileCommand
+}
+
+func eachVariable(w *syntax.Word, inCommands bool, visit func(name string)) {
 	parser.Walk(w, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.CmdSubst, *syntax.ProcSubst:
 			return inCommands
 		case *syntax.ParamExp:
-			found = found || (n.Param != nil && n.Param.Value == name)
+			if n.Param != nil {
+				visit(n.Param.Value)
+			}
 		}
-		return !found
+		return true
 	})
-	return found
 }
 
 func (sc *script) wordsText(words []*syntax.Word) string {
@@ -192,49 +260,45 @@ func (sc *script) wordsText(words []*syntax.Word) string {
 	return sb.String()
 }
 
-func mentionsVariable(text, name string) bool {
-	for _, lead := range []string{"$", "${"} {
-		needle := lead + name
-		for at := 0; ; {
-			i := strings.Index(text[at:], needle)
-			if i < 0 {
-				break
+func mentionedVariables(text string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for {
+			_, after, found := strings.Cut(text, "$")
+			if !found {
+				return
 			}
-			end := at + i + len(needle)
-			if end == len(text) || !char.NameChar(text[end]) {
-				return true
+			text = after
+			name := strings.TrimPrefix(text, "{")
+			for end := 0; end < len(name); end++ {
+				for end < len(name) && char.NameChar(name[end]) {
+					end++
+				}
+				if end > 0 && !yield(name[:end]) {
+					return
+				}
+				if end == len(name) || name[end] != char.Dot {
+					break
+				}
 			}
-			at = end
 		}
 	}
-	return false
 }
 
-func (sc *script) cleanupTrapFix(stmt *syntax.Stmt, depth int, name, remove string) []finding.Fix {
-	if _, top := sc.ancestor(depth + 1).(*syntax.File); !top || sc.trapsExit() {
+func (p *pass) cleanupTrapFix(stmt *syntax.Stmt, depth int, name, remove string) []finding.Fix {
+	if _, top := p.ancestor(depth + 1).(*syntax.File); !top || p.variableDisposals().exitTrapped {
 		return nil
 	}
-	span, ok := sc.span(stmt)
+	span, ok := p.span(stmt)
 	if !ok {
 		return nil
 	}
 	return []finding.Fix{finding.ReviewFix("Remove it when the script exits", textedit.Edit{Start: span.End, End: span.End, NewText: "\ntrap '" + remove + " -- \"$" + name + "\"' EXIT"})}
 }
 
-func (sc *script) trapsExit() bool {
-	return sc.tree.AnyExpanding(sc.tree.File, func(n syntax.Node) bool {
-		call, ok := n.(*syntax.CallExpr)
-		if !ok {
-			return false
-		}
-		command, ok := sc.runs(call.Args)
-		if !ok || command.name != "trap" {
-			return false
-		}
-		_, signals, ok := trapOperands(command.args)
-		return ok && slices.ContainsFunc(signals, func(signal *syntax.Word) bool {
-			lit, literal := parser.Literal(signal)
-			return literal && exitSignals[strings.ToLower(lit)]
-		})
+func trapsExit(args []*syntax.Word) bool {
+	_, signals, ok := trapOperands(args)
+	return ok && slices.ContainsFunc(signals, func(signal *syntax.Word) bool {
+		lit, literal := parser.Literal(signal)
+		return literal && exitSignals[strings.ToLower(lit)]
 	})
 }

@@ -18,13 +18,18 @@ type pass struct {
 	script
 	reporter
 
-	flowChecks     []func(flow *flowResult)
-	statements     []nestedStmt
-	variables      variableUsage
-	quoteTaint     map[string]textspan.Span
-	emptinessTests map[int]bool
-	assignmentArms map[*syntax.Assign][]branchArm
-	maskWalked     map[syntax.Node]bool
+	flowChecks         []func(flow *flowResult)
+	statements         []nestedStmt
+	variables          variableUsage
+	quoteTaint         map[string]textspan.Span
+	emptinessTests     map[int]bool
+	branches           pathMemo[*branch]
+	assignmentBranches map[*syntax.Assign]*branch
+	maskGuards         pathMemo[maskGuard]
+	maskWalked         map[syntax.Node]bool
+	lastSplit          testSplit
+	disposals          *variableDisposals
+	localStarts        map[string]map[parser.ScopeID]int
 }
 
 func newPass(tree *parser.Tree, imports []parser.Import, opts Options) *pass {

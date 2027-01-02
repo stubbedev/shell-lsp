@@ -651,6 +651,7 @@ func (p *pass) reportUnassigned(f variableFacts) {
 	})
 	seen := map[string]bool{}
 	unseenCommand := sync.OnceValue(p.runsUnseenCommand)
+	assigned := sync.OnceValue(func() similar.Index { return similar.NewIndex(maps.Keys(f.assigned)) })
 	for _, r := range reads {
 		if seen[r.name] || f.assigned[r.name] || p.parameters.Has(r.name) || (r.array != "" && p.associativeArray(r.array)) {
 			continue
@@ -659,12 +660,12 @@ func (p *pass) reportUnassigned(f variableFacts) {
 		if r.guard || unseenCommand() {
 			continue
 		}
-		p.reportUnassignedRead(r.variableSite, f)
+		p.reportUnassignedRead(r.variableSite, assigned())
 	}
 }
 
-func (r *reporter) reportUnassignedRead(read variableSite, f variableFacts) {
-	closest, found := similar.Closest(read.name, maps.Keys(f.assigned))
+func (r *reporter) reportUnassignedRead(read variableSite, assigned similar.Index) {
+	closest, found := assigned.Closest(read.name)
 	if strings.ToUpper(read.name) == read.name && !r.settings.enabled(rule.OptionalUnassignedUppercase) {
 		if found {
 			r.report(2153, read.span, read.name+" is never assigned here; did you mean "+closest+"?")

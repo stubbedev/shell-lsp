@@ -24,11 +24,22 @@ func Distance(name, candidate string) (int, bool) {
 	if !strings.EqualFold(name, candidate) {
 		distance = levenshtein(name, candidate)
 	}
-	switch {
-	case len(candidate) > 7 && distance <= 2, len(candidate) > 3 && distance <= 1:
-		return distance, distance > 0
+	if distance > allowedDistance(len(candidate)) {
+		return 0, false
 	}
-	return 0, false
+	return distance, true
+}
+
+const maxDistance = 2
+
+func allowedDistance(candidateLength int) int {
+	switch {
+	case candidateLength > 7:
+		return maxDistance
+	case candidateLength > 3:
+		return 1
+	}
+	return 0
 }
 
 func levenshtein(a, b string) int {

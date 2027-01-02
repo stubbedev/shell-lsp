@@ -171,10 +171,22 @@ func (p *pass) checkTestNode(t testCommand, e syntax.TestExpr) {
 
 func (p *pass) checkLogicalTest(t testCommand, at textspan.Span, op syntax.BinTestOperator) {
 	if op == syntax.AndTest {
-		p.report(2166, at, "-a inside [ ] is ambiguous and obsolescent; write [ p ] && [ q ] instead.", p.splitTestFix(t)...)
+		p.report(2166, at, "-a inside [ ] is ambiguous and obsolescent; write [ p ] && [ q ] instead.", p.splitTestFixes(t)...)
 		return
 	}
-	p.report(2166, at, "-o inside [ ] is ambiguous and obsolescent; write [ p ] || [ q ] instead.", p.splitTestFix(t)...)
+	p.report(2166, at, "-o inside [ ] is ambiguous and obsolescent; write [ p ] || [ q ] instead.", p.splitTestFixes(t)...)
+}
+
+type testSplit struct {
+	test  syntax.Command
+	fixes []finding.Fix
+}
+
+func (p *pass) splitTestFixes(t testCommand) []finding.Fix {
+	if p.lastSplit.test != t.node {
+		p.lastSplit = testSplit{test: t.node, fixes: p.splitTestFix(t)}
+	}
+	return p.lastSplit.fixes
 }
 
 func (sc *script) splitTestFix(t testCommand) []finding.Fix {
@@ -182,7 +194,7 @@ func (sc *script) splitTestFix(t testCommand) []finding.Fix {
 	if !ok || t.malformed() || !sc.standsAlone(t.node) {
 		return nil
 	}
-	operands, ok := connectiveOperands(root, root.Op)
+	operands, ok := connectiveOperands(nil, root, root.Op)
 	if !ok {
 		return nil
 	}
@@ -217,28 +229,24 @@ func (sc *script) splitTestFix(t testCommand) []finding.Fix {
 	return []finding.Fix{{Title: "Split into" + joiner + "joined tests", Safety: safety, Edits: []textedit.Edit{{Start: span.Start, End: span.End, NewText: strings.Join(tests, joiner)}}}}
 }
 
-func connectiveOperands(e syntax.TestExpr, op syntax.BinTestOperator) ([]syntax.TestExpr, bool) {
+func connectiveOperands(into []syntax.TestExpr, e syntax.TestExpr, op syntax.BinTestOperator) ([]syntax.TestExpr, bool) {
 	switch e := e.(type) {
 	case *syntax.ParenTest:
 		return nil, false
 	case *syntax.BinaryTest:
 		if e.Op != syntax.AndTest && e.Op != syntax.OrTest {
-			return []syntax.TestExpr{e}, true
+			break
 		}
 		if e.Op != op {
 			return nil, false
 		}
-		left, ok := connectiveOperands(e.X, op)
+		left, ok := connectiveOperands(into, e.X, op)
 		if !ok {
 			return nil, false
 		}
-		right, ok := connectiveOperands(e.Y, op)
-		if !ok {
-			return nil, false
-		}
-		return append(left, right...), true
+		return connectiveOperands(left, e.Y, op)
 	}
-	return []syntax.TestExpr{e}, true
+	return append(into, e), true
 }
 
 func (sc *script) standsAlone(cmd syntax.Command) bool {

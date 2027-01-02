@@ -17,14 +17,15 @@ var localVariablesFamily = family{
 }
 
 type variableScopes struct {
-	assigned   map[string]map[parser.ScopeID]bool
-	referenced map[string]map[parser.ScopeID]bool
-	declared   map[string]bool
-	imported   map[string]bool
+	assigned map[string]map[parser.ScopeID]bool
+	declared map[string]bool
+	// shared holds the names which a sourced file uses, or which a scope reads
+	// without assigning them.
+	shared map[string]bool
 }
 
 func (sc *script) variableScopes() variableScopes {
-	v := variableScopes{assigned: map[string]map[parser.ScopeID]bool{}, referenced: map[string]map[parser.ScopeID]bool{}, declared: map[string]bool{}, imported: map[string]bool{}}
+	v := variableScopes{assigned: map[string]map[parser.ScopeID]bool{}, declared: map[string]bool{}, shared: map[string]bool{}}
 	for _, def := range sc.tree.Definitions {
 		switch {
 		case def.Kind == parser.DefCommandEnv || def.Local:
@@ -35,14 +36,16 @@ func (sc *script) variableScopes() variableScopes {
 		}
 	}
 	for _, ref := range sc.tree.References {
-		addScope(v.referenced, ref.Name, ref.Within)
+		if !v.assigned[ref.Name][ref.Within] {
+			v.shared[ref.Name] = true
+		}
 	}
 	for _, imp := range sc.imports {
 		for _, def := range imp.Tree.Definitions {
-			v.imported[def.Name] = true
+			v.shared[def.Name] = true
 		}
 		for _, ref := range imp.Tree.References {
-			v.imported[ref.Name] = true
+			v.shared[ref.Name] = true
 		}
 	}
 	return v
@@ -53,18 +56,6 @@ func addScope(table map[string]map[parser.ScopeID]bool, name string, scope parse
 		table[name] = map[parser.ScopeID]bool{}
 	}
 	table[name][scope] = true
-}
-
-func (v variableScopes) sharedOutside(name string, scope parser.ScopeID) bool {
-	if v.imported[name] {
-		return true
-	}
-	for other := range v.referenced[name] {
-		if other != scope && !v.assigned[name][other] {
-			return true
-		}
-	}
-	return false
 }
 
 func writesVariable(kind parser.DefinitionKind) bool {
@@ -86,7 +77,7 @@ func checkImplicitGlobals(p *pass) {
 	for _, def := range p.tree.Definitions {
 		if def.Within == parser.FileScope || def.Local || !writesVariable(def.Kind) || p.parameters.Has(def.Name) ||
 			scopes.declared[def.Name] || scopes.assigned[def.Name][parser.FileScope] || reported[def.Name][def.Within] ||
-			scopes.sharedOutside(def.Name, def.Within) || p.localBefore(def) {
+			scopes.shared[def.Name] || p.localBefore(def) {
 			continue
 		}
 		fn, _ := p.tree.EnclosingFunction(def.Within)
@@ -102,15 +93,39 @@ func checkImplicitGlobals(p *pass) {
 	}
 }
 
-func (sc *script) localBefore(def parser.Definition) bool {
-	for scope := def.Within; ; scope = sc.tree.Scopes[scope].Parent {
-		for other := range sc.tree.DefinitionsIn(scope).All() {
-			if other.Name == def.Name && other.Local && (scope != def.Within || other.Span.Start <= def.Span.Start) {
-				return true
-			}
+func (p *pass) localBefore(def parser.Definition) bool {
+	starts := p.localDeclarations()[def.Name]
+	if len(starts) == 0 {
+		return false
+	}
+	for scope := def.Within; ; scope = p.tree.Scopes[scope].Parent {
+		if start, ok := starts[scope]; ok && (scope != def.Within || start <= def.Span.Start) {
+			return true
 		}
 		if scope == parser.FileScope {
 			return false
 		}
 	}
+}
+
+func (p *pass) localDeclarations() map[string]map[parser.ScopeID]int {
+	if p.localStarts != nil {
+		return p.localStarts
+	}
+	p.localStarts = map[string]map[parser.ScopeID]int{}
+	for i := range p.tree.Definitions {
+		def := &p.tree.Definitions[i]
+		if !def.Local {
+			continue
+		}
+		starts := p.localStarts[def.Name]
+		if starts == nil {
+			starts = map[parser.ScopeID]int{}
+			p.localStarts[def.Name] = starts
+		}
+		if start, known := starts[def.Within]; !known || def.Span.Start < start {
+			starts[def.Within] = def.Span.Start
+		}
+	}
+	return p.localStarts
 }
