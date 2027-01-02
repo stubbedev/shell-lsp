@@ -24,7 +24,7 @@ const (
 	fakeLock     = `{"nodes": {"nixpkgs": {"locked": {"repo": "nixpkgs", "narHash": "sha256-NP="}}, "root": {"inputs": {"nixpkgs": "nixpkgs"}}}, "root": "root", "version": 7}` + "\n"
 	fakeIdentity = "/nix/store/fake-nix/bin/nix"
 	fakeVersion  = "nix (Nix) 2.34.9\n"
-	fakeOptions  = `{"options": [{"loc": ["a"], "type": "boolean"}], "truncated": []}`
+	fakeOptions  = `{"options": [{"loc": ["a"], "type": "boolean"}]}`
 )
 
 type fakeNix struct {
@@ -35,7 +35,7 @@ type fakeNix struct {
 }
 
 func newFakeNix(replies map[string]string) *fakeNix {
-	base := map[string]string{"flake metadata": fakeMetadata, "flake prefetch": fakePrefetch, "config show": "x86_64-linux\n", "flake show": `{}`, "path-info": fakePrefetch}
+	base := map[string]string{"flake metadata": fakeMetadata, "flake prefetch": fakePrefetch, "config show": "x86_64-linux\n", "eval sources": `{}`, "path-info": fakePrefetch}
 	maps.Copy(base, replies)
 	return &fakeNix{replies: base}
 }
@@ -194,7 +194,7 @@ func TestEveryEvaluatingCommandIsHardened(t *testing.T) {
 		{"--no-update-lock-file"},
 	}
 	forbidden := []string{"--impure", "--no-pure-eval", "--accept-flake-config", "--no-write-lock-file", "--commit-lock-file", "--recreate-lock-file"}
-	for _, args := range [][]string{metadataArgs(), prefetchArgs(), prefetchRefArgs("github:o/r/abc"), archiveArgs(fakeRef), showArgs(fakeRef), evalArgs("1")} {
+	for _, args := range [][]string{metadataArgs(), prefetchArgs(), prefetchRefArgs("github:o/r/abc"), archiveArgs(fakeRef), evalArgs("1")} {
 		for _, flag := range required {
 			if !containsRun(args, flag) {
 				t.Errorf("%q lacks %q", args, flag)
@@ -220,19 +220,19 @@ func containsRun(args, run []string) bool {
 func TestClientEvaluatesTheLockedReference(t *testing.T) {
 	t.Parallel()
 
-	f := newFakeNix(map[string]string{"flake show": `{"packages": {"x": {"a": {"type": "derivation", "name": "a-1"}}}}`})
+	f := newFakeNix(map[string]string{"eval sources": `{"nixos": ["box"]}`})
 	c := testClient(t, f)
-	got, err := freshOf(c.Outputs(t.Context(), flakeDir(t)))
+	got, err := freshOf(c.OptionSources(t.Context(), flakeDir(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Name != "a-1" {
-		t.Errorf("Outputs() = %+v", got)
+	if want := []OptionSource{{Kind: SourceNixOS, Name: "box"}}; !slices.Equal(got, want) {
+		t.Errorf("OptionSources() = %+v, want %+v", got, want)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !slices.Contains(f.calls[len(f.calls)-1], fakeRef) {
-		t.Errorf("flake show was not given the locked reference: %q", f.calls[len(f.calls)-1])
+	if !strings.Contains(evalExpr(f.calls[len(f.calls)-1]), nixString(fakeRef)) {
+		t.Errorf("nix eval was not given the locked reference: %q", f.calls[len(f.calls)-1])
 	}
 	if !slices.Contains(f.calls[0], ".") {
 		t.Errorf("flake metadata did not resolve the working directory: %q", f.calls[0])
@@ -246,7 +246,7 @@ func TestEvaluationUsesTheStorePathPrefetchCopiedAndTheDirectoryMetadataReports(
 		"flake metadata": `{"path": "/nix/store/never-copied-source", "locked": {"narHash": "sha256-LAZY=", "dir": "sub"}}`,
 		"flake prefetch": `{"storePath": "/nix/store/copied-source", "hash": "sha256-COPY="}`,
 	})
-	if _, err := freshOf(testClient(t, f).Outputs(t.Context(), flakeDir(t))); err != nil {
+	if _, err := freshOf(testClient(t, f).OptionSources(t.Context(), flakeDir(t))); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
@@ -255,11 +255,11 @@ func TestEvaluationUsesTheStorePathPrefetchCopiedAndTheDirectoryMetadataReports(
 	for _, args := range f.calls {
 		commands = append(commands, commandName(args))
 	}
-	if want := []string{"nix flake metadata", "nix flake prefetch", "nix flake show"}; !slices.Equal(commands, want) {
+	if want := []string{"nix flake metadata", "nix flake prefetch", "nix eval"}; !slices.Equal(commands, want) {
 		t.Fatalf("commands = %q, want %q", commands, want)
 	}
-	if want := "path:/nix/store/copied-source?dir=sub&narHash=sha256-COPY%3D"; !slices.Contains(f.calls[2], want) {
-		t.Errorf("flake show = %q, want the reference %s", f.calls[2], want)
+	if want := "path:/nix/store/copied-source?dir=sub&narHash=sha256-COPY%3D"; !strings.Contains(evalExpr(f.calls[2]), nixString(want)) {
+		t.Errorf("nix eval = %q, want the reference %s", f.calls[2], want)
 	}
 }
 
@@ -279,7 +279,7 @@ func TestAFailedPrefetchIsAPreciseErrorAndNothingIsEvaluated(t *testing.T) {
 		evaluated.Add(1)
 		return []byte(`{}`), nil
 	}).client(t)
-	_, err := freshOf(c.Outputs(t.Context(), dir))
+	_, err := freshOf(c.OptionSources(t.Context(), dir))
 	if !errors.Is(err, failure) {
 		t.Fatalf("error = %v, want it to wrap %v", err, failure)
 	}
@@ -304,14 +304,14 @@ func TestAChangedFlakeIsReevaluatedWithoutBeingTold(t *testing.T) {
 	}
 	module := filepath.Join(dir, "modules", "found-by-read-dir.nix")
 	writeFile(t, module, "{ }\n")
-	outputs := func() {
+	ask := func() {
 		t.Helper()
-		settled(t, func() (Answer[[]Output], error) { return c.Outputs(t.Context(), dir) })
+		settled(t, func() (Answer[[]OptionSource], error) { return c.OptionSources(t.Context(), dir) })
 	}
-	outputs()
-	outputs()
-	if got := f.count("flake show"); got != 1 {
-		t.Fatalf("flake show ran %d times for an unchanged flake, want once", got)
+	ask()
+	ask()
+	if got := f.count("eval"); got != 1 {
+		t.Fatalf("nix eval ran %d times for an unchanged flake, want once", got)
 	}
 	changes := []func(){
 		func() { writeFile(t, filepath.Join(dir, "flake.lock"), "{ }\n") },
@@ -327,9 +327,9 @@ func TestAChangedFlakeIsReevaluatedWithoutBeingTold(t *testing.T) {
 	}
 	for i, change := range changes {
 		change()
-		outputs()
-		if got, want := f.count("flake show"), i+2; got != want {
-			t.Errorf("flake show ran %d times after change %d, want %d", got, i, want)
+		ask()
+		if got, want := f.count("eval"), i+2; got != want {
+			t.Errorf("nix eval ran %d times after change %d, want %d", got, i, want)
 		}
 		if got, want := f.count("metadata"), i+2; got != want {
 			t.Errorf("flake metadata ran %d times after change %d, want one per flake state", got, i)
@@ -400,7 +400,7 @@ func TestConcurrentIdenticalRequestsShareOneProcess(t *testing.T) {
 		var wg sync.WaitGroup
 		for range 8 {
 			wg.Go(func() {
-				if _, err := freshOf(c.Outputs(t.Context(), dir)); err != nil {
+				if _, err := freshOf(c.OptionSources(t.Context(), dir)); err != nil {
 					t.Error(err)
 				}
 			})
@@ -408,8 +408,8 @@ func TestConcurrentIdenticalRequestsShareOneProcess(t *testing.T) {
 		synctest.Wait()
 		close(f.gate)
 		wg.Wait()
-		if got := f.count("flake show"); got != 1 {
-			t.Errorf("flake show ran %d times, want once", got)
+		if got := f.count("eval"); got != 1 {
+			t.Errorf("nix eval ran %d times, want once", got)
 		}
 		if got := f.count("metadata"); got != 1 {
 			t.Errorf("flake metadata ran %d times, want once", got)
@@ -464,11 +464,11 @@ func TestCallsFailWithARelativeOrMissingFlake(t *testing.T) {
 
 	f := newFakeNix(nil)
 	c := testClient(t, f)
-	if _, err := c.Outputs(t.Context(), "relative/dir"); err == nil || !strings.Contains(err.Error(), "relative/dir") {
+	if _, err := c.OptionSources(t.Context(), "relative/dir"); err == nil || !strings.Contains(err.Error(), "relative/dir") {
 		t.Errorf("relative directory error = %v", err)
 	}
 	empty := t.TempDir()
-	_, err := c.Outputs(t.Context(), empty)
+	_, err := c.OptionSources(t.Context(), empty)
 	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), empty) {
 		t.Errorf("missing flake.nix error = %v, want it to name %s and wrap not-exist", err, empty)
 	}
@@ -484,8 +484,8 @@ func TestFlakeFileThatIsNotRegularIsRefused(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "flake.nix"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testClient(t, newFakeNix(nil)).Outputs(t.Context(), dir); err == nil {
-		t.Error("Outputs() = nil error for a directory named flake.nix")
+	if _, err := testClient(t, newFakeNix(nil)).OptionSources(t.Context(), dir); err == nil {
+		t.Error("OptionSources() = nil error for a directory named flake.nix")
 	}
 }
 
@@ -497,11 +497,11 @@ func TestErrorsNameTheAttemptAndTheFlake(t *testing.T) {
 	c := newHarness(t, func(context.Context, string, []string) ([]byte, error) {
 		return nil, &CommandError{Command: "nix flake metadata", Stderr: "details", Err: stderr}
 	}).client(t)
-	_, err := c.Outputs(t.Context(), dir)
+	_, err := c.OptionSources(t.Context(), dir)
 	if !errors.Is(err, stderr) {
 		t.Errorf("error = %v, want the cause wrapped", err)
 	}
-	for _, want := range []string{"listing the outputs", dir, "nix flake metadata", "details"} {
+	for _, want := range []string{"listing the option sources", dir, "nix flake metadata", "details"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error = %v, want it to mention %q", err, want)
 		}
@@ -667,9 +667,6 @@ func TestARestartAnswersFromDiskWithoutEvaluating(t *testing.T) {
 	source := OptionSource{Kind: SourceNixOS, Name: "box"}
 	ask := func(c *Client) {
 		t.Helper()
-		if _, err := freshOf(c.Outputs(t.Context(), dir)); err != nil {
-			t.Fatal(err)
-		}
 		if _, err := freshOf(c.OptionSources(t.Context(), dir)); err != nil {
 			t.Fatal(err)
 		}
@@ -754,7 +751,7 @@ func TestAnEarlierStateIsServedAtOnceAndMarkedStale(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeFile(t, filepath.Join(dir, "module.nix"), "{ }\n")
-		f.setReply("eval options", `{"options": [{"loc": ["b"], "type": "boolean"}], "truncated": []}`)
+		f.setReply("eval options", `{"options": [{"loc": ["b"], "type": "boolean"}]}`)
 		f.mu.Lock()
 		f.gate = make(chan struct{})
 		gate := f.gate
@@ -834,7 +831,7 @@ func TestWarmFillsTheCacheAndSharesTheNixpkgsTreeWithOtherFlakes(t *testing.T) {
 		"eval sources": `{"nixos": ["box"], "home-manager": ["me"], "flake-parts": false}`,
 		"eval options": fakeOptions,
 		"eval attrs":   `["hello"]`,
-		"eval base":    `{"options": [{"loc": ["fromBase"], "type": "boolean"}], "truncated": []}`,
+		"eval base":    `{"options": [{"loc": ["fromBase"], "type": "boolean"}]}`,
 	})
 	h := newHarness(t, f.run)
 	c := h.client(t)
@@ -911,8 +908,6 @@ func TestWarmStaysOutOfTheWayAndARequestPromotesIt(t *testing.T) {
 				return []byte(fakePrefetch), nil
 			case "nix config show":
 				return []byte("x86_64-linux\n"), nil
-			case "nix flake show":
-				return []byte(`{}`), nil
 			}
 			peak.Store(max(peak.Load(), running.Add(1)))
 			defer running.Add(-1)
@@ -1012,7 +1007,7 @@ func TestAnUnwritableCacheIsReportedAndStillAnswers(t *testing.T) {
 	if err := os.RemoveAll(h.settings.cacheDir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := freshOf(c.Outputs(t.Context(), flakeDir(t))); err != nil {
+	if _, err := freshOf(c.OptionSources(t.Context(), flakeDir(t))); err != nil {
 		t.Fatal(err)
 	}
 	if len(h.reported()) == 0 {
@@ -1043,8 +1038,8 @@ func TestClosedClientRefusesWork(t *testing.T) {
 
 	c := testClient(t, newFakeNix(nil))
 	c.Close()
-	if _, err := c.Outputs(t.Context(), flakeDir(t)); !errors.Is(err, ErrClosed) {
-		t.Errorf("Outputs() error = %v, want closed", err)
+	if _, err := c.OptionSources(t.Context(), flakeDir(t)); !errors.Is(err, ErrClosed) {
+		t.Errorf("OptionSources() error = %v, want closed", err)
 	}
 	warmed := c.Warm(flakeDir(t))
 	<-warmed.Done()
@@ -1059,8 +1054,8 @@ func TestACancelledRequestStartsNoWork(t *testing.T) {
 	f := newFakeNix(nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := testClient(t, f).Outputs(ctx, flakeDir(t)); !errors.Is(err, context.Canceled) {
-		t.Errorf("Outputs() error = %v, want cancelled", err)
+	if _, err := testClient(t, f).OptionSources(ctx, flakeDir(t)); !errors.Is(err, context.Canceled) {
+		t.Errorf("OptionSources() error = %v, want cancelled", err)
 	}
 	if got := f.count(""); got != 0 {
 		t.Errorf("nix ran %d times for a cancelled request", got)

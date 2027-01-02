@@ -173,14 +173,9 @@ let
     // renderedValues rendering region opt;
 
   walk =
-    rendering: region: depth: path: tree:
-    let
-      names = builtins.attrNames tree;
-    in
-    if names == [ ] then
+    rendering: region: depth: tree:
+    if depth >= maxTreeDepth then
       [ ]
-    else if depth >= maxTreeDepth then
-      [ { truncated = path; } ]
     else
       builtins.concatMap (
         name:
@@ -189,12 +184,12 @@ let
         in
         if isOption v then
           (if isHidden v then [ ] else [ (describe rendering region v) ])
-          ++ walk rendering (regionBelow region v) (depth + 1) v.loc (subOptionsOf v)
+          ++ walk rendering (regionBelow region v) (depth + 1) (subOptionsOf v)
         else if builtins.isAttrs v && (v.type or null) != "derivation" then
-          walk rendering region (depth + 1) (path ++ [ name ]) v
+          walk rendering region (depth + 1) v
         else
           [ ]
-      ) names;
+      ) (builtins.attrNames tree);
 
   treesOf =
     flake: tree:
@@ -251,15 +246,9 @@ let
       ) entry.declarations;
     };
 
-  optionsReport =
-    rendering: canonical: tree:
-    let
-      entries = builtins.partition (entry: entry ? truncated) (walk rendering "top" 0 [ ] tree);
-    in
-    {
-      options = map (canonicalDeclarations canonical) entries.wrong;
-      truncated = map (entry: entry.truncated) entries.right;
-    };
+  optionsReport = rendering: canonical: tree: {
+    options = map (canonicalDeclarations canonical) (walk rendering "top" 0 tree);
+  };
 
   capturedOptions = "__shellLspFlakePartsOptions";
 

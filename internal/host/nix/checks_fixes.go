@@ -87,14 +87,16 @@ func aloneOnItsLines(text string, span syntax.Span) bool {
 	return (before == "" || before[len(before)-1] == char.Newline) && (after == "" || after[0] == char.Newline)
 }
 
+func startsAt[N syntax.Node](node N, offset int) int {
+	return cmp.Compare(node.Span().Start, offset)
+}
+
 func (c *checker) inheritedRemoval(stmt *syntax.Inherit, d *scope.Def) textedit.Edit {
 	if len(stmt.Attrs) == 1 {
 		return c.statementRemoval(stmt.Span())
 	}
-	i := slices.IndexFunc(stmt.Attrs, func(a syntax.Attr) bool {
-		owner, bound := c.table.Binder(a)
-		return bound && owner == d
-	})
+	binder, _ := slices.BinarySearchFunc(d.Binders, stmt.Span().Start, startsAt)
+	i, _ := slices.BinarySearchFunc(stmt.Attrs, d.Binders[binder].Span().Start, startsAt)
 	if i == len(stmt.Attrs)-1 {
 		return textedit.Edit{Start: stmt.Attrs[i-1].Span().End, End: stmt.Attrs[i].Span().End}
 	}

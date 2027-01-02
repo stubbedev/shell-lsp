@@ -77,6 +77,8 @@ const (
 	NamespaceAttributes
 	NamespaceKeywords
 	NamespaceStages
+
+	lastNamespace = NamespaceStages
 )
 
 func (k Kind) Namespace() Namespace {
@@ -606,6 +608,18 @@ func (ix *Index) Binds(scope Scope, name string) bool {
 		}
 	}
 	return false
+}
+
+// Bindings lists the symbols a scope binds to any of the names, in their order.
+func (ix *Index) Bindings(scope Scope, names ...string) []int32 {
+	var out []int32
+	for _, name := range names {
+		for ns := range lastNamespace + 1 {
+			out = append(out, ix.namedIn(ns, name, scope)...)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func (ix *Index) edgesOf(symbol int) []int32 {

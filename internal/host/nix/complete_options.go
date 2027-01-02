@@ -228,7 +228,7 @@ func (w *optionWalk) enter(a syntax.Attr) {
 			w.mode = walkFlakeOutputs
 		}
 	case walkFlakeOutputs:
-		w.path = append(slices.Clip(w.path), name)
+		w.path = append(w.path, name)
 		if class, ok := moduleOutputClass(w.path); ok {
 			w.into(class)
 		}
@@ -258,7 +258,7 @@ func (w *optionWalk) enterModule(name string) {
 			return
 		}
 	}
-	w.path = append(slices.Clip(w.path), name)
+	w.path = append(w.path, name)
 	if w.class == ClassUnknown || w.class == ClassFlakeParts {
 		w.flakePartsTransition()
 	}
@@ -308,6 +308,10 @@ type evaluatedRoot struct {
 	nixpkgs bool
 	site    OptionSite
 	path    []string
+}
+
+func (r evaluatedRoot) key() string {
+	return fmt.Sprintf("%t %d %q %q", r.nixpkgs, r.site.Class, r.site.Path, r.path)
 }
 
 func (r *reading) rootOf(chain []syntax.Node, e syntax.Expr, hops int) (evaluatedRoot, bool) {
@@ -395,7 +399,7 @@ func (r *reading) boundRoot(chain []syntax.Node, d *scope.Def, hops int) (evalua
 		}
 		return formalRoot(r.table, chain, d)
 	case scope.LetDef, scope.RecDef, scope.InheritDef:
-		origins := r.originsOf(d)
+		origins := originsOf(d)
 		if len(origins) != 1 {
 			return evaluatedRoot{}, false
 		}
@@ -454,6 +458,10 @@ func (c *cursor) evaluatedMembers(target syntax.Expr, path []string) []Item {
 	if !ok {
 		return nil
 	}
+	return c.membersOfRoot(root, path)
+}
+
+func (c *cursor) membersOfRoot(root evaluatedRoot, path []string) []Item {
 	full := slices.Concat(root.path, path)
 	if root.nixpkgs {
 		return c.nixpkgsItems(full)

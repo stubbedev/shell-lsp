@@ -35,39 +35,66 @@ func (t *Table) Capture(d *Def, name string) (Capture, bool) {
 	if other := d.Scope.binding(name); other != nil {
 		return Capture{Kind: AlreadyBound, Node: other.Binders[0]}, true
 	}
+	captured := outwardSearch{decide: func(s *Scope) (bool, bool) {
+		bound := s.binding(name) != nil
+		return bound, bound || s == d.Scope
+	}}
+	binds := map[*Scope]bool{}
+	sweep := t.sweep()
 	for _, u := range d.uses {
-		if t.captured(u, d.Scope, name) {
+		if binder, ok := t.Binder(u.Node); ok {
+			bound, known := binds[binder.Scope]
+			if !known {
+				bound = binder.Scope.binding(name) != nil
+				binds[binder.Scope] = bound
+			}
+			if bound {
+				return Capture{Kind: CapturedRead, Node: u.Node}, true
+			}
+		}
+		if captured.from(sweep.at(u.Node.Span().Start)) {
 			return Capture{Kind: CapturedRead, Node: u.Node}, true
 		}
 	}
+	seen := outwardSearch{decide: func(s *Scope) (bool, bool) {
+		return s == d.Scope, s == d.Scope || s.binding(name) != nil
+	}}
+	sweep = t.sweep()
 	for _, u := range t.uses {
-		if u.Name == name && t.seenFrom(u, d.Scope) {
+		if u.Name == name && seen.from(sweep.at(u.Node.Span().Start)) {
 			return Capture{Kind: ShadowedRead, Node: u.Node}, true
 		}
 	}
 	return Capture{}, false
 }
 
-func (t *Table) captured(u Use, until *Scope, name string) bool {
-	if binder, ok := t.Binder(u.Node); ok && binder.Scope.binding(name) != nil {
-		return true
-	}
-	for s := t.ScopeAt(u.Node.Span().Start); s != nil && s != until; s = s.Parent {
-		if s.binding(name) != nil {
-			return true
-		}
-	}
-	return false
+// outwardSearch asks each scope at most once, from the inside out, for all the
+// scopes it starts from.
+type outwardSearch struct {
+	decide func(*Scope) (answer, decided bool)
+	known  map[*Scope]bool
 }
 
-func (t *Table) seenFrom(u Use, target *Scope) bool {
-	for s := t.ScopeAt(u.Node.Span().Start); s != nil; s = s.Parent {
-		if s == target {
-			return true
+func (o *outwardSearch) from(innermost *Scope) bool {
+	if o.known == nil {
+		o.known = map[*Scope]bool{}
+	}
+	var passed []*Scope
+	answer := false
+	for s := innermost; s != nil; s = s.Parent {
+		known, done := o.known[s]
+		if done {
+			answer = known
+			break
 		}
-		if s.binding(u.Name) != nil {
-			return false
+		passed = append(passed, s)
+		if found, decided := o.decide(s); decided {
+			answer = found
+			break
 		}
 	}
-	return false
+	for _, s := range passed {
+		o.known[s] = answer
+	}
+	return answer
 }

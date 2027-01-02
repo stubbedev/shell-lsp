@@ -185,7 +185,7 @@ func (p *Project) class(name string) *flowClass {
 func (p *Project) addMember(s *space, u *symbolTable, set *attrs, formals bool) {
 	home := model.Home{File: p.files[u], Scope: set.id}
 	s.members = append(s.members, home)
-	p.memberships[home] = slices.Insert(p.memberships[home], 0, membership{space: s, formals: formals})
+	p.memberships[home] = append(p.memberships[home], membership{space: s, formals: formals})
 	if !formals {
 		s.sets = append(s.sets, flowSet{unit: u, set: set})
 	}

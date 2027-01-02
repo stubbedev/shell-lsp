@@ -64,67 +64,6 @@ func TestParsePrefetchRejectsIncompleteOutput(t *testing.T) {
 	}
 }
 
-const capturedShow = `{
-  "apps": {"x86_64-linux": {"a": {"type": "app"}}},
-  "custom": {"type": "unknown"},
-  "legacyPackages": {"x86_64-linux": {}},
-  "nixosConfigurations": {"n": {"type": "nixos-configuration"}},
-  "overlays": {"o": {"type": "nixpkgs-overlay"}},
-  "packages": {
-    "aarch64-darwin": {"default": {}},
-    "x86_64-linux": {
-      "default": {"description": "A package", "name": "h-1", "type": "derivation"},
-      "type": {"description": "", "name": "t", "type": "derivation"}
-    }
-  },
-  "templates": {"t": {"description": "tpl", "type": "template"}}
-}`
-
-func TestParseOutputsFlattensInSortedOrder(t *testing.T) {
-	t.Parallel()
-
-	got, err := parseOutputs([]byte(capturedShow))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []Output{
-		{Path: []string{"apps", "x86_64-linux", "a"}, Kind: OutputApp},
-		{Path: []string{"custom"}, Kind: OutputUnknown},
-		{Path: []string{"legacyPackages", "x86_64-linux"}, Kind: OutputNotEvaluated},
-		{Path: []string{"nixosConfigurations", "n"}, Kind: OutputNixOSConfig},
-		{Path: []string{"overlays", "o"}, Kind: OutputOverlay},
-		{Path: []string{"packages", "aarch64-darwin", "default"}, Kind: OutputNotEvaluated},
-		{Path: []string{"packages", "x86_64-linux", "default"}, Kind: OutputDerivation, Name: "h-1", Description: "A package"},
-		{Path: []string{"packages", "x86_64-linux", "type"}, Kind: OutputDerivation, Name: "t"},
-		{Path: []string{"templates", "t"}, Kind: OutputTemplate, Description: "tpl"},
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("parseOutputs() mismatch (-want +got):\n%s", diff)
-	}
-}
-
-func TestParseOutputsKeepsAKindItDoesNotKnow(t *testing.T) {
-	t.Parallel()
-
-	got, err := parseOutputs([]byte(`{"future": {"type": "new-kind"}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].Kind != "new-kind" {
-		t.Errorf("parseOutputs() = %+v, want the new kind kept", got)
-	}
-}
-
-func TestParseOutputsRejectsMalformedOutput(t *testing.T) {
-	t.Parallel()
-
-	for _, in := range []string{`[]`, `{"a": 5}`, `{"a": {"type": "app", "name": 5}}`} {
-		if _, err := parseOutputs([]byte(in)); err == nil {
-			t.Errorf("parseOutputs(%s) = nil error", in)
-		}
-	}
-}
-
 func TestWithPrefixSelectsTheSortedRange(t *testing.T) {
 	t.Parallel()
 
@@ -203,7 +142,7 @@ const capturedOptions = `[
 ]`
 
 func parseOptions(list []byte) (*OptionTree, error) {
-	encoded, err := encodeOptions([]byte(`{"options": ` + string(list) + `, "truncated": []}`))
+	encoded, err := encodeOptions([]byte(`{"options": ` + string(list) + `}`))
 	if err != nil {
 		return nil, err
 	}
@@ -361,95 +300,5 @@ func TestParseSystem(t *testing.T) {
 	}
 	if _, err := parseSystem([]byte("\n")); err == nil {
 		t.Error("parseSystem(empty) = nil error")
-	}
-}
-
-func TestParseOutputsReadsTheDeterminateInventory(t *testing.T) {
-	t.Parallel()
-
-	got, err := parseOutputs([]byte(`{
-  "version": 2,
-  "inventory": {
-    "apps": {"doc": "d", "output": {"children": {"x86_64-linux": {"children": {"default": {"what": "app", "shortDescription": "an app"}}}}}},
-    "lib": {"unknown": true},
-    "legacyPackages": {"doc": "d", "output": {"children": {"x86_64-linux": {"isLegacy": true}}}},
-    "nixosConfigurations": {"doc": "d", "output": {"children": {"box": {"what": "NixOS configuration", "derivation": {"name": "nixos-system"}, "forSystems": ["x86_64-linux"]}}}},
-    "nixosModules": {"doc": "d", "output": {"children": {"default": {"what": "NixOS module"}}}},
-    "overlays": {"doc": "d", "output": {"children": {"default": {"what": "Nixpkgs overlay"}}}},
-    "packages": {"doc": "d", "output": {"children": {
-      "aarch64-linux": {"filtered": true},
-      "x86_64-linux": {"children": {"default": {"derivation": {"name": "app-1.0"}, "forSystems": ["x86_64-linux"], "shortDescription": "An app", "what": "package"}}}
-    }}},
-    "schemaWithoutKnownName": {"doc": "d", "output": {"what": "something new"}},
-    "templates": {"doc": "d", "output": {"children": {"default": {"what": "template", "shortDescription": "A template"}}}}
-  }
-}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []Output{
-		{Path: []string{"apps", "x86_64-linux", "default"}, Kind: OutputApp, Description: "an app"},
-		{Path: []string{"legacyPackages", "x86_64-linux"}, Kind: OutputNotEvaluated},
-		{Path: []string{"lib"}, Kind: OutputUnknown},
-		{Path: []string{"nixosConfigurations", "box"}, Kind: OutputNixOSConfig, Name: "nixos-system"},
-		{Path: []string{"nixosModules", "default"}, Kind: OutputNixOSModule},
-		{Path: []string{"overlays", "default"}, Kind: OutputOverlay},
-		{Path: []string{"packages", "aarch64-linux"}, Kind: OutputNotEvaluated},
-		{Path: []string{"packages", "x86_64-linux", "default"}, Kind: OutputDerivation, Name: "app-1.0", Description: "An app"},
-		{Path: []string{"schemaWithoutKnownName"}, Kind: OutputUnknown},
-		{Path: []string{"templates", "default"}, Kind: OutputTemplate, Description: "A template"},
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Error(diff)
-	}
-}
-
-func TestBothFormatsOfOneFlakeAgreeOnWhatTheyBothReport(t *testing.T) {
-	t.Parallel()
-
-	legacy, err := parseOutputs([]byte(`{
-  "packages": {"x86_64-linux": {"default": {"type": "derivation", "name": "app-1.0", "description": "An app"}}},
-  "lib": {"type": "unknown"}
-}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	inventory, err := parseOutputs([]byte(`{"version": 2, "inventory": {
-  "packages": {"output": {"children": {"x86_64-linux": {"children": {"default": {"derivation": {"name": "app-1.0"}, "shortDescription": "An app", "what": "package"}}}}}},
-  "lib": {"unknown": true}
-}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if diff := cmp.Diff(legacy, inventory); diff != "" {
-		t.Error(diff)
-	}
-}
-
-func TestAFlakeOutputNamedInventoryStaysAnOutput(t *testing.T) {
-	t.Parallel()
-
-	got, err := parseOutputs([]byte(`{"inventory": {"type": "unknown"}, "version": {"type": "unknown"}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []Output{{Path: []string{"inventory"}, Kind: OutputUnknown}, {Path: []string{"version"}, Kind: OutputUnknown}}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Error(diff)
-	}
-}
-
-func TestParseOutputsRejectsAnInventoryItCannotRead(t *testing.T) {
-	t.Parallel()
-
-	for _, in := range []string{
-		`{"version": 3, "inventory": {}}`,
-		`{"version": 2, "inventory": 5}`,
-		`{"version": 2, "inventory": {"packages": {}}}`,
-		`{"version": 2, "inventory": {"packages": {"output": 5}}}`,
-	} {
-		if got, err := parseOutputs([]byte(in)); err == nil {
-			t.Errorf("parseOutputs(%s) = %+v, want an error", in, got)
-		}
 	}
 }

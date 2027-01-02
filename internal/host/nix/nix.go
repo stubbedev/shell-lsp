@@ -35,6 +35,9 @@ type file struct {
 
 	envSets map[*syntax.AttrSet]*envSet
 
+	detailed      model.Span
+	detailedLines bool
+
 	quotesRead  map[*syntax.String]bool
 	quotedHoles map[*syntax.Interpolation]bool
 }

@@ -108,50 +108,66 @@ func keyCandidates(c *cursor, assign *syntax.Assign, leaf syntax.Attr) []keyCand
 	if !static {
 		return nil
 	}
-	return c.setsAround(nil, path, assign, 2)
+	return c.setsAround(path, assign, 2)
 }
 
 func (c *cursor) formalSlotSets(lambda *syntax.Lambda) []keyCandidate {
-	return c.setsAround([]keyCandidate{{start: lambda.Span().Start}}, nil, lambda, 4)
+	return append([]keyCandidate{{start: lambda.Span().Start}}, c.setsAround(nil, lambda, 4)...)
 }
 
-func (c *cursor) setsAround(out []keyCandidate, path []string, child syntax.Node, from int) []keyCandidate {
+// setsAround collects the sets from the inside out. The path in each set is the
+// end of the path in the set around it, so they all share one list.
+func (c *cursor) setsAround(path []string, child syntax.Node, from int) []keyCandidate {
+	inward := slices.Clone(path)
+	slices.Reverse(inward)
+	starts, depths, inward := c.enclosingSets(inward, child, from)
+	slices.Reverse(inward)
+	out := make([]keyCandidate, len(starts))
+	for i, start := range starts {
+		out[i] = keyCandidate{start: start, path: slices.Clip(inward[len(inward)-depths[i]:])}
+	}
+	return out
+}
+
+func (c *cursor) enclosingSets(inward []string, child syntax.Node, from int) (starts, depths []int, _ []string) {
 	for depth := from; ; depth++ {
 		switch n := c.ancestor(depth).(type) {
 		case *syntax.AttrSet:
-			out = append(out, keyCandidate{start: n.Span().Start, path: slices.Clone(path)})
+			starts, depths = append(starts, n.Span().Start), append(depths, len(inward))
 		case *syntax.Assign:
 			if n.Value != child {
-				return out
+				return starts, depths, inward
 			}
 			names, static := attrNames(n.Path)
 			if !static {
-				return out
+				return starts, depths, inward
 			}
-			path = slices.Concat(names, path)
+			for _, name := range slices.Backward(names) {
+				inward = append(inward, name)
+			}
 		case *syntax.Paren:
 		case *syntax.Lambda:
 			if n.Body != child {
-				return out
+				return starts, depths, inward
 			}
 		case *syntax.Let:
 			if n.Body != child {
-				return out
+				return starts, depths, inward
 			}
 		case *syntax.With:
 			if n.Body != child {
-				return out
+				return starts, depths, inward
 			}
 		case *syntax.Apply:
 			if n.Args[len(n.Args)-1] != child || !slices.Contains(moduleWrappers, callName(c.table, n.Fn)) {
-				return out
+				return starts, depths, inward
 			}
 		case *syntax.Binary:
 			if n.Op != syntax.OpUpdate {
-				return out
+				return starts, depths, inward
 			}
 		default:
-			return out
+			return starts, depths, inward
 		}
 		child = c.ancestor(depth)
 	}
@@ -228,9 +244,11 @@ func (p *Project) spacesOfSet(file int, set *attrs) []*space {
 		}
 	}
 	var out []*space
+	seen := map[*space]bool{}
 	for _, at := range sets {
-		for _, m := range p.memberships[model.Home{File: file, Scope: at.id}] {
-			if !m.formals && !slices.Contains(out, m.space) {
+		for _, m := range slices.Backward(p.memberships[model.Home{File: file, Scope: at.id}]) {
+			if !m.formals && !seen[m.space] {
+				seen[m.space] = true
 				out = append(out, m.space)
 			}
 		}
@@ -354,7 +372,7 @@ func (r *reading) moduleSites(chain []syntax.Node, end int, known Evaluated) []O
 		}
 		var out []OptionSite
 		for _, base := range bases {
-			w := optionWalk{table: r.table, mode: walkModule, class: base.Class, path: base.Path, top: len(base.Path) == 0}
+			w := optionWalk{table: r.table, mode: walkModule, class: base.Class, path: slices.Clip(base.Path), top: len(base.Path) == 0}
 			for j := i; j < end; j++ {
 				w.step(chain[j], chain[j+1])
 			}

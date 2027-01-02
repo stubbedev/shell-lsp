@@ -252,13 +252,13 @@ func TestRealHostileDirectoryNameStaysData(t *testing.T) {
 	t.Parallel()
 	requireNix(t)
 
-	dir := writeFixture(t, filepath.Join(t.TempDir(), `x#y?dir=z%20"${throw "INJECTED"}`), `{ outputs = { self }: { lib.answer = 42; }; }`+"\n")
-	got, err := freshOf(realClient(t).Outputs(t.Context(), dir))
+	dir := writeFixture(t, filepath.Join(t.TempDir(), `x#y?dir=z%20"${throw "INJECTED"}`), `{ outputs = { self }: { nixosConfigurations.box = { }; }; }`+"\n")
+	got, err := freshOf(realClient(t).OptionSources(t.Context(), dir))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || !slices.Equal(got[0].Path, []string{"lib"}) {
-		t.Errorf("Outputs() = %+v", got)
+	if want := []OptionSource{{Kind: SourceNixOS, Name: "box"}}; !slices.Equal(got, want) {
+		t.Errorf("OptionSources() = %+v, want %+v", got, want)
 	}
 }
 
@@ -268,21 +268,6 @@ func TestRealSingleFileFlake(t *testing.T) {
 
 	dir := lockedFixture(t, fixtureSingleFile, fixtureNixpkgs)
 	c := realClient(t)
-
-	outputs, err := freshOf(c.Outputs(t.Context(), dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.ContainsFunc(outputs, func(o Output) bool {
-		return o.Kind == OutputDerivation && o.Name == "app" && o.Path[0] == "packages"
-	}) {
-		t.Errorf("Outputs() = %+v, want the package of this system", outputs)
-	}
-	if !slices.ContainsFunc(outputs, func(o Output) bool {
-		return o.Kind == OutputNotEvaluated && o.Path[0] == "packages"
-	}) {
-		t.Errorf("Outputs() = %+v, want other systems marked as not evaluated", outputs)
-	}
 
 	sources, err := freshOf(c.OptionSources(t.Context(), dir))
 	if err != nil {
@@ -419,13 +404,6 @@ func TestRealFlakePartsOptionsAreCapturedFromMkFlake(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustOption(t, tree, "perSystem", "packages")
-	outputs, err := freshOf(c.Outputs(t.Context(), dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(outputs) != 1 || outputs[0].Path[0] != "lib" {
-		t.Errorf("Outputs() = %+v, want the real outputs without the captured options", outputs)
-	}
 }
 
 func TestRealSubdirectoryOfADirtyGitTree(t *testing.T) {
@@ -505,7 +483,7 @@ func TestRealGitFlakeWhoseFlakeNixIsUntrackedIsAPreciseError(t *testing.T) {
 	git("add", "tracked")
 	writeFixture(t, dir, fixtureFakeParts)
 
-	_, err := freshOf(realClient(t).Outputs(t.Context(), dir))
+	_, err := freshOf(realClient(t).OptionSources(t.Context(), dir))
 	if err == nil || !strings.Contains(err.Error(), "flake.nix") {
 		t.Errorf("error = %v, want one naming the flake.nix that git does not track", err)
 	}
@@ -529,7 +507,7 @@ func TestRealOutdatedLockIsRefusedAndNotRewritten(t *testing.T) {
 	root := t.TempDir()
 	dep := writeFixture(t, filepath.Join(root, "dep"), fixtureNixpkgs)
 	dir := writeFixture(t, filepath.Join(root, "flake"), fmt.Sprintf(`{ inputs.nixpkgs.url = "path:%s"; outputs = { self, nixpkgs }: { }; }`, dep))
-	_, err := freshOf(realClient(t).Outputs(t.Context(), dir))
+	_, err := freshOf(realClient(t).OptionSources(t.Context(), dir))
 	if err == nil || !strings.Contains(err.Error(), "no-update-lock-file") {
 		t.Errorf("error = %v, want a refusal to change the lock file", err)
 	}
@@ -711,7 +689,7 @@ func TestRealAModuleFoundOnlyByReadingADirectoryIsCoveredByTheKey(t *testing.T) 
 	mustOption(t, options(), "second")
 }
 
-func TestRealTruncatedBranchesAreReported(t *testing.T) {
+func TestRealEndlessBranchIsCutAtTheDepthLimit(t *testing.T) {
 	t.Parallel()
 	requireNix(t)
 
@@ -731,15 +709,12 @@ func TestRealTruncatedBranchesAreReported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	truncated := tree.Truncated()
-	if len(truncated) != 1 {
-		t.Fatalf("Truncated() = %q, want the one endless branch", truncated)
+	deepest := append([]string{"root"}, slices.Repeat([]string{"next"}, 31)...)
+	if _, ok := tree.Lookup(deepest); !ok {
+		t.Errorf("the option %d names deep is missing", len(deepest))
 	}
-	if !slices.Equal(truncated[0][:2], []string{"root", "next"}) || len(truncated[0]) != 32 {
-		t.Errorf("Truncated()[0] = %q, want the path 32 names deep", truncated[0])
-	}
-	if _, ok := tree.Lookup(truncated[0]); !ok {
-		t.Errorf("the deepest listed option %q is missing", truncated[0])
+	if _, ok := tree.Lookup(append(deepest, "next")); ok {
+		t.Errorf("an option more than %d names deep is listed", len(deepest))
 	}
 }
 
@@ -915,7 +890,7 @@ func TestRealGarbageCollectedSnapshotIsResolvedAgain(t *testing.T) {
 	t.Parallel()
 	requireNix(t)
 
-	dir := writeFixture(t, t.TempDir(), `{ outputs = { self }: { lib.answer = 42; }; }`+"\n")
+	dir := writeFixture(t, t.TempDir(), `{ outputs = { self }: { nixosConfigurations.box = { }; }; }`+"\n")
 	c := realClient(t)
 	flake, err := c.inspect(t.Context(), dir)
 	if err != nil {
@@ -926,12 +901,12 @@ func TestRealGarbageCollectedSnapshotIsResolvedAgain(t *testing.T) {
 		ref:       lockedRef(collected, "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=", ""),
 		storePath: collected,
 	}})
-	outputs, err := freshOf(c.Outputs(t.Context(), dir))
+	sources, err := freshOf(c.OptionSources(t.Context(), dir))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(outputs) != 1 || outputs[0].Path[0] != "lib" {
-		t.Errorf("Outputs() = %+v", outputs)
+	if want := []OptionSource{{Kind: SourceNixOS, Name: "box"}}; !slices.Equal(sources, want) {
+		t.Errorf("OptionSources() = %+v, want %+v", sources, want)
 	}
 }
 

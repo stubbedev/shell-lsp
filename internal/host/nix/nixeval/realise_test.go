@@ -304,14 +304,14 @@ func TestSnapshotCollectedWhileCachedIsResolvedAgainAndRetriedOnce(t *testing.T)
 	t.Parallel()
 
 	failure := exitFailure(t)
-	shows, prefetches, inspected := 0, 0, 0
+	evals, prefetches, inspected := 0, 0, 0
 	f := newFakeNix(nil)
 	c := newHarness(t, func(ctx context.Context, dir string, args []string) ([]byte, error) {
 		switch commandName(args) {
-		case "nix flake show":
-			shows++
+		case "nix eval":
+			evals++
 			if prefetches < 2 {
-				return nil, &CommandError{Command: "nix flake show", Stderr: "gone", Err: failure}
+				return nil, &CommandError{Command: "nix eval", Stderr: "gone", Err: failure}
 			}
 		case "nix flake prefetch":
 			prefetches++
@@ -321,11 +321,11 @@ func TestSnapshotCollectedWhileCachedIsResolvedAgainAndRetriedOnce(t *testing.T)
 		}
 		return f.run(ctx, dir, args)
 	}).client(t)
-	if _, err := freshOf(c.Outputs(t.Context(), flakeDir(t))); err != nil {
+	if _, err := freshOf(c.OptionSources(t.Context(), flakeDir(t))); err != nil {
 		t.Fatal(err)
 	}
-	if shows != 2 || prefetches != 2 || inspected != 1 {
-		t.Errorf("flake show ran %d, prefetch %d and path-info %d times, want a single retry after a single fresh resolve", shows, prefetches, inspected)
+	if evals != 2 || prefetches != 2 || inspected != 1 {
+		t.Errorf("nix eval ran %d, prefetch %d and path-info %d times, want a single retry after a single fresh resolve", evals, prefetches, inspected)
 	}
 }
 
@@ -333,13 +333,13 @@ func TestSnapshotThatStaysMissingIsTheFailureOfTheRetryAndNoLoop(t *testing.T) {
 	t.Parallel()
 
 	failure := exitFailure(t)
-	shows, prefetches := 0, 0
+	evals, prefetches := 0, 0
 	f := newFakeNix(nil)
 	c := newHarness(t, func(ctx context.Context, dir string, args []string) ([]byte, error) {
 		switch commandName(args) {
-		case "nix flake show":
-			shows++
-			return nil, &CommandError{Command: "nix flake show", Stderr: fmt.Sprintf("attempt %d", shows), Err: failure}
+		case "nix eval":
+			evals++
+			return nil, &CommandError{Command: "nix eval", Stderr: fmt.Sprintf("attempt %d", evals), Err: failure}
 		case "nix flake prefetch":
 			prefetches++
 		case "nix path-info":
@@ -347,12 +347,12 @@ func TestSnapshotThatStaysMissingIsTheFailureOfTheRetryAndNoLoop(t *testing.T) {
 		}
 		return f.run(ctx, dir, args)
 	}).client(t)
-	_, err := freshOf(c.Outputs(t.Context(), flakeDir(t)))
+	_, err := freshOf(c.OptionSources(t.Context(), flakeDir(t)))
 	if err == nil || !strings.Contains(err.Error(), "attempt 2") {
 		t.Errorf("error = %v, want the failure of the retry", err)
 	}
-	if shows != 2 || prefetches != 2 {
-		t.Errorf("flake show ran %d and prefetch %d times, want two of each", shows, prefetches)
+	if evals != 2 || prefetches != 2 {
+		t.Errorf("nix eval ran %d and prefetch %d times, want two of each", evals, prefetches)
 	}
 }
 
@@ -360,24 +360,24 @@ func TestAFailedEvaluationWithItsSnapshotInPlaceKeepsItsErrorAndTheSnapshot(t *t
 	t.Parallel()
 
 	failure := exitFailure(t)
-	shows, prefetches := 0, 0
+	evals, prefetches := 0, 0
 	f := newFakeNix(nil)
 	c := newHarness(t, func(ctx context.Context, dir string, args []string) ([]byte, error) {
 		switch commandName(args) {
-		case "nix flake show":
-			shows++
-			return nil, &CommandError{Command: "nix flake show", Stderr: "a throw of the flake", Err: failure}
+		case "nix eval":
+			evals++
+			return nil, &CommandError{Command: "nix eval", Stderr: "a throw of the flake", Err: failure}
 		case "nix flake prefetch":
 			prefetches++
 		}
 		return f.run(ctx, dir, args)
 	}).client(t)
-	_, err := freshOf(c.Outputs(t.Context(), flakeDir(t)))
+	_, err := freshOf(c.OptionSources(t.Context(), flakeDir(t)))
 	if err == nil || !strings.Contains(err.Error(), "a throw of the flake") {
 		t.Errorf("error = %v, want the failure of the evaluation", err)
 	}
-	if shows != 1 || prefetches != 1 {
-		t.Errorf("flake show ran %d and prefetch %d times, want no retry for a store path still there", shows, prefetches)
+	if evals != 1 || prefetches != 1 {
+		t.Errorf("nix eval ran %d and prefetch %d times, want no retry for a store path still there", evals, prefetches)
 	}
 }
 
@@ -389,7 +389,7 @@ func TestAFailedFreshResolveExplainsWhatWasCollected(t *testing.T) {
 	f := newFakeNix(nil)
 	c := newHarness(t, func(ctx context.Context, dir string, args []string) ([]byte, error) {
 		switch commandName(args) {
-		case "nix flake show", "nix path-info":
+		case "nix eval", "nix path-info":
 			return nil, &CommandError{Command: commandName(args), Err: failure}
 		case "nix flake prefetch":
 			prefetches++
@@ -399,7 +399,7 @@ func TestAFailedFreshResolveExplainsWhatWasCollected(t *testing.T) {
 		}
 		return f.run(ctx, dir, args)
 	}).client(t)
-	_, err := freshOf(c.Outputs(t.Context(), flakeDir(t)))
+	_, err := freshOf(c.OptionSources(t.Context(), flakeDir(t)))
 	for _, want := range []string{"garbage collection", "/nix/store/abc-source", "the store is read-only"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error = %v, want it to mention %q", err, want)

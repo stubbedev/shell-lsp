@@ -86,8 +86,13 @@ type Project struct {
 	memo      map[syntax.Expr][]flowValue
 	visiting  map[syntax.Expr]bool
 	selecting map[flowSelection]bool
-	bindings  map[*scope.Def][]flowValue
+	bindings  map[*scope.Def]*flowValues
+	selected  map[selectedStep][]flowValue
+	withNames map[*symbolTable]*withSearch
+	updates   flowUpdates
 	changed   bool
+
+	formalPlaces map[*syntax.PatternParam]map[string]int
 
 	nextShared  model.Scope
 	classes     map[string]*flowClass
@@ -98,6 +103,7 @@ type Project struct {
 	sites       map[int][]bool
 	modular     map[flowLambda]bool
 	slotHomes   map[model.Home][]model.Home
+	valueHomes  map[flowValue][]model.Home
 	escapesRead bool
 	escapedSets map[*attrs]bool
 
@@ -169,11 +175,13 @@ func Link(ctx stdcontext.Context, req Request, source Source) *Project {
 		sinkVisiting: map[sinkKey]bool{},
 		provenScopes: map[provenKey]model.Scope{},
 		provenEnvs:   map[model.Home]environment{},
-		bindings:     map[*scope.Def][]flowValue{},
+		bindings:     map[*scope.Def]*flowValues{},
 		visiting:     map[syntax.Expr]bool{},
 		selecting:    map[flowSelection]bool{},
 		classes:      map[string]*flowClass{},
+		formalPlaces: map[*syntax.PatternParam]map[string]int{},
 		slotHomes:    map[model.Home][]model.Home{},
+		valueHomes:   map[flowValue][]model.Home{},
 		escapedSets:  map[*attrs]bool{},
 	}
 	p.inputs = p.newSpace(nil, inputsAttr, inputsRole)
@@ -422,7 +430,7 @@ func (p *Project) settle() {
 			p.flakeRound()
 		}
 		for _, kinds := range scanOrder {
-			clear(p.memo)
+			p.forgetValues()
 			for i, u := range p.units {
 				for _, c := range u.flowCalls {
 					if slices.Contains(kinds, c.kind) && p.ctx.Err() == nil && (!p.foreign[i] || p.foreignScanned(u, c)) {
@@ -497,7 +505,7 @@ func (p *Project) Release() {
 
 func (p *Project) clearDerived() {
 	p.steps = 0
-	p.memo = map[syntax.Expr][]flowValue{}
+	p.forgetValues()
 	p.visiting = map[syntax.Expr]bool{}
 	p.selecting = map[flowSelection]bool{}
 	p.applying = map[*space]bool{}
@@ -511,6 +519,21 @@ func (p *Project) clearDerived() {
 	p.provenShells = map[int][]model.Shell{}
 	p.provenKeys = map[int]string{}
 	p.spaceClosure = map[spaceQuery][]*space{}
+}
+
+func (p *Project) forgetValues() {
+	p.memo = emptied(p.memo)
+	p.selected = emptied(p.selected)
+	p.withNames = emptied(p.withNames)
+	p.updates.heights = emptied(p.updates.heights)
+	p.updates.runs = emptied(p.updates.runs)
+}
+
+func emptied[K comparable, V any](m map[K]V) map[K]V {
+	if m == nil || len(m) > 0 {
+		return map[K]V{}
+	}
+	return m
 }
 
 func (p *Project) readDependencies() {
@@ -555,12 +578,19 @@ func (p *Project) reset() {
 }
 
 func (p *Project) bind(d *scope.Def, values []flowValue) {
-	for _, v := range values {
-		if !slices.Contains(p.bindings[d], v) {
-			p.bindings[d] = append(p.bindings[d], v)
-			p.changed = true
+	bound := p.bindings[d]
+	if bound == nil {
+		if len(values) == 0 {
+			return
 		}
+		bound = &flowValues{}
+		p.bindings[d] = bound
 	}
+	before := len(bound.list)
+	for _, v := range values {
+		bound.one(v)
+	}
+	p.changed = p.changed || len(bound.list) > before
 }
 
 func (p *Project) bindParam(fn flowLambda, values []flowValue) {
@@ -571,7 +601,7 @@ func (p *Project) bindParam(fn flowLambda, values []flowValue) {
 			p.bind(d, values)
 		}
 	case *syntax.PatternParam:
-		for _, formal := range param.Formals {
+		for _, formal := range p.givenFormals(param, values) {
 			if d, ok := table.Binder(formal.Name); ok {
 				p.bind(d, p.selectAll(values, formal.Name.Name))
 			}
@@ -583,6 +613,46 @@ func (p *Project) bindParam(fn flowLambda, values []flowValue) {
 			p.bind(d, values)
 		}
 	}
+}
+
+// givenFormals leaves out the formals which the values cannot have, so that a
+// call costs what it passes and not what its function takes.
+func (p *Project) givenFormals(param *syntax.PatternParam, values []flowValue) []*syntax.Formal {
+	var given []string
+	for _, v := range values {
+		set, isSet := v.(flowSet)
+		if !isSet {
+			return param.Formals
+		}
+		if len(given)+len(set.set.sources.keys)+len(set.set.kids) >= len(param.Formals) {
+			return param.Formals
+		}
+		given = append(given, set.set.sources.keys...)
+		given = slices.AppendSeq(given, maps.Keys(set.set.kids))
+	}
+	places, known := p.formalPlaces[param]
+	if !known {
+		places = make(map[string]int, len(param.Formals))
+		for i, formal := range param.Formals {
+			if _, repeated := places[formal.Name.Name]; !repeated {
+				places[formal.Name.Name] = i
+			}
+		}
+		p.formalPlaces[param] = places
+	}
+	wanted := make([]int, 0, len(given))
+	for _, name := range given {
+		if i, taken := places[name]; taken {
+			wanted = append(wanted, i)
+		}
+	}
+	slices.Sort(wanted)
+	wanted = slices.Compact(wanted)
+	out := make([]*syntax.Formal, len(wanted))
+	for i, at := range wanted {
+		out[i] = param.Formals[at]
+	}
+	return out
 }
 
 func (p *Project) applyBinding(u *symbolTable, values []flowValue, args []syntax.Expr) {
@@ -793,13 +863,15 @@ func (p *Project) spacesOf(at model.Home, name string) []*space {
 	var out []*space
 	queue := []model.Home{at}
 	seen := map[model.Home]bool{at: true}
+	found := map[*space]bool{}
 	for len(queue) > 0 {
 		h := queue[0]
 		queue = queue[1:]
 		for _, m := range p.memberships[h] {
-			if !m.applies(name) || slices.Contains(out, m.space) {
+			if found[m.space] || !m.applies(name) {
 				continue
 			}
+			found[m.space] = true
 			out = append(out, m.space)
 			for _, member := range m.space.members {
 				if !seen[member] && p.holds(member, name) {
@@ -872,9 +944,14 @@ func (p *Project) homesOfSlot(at model.Home, slot flowSlot) []model.Home {
 	if done, ok := p.slotHomes[at]; ok {
 		return done
 	}
-	u := p.units[at.File]
+	values := p.slotValues(p.units[at.File], slot)
+	if slot.call == nil && len(values) == 1 {
+		out := p.homesOfValue(values[0])
+		p.slotHomes[at] = out
+		return out
+	}
 	var out []model.Home
-	for _, v := range p.slotValues(u, slot) {
+	for _, v := range values {
 		if fn, called := v.(flowLambda); called && slot.call != nil {
 			out = append(out, model.Home{File: p.files[fn.unit], Scope: fn.unit.formals[fn.fn].id})
 			continue
@@ -884,6 +961,15 @@ func (p *Project) homesOfSlot(at model.Home, slot flowSlot) []model.Home {
 	out = compactHomes(out)
 	p.slotHomes[at] = out
 	return out
+}
+
+func (p *Project) homesOfValue(v flowValue) []model.Home {
+	homes, done := p.valueHomes[v]
+	if !done {
+		homes = compactHomes(p.place(nil, v))
+		p.valueHomes[v] = homes
+	}
+	return homes
 }
 
 func (p *Project) slotValues(u *symbolTable, slot flowSlot) []flowValue {
@@ -897,9 +983,31 @@ func (p *Project) slotValues(u *symbolTable, slot flowSlot) []flowValue {
 		}
 		return out.list
 	}
-	values := p.eval(u, slot.target)
-	for _, name := range slot.path {
-		values = p.selectAll(values, name)
+	return p.selectedPath(u, slot.target, slot.path)
+}
+
+// selectedStep is a place in the path of one selection: the slots of a
+// selection all share its path, each up to its own name.
+type selectedStep struct {
+	target syntax.Expr
+	last   *string
+}
+
+func (p *Project) selectedPath(u *symbolTable, target syntax.Expr, path []string) []flowValue {
+	known := len(path)
+	var values []flowValue
+	for ; known > 0; known-- {
+		if done, ok := p.selected[selectedStep{target: target, last: &path[known-1]}]; ok {
+			values = done
+			break
+		}
+	}
+	if known == 0 {
+		values = p.eval(u, target)
+	}
+	for i := known; i < len(path); i++ {
+		values = slices.Clip(p.selectAll(values, path[i]))
+		p.selected[selectedStep{target: target, last: &path[i]}] = values
 	}
 	return values
 }
@@ -930,7 +1038,7 @@ func (p *Project) place(out []model.Home, v flowValue) []model.Home {
 		if len(members) == 0 {
 			return append(out, home)
 		}
-		for _, m := range members {
+		for _, m := range slices.Backward(members) {
 			out = append(out, m.space.members...)
 		}
 		return out

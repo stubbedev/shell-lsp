@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	treeHeaderSize = 8
+	treeHeaderSize = 4
 	nodeFields     = 7
 	nodeSize       = nodeFields * 4
 	absentIndex    = math.MaxUint32
@@ -40,9 +40,8 @@ func isPlaceholder(name string) bool {
 }
 
 type OptionTree struct {
-	nodes     []byte
-	blob      []byte
-	truncated [][]string
+	nodes []byte
+	blob  []byte
 }
 
 type OptionNode struct {
@@ -52,14 +51,6 @@ type OptionNode struct {
 
 func (t *OptionTree) Root() OptionNode {
 	return OptionNode{tree: t}
-}
-
-func (t *OptionTree) Truncated() [][]string {
-	paths := make([][]string, len(t.truncated))
-	for i, path := range t.truncated {
-		paths[i] = slices.Clone(path)
-	}
-	return paths
 }
 
 func (t *OptionTree) Lookup(path []string) (OptionNode, bool) {
@@ -183,8 +174,7 @@ func buildTree(sorted []*Option) *treeBuilderNode {
 
 func encodeOptions(data []byte) ([]byte, error) {
 	var raw struct {
-		Options   []*Option  `json:"options"`
-		Truncated [][]string `json:"truncated"`
+		Options []*Option `json:"options"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parsing option tree: %w", err)
@@ -200,9 +190,8 @@ func encodeOptions(data []byte) ([]byte, error) {
 	slices.SortStableFunc(raw.Options, func(a, b *Option) int {
 		return slices.Compare(a.Path, b.Path)
 	})
-	slices.SortFunc(raw.Truncated, slices.Compare[[]string])
 	encoder := treeEncoder{interned: map[string]uint32{}}
-	return encoder.encode(buildTree(raw.Options), raw.Truncated), nil
+	return encoder.encode(buildTree(raw.Options)), nil
 }
 
 type treeEncoder struct {
@@ -249,7 +238,7 @@ func (e *treeEncoder) option(option *Option) uint32 {
 	return start
 }
 
-func (e *treeEncoder) encode(root *treeBuilderNode, truncated [][]string) []byte {
+func (e *treeEncoder) encode(root *treeBuilderNode) []byte {
 	order := []*treeBuilderNode{root}
 	parents := []uint32{0}
 	var nodes []byte
@@ -280,17 +269,8 @@ func (e *treeEncoder) encode(root *treeBuilderNode, truncated [][]string) []byte
 			nodes = binary.LittleEndian.AppendUint32(nodes, value)
 		}
 	}
-	truncatedOffset := width32(len(e.blob))
-	e.blob = binary.AppendUvarint(e.blob, uint64(len(truncated)))
-	for _, path := range truncated {
-		e.blob = binary.AppendUvarint(e.blob, uint64(len(path)))
-		for _, name := range path {
-			e.text(name)
-		}
-	}
 	out := make([]byte, 0, treeHeaderSize+len(nodes)+len(e.blob))
 	out = binary.LittleEndian.AppendUint32(out, width32(len(order)))
-	out = binary.LittleEndian.AppendUint32(out, truncatedOffset)
 	out = append(out, nodes...)
 	return append(out, e.blob...)
 }
@@ -393,11 +373,6 @@ func decodeOptions(payload []byte) (*OptionTree, error) {
 			return nil, fmt.Errorf("decoding an option tree: node %d: %w", index, err)
 		}
 	}
-	truncated, err := tree.readTruncated(binary.LittleEndian.Uint32(payload[4:]))
-	if err != nil {
-		return nil, fmt.Errorf("decoding an option tree: %w", err)
-	}
-	tree.truncated = truncated
 	return tree, nil
 }
 
@@ -431,31 +406,4 @@ func (t *OptionTree) validateNode(index, count uint32) error {
 		return fmt.Errorf("the option at %d does not decode", offset)
 	}
 	return nil
-}
-
-func (t *OptionTree) readTruncated(offset uint32) ([][]string, error) {
-	if uint64(offset) > uint64(len(t.blob)) {
-		return nil, fmt.Errorf("the truncated paths at %d are out of range", offset)
-	}
-	reader := blobReader{data: t.blob, pos: uint64(offset)}
-	count := reader.uvarint()
-	if count > uint64(len(t.blob)) {
-		return nil, fmt.Errorf("%d truncated paths do not fit", count)
-	}
-	paths := make([][]string, 0, count)
-	for range count {
-		length := reader.uvarint()
-		if length > uint64(len(t.blob)) {
-			return nil, fmt.Errorf("a truncated path of %d names does not fit", length)
-		}
-		path := make([]string, 0, length)
-		for range length {
-			path = append(path, string(reader.text()))
-		}
-		paths = append(paths, path)
-	}
-	if reader.failed {
-		return nil, errors.New("the truncated paths do not decode")
-	}
-	return paths, nil
 }

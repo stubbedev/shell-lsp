@@ -86,7 +86,6 @@ func TestUnsupportedNixAnswersEveryCallFromOneVersionCheckAndRunsNothing(t *test
 	warmed := c.Warm(dir)
 	<-warmed.Done()
 	calls := map[string]error{"Warm": warmed.Err()}
-	_, calls["Outputs"] = c.Outputs(t.Context(), dir)
 	_, calls["OptionSources"] = c.OptionSources(t.Context(), dir)
 	_, calls["Options"] = c.Options(t.Context(), dir, OptionSource{Kind: SourceNixOS, Name: "box"})
 	_, calls["BaseOptions"] = c.BaseOptions(t.Context(), dir)
@@ -117,12 +116,12 @@ func TestVersionIsAskedAgainOnlyForAnotherBinary(t *testing.T) {
 	c := h.client(t)
 	dir := flakeDir(t)
 	for range 3 {
-		if _, err := c.Outputs(t.Context(), dir); err == nil {
+		if _, err := c.OptionSources(t.Context(), dir); err == nil {
 			t.Fatal("the old nix answered")
 		}
 	}
 	binary.Store("/nix/store/new-nix/bin/nix")
-	if _, err := c.Outputs(t.Context(), dir); err == nil {
+	if _, err := c.OptionSources(t.Context(), dir); err == nil {
 		t.Fatal("the unsupported nix answered")
 	}
 	if got := asked.Load(); got != 2 {
@@ -137,7 +136,7 @@ func TestFailedVersionCheckIsAPreciseErrorWrappingTheCause(t *testing.T) {
 	h := newHarness(t, f.run)
 	cause := errors.New("exec format error")
 	h.settings.version = func(context.Context) ([]byte, error) { return nil, cause }
-	_, err := h.client(t).Outputs(t.Context(), flakeDir(t))
+	_, err := h.client(t).OptionSources(t.Context(), flakeDir(t))
 	if !errors.Is(err, cause) {
 		t.Errorf("error = %v, want it to wrap %v", err, cause)
 	}
@@ -160,14 +159,14 @@ func TestASlowVersionCheckDoesNotBlockARequestAndIsNotRepeated(t *testing.T) {
 		c := h.client(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
 		defer cancel()
-		_, err := c.Outputs(ctx, dir)
+		_, err := c.OptionSources(ctx, dir)
 		notReady, ok := errors.AsType[*NotReadyError](err)
 		if !ok {
 			t.Fatalf("error = %v, want *NotReadyError", err)
 		}
 		close(release)
 		<-notReady.Refresh.Done()
-		if _, err := freshOf(c.Outputs(t.Context(), dir)); err != nil {
+		if _, err := freshOf(c.OptionSources(t.Context(), dir)); err != nil {
 			t.Fatal(err)
 		}
 		if got := asked.Load(); got != 1 {

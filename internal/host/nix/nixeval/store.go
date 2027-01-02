@@ -10,8 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -26,7 +24,9 @@ const (
 	entrySuffix    = ".entry"
 	latestSuffix   = ".latest"
 	storeBudget    = 1 << 30
-	cacheDirMode   = 0o700
+
+	listingsPerBudget = 16
+	cacheDirMode      = 0o700
 )
 
 var storeChecksum = crc32.MakeTable(crc32.Castagnoli)
@@ -37,6 +37,7 @@ type store struct {
 	budget int64
 	now    func() time.Time
 	report func(error)
+	files  *storedFiles
 }
 
 func (s *store) entryPath(key contentKey) string {
@@ -104,10 +105,12 @@ func (s *store) write(key contentKey, payload []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	path := s.entryPath(key)
-	if err := atomicfile.Write(path, frame(key, payload)); err != nil {
+	framed := frame(key, payload)
+	if err := atomicfile.Write(path, framed); err != nil {
 		s.report(fmt.Errorf("writing the evaluation cache entry: %w", err))
 		return
 	}
+	s.wrote(path, len(framed))
 	if err := s.evict(filepath.Base(path)); err != nil {
 		s.report(fmt.Errorf("evicting from the evaluation cache %s: %w", s.dir, err))
 	}
@@ -149,58 +152,24 @@ func (s *store) setLatest(slot slotKey, key contentKey) {
 	}
 	if err := atomicfile.Write(s.latestPath(slot), key[:]); err != nil {
 		s.report(fmt.Errorf("writing the evaluation cache pointer: %w", err))
+		return
 	}
+	s.wrote(s.latestPath(slot), len(key))
 }
 
-type storedFile struct {
-	name     string
-	size     int64
-	modified time.Time
+func (s *store) wrote(path string, size int) {
+	if s.files != nil {
+		s.files.add(storedFile{name: filepath.Base(path), modified: s.now()}, int64(size))
+	}
 }
 
 func (s *store) evict(keep string) error {
-	listed, err := os.ReadDir(s.dir)
-	if err != nil {
-		return err
-	}
-	files := make([]storedFile, 0, len(listed))
-	var total int64
-	for _, item := range listed {
-		info, err := item.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
+	if s.files == nil || s.files.written >= s.budget/listingsPerBudget {
+		listed, err := listStored(s.dir)
 		if err != nil {
 			return err
 		}
-		if !info.Mode().IsRegular() {
-			continue
-		}
-		total += info.Size()
-		files = append(files, storedFile{name: item.Name(), size: info.Size(), modified: info.ModTime()})
+		s.files = listed
 	}
-	if total <= s.budget {
-		return nil
-	}
-	slices.SortFunc(files, func(a, b storedFile) int {
-		if order := a.modified.Compare(b.modified); order != 0 {
-			return order
-		}
-		return strings.Compare(a.name, b.name)
-	})
-	var problems []error
-	for _, file := range files {
-		if total <= s.budget {
-			break
-		}
-		if file.name == keep {
-			continue
-		}
-		if err := os.Remove(filepath.Join(s.dir, file.name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			problems = append(problems, err)
-			continue
-		}
-		total -= file.size
-	}
-	return errors.Join(problems...)
+	return s.files.shrink(s.dir, s.budget, keep)
 }

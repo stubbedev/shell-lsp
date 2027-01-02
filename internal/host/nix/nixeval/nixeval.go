@@ -33,7 +33,6 @@ var (
 type queryKind string
 
 const (
-	queryOutputs     queryKind = "outputs"
 	querySources     queryKind = "sources"
 	queryOptions     queryKind = "options"
 	queryAttrs       queryKind = "attrs"
@@ -65,7 +64,6 @@ type Client struct {
 	realised     *cache[struct{}]
 	system       *cache[string]
 	locked       *cache[lockedFlake]
-	outputs      *cache[[]Output]
 	attrs        *cache[[]string]
 	packages     *cache[*Package]
 	declarations *cache[*Declaration]
@@ -107,7 +105,6 @@ func newClient(s settings) (*Client, error) {
 		realised:     newCache[struct{}](life, smallCacheBudget, min(s.timeout, realiseTimeout), s.now),
 		system:       newCache[string](life, smallCacheBudget, s.timeout, s.now),
 		locked:       newCache[lockedFlake](life, smallCacheBudget, s.timeout, s.now),
-		outputs:      newCache[[]Output](life, smallCacheBudget, s.timeout, s.now),
 		attrs:        newCache[[]string](life, smallCacheBudget, s.timeout, s.now),
 		packages:     newCache[*Package](life, smallCacheBudget, s.timeout, s.now),
 		declarations: newCache[*Declaration](life, smallCacheBudget, s.timeout, s.now),
@@ -118,14 +115,6 @@ func newClient(s settings) (*Client, error) {
 
 func (c *Client) Close() {
 	c.life.close()
-}
-
-func (c *Client) Outputs(ctx context.Context, dir string) (Answer[[]Output], error) {
-	answer, err := c.serveFlake(ctx, dir, c.outputsQuery)
-	if err != nil {
-		return Answer[[]Output]{}, fmt.Errorf("listing the outputs of flake %s: %w", dir, err)
-	}
-	return answer.mapped(slices.Clone[[]Output]), nil
 }
 
 func (c *Client) OptionSources(ctx context.Context, dir string) (Answer[[]OptionSource], error) {
@@ -232,9 +221,6 @@ func (c *Client) warm(ctx context.Context, dir string) error {
 		return fmt.Errorf("warming flake %s: %w", dir, err)
 	}
 	var problems []error
-	if _, err := c.settle(ctx, c.outputsQuery(flake)); err != nil {
-		problems = append(problems, fmt.Errorf("warming the outputs of flake %s: %w", dir, err))
-	}
 	sources, err := c.settle(ctx, c.sourcesQuery(flake))
 	if err != nil {
 		problems = append(problems, fmt.Errorf("warming the option sources of flake %s: %w", dir, err))
@@ -422,18 +408,6 @@ func (c *Client) renderedOptions(flake flakeState, what string, args func(locked
 			failure = err
 		}
 		return nil, failure
-	}
-}
-
-func (c *Client) outputsQuery(flake flakeState) query[[]Output] {
-	return query[[]Output]{
-		results: c.outputs,
-		key:     flake.queryKey(queryOutputs, ""),
-		slot:    flake.slot(queryOutputs, ""),
-		decode:  parseOutputs,
-		evaluate: c.evaluating(flake, func(locked lockedFlake) []string {
-			return showArgs(locked.ref)
-		}),
 	}
 }
 

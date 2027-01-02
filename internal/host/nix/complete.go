@@ -2,6 +2,8 @@ package nix
 
 import (
 	"cmp"
+	"iter"
+	"maps"
 	"slices"
 	"strings"
 
@@ -255,12 +257,39 @@ func (c *cursor) names() []Item {
 			out = append(out, builtinItem(*n.Ref.Builtin))
 		}
 	}
-	for _, with := range names.Withs {
-		if v := c.eval(with.Scope); closedValues(v) {
-			out = append(out, memberItems(v)...)
+	return append(out, c.withMembers(names.Withs)...)
+}
+
+// withMembers lists what each value and each evaluated set offers only once, as
+// only the first item with a label is kept.
+func (c *cursor) withMembers(withs []*syntax.With) []Item {
+	opened := make([][]flowValue, len(withs))
+	seen := map[flowValue]bool{}
+	for i, with := range withs {
+		values := c.eval(with.Scope)
+		if !closedValues(values) {
 			continue
 		}
-		out = append(out, c.evaluatedMembers(with.Scope, nil)...)
+		opened[i] = []flowValue{}
+		for _, v := range values {
+			if !seen[v] {
+				seen[v] = true
+				opened[i] = append(opened[i], v)
+			}
+		}
+	}
+	bindings := symbolsOfSets(maps.Keys(seen))
+	evaluated := map[string]bool{}
+	var out []Item
+	for i, with := range withs {
+		if opened[i] != nil {
+			out = append(out, memberItems(opened[i], bindings)...)
+			continue
+		}
+		if root, ok := c.rootOf(c.chain, with.Scope, maxRootHops); ok && !evaluated[root.key()] {
+			evaluated[root.key()] = true
+			out = append(out, c.membersOfRoot(root, nil)...)
+		}
 	}
 	return out
 }
@@ -343,7 +372,7 @@ func (c *cursor) attribute(leaf *syntax.IdentAttr) []Item {
 	case *syntax.Inherit:
 		if parent.From != nil {
 			if v := c.eval(parent.From.Inner); closedValues(v) {
-				return memberItems(v)
+				return membersOf(v)
 			}
 			return c.evaluatedMembers(parent.From.Inner, nil)
 		}
@@ -361,7 +390,7 @@ func (c *cursor) pathMembers(target syntax.Expr, path syntax.AttrPath, leaf *syn
 	i := slices.IndexFunc(path, func(a syntax.Attr) bool { return a == syntax.Attr(leaf) })
 	p, u := c.linked()
 	if v := p.evalPath(u, target, path[:i]); closedValues(v) {
-		return memberItems(v)
+		return membersOf(v)
 	}
 	names, static := attrNames(path[:i])
 	if !static {
@@ -517,7 +546,11 @@ func boundKeys(set *syntax.AttrSet) map[string]bool {
 	return bound
 }
 
-func memberItems(values []flowValue) []Item {
+func membersOf(values []flowValue) []Item {
+	return memberItems(values, symbolsOfSets(slices.Values(values)))
+}
+
+func memberItems(values []flowValue, bindings map[flowSet][]*model.Symbol) []Item {
 	var out []Item
 	for _, v := range values {
 		switch v := v.(type) {
@@ -528,25 +561,45 @@ func memberItems(values []flowValue) []Item {
 				}
 			}
 		case flowSet:
-			out = append(out, setItems(v)...)
+			for _, s := range bindings[v] {
+				out = append(out, symbolItem(v.unit, s))
+			}
 		}
 	}
 	return out
 }
 
-func setItems(v flowSet) []Item {
-	var out []Item
-	for _, s := range v.unit.ix.Symbols {
-		if !v.set.names.has(s.Name) || s.Scope != v.set.id || s.Hidden || s.Kind == model.KindModule {
-			continue
+func symbolsOfSets(values iter.Seq[flowValue]) map[flowSet][]*model.Symbol {
+	found := map[flowSet][]*model.Symbol{}
+	units := map[*symbolTable]map[model.Scope]flowSet{}
+	for v := range values {
+		if set, isSet := v.(flowSet); isSet {
+			if units[set.unit] == nil {
+				units[set.unit] = map[model.Scope]flowSet{}
+			}
+			units[set.unit][set.set.id] = set
 		}
-		kind := model.KindAttribute
-		if s.Kind == model.KindFunction {
-			kind = model.KindFunction
-		}
-		out = append(out, Item{Label: attrLabel(s.Name), Kind: kind, Detail: s.Description(), Doc: commentAbove(v.unit.f.tree, s.Span.Start)})
 	}
-	return out
+	for unit, sets := range units {
+		for i := range unit.ix.Symbols {
+			s := &unit.ix.Symbols[i]
+			if s.Hidden || s.Kind == model.KindModule {
+				continue
+			}
+			if set, wanted := sets[s.Scope]; wanted && set.set.names.has(s.Name) {
+				found[set] = append(found[set], s)
+			}
+		}
+	}
+	return found
+}
+
+func symbolItem(unit *symbolTable, s *model.Symbol) Item {
+	kind := model.KindAttribute
+	if s.Kind == model.KindFunction {
+		kind = model.KindFunction
+	}
+	return Item{Label: attrLabel(s.Name), Kind: kind, Detail: s.Description(), Doc: commentAbove(unit.f.tree, s.Span.Start)}
 }
 
 func builtinItem(b builtins.Builtin) Item {

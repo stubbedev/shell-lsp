@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/stubbedev/shell-lsp/internal/host/nix/nixeval"
 )
 
 const (
@@ -23,6 +25,8 @@ const (
 type flakeLock struct {
 	Root  string              `json:"root"`
 	Nodes map[string]lockNode `json:"nodes"`
+
+	follows *nixeval.Follows
 }
 
 type lockNode struct {
@@ -40,36 +44,18 @@ func parseFlakeLock(data []byte) (flakeLock, bool) {
 	if err := json.Unmarshal(data, &lock); err != nil {
 		return flakeLock{}, false
 	}
+	lock.follows = nixeval.NewFollows(lock.Root, func(node string) map[string]json.RawMessage { return lock.Nodes[node].Inputs })
 	_, known := lock.Nodes[lock.Root]
 	return lock, known
 }
 
-func (l flakeLock) nodeOf(reference json.RawMessage, depth int) (lockNode, bool) {
-	if depth > len(l.Nodes) {
+func (l flakeLock) nodeOf(reference json.RawMessage) (lockNode, bool) {
+	name, err := l.follows.Node(reference)
+	if err != nil {
 		return lockNode{}, false
 	}
-	var direct string
-	if json.Unmarshal(reference, &direct) == nil {
-		node, known := l.Nodes[direct]
-		return node, known
-	}
-	var route []string
-	if json.Unmarshal(reference, &route) != nil {
-		return lockNode{}, false
-	}
-	at := l.Nodes[l.Root]
-	for _, name := range route {
-		next, listed := at.Inputs[name]
-		if !listed {
-			return lockNode{}, false
-		}
-		node, known := l.nodeOf(next, depth+1)
-		if !known {
-			return lockNode{}, false
-		}
-		at = node
-	}
-	return at, true
+	node, known := l.Nodes[name]
+	return node, known
 }
 
 func (l flakeLock) sourceOf(input string) (string, bool) {
@@ -77,7 +63,7 @@ func (l flakeLock) sourceOf(input string) (string, bool) {
 	if !listed {
 		return "", false
 	}
-	node, known := l.nodeOf(reference, 0)
+	node, known := l.nodeOf(reference)
 	if !known {
 		return "", false
 	}
@@ -95,7 +81,7 @@ func (l flakeLock) describe(input string) (string, bool) {
 	if !listed {
 		return "", false
 	}
-	node, known := l.nodeOf(reference, 0)
+	node, known := l.nodeOf(reference)
 	if !known {
 		return "", false
 	}

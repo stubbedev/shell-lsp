@@ -3,6 +3,7 @@ package scope
 import (
 	"cmp"
 	"iter"
+	"math"
 	"slices"
 	"strings"
 
@@ -92,6 +93,14 @@ type region struct {
 	scope *Scope
 }
 
+const noWith = int32(-1)
+
+type withNode struct {
+	with  *syntax.With
+	outer int32
+	depth int32
+}
+
 type Duplicate struct {
 	Attr syntax.Attr
 	Path string
@@ -118,9 +127,9 @@ func packDef(d *Def) int32 { return d.ID + 1 }
 type Table struct {
 	refs       []slotRef
 	binders    []int32
-	withs      []*syntax.With
+	withs      []withNode
+	withAt     map[*syntax.With]int32
 	owners     map[syntax.Node]*Scope
-	outerWiths map[*syntax.With]*syntax.With
 	root       *Scope
 	scopes     []*Scope
 	uses       []Use
@@ -144,7 +153,7 @@ func (t *Table) resolved(slot int) (Ref, bool) {
 	case Global:
 		return Ref{Kind: Global, Builtin: builtins.At(packed.index())}, true
 	case Dynamic:
-		return Ref{Kind: Dynamic, With: t.withs[packed.index()]}, true
+		return Ref{Kind: Dynamic, With: t.withs[packed.index()].with}, true
 	case Undefined:
 	}
 	return Ref{Kind: Undefined}, true
@@ -202,11 +211,24 @@ func (t *Table) ScopeOf(owner syntax.Node) (*Scope, bool) {
 	return s, ok
 }
 
-func (t *Table) OuterWith(with *syntax.With) *syntax.With { return t.outerWiths[with] }
+func (t *Table) OuterWith(with *syntax.With) *syntax.With {
+	for outer := range t.Withs(with) {
+		if outer != with {
+			return outer
+		}
+	}
+	return nil
+}
+
+// WithDepth is 1 for a `with` that no other one holds.
+func (t *Table) WithDepth(with *syntax.With) int { return int(t.withs[t.withAt[with]].depth) }
 
 func (t *Table) Withs(innermost *syntax.With) iter.Seq[*syntax.With] {
 	return func(yield func(*syntax.With) bool) {
-		for w := innermost; w != nil && yield(w); w = t.outerWiths[w] {
+		if innermost == nil {
+			return
+		}
+		for at := t.withAt[innermost]; at != noWith && yield(t.withs[at].with); at = t.withs[at].outer {
 		}
 	}
 }
@@ -214,16 +236,53 @@ func (t *Table) Withs(innermost *syntax.With) iter.Seq[*syntax.With] {
 func (t *Table) ScopeAt(offset int) *Scope {
 	s := t.root
 	for {
-		after, _ := slices.BinarySearchFunc(s.regions, offset, func(r region, at int) int {
-			if r.span.Start <= at {
-				return -1
-			}
-			return 1
-		})
-		if after == 0 || offset > s.regions[after-1].span.End {
+		at, inside := s.regionAt(offset)
+		if !inside {
 			return s
 		}
-		s = s.regions[after-1].scope
+		s = s.regions[at].scope
+	}
+}
+
+func (s *Scope) regionAt(offset int) (int, bool) {
+	after, _ := slices.BinarySearchFunc(s.regions, offset, func(r region, at int) int {
+		if r.span.Start <= at {
+			return -1
+		}
+		return 1
+	})
+	return after - 1, after > 0 && offset <= s.regions[after-1].span.End
+}
+
+// scopeSweep answers ScopeAt for offsets that only grow, and enters each region
+// at most once for all of them.
+type scopeSweep struct{ open []openScope }
+
+type openScope struct {
+	scope *Scope
+	until int
+}
+
+func (t *Table) sweep() *scopeSweep {
+	return &scopeSweep{open: []openScope{{scope: t.root, until: math.MaxInt}}}
+}
+
+func (w *scopeSweep) at(offset int) *Scope {
+	for w.open[len(w.open)-1].until < offset {
+		w.open = w.open[:len(w.open)-1]
+	}
+	for {
+		in := w.open[len(w.open)-1]
+		at, inside := in.scope.regionAt(offset)
+		if !inside {
+			return in.scope
+		}
+		entered := in.scope.regions[at]
+		until := min(in.until, entered.span.End)
+		if at+1 < len(in.scope.regions) {
+			until = min(until, in.scope.regions[at+1].span.Start-1)
+		}
+		w.open = append(w.open, openScope{scope: entered.scope, until: until})
 	}
 }
 
@@ -264,17 +323,18 @@ func Resolve(f *syntax.File) *Table {
 	root := &Scope{Kind: FileScope}
 	r := &resolver{
 		table: &Table{
-			refs:       make([]slotRef, f.Slots),
-			binders:    make([]int32, f.Slots),
-			owners:     map[syntax.Node]*Scope{},
-			outerWiths: map[*syntax.With]*syntax.With{},
-			root:       root,
-			scopes:     []*Scope{root},
-			uses:       make([]Use, 0, f.Reads),
-			defs:       make([]*Def, 0, f.Binders),
+			refs:    make([]slotRef, f.Slots),
+			binders: make([]int32, f.Slots),
+			owners:  map[syntax.Node]*Scope{},
+			withAt:  map[*syntax.With]int32{},
+			root:    root,
+			scopes:  []*Scope{root},
+			uses:    make([]Use, 0, f.Reads),
+			defs:    make([]*Def, 0, f.Binders),
 		},
 		shadow: make(map[string]*Def, min(f.Binders, maxPresizedNames)),
 		scope:  root,
+		with:   noWith,
 	}
 	r.expr(f.Root)
 	for _, e := range f.Stray {

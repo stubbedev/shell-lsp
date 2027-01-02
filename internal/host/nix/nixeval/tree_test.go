@@ -7,40 +7,19 @@ import (
 	"testing"
 )
 
-const truncatedOptions = `{"options": [
+const nestedOptions = `{"options": [
   {"loc": ["a", "b"], "type": "t", "description": "d", "default": "x", "example": "y", "declarations": [{"file": "/f.nix", "line": 3, "column": 5}, {"file": "/f.nix", "line": 9, "column": 1}]},
   {"loc": ["a", "<name>", "c"], "type": "u", "description": null, "default": null, "example": null, "declarations": []}
-], "truncated": [["z", "deep"], ["a", "deep"]]}`
-
-func TestEncodedTreeReportsItsTruncatedBranches(t *testing.T) {
-	t.Parallel()
-
-	encoded, err := encodeOptions([]byte(truncatedOptions))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tree, err := decodeOptions(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := tree.Truncated()
-	if len(got) != 2 || !slices.Equal(got[0], []string{"a", "deep"}) || !slices.Equal(got[1], []string{"z", "deep"}) {
-		t.Errorf("Truncated() = %q, want them sorted", got)
-	}
-	got[0][0] = "changed"
-	if tree.Truncated()[0][0] != "a" {
-		t.Error("Truncated() shares state with the tree")
-	}
-}
+]}`
 
 func TestEncodingADifferentInputOrderGivesTheSameBytes(t *testing.T) {
 	t.Parallel()
 
-	one, err := encodeOptions([]byte(`{"options": [{"loc": ["a"], "type": "1"}, {"loc": ["b"], "type": "2"}], "truncated": []}`))
+	one, err := encodeOptions([]byte(`{"options": [{"loc": ["a"], "type": "1"}, {"loc": ["b"], "type": "2"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := encodeOptions([]byte(`{"options": [{"loc": ["b"], "type": "2"}, {"loc": ["a"], "type": "1"}], "truncated": []}`))
+	other, err := encodeOptions([]byte(`{"options": [{"loc": ["b"], "type": "2"}, {"loc": ["a"], "type": "1"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +31,7 @@ func TestEncodingADifferentInputOrderGivesTheSameBytes(t *testing.T) {
 func TestEncodeOptionsRequiresTheReportShape(t *testing.T) {
 	t.Parallel()
 
-	for _, in := range []string{`[]`, `{}`, `{"truncated": []}`, `not json`} {
+	for _, in := range []string{`[]`, `{}`, `{"options": null}`, `not json`} {
 		if _, err := encodeOptions([]byte(in)); err == nil {
 			t.Errorf("encodeOptions(%s) = nil error", in)
 		}
@@ -69,7 +48,7 @@ func walkTreeNodes(node OptionNode, visit func(OptionNode)) {
 func TestDamagedTreesAreRefusedOrStaySafeToRead(t *testing.T) {
 	t.Parallel()
 
-	encoded, err := encodeOptions([]byte(truncatedOptions))
+	encoded, err := encodeOptions([]byte(nestedOptions))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +58,6 @@ func TestDamagedTreesAreRefusedOrStaySafeToRead(t *testing.T) {
 		if err != nil {
 			return
 		}
-		tree.Truncated()
 		walkTreeNodes(tree.Root(), func(node OptionNode) {
 			node.Name()
 			node.Option()
@@ -105,7 +83,7 @@ func TestLookupFindsEveryChildOfAWideNode(t *testing.T) {
 	for i := range options {
 		options[i] = `{"loc": ["n` + strconv.Itoa(i) + `"], "type": "` + strconv.Itoa(i) + `"}`
 	}
-	encoded, err := encodeOptions([]byte(`{"options": [` + strings.Join(options, ",") + `], "truncated": []}`))
+	encoded, err := encodeOptions([]byte(`{"options": [` + strings.Join(options, ",") + `]}`))
 	if err != nil {
 		t.Fatal(err)
 	}

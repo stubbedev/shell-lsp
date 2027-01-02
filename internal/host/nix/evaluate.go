@@ -159,28 +159,44 @@ func (p *Project) evalRef(u *symbolTable, ref scope.Ref, name string) []flowValu
 }
 
 func (p *Project) throughWith(u *symbolTable, innermost *syntax.With, name string) []flowValue {
-	for with := range u.f.table.Withs(innermost) {
-		values := p.eval(u, with.Scope)
-		found, decided := []flowValue(nil), len(values) == 0
-		for _, v := range values {
-			switch v := v.(type) {
-			case flowBuiltins:
+	search := p.withNames[u]
+	if search == nil {
+		search = newWithSearch(u.f.table, func(with *syntax.With) openedWith { return p.openedWith(u, with) })
+		p.withNames[u] = search
+	}
+	with := search.find(innermost, name)
+	if with == nil {
+		return nil
+	}
+	var found []flowValue
+	for _, v := range p.eval(u, with.Scope) {
+		switch v := v.(type) {
+		case flowBuiltins:
+			found = union(found, p.selectFrom(v, name))
+		case flowSet:
+			if v.set.names.has(name) {
 				found = union(found, p.selectFrom(v, name))
-			case flowSet:
-				named := v.set.names.has(name)
-				if named {
-					found = union(found, p.selectFrom(v, name))
-				}
-				decided = decided || named || v.set.dynamic
-			default:
-				decided = true
 			}
 		}
-		if decided || len(found) > 0 {
-			return found
+	}
+	return found
+}
+
+func (p *Project) openedWith(u *symbolTable, with *syntax.With) openedWith {
+	values := p.eval(u, with.Scope)
+	opened := openedWith{ends: len(values) == 0}
+	for _, v := range values {
+		switch v := v.(type) {
+		case flowBuiltins:
+			opened.builtins = true
+		case flowSet:
+			opened.sets = append(opened.sets, v.set)
+			opened.ends = opened.ends || v.set.dynamic
+		default:
+			opened.ends = true
 		}
 	}
-	return nil
+	return opened
 }
 
 func builtinValue(name string) []flowValue {
@@ -191,6 +207,13 @@ func builtinValue(name string) []flowValue {
 		return []flowValue{flowBuiltin{name: name}}
 	}
 	return nil
+}
+
+func builtinMember(name string) []flowValue {
+	if strings.HasPrefix(name, builtins.HiddenAliasPrefix) {
+		return nil
+	}
+	return builtinValue(name)
 }
 
 func writerValue(name string) []flowValue {
@@ -342,7 +365,9 @@ func (p *Project) evalDef(u *symbolTable, d *scope.Def) []flowValue {
 	}
 	switch d.Kind {
 	case scope.ArgDef, scope.FormalDef, scope.AliasDef:
-		out = union(out, slices.Clip(p.bindings[d]))
+		if bound := p.bindings[d]; bound != nil {
+			out = union(out, slices.Clip(bound.list))
+		}
 		if d.Name == pkgsFormal {
 			out = union(out, []flowValue{flowPkgs{}})
 		}
@@ -670,20 +695,13 @@ func (p *Project) selectFrom(v flowValue, name string) []flowValue {
 	case flowPkgs:
 		return p.selectAll(p.overlayBodies(), name)
 	case flowUpdate:
-		right := p.selectAll(p.eval(v.unit, v.node.Right), name)
-		if slices.ContainsFunc(right, concrete) {
-			return right
-		}
-		return union(p.selectAll(p.eval(v.unit, v.node.Left), name), right)
+		return p.selectUpdated(v, name)
 	case flowMapped:
 		return p.mappedAttr(v, name)
 	case flowPrimed:
 		return p.primedAttr(v, name)
 	case flowBuiltins:
-		if strings.HasPrefix(name, builtins.HiddenAliasPrefix) {
-			return nil
-		}
-		return builtinValue(name)
+		return builtinMember(name)
 	}
 	return nil
 }

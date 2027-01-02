@@ -66,6 +66,30 @@ func TestNamedInKeepsToItsScope(t *testing.T) {
 	}
 }
 
+func TestBindingsListsTheNamesOfAScopeInTheirOrder(t *testing.T) {
+	t.Parallel()
+
+	ix := &Index{Symbols: []Symbol{
+		{Name: "b", Kind: KindAttribute, Scope: 1},
+		{Name: "a", Kind: KindKeyword, Scope: 1},
+		{Name: "a", Kind: KindAttribute, Scope: 2},
+		{Name: "a", Kind: KindVariable, Scope: 1},
+		{Name: "c", Kind: KindAttribute, Scope: 1},
+	}}
+	for _, tt := range []struct {
+		names []string
+		want  []int32
+	}{
+		{[]string{"a", "b"}, []int32{0, 1, 3}},
+		{[]string{"b", "b"}, []int32{0}},
+		{[]string{"absent"}, nil},
+	} {
+		if got := ix.Bindings(1, tt.names...); !slices.Equal(got, tt.want) {
+			t.Errorf("Bindings(1, %q) = %v, want %v", tt.names, got, tt.want)
+		}
+	}
+}
+
 func TestResolveHidesLocalsBeyondTheHorizon(t *testing.T) {
 	t.Parallel()
 

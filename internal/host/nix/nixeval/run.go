@@ -79,10 +79,6 @@ func archiveArgs(ref string) []string {
 	return hardened("flake", "archive", ref, "--dry-run", "--json")
 }
 
-func showArgs(ref string) []string {
-	return hardened("flake", "show", ref, "--json")
-}
-
 func evalArgs(expr string) []string {
 	return hardened("eval", "--json", "--expr", expr)
 }

@@ -18,8 +18,7 @@ type resolver struct {
 	entries    syntax.Chunks[entry]
 	sets       syntax.Chunks[setNode]
 	scope      *Scope
-	with       *syntax.With
-	withIndex  int
+	with       int32
 	duplicates []pendingDuplicate
 }
 
@@ -34,8 +33,8 @@ func (r *resolver) lookup(name string, inherit bool) Ref {
 	if b, ok := builtins.Find(name); ok && b.Global && name != CurPos {
 		return Ref{Kind: Global, Builtin: b}
 	}
-	if r.with != nil {
-		return Ref{Kind: Dynamic, With: r.with}
+	if r.with != noWith {
+		return Ref{Kind: Dynamic, With: r.table.withs[r.with].with}
 	}
 	return Ref{Kind: Undefined}
 }
@@ -51,7 +50,7 @@ func (r *resolver) packed(ref Ref) slotRef {
 	case Global:
 		return packRef(Global, builtins.IndexOf(ref.Builtin))
 	case Dynamic:
-		return packRef(Dynamic, r.withIndex)
+		return packRef(Dynamic, int(r.with))
 	case Undefined:
 	}
 	return packRef(Undefined, 0)
@@ -218,12 +217,15 @@ func (r *resolver) withExpr(e *syntax.With) {
 	s := r.open(WithScope, e.Body.Span())
 	s.With = e
 	r.table.owners[e] = s
-	r.table.outerWiths[e] = r.with
-	outer, outerIndex := r.with, r.withIndex
-	r.with, r.withIndex = e, len(r.table.withs)
-	r.table.withs = append(r.table.withs, e)
+	outer, depth := r.with, int32(1)
+	if outer != noWith {
+		depth += r.table.withs[outer].depth
+	}
+	r.with = int32(len(r.table.withs)) //nolint:gosec // counts the `with`s of one file, which the transport caps well below 2^31
+	r.table.withAt[e] = r.with
+	r.table.withs = append(r.table.withs, withNode{with: e, outer: outer, depth: depth})
 	r.expr(e.Body)
-	r.with, r.withIndex = outer, outerIndex
+	r.with = outer
 	r.close(s)
 }
 
@@ -252,25 +254,28 @@ func (r *resolver) supply(fn *syntax.Lambda, arg syntax.Expr) {
 		if !literal {
 			return
 		}
+		passed := passedValues(set)
 		for _, f := range p.Formals {
-			if value, passed := passedValue(set, f.Name.Name); passed {
+			if value, known := passed[f.Name.Name]; known {
 				r.table.supply(f.Name, value)
 			}
 		}
 	}
 }
 
-func passedValue(set *syntax.AttrSet, name string) (syntax.Expr, bool) {
+func passedValues(set *syntax.AttrSet) map[string]syntax.Expr {
+	passed := make(map[string]syntax.Expr, len(set.Bindings))
 	for _, b := range set.Bindings {
 		a, assigned := b.(*syntax.Assign)
 		if !assigned || len(a.Path) != 1 {
 			continue
 		}
-		if own, static := syntax.AttrName(a.Path[0]); static && own == name {
-			return a.Value, true
+		name, static := syntax.AttrName(a.Path[0])
+		if _, known := passed[name]; static && !known {
+			passed[name] = a.Value
 		}
 	}
-	return nil, false
+	return passed
 }
 
 func (r *resolver) pattern(s *Scope, p *syntax.PatternParam) {

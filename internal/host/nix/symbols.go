@@ -44,6 +44,7 @@ type attrs struct {
 
 type rareAttrs struct {
 	reads   nameTable[struct{}]
+	opened  bool
 	callers []*attrs
 	dynKids []*attrs
 	direct  []syntax.Expr
@@ -146,6 +147,7 @@ type symbolTable struct {
 	consumed   []bool
 	slots      []scopedSlot
 	withSlots  map[*syntax.With]model.Scope
+	withNames  *withSearch
 	flowCalls  []flowCall
 	chains     []flowChain
 	trees      []*syntax.Path
@@ -160,7 +162,7 @@ type symbolTable struct {
 
 func newSymbolTable(f *file, ix *model.Index) *symbolTable {
 	slots := f.tree.Slots
-	return &symbolTable{
+	b := &symbolTable{
 		f:          f,
 		ix:         ix,
 		exports:    map[int]export{},
@@ -179,6 +181,8 @@ func newSymbolTable(f *file, ix *model.Index) *symbolTable {
 		selected:   map[syntax.Expr]bool{},
 		letAlias:   map[syntax.Expr]*scope.Def{},
 	}
+	b.withNames = newWithSearch(f.table, b.openedWith)
+	return b
 }
 
 const unscoped = model.Scope(0)
@@ -243,7 +247,7 @@ func (b *symbolTable) collect() {
 func (b *symbolTable) compact() {
 	b.entries, b.symbolOf, b.statements, b.consumed = nil, nil, nil, nil
 	b.loaded, b.selected, b.letAlias, b.exports, b.envScopes = nil, nil, nil, nil, nil
-	b.paths, b.f.envSets = nil, nil
+	b.paths, b.f.envSets, b.withNames = nil, nil, nil
 	b.attrChunks = syntax.Chunks[attrs]{}
 	b.tighten()
 	b.publish()
@@ -291,17 +295,21 @@ func (b *symbolTable) exportExtras() {
 }
 
 func (b *symbolTable) passedAsFiles(id model.Scope, set *attrs, list *syntax.List) {
+	bindings := map[string]model.Span{}
+	for i := range b.ix.Symbols {
+		if s := &b.ix.Symbols[i]; s.Scope == set.id && !s.Hidden {
+			bindings[s.Name] = s.Selection
+		}
+	}
 	for _, item := range list.Items {
 		str, isString := syntax.Unparenthesized(item).(*syntax.String)
 		if !isString || literalOf(str) == "" {
 			continue
 		}
 		name := literalOf(str)
-		selection := str.Content
-		for i, s := range b.ix.Symbols {
-			if s.Name == name && s.Scope == set.id && !s.Hidden {
-				selection = b.ix.Symbols[i].Selection
-			}
+		selection, bound := bindings[name]
+		if !bound {
+			selection = str.Content
 		}
 		b.exportExtra(id, set, name+"Path", selection, "The path of a file that holds `"+name+"`, which `passAsFile` keeps out of the environment.")
 	}
@@ -764,21 +772,55 @@ func (b *symbolTable) lexical(u scope.Use) {
 }
 
 func (b *symbolTable) throughWith(u scope.Use) {
-	for with := range b.f.table.Withs(u.Ref.With) {
-		set := b.staticSet(with.Scope)
-		if set == nil {
-			b.readUse(u, entry{scope: b.withSlot(with), kind: model.KindAttribute})
-			return
+	with := b.withNames.find(u.Ref.With, u.Name)
+	if with == nil {
+		return
+	}
+	set := b.staticSet(with.Scope)
+	if set == nil {
+		b.readUse(u, entry{scope: b.withSlot(with), kind: model.KindAttribute})
+		return
+	}
+	if e, known := set.names.get(u.Name); known {
+		b.readUse(u, e)
+	}
+}
+
+func (b *symbolTable) openedWith(with *syntax.With) openedWith {
+	set := b.staticSet(with.Scope)
+	if set == nil {
+		return openedWith{ends: true}
+	}
+	set.rareOnes().opened = true
+	return openedWith{sets: []*attrs{set}, ends: set.dynamic}
+}
+
+// readThroughWith tells whether a name is looked for in the set by a use that
+// has the set in a `with` around it.
+func (b *symbolTable) readThroughWith(set *attrs, name string) bool {
+	if set.rare == nil || !set.rare.opened {
+		return false
+	}
+	passed := map[*syntax.With]bool{}
+	for _, u := range b.f.table.Uses() {
+		if u.Ref.Kind != scope.Dynamic || u.Name != name {
+			continue
 		}
-		set.read(u.Name)
-		if e, known := set.names.get(u.Name); known {
-			b.readUse(u, e)
-			return
-		}
-		if set.dynamic {
-			return
+		for with := range b.f.table.Withs(u.Ref.With) {
+			if passed[with] {
+				break
+			}
+			passed[with] = true
+			opened := b.staticSet(with.Scope)
+			if opened == set {
+				return true
+			}
+			if opened == nil || opened.dynamic || opened.names.has(name) {
+				break
+			}
 		}
 	}
+	return false
 }
 
 func (b *symbolTable) call(call *syntax.Apply) {

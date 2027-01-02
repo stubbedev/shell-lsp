@@ -78,31 +78,8 @@ func (l lockFile) nixpkgsInput() (string, error) {
 	return "", fmt.Errorf("%w: no root input is named %s and these are all nixpkgs: %s", ErrNoNixpkgsInput, nixpkgsName, strings.Join(candidates, ", "))
 }
 
-func (l lockFile) resolve(reference json.RawMessage, depth int) (string, error) {
-	if depth > len(l.Nodes) {
-		return "", errors.New("the follows of flake.lock form a cycle")
-	}
-	var node string
-	if json.Unmarshal(reference, &node) == nil {
-		return node, nil
-	}
-	var path []string
-	if err := json.Unmarshal(reference, &path); err != nil {
-		return "", fmt.Errorf("parsing a flake.lock input: %w", err)
-	}
-	current := l.Root
-	for _, name := range path {
-		next, ok := l.Nodes[current].Inputs[name]
-		if !ok {
-			return "", fmt.Errorf("flake.lock follows the missing input %q of node %q", name, current)
-		}
-		resolved, err := l.resolve(next, depth+1)
-		if err != nil {
-			return "", err
-		}
-		current = resolved
-	}
-	return current, nil
+func (l lockFile) follows() *Follows {
+	return NewFollows(l.Root, func(node string) map[string]json.RawMessage { return l.Nodes[node].Inputs })
 }
 
 func (l lockFile) closureHashes(input string) ([]string, bool, error) {
@@ -110,7 +87,8 @@ func (l lockFile) closureHashes(input string) ([]string, bool, error) {
 	if !ok {
 		return nil, false, fmt.Errorf("flake.lock has no root input %q", input)
 	}
-	start, err := l.resolve(reference, 0)
+	follows := l.follows()
+	start, err := follows.Node(reference)
 	if err != nil {
 		return nil, false, err
 	}
@@ -130,7 +108,7 @@ func (l lockFile) closureHashes(input string) ([]string, bool, error) {
 		}
 		hashes = append(hashes, node.Locked.NarHash)
 		for _, child := range slices.Sorted(maps.Keys(node.Inputs)) {
-			resolved, err := l.resolve(node.Inputs[child], 0)
+			resolved, err := follows.Node(node.Inputs[child])
 			if err != nil {
 				return nil, false, err
 			}
@@ -142,13 +120,13 @@ func (l lockFile) closureHashes(input string) ([]string, bool, error) {
 }
 
 func (l lockFile) lockedAt(names []string) (json.RawMessage, error) {
-	current := l.Root
+	current, follows := l.Root, l.follows()
 	for _, name := range names {
 		reference, ok := l.Nodes[current].Inputs[name]
 		if !ok {
 			return nil, fmt.Errorf("flake.lock has no input %q under node %q", name, current)
 		}
-		next, err := l.resolve(reference, 0)
+		next, err := follows.Node(reference)
 		if err != nil {
 			return nil, err
 		}

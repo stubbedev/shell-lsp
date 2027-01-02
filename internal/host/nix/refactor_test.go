@@ -41,6 +41,7 @@ func TestRefactoringsKeepTheFileAndItsMeanings(t *testing.T) {
 		{"extract in place of a lambda body", "Extract", "x: x + 1\n", "x + 1", false, "x: let extracted = x + 1; in extracted\n"},
 		{"extract stays inside the lambda it reads", "Extract", "let\n  a = 1;\nin\n  x: x + a\n", "x + a", false, "let\n  a = 1;\nin\n  x: let extracted = x + a; in extracted\n"},
 		{"extract picks a name the file does not hold", "Extract", "let\n  extracted = 1;\nin\n  extracted + (2 + 3)\n", "2 + 3", false, "let\n  extracted = 1;\n  extracted2 = 2 + 3;\nin\n  extracted + (extracted2)\n"},
+		{"extract passes every numbered name the file holds", "Extract", "let\n  extracted = 1;\n  extracted3 = 1;\n  extracted27 = 1;\nin\n  extracted + (2 + 3)\n", "2 + 3", false, "let\n  extracted = 1;\n  extracted3 = 1;\n  extracted27 = 1;\n  extracted4 = 2 + 3;\nin\n  extracted + (extracted4)\n"},
 		{"extract from a list", "Extract", "[ (1 + 2) ]\n", "1 + 2", false, "[ (let extracted = 1 + 2; in extracted) ]\n"},
 		{"extract what reads through with", "Extract", "with p; { a = [ q ]; }\n", "[ q ]", false, "with p; { a = let extracted = [ q ]; in extracted; }\n"},
 		{"inline the only binding", "Inline", "let\n  a = 1 + 2;\nin\n  a * 3\n", "a", true, "(1 + 2) * 3\n"},
@@ -69,9 +70,10 @@ func TestRefactoringsKeepTheFileAndItsMeanings(t *testing.T) {
 				t.Fatalf("the result does not parse: %+v\n%s", after.Errors, got)
 			}
 			table := scope.Resolve(after)
-			before, now := meanings(d.tree, d.table, r.gone, ""), meanings(after, table, nil, r.fresh)
+			texts := textNumbers{}
+			before, now := meanings(d.tree, d.table, r.gone, "", texts), meanings(after, table, nil, r.fresh, texts)
 			if !slices.Equal(before, now) {
-				t.Errorf("meanings changed\nbefore %q\nafter  %q", before, now)
+				t.Errorf("meanings changed\nbefore %+v\nafter  %+v", before, now)
 			}
 			for _, u := range table.Uses() {
 				if u.Ref.Kind == scope.Undefined && !slices.ContainsFunc(d.table.Uses(), func(o scope.Use) bool { return o.Name == u.Name && o.Ref.Kind == scope.Undefined }) {

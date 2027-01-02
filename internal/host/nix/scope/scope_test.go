@@ -473,3 +473,23 @@ func TestSlotsResolveToTheirTargetsAfterDefinitionsSort(t *testing.T) {
 		}
 	}
 }
+
+func TestASweepFindsTheScopeAtEachOffset(t *testing.T) {
+	t.Parallel()
+
+	for _, src := range []string{
+		`x: { y, z ? let a = y; in a }: [ x (let b = 1; in rec { c = b; d = { e }: e; }) ] ++ z`,
+		`let a = { b = rec { c = 1; }; b.d = x: x; }; in let e = a; inherit (e) f; in with f; { g = y: y; }`,
+		`(x: 1) (y: 2) { }`,
+	} {
+		table := Resolve(syntax.Parse(src))
+		for _, step := range []int{1, 3, 7} {
+			sweep := table.sweep()
+			for offset := 0; offset <= len(src)+1; offset += step {
+				if got, want := sweep.at(offset), table.ScopeAt(offset); got != want {
+					t.Errorf("%s: the sweep in steps of %d finds another scope at %d", src, step, offset)
+				}
+			}
+		}
+	}
+}

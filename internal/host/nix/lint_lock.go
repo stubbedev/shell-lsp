@@ -82,7 +82,7 @@ func lockFindings(tree *syntax.File, lock flakeLock, enabled finding.CodeSet) []
 		if !listed || reported[path[2]] {
 			return
 		}
-		node, known := lock.nodeOf(reference, 0)
+		node, known := lock.nodeOf(reference)
 		if !known {
 			return
 		}
@@ -107,7 +107,7 @@ func lockFindings(tree *syntax.File, lock flakeLock, enabled finding.CodeSet) []
 		if !listed {
 			continue
 		}
-		node, known := lock.nodeOf(reference, 0)
+		node, known := lock.nodeOf(reference)
 		if !known {
 			continue
 		}
@@ -125,7 +125,7 @@ func (l flakeLock) sameNode(a, b json.RawMessage) bool {
 	if json.Unmarshal(a, &left) == nil && json.Unmarshal(b, &right) == nil {
 		return left == right
 	}
-	first, firstKnown := l.nodeOf(a, 0)
-	second, secondKnown := l.nodeOf(b, 0)
+	first, firstKnown := l.nodeOf(a)
+	second, secondKnown := l.nodeOf(b)
 	return firstKnown && secondKnown && first.Locked.NarHash != "" && first.Locked.NarHash == second.Locked.NarHash
 }

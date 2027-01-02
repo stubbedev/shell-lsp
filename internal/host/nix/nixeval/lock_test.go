@@ -141,3 +141,21 @@ func TestLockedAtFollowsNamesThroughTheLock(t *testing.T) {
 		}
 	}
 }
+
+func TestFollowsPassAChainLongerThanTheLockHasNodes(t *testing.T) {
+	t.Parallel()
+
+	lock, err := parseLock([]byte(`{"root": "root", "nodes": {
+		"root": {"inputs": {"a": "x", "b": ["a"], "c": ["b"], "d": ["c"], "e": ["d"], "one": ["two"], "two": ["one"]}},
+		"x": {"locked": {"narHash": "sha256-X"}}
+	}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := lock.closureHashes("e"); err != nil || !slices.Equal(got, []string{"sha256-X"}) {
+		t.Errorf("closureHashes(e) = %q, %v", got, err)
+	}
+	if _, _, err := lock.closureHashes("one"); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Errorf("closureHashes(one) = %v, want the cycle named", err)
+	}
+}

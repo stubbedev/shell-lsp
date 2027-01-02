@@ -126,12 +126,18 @@ type sourceTree struct {
 }
 
 func (t sourceTree) owner(file string) ([]string, bool) {
+	inward, found := t.ownerInward(file)
+	slices.Reverse(inward)
+	return inward, found
+}
+
+func (t sourceTree) ownerInward(file string) ([]string, bool) {
 	if t.Path != "" && (file == t.Path || strings.HasPrefix(file, t.Path+string(filepath.Separator))) {
 		return []string{}, true
 	}
 	for _, name := range slices.Sorted(maps.Keys(t.Inputs)) {
-		if names, found := t.Inputs[name].owner(file); found {
-			return append([]string{name}, names...), true
+		if names, found := t.Inputs[name].ownerInward(file); found {
+			return append(names, name), true
 		}
 	}
 	return nil, false

@@ -3,6 +3,7 @@ package nixeval
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -75,6 +76,57 @@ func TestStoreEvictsTheOldestPastItsBudgetAndKeepsTheNewest(t *testing.T) {
 	}
 	if len(listed) != 1 {
 		t.Errorf("%d files remain, want only the oversized one", len(listed))
+	}
+	if len(*reports) != 0 {
+		t.Errorf("reported %v", *reports)
+	}
+}
+
+func TestStoreSparesWhatAnotherProcessUsesAndForgetsWhatItRemoves(t *testing.T) {
+	t.Parallel()
+
+	const held = 4 * listingsPerBudget
+	payload := make([]byte, 100)
+	entrySize := int64(len(frame(contentKey{}, payload)))
+	s, reports := newTestStore(t, held*entrySize)
+	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s.now = func() time.Time {
+		clock = clock.Add(time.Hour)
+		return clock
+	}
+	write := func(i int) {
+		s.write(testKey(strconv.Itoa(i)), payload)
+		at := s.now()
+		if err := os.Chtimes(s.entryPath(testKey(strconv.Itoa(i))), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range held {
+		write(i)
+	}
+	moved := filepath.Join(t.TempDir(), "moved")
+	if err := os.Rename(s.entryPath(testKey("1")), moved); err != nil {
+		t.Fatal(err)
+	}
+	for i := held; i < 2*held; i++ {
+		at := s.now()
+		if err := os.Chtimes(s.entryPath(testKey("0")), at, at); err != nil {
+			t.Fatal(err)
+		}
+		write(i)
+	}
+	listed, err := os.ReadDir(s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != held {
+		t.Errorf("%d entries remain, want %d", len(listed), held)
+	}
+	if _, ok := s.read(testKey("0")); !ok {
+		t.Error("an entry another process keeps using was evicted")
+	}
+	if _, ok := s.read(testKey("2")); ok {
+		t.Error("the oldest entry survived")
 	}
 	if len(*reports) != 0 {
 		t.Errorf("reported %v", *reports)

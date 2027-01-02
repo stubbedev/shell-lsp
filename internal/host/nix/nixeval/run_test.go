@@ -124,7 +124,6 @@ func TestCommandNameOmitsArguments(t *testing.T) {
 	}{
 		{metadataArgs(), "nix flake metadata"},
 		{prefetchArgs(), "nix flake prefetch"},
-		{showArgs("path:/x"), "nix flake show"},
 		{evalArgs("secret"), "nix eval"},
 		{systemArgs(), "nix config show"},
 	}

@@ -29,11 +29,7 @@ func (p *Project) readEscapes() {
 	p.escapesRead = true
 	for _, u := range p.units {
 		for _, chain := range u.chains {
-			values := p.eval(u, chain.target)
-			for _, name := range chain.path {
-				values = p.selectAll(values, name)
-			}
-			for _, v := range values {
+			for _, v := range p.selectedPath(u, chain.target, chain.path) {
 				switch v := v.(type) {
 				case flowSpace:
 					v.space.readAs(u, chain)
@@ -234,18 +230,17 @@ func (p *Project) Conflict(file, symbol int, newName string) string {
 
 func (p *Project) homeConflict(at model.Home, name, newName string) string {
 	u := p.units[at.File]
-	for i, s := range u.ix.Symbols {
-		if s.Scope != at.Scope {
-			continue
-		}
+	checked := map[owner]bool{}
+	for _, i := range u.ix.Bindings(at.Scope, newName, name) {
+		s := &u.ix.Symbols[i]
 		if s.Name == newName {
 			return fmt.Sprintf("`%s` is already bound next to `%s` at %s", newName, name, p.siteOf(u, s.Selection.Start))
 		}
-		if s.Name != name {
-			continue
-		}
-		if reason := u.ix.Renames.Conflict(i, newName); reason != "" {
-			return reason
+		if o := u.owners[i]; !checked[o] {
+			checked[o] = true
+			if reason := u.ix.Renames.Conflict(int(i), newName); reason != "" {
+				return reason
+			}
 		}
 	}
 	return ""
@@ -255,6 +250,10 @@ func (p *Project) readConflict(file int, sym model.Symbol, newName string) strin
 	homes, shared := p.homes(file, sym.Scope, sym.Name)
 	if !shared {
 		homes = []model.Home{{File: file, Scope: sym.Scope}}
+	}
+	holding := make(map[model.Home]bool, len(homes))
+	for _, at := range homes {
+		holding[at] = true
 	}
 	for f, u := range p.units {
 		for _, r := range u.ix.Refs {
@@ -266,7 +265,7 @@ func (p *Project) readConflict(file int, sym model.Symbol, newName string) strin
 				continue
 			}
 			for _, at := range p.homesOfSlot(model.Home{File: f, Scope: r.Scope}, slot) {
-				if slices.Contains(homes, at) {
+				if holding[at] {
 					return fmt.Sprintf("%s already reads an attribute `%s` of the set that holds `%s`, which would then find the renamed one", p.siteOf(u, r.Span.Start), newName, sym.Name)
 				}
 			}

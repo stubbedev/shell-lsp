@@ -193,7 +193,7 @@ func (c *cursor) calleeDoc(callee flowLambda, fn syntax.Expr) string {
 	if !ok || ref.Kind != scope.Definition {
 		return ""
 	}
-	origins := c.originsOf(ref.Def)
+	origins := originsOf(ref.Def)
 	if len(origins) == 0 {
 		return ""
 	}

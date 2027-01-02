@@ -193,9 +193,12 @@ func (f *file) described(b binding) string {
 }
 
 func (f *file) detail(b binding) (string, model.Elision) {
-	text := f.src[b.span.Start:b.span.End]
-	if !strings.Contains(text, "\n") {
-		return text, model.NotElided
+	if b.span != f.detailed {
+		f.detailed = b.span
+		f.detailedLines = strings.Contains(f.src[b.span.Start:b.span.End], "\n")
+	}
+	if !f.detailedLines {
+		return f.src[b.span.Start:b.span.End], model.NotElided
 	}
 	if b.inherit {
 		return f.src[b.name.Start:b.name.End], model.ElidedInherit

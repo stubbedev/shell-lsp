@@ -1,6 +1,7 @@
 package nix
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/scope"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/char"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
@@ -84,50 +86,84 @@ func (d *Document) keepsMeaning(r Refactoring) bool {
 	if r.rebinds {
 		return true
 	}
-	table := scope.Resolve(after)
+	table, texts := scope.Resolve(after), textNumbers{}
 	return len(table.Duplicates()) == len(d.table.Duplicates()) &&
-		sameReads(r, meanings(after, table, nil, r.fresh), meanings(d.tree, d.table, r.gone, ""))
+		sameReads(r, meanings(after, table, nil, r.fresh, texts), meanings(d.tree, d.table, r.gone, "", texts))
 }
 
-func sameReads(r Refactoring, after, before []string) bool {
+func sameReads(r Refactoring, after, before []nameRead) bool {
 	if r.repeats {
 		after, before = slices.Compact(after), slices.Compact(before)
 	}
 	return slices.Equal(after, before)
 }
 
-func meanings(tree *syntax.File, t *scope.Table, gone *scope.Def, fresh string) []string {
-	ordinals := map[*scope.Def]int{}
+// nameRead is what a use of a name reads: the binding with an ordinal among those
+// of its name, or the `with` at a depth which opens the text with a number.
+type nameRead struct {
+	name    string
+	kind    scope.RefKind
+	ordinal int
+	depth   int
+	text    int
+}
+
+func (r nameRead) compare(other nameRead) int {
+	return cmp.Or(
+		strings.Compare(r.name, other.name),
+		cmp.Compare(r.kind, other.kind),
+		cmp.Compare(r.ordinal, other.ordinal),
+		cmp.Compare(r.depth, other.depth),
+		cmp.Compare(r.text, other.text),
+	)
+}
+
+// textNumbers gives equal texts one number, so that the uses below a `with`
+// do not each compare what it opens.
+type textNumbers map[string]int
+
+func (n textNumbers) of(text string) int {
+	number, known := n[text]
+	if !known {
+		number = len(n)
+		n[text] = number
+	}
+	return number
+}
+
+func meanings(tree *syntax.File, t *scope.Table, gone *scope.Def, fresh string, texts textNumbers) []nameRead {
+	ordinals := make([]int, len(t.Defs()))
 	next := map[string]int{}
 	for _, def := range t.Defs() {
 		if def != gone && def.Name != fresh {
-			ordinals[def] = next[def.Name]
+			ordinals[def.ID] = next[def.Name]
 			next[def.Name]++
 		}
 	}
-	out := make([]string, 0, len(t.Uses()))
+	opened := map[*syntax.With]nameRead{}
+	out := make([]nameRead, 0, len(t.Uses()))
 	for _, u := range t.Uses() {
 		if u.Name == fresh || gone != nil && u.Ref.Def == gone {
 			continue
 		}
-		out = append(out, u.Name+" "+meaning(tree, t, u.Ref, ordinals))
+		var read nameRead
+		switch u.Ref.Kind {
+		case scope.Definition:
+			read.ordinal = ordinals[u.Ref.Def.ID]
+		case scope.Dynamic:
+			known := false
+			if read, known = opened[u.Ref.With]; !known {
+				span := u.Ref.With.Scope.Span()
+				read = nameRead{depth: t.WithDepth(u.Ref.With), text: texts.of(tree.Text[span.Start:span.End])}
+				opened[u.Ref.With] = read
+			}
+		case scope.Global, scope.Undefined:
+		}
+		read.name, read.kind = u.Name, u.Ref.Kind
+		out = append(out, read)
 	}
-	slices.Sort(out)
+	slices.SortFunc(out, nameRead.compare)
 	return out
-}
-
-func meaning(tree *syntax.File, t *scope.Table, ref scope.Ref, ordinals map[*scope.Def]int) string {
-	switch ref.Kind {
-	case scope.Definition:
-		return "binding " + strconv.Itoa(ordinals[ref.Def])
-	case scope.Global:
-		return "global"
-	case scope.Dynamic:
-		span := ref.With.Scope.Span()
-		return "with " + strconv.Itoa(len(slices.Collect(t.Withs(ref.With)))) + " " + tree.Text[span.Start:span.End]
-	case scope.Undefined:
-	}
-	return "undefined"
 }
 
 func (d *Document) checker() *checker { return &checker{tree: d.tree, table: d.table} }
@@ -188,18 +224,27 @@ func positionDependent(uses []scope.Use) bool {
 }
 
 func readsSame(uses []scope.Use, at *scope.Scope) bool {
-	return !slices.ContainsFunc(uses, func(u scope.Use) bool { return !readSame(u, at) })
-}
-
-func readSame(u scope.Use, at *scope.Scope) bool {
 	var with *syntax.With
+	bound := make(map[string]*scope.Def, len(uses))
+	for _, u := range uses {
+		bound[u.Name] = nil
+	}
 	for s := at; s != nil; s = s.Parent {
 		if with == nil {
 			with = s.With
 		}
-		if i := slices.IndexFunc(s.Defs, func(def *scope.Def) bool { return def.Name == u.Name }); i >= 0 {
-			return s.Defs[i] == u.Ref.Def
+		for _, def := range s.Defs {
+			if known, used := bound[def.Name]; used && known == nil {
+				bound[def.Name] = def
+			}
 		}
+	}
+	return !slices.ContainsFunc(uses, func(u scope.Use) bool { return !readSame(u, bound[u.Name], with) })
+}
+
+func readSame(u scope.Use, bound *scope.Def, with *syntax.With) bool {
+	if bound != nil {
+		return bound == u.Ref.Def
 	}
 	switch u.Ref.Kind {
 	case scope.Dynamic:
@@ -238,8 +283,11 @@ func (d *Document) extract(selection model.Span) (Refactoring, bool) {
 			continue
 		}
 		s, owned := d.table.ScopeOf(let)
-		if !owned || !readsSame(uses, s) {
+		if !owned {
 			continue
+		}
+		if !readsSame(uses, s) {
+			break
 		}
 		last := let.Bindings[len(let.Bindings)-1].Span()
 		insert := textedit.Edit{Start: last.End, End: last.End, NewText: d.separatorAfter(last) + name + " = " + value + ";"}
@@ -312,11 +360,26 @@ func standsAlone(parent, child syntax.Node) bool {
 }
 
 func (d *Document) freshName() string {
-	name := extractedName
-	for n := 2; strings.Contains(d.tree.Text, name); n++ {
-		name = extractedName + strconv.Itoa(n)
+	text := d.tree.Text
+	taken := map[string]bool{}
+	longest := len(strconv.Itoa(len(text)))
+	for at := strings.Index(text, extractedName); at >= 0; {
+		number := text[at+len(extractedName):]
+		taken[""] = true
+		for end := 1; end <= min(longest, len(number)) && char.Digit(number[end-1]); end++ {
+			taken[number[:end]] = true
+		}
+		next := strings.Index(number, extractedName)
+		if next < 0 {
+			break
+		}
+		at += len(extractedName) + next
 	}
-	return name
+	suffix := ""
+	for n := 2; taken[suffix]; n++ {
+		suffix = strconv.Itoa(n)
+	}
+	return extractedName + suffix
 }
 
 func (d *Document) separatorAfter(stmt model.Span) string {

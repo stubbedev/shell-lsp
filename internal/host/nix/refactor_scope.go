@@ -50,16 +50,17 @@ func (d *Document) withHeaderAt(selection model.Span) (*syntax.With, model.Span,
 }
 
 func (d *Document) namesThroughWith(with *syntax.With) ([]string, bool) {
+	if d.table.OuterWith(with) != nil {
+		return nil, false
+	}
+	body := with.Body.Span()
 	var names []string
 	for _, use := range d.table.Uses() {
-		if use.Ref.Kind != scope.Dynamic {
+		at := use.Node.Span()
+		if use.Ref.Kind != scope.Dynamic || at.Start < body.Start || body.End < at.End {
 			continue
 		}
-		chain := slices.Collect(d.table.Withs(use.Ref.With))
-		if !slices.Contains(chain, with) {
-			continue
-		}
-		if len(chain) != 1 {
+		if use.Ref.With != with {
 			return nil, false
 		}
 		names = append(names, use.Name)
