@@ -406,12 +406,16 @@ func nextPart(parent syntax.Node, part syntax.WordPart) (syntax.WordPart, bool) 
 	default:
 		return nil, false
 	}
-	at := parser.Offset(part.Pos())
-	next := sort.Search(len(parts), func(i int) bool { return parser.Offset(parts[i].Pos()) > at })
+	next := partIndex(parts, part) + 1
 	if next == len(parts) {
 		return nil, false
 	}
 	return parts[next], true
+}
+
+func partIndex(parts []syntax.WordPart, part syntax.WordPart) int {
+	at := parser.Offset(part.Pos())
+	return sort.Search(len(parts), func(i int) bool { return parser.Offset(parts[i].Pos()) >= at })
 }
 
 func checkBackgroundAmpersand(p *pass, stmt *syntax.Stmt) {

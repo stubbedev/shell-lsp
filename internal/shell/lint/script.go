@@ -50,6 +50,7 @@ type script struct {
 	lastResolved        resolvedCall
 	interpreterOptions  interpreterOptions
 	column              columnCursor
+	sedScript           sedScript
 	testChain           testChain
 	qualified           qualifiedWord
 	quotedHeredocs      map[int]bool

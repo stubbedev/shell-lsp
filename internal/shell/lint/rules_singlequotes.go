@@ -139,18 +139,48 @@ func (sc *script) sedLastLineAddress(sq *syntax.SglQuoted) func(syntax.Node) boo
 	if !ok {
 		panic(fmt.Sprintf("lint: the single-quoted text at offset %d sits in a %T, not a word", parser.Offset(sq.Pos()), sc.parent()))
 	}
-	preceding := word.Parts[:slices.Index(word.Parts, syntax.WordPart(sq))]
-	before, _ := parser.Text(&syntax.Word{Parts: preceding}, sedExpansionPlaceholder)
-	addresses := sed.LastLineAddresses(before + sq.Value)
+	sedScript := sc.sedScriptOf(word)
+	start := sedScript.starts[partIndex(word.Parts, sq)]
 	return func(n syntax.Node) bool {
+		at := start
 		switch n := n.(type) {
 		case *syntax.ParamExp:
-			return slices.Contains(addresses, len(before)+parser.Offset(n.Dollar))
+			at += parser.Offset(n.Dollar)
 		case *syntax.CmdSubst:
-			return n.TempFile && slices.Contains(addresses, len(before)+parser.Offset(n.Left))
+			if !n.TempFile {
+				return false
+			}
+			at += parser.Offset(n.Left)
+		default:
+			return false
 		}
-		return false
+		_, addresses := slices.BinarySearch(sedScript.lastLines, at)
+		return addresses
 	}
+}
+
+// sedScript remembers where the parts of the last word asked about start in the
+// sed script they make up, and where that addresses the last line.
+type sedScript struct {
+	word      *syntax.Word
+	starts    []int
+	lastLines []int
+}
+
+func (sc *script) sedScriptOf(word *syntax.Word) sedScript {
+	if sc.sedScript.word == word {
+		return sc.sedScript
+	}
+	var text strings.Builder
+	starts, ends := make([]int, len(word.Parts)), make([]int, len(word.Parts))
+	for i := range word.Parts {
+		starts[i] = text.Len()
+		part, _ := parser.Text(&syntax.Word{Parts: word.Parts[i : i+1]}, sedExpansionPlaceholder)
+		text.WriteString(part)
+		ends[i] = text.Len()
+	}
+	sc.sedScript = sedScript{word: word, starts: starts, lastLines: sed.LastLineAddresses(text.String(), ends)}
+	return sc.sedScript
 }
 
 func (sc *script) expandsWhenDoubleQuoted(text string, readByCommand func(syntax.Node) bool) bool {

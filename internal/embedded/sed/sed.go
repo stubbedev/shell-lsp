@@ -1,6 +1,7 @@
 package sed
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/embedded/lang"
@@ -44,6 +45,8 @@ type parser struct {
 	queued    int
 	commandAt int
 	lastLines []int
+	pieceEnds []int
+	failedAt  int
 	separated bool
 	offered   offer
 }
@@ -54,8 +57,12 @@ func Parse(src string, syntax Syntax) lang.Result {
 	return p.res
 }
 
-func LastLineAddresses(src string) []int {
+// LastLineAddresses finds the `$` which address the last line in a script put
+// together from pieces. An error after the piece of an address does not count
+// against it, as what another piece expands to is not known.
+func LastLineAddresses(src string, pieceEnds []int) []int {
 	p := newParser(src, Basic)
+	p.pieceEnds = pieceEnds
 	lang.Run(p.run)
 	return p.lastLines
 }
@@ -96,14 +103,26 @@ func (p *parser) offer(context Context, start int) {
 }
 
 func (p *parser) skipFailedCommand() {
-	for n := len(p.lastLines); n > 0 && p.lastLines[n-1] >= p.commandAt; n-- {
-		p.lastLines = p.lastLines[:n-1]
+	kept := sort.SearchInts(p.lastLines, p.commandAt)
+	for _, at := range p.lastLines[kept:] {
+		if p.failedAt > p.pieceEnd(at) {
+			p.lastLines[kept] = at
+			kept++
+		}
 	}
+	p.lastLines = p.lastLines[:kept]
 	end := textline.End(p.src, max(p.commandAt, min(p.pos, len(p.src))))
 	if strings.ContainsAny(p.src[p.commandAt:end], "{}:") {
 		p.structure = false
 	}
 	p.pos = end
+}
+
+func (p *parser) pieceEnd(at int) int {
+	if i := sort.SearchInts(p.pieceEnds, at+1); i < len(p.pieceEnds) {
+		return p.pieceEnds[i]
+	}
+	return len(p.src)
 }
 
 func (p *parser) commands() {
@@ -126,6 +145,7 @@ func (p *parser) commands() {
 
 func (p *parser) fail(start, end int, message string) {
 	p.res.Fail(start, end, message)
+	p.failedAt = max(end, p.pos)
 	lang.Bail()
 }
 

@@ -41,13 +41,13 @@ development branch, checked every week. The command line is compared in
 | SC1103 | zsh is a known shell | [1](../internal/shell/lint/testdata/fixtures/parser/sc1103.fixture#L1) |
 | SC2003 | placed at the expr word, where ShellCheck drifts by the removed backslashes | [1](../internal/shell/lint/testdata/fixtures/commands/sc2003.fixture#L6) |
 | SC2006, SC2116 | an acute accent is a literal character; SC1077 reports it | [1](../internal/shell/lint/testdata/fixtures/parser/sc1077.fixture#L1) |
-| SC2016 | \\$HOME is literal in double quotes as well, so the single quotes hide no expansion | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L145) |
-| SC2016 | ${name without } is a syntax error in double quotes, not an expansion | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L149) |
-| SC2016 | $( without ) is a syntax error in double quotes, not an expansion | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L153) |
-| SC2016 | $$ is the process ID and foo stays literal, so no variable foo is hidden | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L157) |
-| SC2016 | sed reads $ as the last line address of q | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L165) |
-| SC2016 | sed reads $ as the last line address of a, which appends text | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L169) |
-| SC2016 | \`do something bad\` is no command, so double quotes would not substitute it either | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L190) |
+| SC2016 | \\$HOME is literal in double quotes as well, so the single quotes hide no expansion | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L153) |
+| SC2016 | ${name without } is a syntax error in double quotes, not an expansion | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L157) |
+| SC2016 | $( without ) is a syntax error in double quotes, not an expansion | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L161) |
+| SC2016 | $$ is the process ID and foo stays literal, so no variable foo is hidden | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L165) |
+| SC2016 | sed reads $ as the last line address of q | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L173) |
+| SC2016 | sed reads $ as the last line address of a, which appends text | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L177) |
+| SC2016 | \`do something bad\` is no command, so double quotes would not substitute it either | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2016.fixture#L198) |
 | SC2024 | placed at the whole &\> operator | [1](../internal/shell/lint/testdata/fixtures/commands/sc2024.fixture#L13) |
 | SC2034, SC2154 | variables are not checked in a script with a syntax error | [1](../internal/shell/lint/testdata/fixtures/analytics1/sc2075.fixture#L7) [2](../internal/shell/lint/testdata/fixtures/analytics1/sc2079.fixture#L1) [3](../internal/shell/lint/testdata/fixtures/analytics1/sc2079.fixture#L7) [4](../internal/shell/lint/testdata/fixtures/analytics2/sc2057.fixture#L1) [5](../internal/shell/lint/testdata/fixtures/analytics2/sc2058.fixture#L6) [6](../internal/shell/lint/testdata/fixtures/commands/sc2290.fixture#L15) [7](../internal/shell/lint/testdata/fixtures/parser/sc1065.fixture#L1) [8](../internal/shell/lint/testdata/fixtures/parser/sc1066.fixture#L1) [9](../internal/shell/lint/testdata/fixtures/parser/sc1066.fixture#L9) [10](../internal/shell/lint/testdata/fixtures/parser/sc1116.fixture#L1) [11](../internal/shell/lint/testdata/fixtures/parser/sc1116.fixture#L6) [12](../internal/shell/lint/testdata/fixtures/parser/sc1131.fixture#L15) |
 | SC2034 | ${!pointer} reads the variable named by pointer, which is depth | [1](../internal/shell/lint/testdata/fixtures/analytics2/sc2004.fixture#L90) |

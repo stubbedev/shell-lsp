@@ -143,6 +143,9 @@ func TestCheckTimeGrowsLinearlyWithInputSize(t *testing.T) {
 		{"many masked assignments in one declaration", dialect.Bash, 800, nil, func(n int) string {
 			return "f() {\nlocal" + strings.Repeat(" a=$(x)", n) + "\n}\n"
 		}},
+		{"a sed script of many pieces", dialect.Bash, 300, nil, func(n int) string {
+			return "sed " + strings.Repeat("'s/$x/;$p\n'\"$y\"", n) + "\n"
+		}},
 		{"many functions which call each other", dialect.Bash, 500, nil, func(n int) string {
 			return "#!/bin/bash\n" + numbered(n, func(i string) string { return "f" + i + "() { f" + i + "0; }\n" }) + numbered(n, func(i string) string { return "f" + i + "\n" })
 		}},

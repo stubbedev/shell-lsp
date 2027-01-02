@@ -291,8 +291,35 @@ func TestLastLineAddresses(t *testing.T) {
 		`$prefix`:           nil,
 		"$p\n$x;1,$zap\n$d": {0, 3, 13},
 	} {
-		if got := LastLineAddresses(src); !slices.Equal(got, want) {
+		if got := LastLineAddresses(src, nil); !slices.Equal(got, want) {
 			t.Errorf("LastLineAddresses(%q) = %v, want %v", src, got, want)
+		}
+	}
+}
+
+func TestLastLineAddressesOfAScriptInPieces(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name   string
+		pieces []string
+		want   []int
+	}{
+		{"an option after the piece", []string{"$p", "1", "\n$d"}, []int{0, 4}},
+		{"an error in the piece", []string{"$prefix", "1"}, nil},
+		{"an unknown command ends the piece", []string{"$k", "1"}, nil},
+		{"text in the next piece", []string{"$a", " 1"}, []int{0}},
+		{"strings of y in several pieces", []string{"$y/a/", "1", "1", "/"}, []int{0}},
+		{"an expression over several pieces", []string{"/a", "1", "$/d;$d"}, []int{7}},
+	} {
+		var ends []int
+		end := 0
+		for _, piece := range tt.pieces {
+			end += len(piece)
+			ends = append(ends, end)
+		}
+		if got := LastLineAddresses(strings.Join(tt.pieces, ""), ends); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: LastLineAddresses = %v, want %v", tt.name, got, tt.want)
 		}
 	}
 }

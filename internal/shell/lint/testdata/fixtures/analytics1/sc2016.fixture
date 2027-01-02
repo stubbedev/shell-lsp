@@ -65,6 +65,14 @@ sed -e '${ a\
 trailer' -e '}' notes.txt
 >>> none
 
+### sed append to the last line with expanded text is fine
+sed '$a '"$1" notes.txt
+>>> none
+
+### sed name after a dollar before expanded text
+sed '$k'"$1" notes.txt
+>>> SC2016 1:5
+
 ### sed range to the last line with an open brace is fine
 sed -n -e '/start/,${' -e 'p' -e '}' notes.txt
 >>> none
