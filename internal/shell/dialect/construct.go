@@ -36,6 +36,7 @@ const (
 	RedirectFuncBody
 	TimedFuncBody
 	PrefixedFuncBody
+	CoprocFuncBody
 	KeywordFuncBody
 	BodylessFunctions
 	BodylessFunctionKeyword
@@ -138,6 +139,7 @@ var constructs = [...]constructSpec{
 	RedirectFuncBody:         {languages: LangPOSIX | LangAsPOSIX | LangMirBSDKorn | LangZsh},
 	TimedFuncBody:            {languages: LangPOSIX | LangAsPOSIX | LangMirBSDKorn | LangZsh},
 	PrefixedFuncBody:         {languages: LangPOSIX | LangMirBSDKorn},
+	CoprocFuncBody:           {languages: LangDash | LangBusybox},
 	KeywordFuncBody:          {languages: LangBashLike | LangZsh},
 	BodylessFunctions:        {languages: LangMirBSDKorn},
 	BodylessFunctionKeyword:  {languages: LangZsh},

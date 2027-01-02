@@ -47,13 +47,18 @@ func (p *Parser) funcBody(fd *FuncDecl) *Stmt {
 // simpleBodyConstruct returns what a shell must have to take s, which is not a
 // compound command, as the body of a function.
 func simpleBodyConstruct(s *Stmt) dialect.Construct {
-	switch s.Cmd.(type) {
+	switch cmd := s.Cmd.(type) {
 	case nil:
 		return dialect.RedirectFuncBody
 	case *TimeClause:
 		return dialect.TimedFuncBody
 	case *CoprocClause:
-		return dialect.PrefixedFuncBody
+		// A shell without coprocesses runs a command of that name, whose
+		// arguments cannot be a compound command.
+		if cmd.Name != nil || cmd.Stmt != nil && IsCompound(cmd.Stmt.Cmd) {
+			return dialect.PrefixedFuncBody
+		}
+		return dialect.CoprocFuncBody
 	}
 	return dialect.SimpleFuncBody
 }

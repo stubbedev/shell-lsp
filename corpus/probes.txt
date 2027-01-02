@@ -552,3 +552,6 @@ a[1]=2 b
 nameref a=(1 2)
 nameref a=b
 nameref() { a; }
+f() coproc a
+f() coproc a | b
+f() coproc { a; }
