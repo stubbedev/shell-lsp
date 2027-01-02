@@ -1,151 +1,129 @@
 package model
 
-import (
-	"slices"
-	"strconv"
-	"strings"
-)
+import "slices"
 
 const maxChains = 32
 
-// Chains lists the ways a scope inherits, each as the scopes that bind a name.
-func (m *Module) chains(file int, scope Scope) [][]Scope {
+const noChain = 0
+
+type chainStep struct {
+	prefix int32
+	scope  Home
+}
+
+// A chainTree holds the ways in which scopes inherit, each as the scopes that
+// bind a name from the innermost one out. A chain is the node of its last
+// scope, and the chains it starts with are the nodes above.
+type chainTree struct {
+	module  *Module
+	sets    *momentSets
+	steps   []chainStep
+	number  map[chainStep]int32
+	parents map[Home][]Home
+	ending  map[Home][]int32
+	within  []momentSet
+}
+
+func newChainTree(m *Module) *chainTree {
+	return &chainTree{module: m, steps: make([]chainStep, 1), number: map[chainStep]int32{}, parents: map[Home][]Home{}, ending: map[Home][]int32{}}
+}
+
+func (t *chainTree) parentsOf(home Home) []Home {
+	known, seen := t.parents[home]
+	if !seen {
+		known = t.module.parentsOf(inheriting, home)
+		t.parents[home] = known
+	}
+	return known
+}
+
+func (t *chainTree) extended(prefix int32, scope Home) int32 {
+	step := chainStep{prefix, scope}
+	chain, known := t.number[step]
+	if !known {
+		chain = Narrow(len(t.steps))
+		t.steps = append(t.steps, step)
+		t.number[step] = chain
+		t.ending[scope] = append(t.ending[scope], chain)
+	}
+	return chain
+}
+
+// Of lists the chains of a scope.
+func (t *chainTree) of(file int, scope Scope) []int32 {
 	if scope == Global {
-		return [][]Scope{nil}
+		return []int32{noChain}
 	}
-	ix := m.Files[file]
-	starts := []Scope{scope}
-	if members := ix.Members[scope]; len(members) > 0 {
-		starts = members
-	}
-	var out [][]Scope
-	seen := map[string]bool{}
-	for _, start := range starts {
+	var out []int32
+	for _, start := range t.module.startsOf(file, scope) {
 		if len(out) >= maxChains {
 			break
 		}
 		walked := 0
-		var walk func(path []Scope)
-		walk = func(path []Scope) {
+		var path []Home
+		var walk func(home Home, chain int32)
+		walk = func(home Home, chain int32) {
 			walked++
-			chain := slices.DeleteFunc(slices.Clone(path), func(s Scope) bool { return !ix.bindsAny(s) })
-			if key := chainKey(chain); !seen[key] {
-				seen[key] = true
+			path = append(path, home)
+			if t.module.bindsAny(home) {
+				chain = t.extended(chain, home)
+			}
+			if !slices.Contains(out, chain) {
 				out = append(out, chain)
 			}
-			for _, parent := range ix.Inherits[path[len(path)-1]] {
+			for _, parent := range t.parentsOf(home) {
 				if walked >= maxChains || len(out) >= maxChains {
-					return
+					break
 				}
 				if !slices.Contains(path, parent) {
-					walk(append(slices.Clone(path), parent))
+					walk(parent, chain)
 				}
 			}
+			path = path[:len(path)-1]
 		}
-		walk([]Scope{start})
+		walk(start, noChain)
 	}
 	return out
 }
 
-func chainKey(chain []Scope) string {
-	var sb strings.Builder
-	for _, s := range chain {
-		sb.WriteString(strconv.Itoa(int(s)) + ",")
-	}
-	return sb.String()
-}
-
-type scopePair struct{ inner, outer Scope }
-
-// A chainTable answers at which moments a scope is in the chain and which
-// scopes come before it there. Every prefix of a chain is a chain as well, so
-// the last scope of each tells all pairs.
-type chainTable struct {
-	sets    *momentSets
-	chains  [][]Scope
-	moments [][]int32
-	with    map[Scope][]int32
-	within  map[Scope]momentSet
-	ordered map[scopePair]momentSet
-	inner   map[Scope]map[Scope]bool
-	outer   map[Scope]map[Scope]bool
-}
-
-func newChainTable(sets *momentSets, chains [][]Scope, moments [][]int32) *chainTable {
-	t := &chainTable{sets: sets, chains: chains, moments: moments, with: map[Scope][]int32{}, within: map[Scope]momentSet{}, ordered: map[scopePair]momentSet{}, inner: map[Scope]map[Scope]bool{}, outer: map[Scope]map[Scope]bool{}}
-	relate := func(to map[Scope]map[Scope]bool, a, b Scope) {
-		if to[a] == nil {
-			to[a] = map[Scope]bool{}
-		}
-		to[a][b] = true
-	}
-	for c, chain := range chains {
-		for _, scope := range chain {
-			t.with[scope] = append(t.with[scope], Narrow(c))
-		}
-		if len(chain) == 0 {
-			continue
-		}
-		outermost := len(chain) - 1
-		for _, scope := range chain[:outermost] {
-			relate(t.inner, chain[outermost], scope)
-			relate(t.outer, scope, chain[outermost])
+// Place tells at which moments each chain is the one of the moment.
+func (t *chainTree) place(sets *momentSets, moments []momentSet) {
+	t.sets, t.within = sets, moments
+	for chain := len(t.steps) - 1; chain > noChain; chain-- {
+		if prefix := t.steps[chain].prefix; prefix != noChain {
+			t.within[prefix] = sets.union(t.within[prefix], t.within[chain])
 		}
 	}
-	return t
 }
 
-func (t *chainTable) momentsOf(chains []int32, accepts func(chain []Scope) bool) momentSet {
-	var out []int32
-	for _, c := range chains {
-		if accepts(t.chains[c]) {
-			out = append(out, t.moments[c]...)
-		}
-	}
-	slices.Sort(out)
-	return t.sets.of(out)
+// Reached tells where lookups of one name end, for those that start with a
+// scope of their own and for those that go on past a scope that binds it.
+type reached struct {
+	first map[Home]momentSet
+	past  map[Home]map[Home]momentSet
 }
 
-func (t *chainTable) holding(scope Scope) momentSet {
-	set, known := t.within[scope]
-	if !known {
-		set = t.momentsOf(t.with[scope], func([]Scope) bool { return true })
-		t.within[scope] = set
-	}
-	return set
-}
-
-func (t *chainTable) before(inner, outer Scope) momentSet {
-	if !t.inner[outer][inner] {
-		return noMoments
-	}
-	if !t.inner[inner][outer] {
-		return t.sets.common(t.holding(inner), t.holding(outer))
-	}
-	pair := scopePair{inner, outer}
-	set, known := t.ordered[pair]
-	if !known {
-		set = t.momentsOf(t.with[outer], func(chain []Scope) bool {
-			at := slices.Index(chain, inner)
-			return at >= 0 && at < slices.Index(chain, outer)
-		})
-		t.ordered[pair] = set
-	}
-	return set
-}
-
-func eachShared[V any](binders map[Scope]V, related map[Scope]bool, visit func(Scope)) {
-	if len(binders) < len(related) {
-		for s := range binders {
-			if related[s] {
-				visit(s)
+func (t *chainTree) reached(binders map[Home]momentSet) reached {
+	out := reached{first: map[Home]momentSet{}, past: map[Home]map[Home]momentSet{}}
+	for scope, binds := range binders {
+		for _, chain := range t.ending[scope] {
+			left := t.sets.common(t.within[chain], binds)
+			for before := t.steps[chain].prefix; before != noChain && left != noMoments; before = t.steps[before].prefix {
+				inner := t.steps[before].scope
+				nearer, binding := binders[inner]
+				if !binding {
+					continue
+				}
+				if out.past[inner] == nil {
+					out.past[inner] = map[Home]momentSet{}
+				}
+				out.past[inner][scope] = t.sets.union(out.past[inner][scope], left)
+				left = t.sets.without(left, nearer)
+			}
+			if left != noMoments {
+				out.first[scope] = t.sets.union(out.first[scope], left)
 			}
 		}
-		return
 	}
-	for s := range related {
-		if _, binds := binders[s]; binds {
-			visit(s)
-		}
-	}
+	return out
 }

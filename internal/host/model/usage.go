@@ -47,6 +47,7 @@ type usageScan struct {
 	router  *router
 	claimed map[claimKey]*claims
 	routed  map[*route]*claims
+	shared  map[*reading]*claims
 	used    Usage
 }
 
@@ -54,7 +55,7 @@ func (m *Module) Usage() Usage { return m.UsageWith(func(func(int, Ref) bool) {}
 
 func (m *Module) UsageWith(readByShells iter.Seq2[int, Ref]) Usage {
 	u := &usageScan{module: m, router: newRouter(m), claimed: map[claimKey]*claims{}, used: Usage{}}
-	u.routed = map[*route]*claims{}
+	u.routed, u.shared = map[*route]*claims{}, map[*reading]*claims{}
 	for f, ix := range m.Files {
 		for i := range ix.Refs {
 			r := &ix.Refs[i]
@@ -65,7 +66,7 @@ func (m *Module) UsageWith(readByShells iter.Seq2[int, Ref]) Usage {
 			u.claim(u.router.route(f, r), by, false)
 		}
 	}
-	u.routed = map[*route]*claims{}
+	u.routed, u.shared = map[*route]*claims{}, map[*reading]*claims{}
 	for f, r := range readByShells {
 		u.claim(u.router.route(f, &r), nobody, true)
 	}
@@ -91,7 +92,23 @@ func (u *usageScan) claim(rt *route, by claimant, exported bool) {
 			u.used[t] = true
 		}
 	}
-	for _, r := range rt.readings {
+	u.claimAll(rt.readings, by, exported)
+	if len(rt.shared) == 0 {
+		return
+	}
+	shared := u.shared[&rt.shared[0]]
+	if shared == nil {
+		shared = &claims{}
+		u.shared[&rt.shared[0]] = shared
+	}
+	before = *shared
+	if shared.add(claim{by, anytime}); *shared != before {
+		u.claimAll(rt.shared, by, exported)
+	}
+}
+
+func (u *usageScan) claimAll(readings []reading, by claimant, exported bool) {
+	for _, r := range readings {
 		key := claimKey{from: r.from, admits: r.admits, exported: exported}
 		c := u.claimed[key]
 		if c == nil {

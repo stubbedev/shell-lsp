@@ -1,6 +1,7 @@
 package host
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -49,6 +50,32 @@ func TestMakeCyclesFollowTheFirstExpansion(t *testing.T) {
 		}
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%s:\n got %q\nwant %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestTheMiddleOfALongCircleIsNotPrinted(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		size int
+		want string
+	}{
+		{3, "variable `V0` is circular: `V0 -> V1 -> V2 -> V0`"},
+		{16, "variable `V0` is circular: `V0 -> V1 -> V2 -> V3 -> V4 -> V5 -> V6 -> V7 -> V8 -> V9 -> V10 -> V11 -> V12 -> V13 -> V14 -> V15 -> V0`"},
+		{17, "variable `V0` is circular: `V0 -> V1 -> V2 -> V3 -> V4 -> V5 -> V6 -> V7 -> V8 -> … -> V10 -> V11 -> V12 -> V13 -> V14 -> V15 -> V16 -> V0`"},
+		{1000, "variable `V0` is circular: `V0 -> V1 -> V2 -> V3 -> V4 -> V5 -> V6 -> V7 -> V8 -> … -> V993 -> V994 -> V995 -> V996 -> V997 -> V998 -> V999 -> V0`"},
+	} {
+		var src strings.Builder
+		for i := range tt.size {
+			fmt.Fprintf(&src, "V%d = $(V%d)\n", i, (i+1)%tt.size)
+		}
+		src.WriteString("all:\n\techo $(V0)\n")
+		ix := definitions[Make].analyze("Makefile", src.String()).index
+		m := &model.Module{Files: []*model.Index{ix}, Complete: true, Builtins: definitions[Make].builtins}
+		found := m.Findings(0, definitions[Make].checks, m.Usage())
+		if len(found) != tt.size || found[0].Message != tt.want {
+			t.Errorf("a circle of %d has %d findings, the first %q, want %q", tt.size, len(found), found[0].Message, tt.want)
 		}
 	}
 }

@@ -2,14 +2,19 @@ package model
 
 import (
 	"cmp"
+	"fmt"
 	"iter"
-	"math"
+	"maps"
 	"slices"
 	"sort"
+	"sync"
+
+	"github.com/stubbedev/shell-lsp/internal/host/model/rangemin"
 )
 
+// An occurrence is an expansion at a tick, with the scopes it is made in.
 type occurrence struct {
-	moment
+	tick    int32
 	order   int32
 	chain   int32
 	station int32
@@ -26,11 +31,13 @@ type passage struct {
 // A station is a lookup or the definitions it can find. What arrives at it is
 // the set of moments at which it is asked.
 type station struct {
-	demand  demand
-	defines definitions
-	arrived momentSet
-	passed  momentSet
-	next    []passage
+	demand   demand
+	defines  definitions
+	asked    momentSet
+	exported momentSet
+	arrived  momentSet
+	passed   momentSet
+	next     []passage
 }
 
 func (s *station) isList() bool { return s.defines.end > s.defines.first }
@@ -39,32 +46,78 @@ type expansions struct {
 	*timelines
 	sets       *momentSets
 	moments    []occurrence
-	chains     *chainTable
+	chains     *chainTree
 	stations   []station
 	demands    map[demand]int32
 	lists      map[definitions]int32
-	bound      map[binding]map[Scope]momentSet
+	lookups    map[nameKey]*lookup
 	recipes    bool
 	exported   []node
 	byExport   momentSet
 	components components
+	reversed   func() [][]passage
+	soonest    func() *rangemin.Minima
+}
+
+func newExpansions(m *Module) *expansions {
+	x := &expansions{timelines: newTimelines(m), chains: newChainTree(m), demands: map[demand]int32{}, lists: map[definitions]int32{}, lookups: map[nameKey]*lookup{}}
+	x.reversed = sync.OnceValue(x.reverse)
+	x.soonest = sync.OnceValue(func() *rangemin.Minima {
+		return rangemin.New(len(x.moments), func(i int) int32 { return x.moments[i].order })
+	})
+	return x
 }
 
 func (m *Module) expansions() *expansions {
-	x := &expansions{timelines: newTimelines(m), demands: map[demand]int32{}, lists: map[definitions]int32{}, bound: map[binding]map[Scope]momentSet{}}
-	chains := x.occur()
-	byChain := make([][]int32, len(chains))
-	byStation := make([][]int32, len(x.stations))
-	for i, o := range x.moments {
-		byChain[o.chain] = append(byChain[o.chain], Narrow(i))
-		if o.station != byExport {
-			byStation[o.station] = append(byStation[o.station], Narrow(i))
+	x := newExpansions(m)
+	x.occur()
+	x.recipes = slices.ContainsFunc(m.Files, func(ix *Index) bool { return ix.Recipes })
+	for f, ix := range m.Files {
+		for i := range ix.Symbols {
+			if n := (node{f, i}); x.exports(n) {
+				x.exported = append(x.exported, n)
+			}
 		}
 	}
+	x.follow()
+	return x
+}
+
+// ExpansionsOf follows some definitions as if all were expanded once every file
+// is read.
+func (m *Module) expansionsOf(definitions []node) *expansions {
+	x := newExpansions(m)
+	x.exported = definitions
+	x.follow()
+	return x
+}
+
+func (x *expansions) follow() {
+	if len(x.exported) > 0 {
+		x.add(whenever, noChain, byExport)
+	}
+	slices.SortFunc(x.moments, func(a, b occurrence) int {
+		return cmp.Or(cmp.Compare(a.tick, b.tick), cmp.Compare(a.order, b.order))
+	})
+	byChain := make([][]int32, len(x.chains.steps))
+	byStation := make([][]int32, len(x.stations))
 	x.sets = newMomentSets(len(x.moments))
-	x.chains = newChainTable(x.sets, chains, byChain)
+	for i, o := range x.moments {
+		byChain[o.chain] = append(byChain[o.chain], Narrow(i))
+		if o.station == byExport {
+			x.byExport = x.sets.between(i, i+1)
+			continue
+		}
+		byStation[o.station] = append(byStation[o.station], Narrow(i))
+	}
+	held := make([]momentSet, len(byChain))
+	for chain, moments := range byChain {
+		held[chain] = x.sets.of(moments)
+	}
+	x.chains.place(x.sets, held)
 	for i, moments := range byStation {
-		x.stations[i].arrived = x.sets.of(moments)
+		x.stations[i].asked = x.sets.of(moments)
+		x.stations[i].arrived = x.stations[i].asked
 	}
 	x.export()
 	for i := 0; i < len(x.stations); i++ { //nolint:intrange // passages appends to x.stations; a range would freeze the length and miss them
@@ -83,65 +136,39 @@ func (m *Module) expansions() *expansions {
 	for c, members := range slices.Backward(x.components.members) {
 		x.settle(Narrow(c), members)
 	}
-	return x
 }
 
-func (x *expansions) occur() [][]Scope {
-	m := x.module
-	chains := [][]Scope{nil}
-	numbered := map[string]int32{"": 0}
-	add := func(at moment, chain, station int32) {
-		x.moments = append(x.moments, occurrence{moment: at, order: Narrow(len(x.moments)), chain: chain, station: station})
-	}
-	for f, ix := range m.Files {
+func (x *expansions) add(tick int32, chain, station int32) {
+	x.moments = append(x.moments, occurrence{tick: tick, order: Narrow(len(x.moments)), chain: chain, station: station})
+}
+
+func (x *expansions) occur() {
+	for f, ix := range x.module.Files {
 		ofScope := map[Scope][]int32{}
 		for i := range ix.Refs {
 			r := &ix.Refs[i]
-			if r.Edge || r.Inert || r.Declares {
+			if r.Inert || r.Declares || r.Edge && (r.Owner < 0 || !x.immediate(node{f, int(r.Owner)})) {
 				continue
 			}
 			d, known := x.demanded(f, int(r.Owner), r)
 			if !known {
 				continue
 			}
-			at := moment{file: Narrow(f), offset: Narrow(ix.settled(r.Span.Start))}
-			if r.Late {
-				at = whenever
+			at := int32(whenever)
+			if !r.Late {
+				at = x.tick(Narrow(f), Narrow(ix.settled(r.Span.Start)))
 			}
 			of, seen := ofScope[r.Scope]
 			if !seen {
-				for _, chain := range m.chains(f, r.Scope) {
-					key := chainKey(chain)
-					number, met := numbered[key]
-					if !met {
-						number = Narrow(len(chains))
-						numbered[key] = number
-						chains = append(chains, chain)
-					}
-					of = append(of, number)
-				}
+				of = x.chains.of(f, r.Scope)
 				ofScope[r.Scope] = of
 			}
+			station := x.asked(d)
 			for _, chain := range of {
-				add(at, chain, x.asked(d))
+				x.add(at, chain, station)
 			}
 		}
 	}
-	x.recipes = slices.ContainsFunc(m.Files, func(ix *Index) bool { return ix.Recipes })
-	for f, ix := range m.Files {
-		for i := range ix.Symbols {
-			if n := (node{f, i}); x.exports(n) {
-				x.exported = append(x.exported, n)
-			}
-		}
-	}
-	if len(x.exported) > 0 {
-		add(whenever, 0, byExport)
-	}
-	slices.SortFunc(x.moments, func(a, b occurrence) int {
-		return cmp.Or(cmp.Compare(a.file, b.file), cmp.Compare(a.offset, b.offset), cmp.Compare(a.order, b.order))
-	})
-	return chains
 }
 
 func (x *expansions) exports(n node) bool {
@@ -151,20 +178,31 @@ func (x *expansions) exports(n node) bool {
 }
 
 func (x *expansions) export() {
-	if len(x.exported) == 0 {
+	for _, n := range x.exported {
+		x.uses(n, x.byExport, func(sets *momentSets, _ *Ref, station int32, when momentSet) {
+			to := &x.stations[station]
+			to.exported, to.arrived = sets.union(to.exported, when), sets.union(to.arrived, when)
+		})
+	}
+}
+
+// Passages to one station are kept as one.
+type passages struct {
+	list []passage
+	at   map[int32]int
+}
+
+func (p *passages) add(sets *momentSets, _ *Ref, to int32, when momentSet) {
+	at, known := p.at[to]
+	if known {
+		p.list[at].when = sets.union(p.list[at].when, when)
 		return
 	}
-	for i, o := range x.moments {
-		if o.station == byExport {
-			x.byExport = x.sets.between(i, i+1)
-		}
+	if p.at == nil {
+		p.at = map[int32]int{}
 	}
-	for _, n := range x.exported {
-		for _, p := range x.uses(n, x.byExport) {
-			to := &x.stations[p.to]
-			to.arrived = x.sets.union(to.arrived, x.byExport)
-		}
-	}
+	p.at[to] = len(p.list)
+	p.list = append(p.list, passage{to, when})
 }
 
 func (x *expansions) asked(d demand) int32 {
@@ -187,54 +225,46 @@ func (x *expansions) listStation(d definitions) int32 {
 	return at
 }
 
-func (x *expansions) position(file, offset int32) int {
-	return sort.Search(len(x.moments), func(i int) bool {
-		o := &x.moments[i]
-		return o.file > file || o.file == file && o.offset >= offset
-	})
+func (x *expansions) position(tick int32) int {
+	return sort.Search(len(x.moments), func(i int) bool { return x.moments[i].tick >= tick })
 }
 
-func (x *expansions) during(file int32, p period) momentSet {
+func (x *expansions) during(p period) momentSet {
 	if p.from >= p.until {
 		return noMoments
 	}
-	if p.until == Never {
-		return x.sets.without(x.sets.all, x.sets.between(x.position(file, math.MinInt32), x.position(file, p.from)))
-	}
-	return x.sets.between(x.position(file, p.from), x.position(file, p.until))
+	return x.sets.between(x.position(p.from), x.position(p.until))
 }
 
-func (x *expansions) uses(n node, when momentSet) []passage {
+func (x *expansions) uses(n node, when momentSet, visit func(sets *momentSets, r *Ref, to int32, when momentSet)) {
 	ix := x.module.Files[n.file]
-	var out []passage
-	for _, i := range ix.edgesOf(n.symbol) {
+	for _, i := range x.edges(n) {
 		r := &ix.Refs[i]
 		if r.Inert {
 			continue
 		}
-		expanded := x.sets.common(when, x.during(Narrow(n.file), period{r.Since, Never}))
+		expanded := x.sets.common(when, x.during(period{x.tick(Narrow(n.file), r.Since), Never}))
 		if expanded == noMoments {
 			continue
 		}
 		if d, known := x.demanded(n.file, n.symbol, r); known {
-			out = append(out, passage{x.asked(d), expanded})
+			visit(x.sets, r, x.asked(d), expanded)
 		}
 	}
-	return out
 }
 
 func (x *expansions) passages(s station) []passage {
 	if !s.isList() {
 		return x.finds(s.demand)
 	}
-	var out []passage
+	var merged passages
 	t := x.of(s.defines)
 	for i, symbol := range t.symbols {
-		if when := x.during(s.defines.file, t.periods[i]); when != noMoments {
-			out = append(out, x.uses(node{int(s.defines.file), int(symbol)}, when)...)
+		if when := x.during(t.periods[i]); when != noMoments {
+			x.uses(node{int(s.defines.file), int(symbol)}, when, merged.add)
 		}
 	}
-	return out
+	return merged.list
 }
 
 func (x *expansions) finds(d demand) []passage {
@@ -244,82 +274,83 @@ func (x *expansions) finds(d demand) []passage {
 			out = append(out, passage{to(), when})
 		}
 	}
-	list := func(file int, scope Scope, when momentSet) {
-		lead(func() int32 { return x.listStation(x.module.definitionsIn(file, d.nameKey, scope)) }, when)
+	list := func(home, part Home, when momentSet) {
+		from := x.module.definitionsIn(part.File, d.nameKey, part.Scope)
+		begins := x.of(from).begins()
+		if begins == Never {
+			return
+		}
+		until := int32(Never)
+		if x.module.Home(part.File, part.Scope) != home {
+			until = x.rivals(d.nameKey, home).begins()
+		}
+		lead(func() int32 { return x.listStation(from) }, x.sets.common(when, x.during(period{begins, until})))
+	}
+	along := func(ends map[Home]momentSet) {
+		rest := x.sets.all
+		for _, scope := range slices.SortedFunc(maps.Keys(ends), Home.compare) {
+			rest = x.sets.without(rest, ends[scope])
+			for part := range x.module.partsOf(scope) {
+				list(scope, part, ends[scope])
+			}
+		}
+		lead(func() int32 { return x.asked(demand{nameKey: d.nameKey, manner: globally}) }, rest)
 	}
 	switch d.manner {
 	case globally:
 		for file := range x.module.Files {
-			if x.of(x.module.definitionsIn(file, d.nameKey, Global)).begins() != Never {
-				list(file, Global, x.sets.all)
+			if from := x.module.definitionsIn(file, d.nameKey, Global); x.of(from).begins() != Never {
+				lead(func() int32 { return x.listStation(from) }, x.sets.all)
 			}
 		}
 	case scopeFirst:
-		bound := x.binders(d)[d.scope]
-		list(int(d.file), d.scope, bound)
-		lead(func() int32 { return x.asked(demand{nameKey: d.nameKey, file: d.file}) }, x.sets.without(x.sets.all, bound))
-	case byChain, pastScope:
-		rest := x.along(d, func(scope Scope, when momentSet) { list(int(d.file), scope, when) })
-		lead(func() int32 { return x.asked(demand{nameKey: d.nameKey, file: nowhere, manner: globally}) }, rest)
+		for part := range x.module.partsOf(d.scope) {
+			list(d.scope, part, x.sets.all)
+		}
+		lead(func() int32 { return x.asked(demand{nameKey: d.nameKey}) }, x.sets.without(x.sets.all, x.lookup(d.nameKey).binders[d.scope]))
+	case byChain:
+		along(x.lookup(d.nameKey).reached().first)
+	case pastScope:
+		along(x.lookup(d.nameKey).reached().past[d.scope])
 	}
 	return out
 }
 
-func (x *expansions) along(d demand, found func(scope Scope, when momentSet)) momentSet {
-	binders := x.binders(d)
-	reached := func(scope Scope) momentSet {
-		if d.manner == pastScope {
-			return x.chains.before(d.scope, scope)
-		}
-		return x.chains.holding(scope)
-	}
-	rest := x.sets.all
-	bind := func(scope Scope) {
-		bound := x.sets.common(reached(scope), binders[scope])
-		rest = x.sets.without(rest, bound)
-		eachShared(binders, x.chains.inner[scope], func(inner Scope) {
-			if bound != noMoments {
-				nearer := x.sets.common(x.sets.common(reached(inner), binders[inner]), x.chains.before(inner, scope))
-				bound = x.sets.without(bound, nearer)
-			}
-		})
-		found(scope, bound)
-	}
-	if d.manner == pastScope {
-		eachShared(binders, x.chains.outer[d.scope], bind)
-		return rest
-	}
-	for scope := range binders {
-		bind(scope)
-	}
-	return rest
+func (h Home) compare(other Home) int {
+	return cmp.Or(cmp.Compare(h.File, other.File), cmp.Compare(h.Scope, other.Scope))
 }
 
-type binding struct {
-	nameKey
-	file int32
+// A lookup holds the scopes that bind a name, each with the moments at which it
+// does.
+type lookup struct {
+	binders map[Home]momentSet
+	reached func() reached
 }
 
-func (x *expansions) binders(d demand) map[Scope]momentSet {
-	key := binding{d.nameKey, d.file}
-	known := x.bound[key]
+func (x *expansions) lookup(key nameKey) *lookup {
+	known := x.lookups[key]
 	if known != nil {
 		return known
 	}
-	known = map[Scope]momentSet{}
-	ix := x.module.Files[d.file]
-	last := Global
-	for _, i := range ix.named(d.namespace, d.name) {
-		scope := ix.Symbols[i].Scope
-		if scope == last {
-			continue
-		}
-		last = scope
-		if begins := x.of(x.module.definitionsIn(int(d.file), d.nameKey, scope)).begins(); begins != Never {
-			known[scope] = x.during(d.file, period{begins, Never})
+	known = &lookup{binders: map[Home]momentSet{}}
+	known.reached = sync.OnceValue(func() reached { return x.chains.reached(known.binders) })
+	x.lookups[key] = known
+	for file, ix := range x.module.Files {
+		last := Global
+		for _, i := range ix.named(key.namespace, key.name) {
+			scope := ix.Symbols[i].Scope
+			if scope == last {
+				continue
+			}
+			last = scope
+			if begins := x.of(x.module.definitionsIn(file, key, scope)).begins(); begins != Never {
+				when := x.during(period{begins, Never})
+				for home := range x.module.homesWith(file, scope) {
+					known.binders[home] = x.sets.union(known.binders[home], when)
+				}
+			}
 		}
 	}
-	x.bound[key] = known
 	return known
 }
 
@@ -352,7 +383,7 @@ func (x *expansions) at(n node) momentSet {
 	if !listed {
 		return out
 	}
-	return x.sets.union(out, x.sets.common(x.stations[list].arrived, x.during(Narrow(n.file), period)))
+	return x.sets.union(out, x.sets.common(x.stations[list].arrived, x.during(period)))
 }
 
 func (x *expansions) listOf(n node) (int32, period, bool) {
@@ -362,11 +393,12 @@ func (x *expansions) listOf(n node) (int32, period, bool) {
 	if !known || s.Inert {
 		return 0, period{}, false
 	}
-	return list, x.of(defines).period(x.module.Files[n.file], n.symbol), true
+	t := x.of(defines)
+	return list, t.periods[t.position(x.module.Files[n.file], n.symbol)], true
 }
 
 func (x *expansions) expandsSince(n node, since int32) bool {
-	return x.sets.common(x.at(n), x.during(Narrow(n.file), period{since, Never})) != noMoments
+	return x.sets.common(x.at(n), x.during(period{x.tick(Narrow(n.file), since), Never})) != noMoments
 }
 
 func (x *expansions) expandsDuring(n node, windows []Window) bool {
@@ -374,8 +406,72 @@ func (x *expansions) expandsDuring(n node, windows []Window) bool {
 	return slices.ContainsFunc(windows, func(w Window) bool {
 		until := int32(Never)
 		if w.Until != 0 {
-			until = Narrow(w.Until)
+			until = x.tick(Narrow(n.file), Narrow(w.Until))
 		}
-		return x.sets.common(at, x.during(Narrow(n.file), period{Narrow(w.Since), until})) != noMoments
+		return x.sets.common(at, x.during(period{x.tick(Narrow(n.file), Narrow(w.Since)), until})) != noMoments
 	})
+}
+
+func (x *expansions) reverse() [][]passage {
+	out := make([][]passage, len(x.stations))
+	for from := range x.stations {
+		for _, p := range x.stations[from].next {
+			out[p.to] = append(out[p.to], passage{Narrow(from), p.when})
+		}
+	}
+	return out
+}
+
+// FirstExpansion is the one of some moments at which a definition is reached
+// over the fewest definitions, and of those the one written first.
+func (x *expansions) firstExpansion(n node, among momentSet) int {
+	hit := noMoments
+	if x.exports(n) {
+		hit = x.sets.common(among, x.byExport)
+	}
+	from, _, _ := x.listOf(n)
+	seen := map[int32]momentSet{}
+	lists := []passage{{from, among}}
+	for len(lists) > 0 {
+		exported := noMoments
+		var further []passage
+		for len(lists) > 0 {
+			p := lists[len(lists)-1]
+			lists = lists[:len(lists)-1]
+			for _, before := range x.reversed()[p.to] {
+				s := &x.stations[before.to]
+				when := x.sets.without(x.sets.common(p.when, before.when), seen[before.to])
+				if when == noMoments {
+					continue
+				}
+				seen[before.to] = x.sets.union(seen[before.to], when)
+				if s.isList() {
+					further = append(further, passage{before.to, when})
+					continue
+				}
+				hit = x.sets.union(hit, x.sets.common(when, s.asked))
+				exported = x.sets.union(exported, x.sets.common(when, s.exported))
+				lists = append(lists, passage{before.to, when})
+			}
+		}
+		if hit != noMoments {
+			return x.earliestWritten(hit)
+		}
+		lists, hit = further, exported
+	}
+	if hit != noMoments {
+		return x.earliestWritten(hit)
+	}
+	panic(fmt.Sprintf("model: definition %d of file %d is expanded but never reached", n.symbol, n.file))
+}
+
+func (x *expansions) earliestWritten(set momentSet) int {
+	least, best := int32(Never), -1
+	for from, until := range x.sets.runs(set) {
+		if order := x.soonest().Least(from, until); order < least {
+			least, best = order, from
+		}
+	}
+	at, _ := x.soonest().FirstBelow(best, least+1)
+	return at
 }

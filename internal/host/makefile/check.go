@@ -1,6 +1,7 @@
 package makefile
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"sort"
@@ -10,6 +11,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
+	"github.com/stubbedev/shell-lsp/internal/host/model/rangemin"
 )
 
 var errorCodes = map[ErrorKind]finding.Code{
@@ -140,8 +142,8 @@ func (f *File) recipeless() []string {
 	return out
 }
 
-func (f *File) alternatives() model.Alternatives {
-	var out model.Alternatives
+func (f *File) alternatives() []model.Branches {
+	var out []model.Branches
 	for _, c := range f.Conditionals {
 		if len(c.Else) == 0 || c.Broken || c.End == nil {
 			continue
@@ -156,30 +158,53 @@ func (f *File) alternatives() model.Alternatives {
 	return out
 }
 
+// Removed tells where each variable is made undefined.
+func (f *File) removed() map[string][]int32 {
+	out := map[string][]int32{}
+	for _, d := range f.Directives {
+		if d.Keyword.Text != undefineWord {
+			continue
+		}
+		for _, n := range d.Names {
+			out[n.Text] = append(out[n.Text], model.Narrow(d.Span.Start))
+		}
+	}
+	return out
+}
+
+// Conditional lists the outermost conditionals.
+func (f *File) conditional() []Span {
+	spans := make([]Span, len(f.Conditionals))
+	for i, c := range f.Conditionals {
+		spans[i] = c.Span
+		if c.End == nil {
+			spans[i].End = len(f.Text)
+		}
+	}
+	slices.SortFunc(spans, func(a, b Span) int { return cmp.Compare(a.Start, b.Start) })
+	out := spans[:0]
+	for _, s := range spans {
+		if last := len(out) - 1; last < 0 || out[last].End <= s.Start {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 type replacement struct {
 	prior, later namedFile
 	rule         *Rule
+	order        int
 }
 
-func (f *File) replacements() []replacement {
-	type recipe struct {
-		target namedFile
-		rule   *Rule
-	}
+func (f *File) replacements(arms *model.Arms) []replacement {
 	type key struct {
 		name     string
 		symbolic bool
 	}
-	var out []replacement
-	alternatives := f.alternatives()
+	recipes := map[key][]recipe{}
 	evaluator := f.evaluator()
-	earlier := map[key][]recipe{}
-	replaces := func(prior, later namedFile) bool {
-		if alternatives.Exclusive(prior.word.Span.Start, later.word.Span.Start) {
-			return false
-		}
-		return !later.symbolic || evaluator.sameExpansion(later.word, prior.word.Span.Start, later.word.Span.Start)
-	}
+	order := 0
 	for _, r := range f.Rules {
 		if r.DoubleColon || len(r.Recipe) == 0 {
 			continue
@@ -187,14 +212,79 @@ func (f *File) replacements() []replacement {
 		named, _ := evaluator.recipeTargets(r.Targets)
 		for _, n := range named {
 			k := key{n.name, n.symbolic}
-			prior := slices.IndexFunc(earlier[k], func(e recipe) bool { return replaces(e.target, n) })
-			if prior < 0 {
-				earlier[k] = append(earlier[k], recipe{n, r})
-				continue
-			}
-			out = append(out, replacement{prior: earlier[k][prior].target, later: n, rule: earlier[k][prior].rule})
-			earlier[k][prior] = recipe{n, r}
+			recipes[k] = append(recipes[k], recipe{n, r, order})
+			order++
 		}
+	}
+	var out []replacement
+	for k, written := range recipes {
+		if k.symbolic {
+			out = append(out, evaluator.replacedExpansions(written, arms)...)
+		} else {
+			out = append(out, replaced(written, arms)...)
+		}
+	}
+	slices.SortFunc(out, func(a, b replacement) int { return cmp.Compare(a.order, b.order) })
+	return out
+}
+
+type recipe struct {
+	target namedFile
+	rule   *Rule
+	order  int
+}
+
+func (r recipe) start() int { return r.target.word.Span.Start }
+
+func (r recipe) replacedBy(later recipe) replacement {
+	return replacement{prior: r.target, later: later.target, rule: r.rule, order: later.order}
+}
+
+// Replaced finds for each recipe the one it replaces: of those that stand and
+// may be read along with it, the one whose target was first given a recipe.
+func replaced(written []recipe, arms *model.Arms) []replacement {
+	if len(written) < 2 {
+		return nil
+	}
+	sorted := slices.SortedStableFunc(slices.Values(written), func(a, b recipe) int { return cmp.Compare(a.start(), b.start()) })
+	startingAt := func(offset int) int {
+		return sort.Search(len(sorted), func(i int) bool { return sorted[i].start() >= offset })
+	}
+	standing := rangemin.New(len(sorted), func(int) int32 { return rangemin.None })
+	holders := make([]int, 0, len(written))
+	var out []replacement
+	for at, r := range sorted {
+		slot := int32(rangemin.None)
+		for _, span := range arms.Together(r.start()) {
+			slot = min(slot, standing.Least(startingAt(span.Start), startingAt(span.End)))
+		}
+		if slot == rangemin.None {
+			slot = model.Narrow(len(holders))
+			holders = append(holders, at)
+		} else {
+			prior := holders[slot]
+			out = append(out, sorted[prior].replacedBy(r))
+			standing.Set(prior, rangemin.None)
+			holders[slot] = at
+		}
+		standing.Set(at, slot)
+	}
+	return out
+}
+
+func (p *reader) replacedExpansions(written []recipe, arms *model.Arms) []replacement {
+	var out []replacement
+	var standing []recipe
+	for _, r := range written {
+		prior := slices.IndexFunc(standing, func(s recipe) bool {
+			return !arms.Exclusive(s.start(), r.start()) && p.sameExpansion(r.target.word, s.start(), r.start())
+		})
+		if prior < 0 {
+			standing = append(standing, r)
+			continue
+		}
+		out = append(out, standing[prior].replacedBy(r))
+		standing[prior] = r
 	}
 	return out
 }

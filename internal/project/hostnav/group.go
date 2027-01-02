@@ -589,15 +589,20 @@ func (b *builder) merged(roots []*workspace.File) *model.Module {
 }
 
 func (b *builder) fill(m *model.Module, files []*workspace.File) {
-	for _, f := range files {
+	at := make(map[*model.Index]int, len(files))
+	for i, f := range files {
 		m.Files = append(m.Files, f.Native.Index)
+		at[f.Native.Index] = i
 	}
-	for _, f := range files {
+	for i, f := range files {
 		for _, r := range b.includes(f) {
 			if r.missing() || r.target == nil && r.include.Dynamic {
 				m.Complete = false
 			}
 			if r.include.Module == "" {
+				if r.target != nil && b.language.IncludesInPlace() {
+					m.Inclusions = append(m.Inclusions, model.Inclusion{File: i, At: r.include.Span.Start, Target: at[r.target.Native.Index]})
+				}
 				continue
 			}
 			if r.target == nil {

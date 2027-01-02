@@ -52,8 +52,11 @@ type reading struct {
 	horizon int32
 }
 
+// A route holds what a reference can find: the readings that every scope
+// shares, and then those of its own.
 type route struct {
 	module   *Module
+	shared   []reading
 	readings []reading
 	homes    []Target
 	builtin  *Builtin
@@ -66,14 +69,32 @@ func (rt *route) each(visit func(t Target, s *Symbol) bool) {
 			return
 		}
 	}
-	for _, r := range rt.readings {
-		ix := rt.module.Files[r.from.file]
-		for _, i := range rt.module.listed(r.from) {
-			if s := &ix.Symbols[i]; r.admits.admits(s, r.horizon) && !visit(Target{Module: rt.module, File: int(r.from.file), Symbol: int(i)}, s) {
+	for _, readings := range [...][]reading{rt.shared, rt.readings} {
+		for _, r := range readings {
+			if !rt.module.read(r, visit) {
 				return
 			}
 		}
 	}
+}
+
+func (m *Module) read(r reading, visit func(t Target, s *Symbol) bool) bool {
+	ix := m.Files[r.from.file]
+	for _, i := range m.listed(r.from) {
+		if s := &ix.Symbols[i]; r.admits.admits(s, r.horizon) && !visit(Target{Module: m, File: int(r.from.file), Symbol: int(i)}, s) {
+			return false
+		}
+	}
+	return true
+}
+
+func (rt *route) overlaps() bool {
+	for i, r := range rt.readings {
+		if slices.ContainsFunc(rt.readings[:i], func(prior reading) bool { return prior.from == r.from }) {
+			return true
+		}
+	}
+	return false
 }
 
 func (rt *route) first(accepts func(s *Symbol) bool) *Symbol {
@@ -89,10 +110,7 @@ func (rt *route) first(accepts func(s *Symbol) bool) *Symbol {
 
 func (rt *route) targets() []Target {
 	var out []Target
-	overlapping := false
-	for i, r := range rt.readings {
-		overlapping = overlapping || slices.ContainsFunc(rt.readings[:i], func(prior reading) bool { return prior.from == r.from })
-	}
+	overlapping := rt.overlaps()
 	seen := map[Target]bool{}
 	rt.each(func(t Target, _ *Symbol) bool {
 		if !overlapping || !seen[t] {
@@ -111,19 +129,14 @@ type lineage uint8
 const (
 	extending lineage = iota
 	inheriting
+	lineages
 )
-
-func (ix *Index) parents(l lineage) map[Scope][]Scope {
-	if l == extending {
-		return ix.Extends
-	}
-	return ix.Inherits
-}
 
 type finder interface {
 	holdsBefore(d definitions, horizon int32) bool
-	nearest(file int, l lineage, key nameKey, scope Scope) (Scope, bool)
+	nearest(l lineage, key nameKey, scope Home) (Home, bool)
 	global(key nameKey) []reading
+	scoped(key nameKey) bool
 }
 
 type directFinder struct{ module *Module }
@@ -143,28 +156,57 @@ func (f directFinder) global(key nameKey) []reading {
 	return out
 }
 
-func (f directFinder) nearest(file int, l lineage, key nameKey, scope Scope) (Scope, bool) {
-	ix := f.module.Files[file]
-	parentsOf := ix.parents(l)
-	seen := map[Scope]bool{scope: true}
-	parents := slices.Clone(parentsOf[scope])
+func (f directFinder) scoped(key nameKey) bool { return f.module.scopedName(key) }
+
+func (f directFinder) nearest(l lineage, key nameKey, scope Home) (Home, bool) {
+	near, found, _ := f.nearestWithin(l, key, scope, Never)
+	return near, found
+}
+
+// NearestWithin gives up, and is not sure, after a number of scopes.
+func (f directFinder) nearestWithin(l lineage, key nameKey, scope Home, scopes int) (near Home, found, sure bool) {
+	seen := map[Home]bool{scope: true}
+	parents := f.module.parentsOf(l, scope)
 	for len(parents) > 0 {
 		parent := parents[0]
 		parents = parents[1:]
 		if seen[parent] {
 			continue
 		}
-		seen[parent] = true
-		if ix.bequeaths(key, parent) {
-			return parent, true
+		if len(seen) > scopes {
+			return Home{}, false, false
 		}
-		parents = append(parents, parentsOf[parent]...)
+		seen[parent] = true
+		if f.module.bequeaths(key, parent) {
+			return parent, true, true
+		}
+		parents = append(parents, f.module.parentsOf(l, parent)...)
 	}
-	return Global, false
+	return Home{}, false, true
 }
 
-func (ix *Index) bequeaths(key nameKey, scope Scope) bool {
-	return slices.ContainsFunc(ix.namedIn(key.namespace, key.name, scope), func(i int32) bool { return admitInherited.admits(&ix.Symbols[i], anytime) })
+func (m *Module) bequeaths(key nameKey, scope Home) bool {
+	for part := range m.partsOf(scope) {
+		ix := m.Files[part.File]
+		if slices.ContainsFunc(ix.namedIn(key.namespace, key.name, part.Scope), func(i int32) bool { return admitInherited.admits(&ix.Symbols[i], anytime) }) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Module) scopedName(key nameKey) bool {
+	return slices.ContainsFunc(m.Files, func(ix *Index) bool { return ix.scopedName(key.namespace, key.name) })
+}
+
+func (m *Module) bequest(key nameKey, scope Home) []reading {
+	var out []reading
+	for part := range m.partsOf(scope) {
+		if d := m.definitionsIn(part.File, key, part.Scope); d.end > d.first {
+			out = append(out, reading{from: d, admits: admitInherited})
+		}
+	}
+	return out
 }
 
 func (m *Module) Resolve(file int, ref Ref) Resolution {
@@ -198,15 +240,15 @@ func (m *Module) route(file int, ref Ref, by finder) route {
 		if sub, declared := module.Submodules[ref.Name]; declared && sub == nil {
 			return route{module: m, missing: true}
 		}
-		return route{module: module, readings: by.global(nameKey{namespace: NamespaceModules, name: ref.Name})}
+		return route{module: module, shared: by.global(nameKey{namespace: NamespaceModules, name: ref.Name})}
 	}
 	out := route{module: module}
 	if ref.Qualified() {
-		out.readings = by.global(ref.key())
+		out.shared = by.global(ref.key())
 	} else {
-		out.readings = module.lookup(file, ref.key(), ref.Scope, cmp.Or(ref.Horizon, anytime), by)
+		out.shared, out.readings = module.lookup(file, ref.key(), ref.Scope, cmp.Or(ref.Horizon, anytime), by)
 	}
-	if len(out.readings) > 0 {
+	if len(out.shared)+len(out.readings) > 0 {
 		return out
 	}
 	if b, ok := m.Builtins.Lookup(ref.Kind, ref.Name); ok {
@@ -215,41 +257,49 @@ func (m *Module) route(file int, ref Ref, by finder) route {
 	return out
 }
 
-func (m *Module) lookup(file int, key nameKey, scope Scope, horizon int32, by finder) []reading {
-	if scope == Global {
-		return by.global(key)
+func (m *Module) lookup(file int, key nameKey, scope Scope, horizon int32, by finder) (shared, own []reading) {
+	if scope == Global || !by.scoped(key) {
+		return by.global(key), nil
 	}
-	ix := m.Files[file]
-	if members := ix.Members[scope]; len(members) > 0 {
-		if !ix.scopedName(key.namespace, key.name) {
-			return by.global(key)
+	if members := m.Files[file].Members[scope]; len(members) > 0 {
+		return nil, m.lookupAll(file, key, members, horizon, by)
+	}
+	home := m.Home(file, scope)
+	var local []reading
+	for part := range m.partsOf(home) {
+		until := horizon
+		if part.File != file && horizon != anytime {
+			until = m.clock().horizon(Narrow(part.File), m.clock().tick(Narrow(file), horizon))
 		}
-		var out []reading
-		seen := map[reading]bool{}
-		for _, member := range members {
-			for _, r := range m.lookup(file, key, member, horizon, by) {
+		if d := m.definitionsIn(part.File, key, part.Scope); by.holdsBefore(d, until) {
+			local = append(local, reading{from: d, admits: admitLocal, horizon: until})
+		}
+	}
+	if len(local) > 0 {
+		return nil, local
+	}
+	if near, found := by.nearest(extending, key, home); found {
+		return nil, m.bequest(key, near)
+	}
+	if near, found := by.nearest(inheriting, key, home); found {
+		return by.global(key), m.bequest(key, near)
+	}
+	return by.global(key), nil
+}
+
+func (m *Module) lookupAll(file int, key nameKey, scopes []Scope, horizon int32, by finder) []reading {
+	var out []reading
+	seen := map[reading]bool{}
+	for _, scope := range scopes {
+		shared, own := m.lookup(file, key, scope, horizon, by)
+		for _, readings := range [...][]reading{shared, own} {
+			for _, r := range readings {
 				if !seen[r] {
 					seen[r] = true
 					out = append(out, r)
 				}
 			}
 		}
-		return out
 	}
-	if local := m.definitionsIn(file, key, scope); by.holdsBefore(local, horizon) {
-		return []reading{{from: local, admits: admitLocal, horizon: horizon}}
-	}
-	if len(ix.named(key.namespace, key.name)) == 0 {
-		return by.global(key)
-	}
-	if near, found := by.nearest(file, extending, key, scope); found {
-		return []reading{{from: m.definitionsIn(file, key, near), admits: admitInherited}}
-	}
-	if !ix.scopedName(key.namespace, key.name) {
-		return by.global(key)
-	}
-	if near, found := by.nearest(file, inheriting, key, scope); found {
-		return append(slices.Clip(by.global(key)), reading{from: m.definitionsIn(file, key, near), admits: admitInherited})
-	}
-	return by.global(key)
+	return out
 }

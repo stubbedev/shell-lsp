@@ -1,6 +1,7 @@
 package hostnav
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 	"strings"
@@ -77,9 +78,13 @@ func shellRegions(f *workspace.File) []region {
 	if recursion.Command == "" {
 		return out
 	}
-	commands := slices.DeleteFunc(slices.Clone(f.Native.Index.Refs), func(ref model.Ref) bool {
-		return ref.Kind != recursion.Ref.Kind || ref.Name != recursion.Ref.Name
-	})
+	var commands []textspan.Span
+	for _, ref := range f.Native.Index.Refs {
+		if ref.Kind == recursion.Ref.Kind && ref.Name == recursion.Ref.Name {
+			commands = append(commands, ref.Span)
+		}
+	}
+	slices.SortFunc(commands, func(a, b textspan.Span) int { return cmp.Compare(a.Start, b.Start) })
 	syntax.Walk(f.Tree.File, func(node syntax.Node) bool {
 		call, ok := node.(*syntax.CallExpr)
 		if !ok || len(call.Args) == 0 {
@@ -109,11 +114,12 @@ func shellRegions(f *workspace.File) []region {
 	return out
 }
 
-func invokes(f *workspace.File, name *syntax.Word, span, host textspan.Span, command string, commands []model.Ref) bool {
+func invokes(f *workspace.File, name *syntax.Word, span, host textspan.Span, command string, commands []textspan.Span) bool {
 	if lit, ok := parser.Literal(name); ok && lit == command && !f.Doc.Synthetic(span.Start) {
 		return true
 	}
-	return slices.ContainsFunc(commands, func(ref model.Ref) bool { return host.Start <= ref.Span.Start && ref.Span.End <= host.End })
+	next := sort.Search(len(commands), func(i int) bool { return commands[i].Start >= host.Start })
+	return next < len(commands) && commands[next].End <= host.End
 }
 
 func calls(f *workspace.File, args []*syntax.Word, r host.Recursion, scope model.Scope) []model.Ref {
@@ -153,14 +159,15 @@ func (g *Group) shellOccurrences(sym Symbol) []Occurrence {
 		return nil
 	}
 	module := sym.id.module
+	leading := module.Search(sym.names)
 	var out []Occurrence
 	for f := range module.Files {
-		if sym.id.file >= 0 && f != sym.id.file {
+		if sym.id.home.File >= 0 && !module.Holds(sym.id.home, f) {
 			continue
 		}
 		file := g.fileOf(module, f)
 		for _, r := range regions(file) {
-			if r.shadowed[sym.Name] || !g.resolvesTo(module, f, sym, r.shell.Scope) {
+			if r.shadowed[sym.Name] || !readsVariable(leading, f, sym.Name, r.shell.Scope) {
 				continue
 			}
 			for _, n := range r.names {
@@ -173,9 +180,8 @@ func (g *Group) shellOccurrences(sym Symbol) []Occurrence {
 	return out
 }
 
-func (g *Group) resolvesTo(module *model.Module, file int, sym Symbol, scope model.Scope) bool {
-	targets := module.Resolve(file, model.Ref{Name: sym.Name, Kind: model.KindVariable, Scope: scope}).Targets
-	return slices.ContainsFunc(targets, func(t model.Target) bool { return identityOf(t) == sym.id })
+func readsVariable(leading *model.Search, file int, name string, scope model.Scope) bool {
+	return leading.Of(file, model.Ref{Name: name, Kind: model.KindVariable, Scope: scope}).Count > 0
 }
 
 func (g *Group) ShellSymbol(offset int) (Symbol, bool) {
@@ -241,11 +247,12 @@ func (g *Group) shellReads(yield func(file int, read model.Ref) bool) {
 func (g *Group) callOccurrences(sym Symbol) []Occurrence {
 	var out []Occurrence
 	for _, module := range g.modules() {
+		leading := module.Search(sym.names)
 		for f := range module.Files {
 			file := g.fileOf(module, f)
 			for _, r := range regions(file) {
 				for _, c := range r.calls {
-					if c.Name == sym.Name && slices.ContainsFunc(module.Resolve(f, c).Targets, func(t model.Target) bool { return identityOf(t) == sym.id }) {
+					if c.Name == sym.Name && leading.Of(f, c).Count > 0 {
 						out = append(out, Occurrence{File: file, Span: c.Span, Shell: true})
 					}
 				}

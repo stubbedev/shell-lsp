@@ -57,6 +57,7 @@ type definition struct {
 	recursion        Recursion
 	formatter        func(text string) (string, error)
 	nonRegularAbsent bool
+	includesInPlace  bool
 }
 
 type Recursion struct {
@@ -153,8 +154,9 @@ var definitions = [...]definition{
 		invocation: func(path, name string) []string {
 			return []string{"make", "-f", path, name}
 		},
-		formatter: func(text string) (string, error) { return makefile.Format(makefile.Parse(text)) },
-		recursion: Recursion{Command: "make", Ref: model.Ref{Name: "MAKE", Kind: model.KindVariable}, FileFlags: []string{"-f", "--file", "--makefile", "-C", "--directory"}, Kind: model.KindTarget},
+		formatter:       func(text string) (string, error) { return makefile.Format(makefile.Parse(text)) },
+		recursion:       Recursion{Command: "make", Ref: model.Ref{Name: "MAKE", Kind: model.KindVariable}, FileFlags: []string{"-f", "--file", "--makefile", "-C", "--directory"}, Kind: model.KindTarget},
+		includesInPlace: true,
 	},
 	Just: {
 		name:        "justfile",
@@ -378,6 +380,10 @@ func (l Language) RunLabel(name string, argv []string) string {
 }
 
 func (l Language) Recursion() Recursion { return definitions[l].recursion }
+
+// IncludesInPlace tells whether an included file is read where it is named, so
+// that the order of definitions spans the files.
+func (l Language) IncludesInPlace() bool { return definitions[l].includesInPlace }
 
 func (l Language) Formats() bool { return definitions[l].formatter != nil }
 

@@ -20,12 +20,18 @@ type Module struct {
 	Complete   bool
 	Builtins   Builtins
 	Linker     func() Links
+	Inclusions []Inclusion
 
 	linking sync.Once
 	links   Links
 	names   *NameTable
+	joining sync.Once
+	joined  *kinship
+	reading sync.Once
+	ticks   *clock
 }
 
+// A Home is a scope of one file.
 type Home struct {
 	File  int
 	Scope Scope

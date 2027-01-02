@@ -46,6 +46,28 @@ func join(a, b value) value {
 	return value{existing: a.mayExist() && b.mayExist(), blank: a.mayBeBlank() && b.mayBeBlank()}
 }
 
+// JoinedWords is the value of words that stand next to each other.
+func (p *reader) joinedWords(words []Word) value {
+	var text strings.Builder
+	known := knownValue("")
+	for i, w := range words {
+		v := p.exprValue(w.Expr, w.Span.Start, nil)
+		if !v.known {
+			known.text = text.String()
+			out := join(known, v)
+			for _, rest := range words[i+1:] {
+				out = join(out, p.exprValue(rest.Expr, rest.Span.Start, nil))
+			}
+			return out
+		}
+		text.WriteByte(char.Space)
+		text.WriteString(v.text)
+		known = known.after(v)
+	}
+	known.text = text.String()
+	return known
+}
+
 func fileWords(s string) []string {
 	return strings.FieldsFunc(strings.ReplaceAll(s, "\\\n", " "), func(r rune) bool { return strings.ContainsRune(whitespace+"\n", r) })
 }

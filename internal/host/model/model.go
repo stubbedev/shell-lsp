@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
+	"github.com/stubbedev/shell-lsp/internal/host/model/rangemin"
 	"github.com/stubbedev/shell-lsp/internal/shell/analysis/semantic"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
@@ -132,6 +133,7 @@ type Symbol struct {
 	Passive   bool
 	Listed    bool
 	Hidden    bool
+	Binding   Binding
 	Systems   []string
 }
 
@@ -195,12 +197,14 @@ func Qualified(qualifier []string) *RefCall {
 }
 
 type Ref struct {
-	Name        string
-	Span        Span
-	Call        *RefCall
-	Scope       Scope
-	Args        int32
-	Owner       int32
+	Name  string
+	Span  Span
+	Call  *RefCall
+	Scope Scope
+	Args  int32
+	Owner int32
+	// Horizon is the offset before which definitions of its own scope must end,
+	// and zero where any counts.
 	Horizon     int32
 	Since       int32
 	Kind        Kind
@@ -387,12 +391,15 @@ type Index struct {
 	Inherits    map[Scope][]Scope
 	Extends     map[Scope][]Scope
 	Members     map[Scope][]Scope
+	Targets     map[string]TargetScope
 	SharesValue map[int]int
 	Paths       []PathRef
 	Phony       []string
 	Fileless    []int
 	Search      []SearchPath
-	Branches    Alternatives
+	Arms        *Arms
+	Conditional []Span
+	Removed     map[string][]int32
 	Renames     Renames
 
 	foldsOf  func() []Fold
@@ -403,6 +410,8 @@ type Index struct {
 	byParent []int32
 	binding  map[Scope]bool
 	settles  []int
+	placing  sync.Once
+	byScope  []int32
 }
 
 func (ix *Index) DeferFolds(compute func() []Fold) { ix.foldsOf = sync.OnceValue(compute) }
@@ -414,33 +423,15 @@ func (ix *Index) AllFolds() []Fold {
 	return ix.Folds
 }
 
+// A TargetScope is the scope of a target, or of a pattern of targets. The
+// variables of a pattern are written to the scopes of the ruled targets that
+// it matches in its own file.
+type TargetScope struct {
+	Scope Scope
+	Ruled bool
+}
+
 type nameRun struct{ first, end int32 }
-
-type Branches []Span
-
-func (b Branches) arm(offset int) int {
-	return slices.IndexFunc(b, func(s Span) bool { return s.Start <= offset && offset < s.End })
-}
-
-type Alternatives []Branches
-
-func (a Alternatives) Exclusive(x, y int) bool {
-	return slices.ContainsFunc(a, func(b Branches) bool {
-		armX, armY := b.arm(x), b.arm(y)
-		return armX >= 0 && armY >= 0 && armX != armY
-	})
-}
-
-// Innermost is the start of the smallest arm around an offset, or -1.
-func (a Alternatives) innermost(offset int) int {
-	start := -1
-	for _, b := range a {
-		if arm := b.arm(offset); arm >= 0 {
-			start = max(start, b[arm].Start)
-		}
-	}
-	return start
-}
 
 func (ix *Index) tables() {
 	ix.lookups.Do(func() {
@@ -579,11 +570,6 @@ func (ix *Index) scopedName(ns Namespace, name string) bool {
 	return len(run) > 0 && ix.Symbols[run[len(run)-1]].Scope != Global
 }
 
-func (ix *Index) bindsLocally(key nameKey) bool {
-	run := ix.named(key.namespace, key.name)
-	return len(run) > 0 && (ix.Symbols[run[0]].Scope != Global || ix.Symbols[run[len(run)-1]].Scope != Global)
-}
-
 func (ix *Index) settled(offset int) int {
 	ix.tables()
 	i, found := slices.BinarySearch(ix.settles, offset)
@@ -594,6 +580,18 @@ func (ix *Index) settled(offset int) int {
 		return 0
 	}
 	return ix.settles[i-1]
+}
+
+func (ix *Index) declaredIn(scope Scope) []int32 {
+	ix.placing.Do(func() {
+		for i := range ix.Symbols {
+			if ix.Symbols[i].Scope != Global {
+				ix.byScope = append(ix.byScope, Narrow(i))
+			}
+		}
+		slices.SortStableFunc(ix.byScope, func(a, b int32) int { return cmp.Compare(ix.Symbols[a].Scope, ix.Symbols[b].Scope) })
+	})
+	return equalRun(ix.byScope, func(item int32) int { return cmp.Compare(ix.Symbols[item].Scope, scope) })
 }
 
 func (ix *Index) bindsAny(scope Scope) bool {
@@ -775,17 +773,58 @@ type Hit struct {
 const NoSymbol = -1
 
 func (ix *Index) At(offset int) (Hit, bool) {
-	for i, s := range ix.Symbols {
-		if !s.Passive && s.Selection.Touches(offset) && s.Selection.End > s.Selection.Start {
-			return Hit{Name: s.Name, Kind: s.Kind, Span: s.Selection, Scope: s.Scope, Symbol: i, Declaration: true}, true
+	for i := range ix.Symbols {
+		if ix.Symbols[i].hitBy(offset) {
+			return ix.declared(i), true
 		}
 	}
-	for _, r := range ix.Refs {
-		if r.Span.Touches(offset) && r.Span.End > r.Span.Start {
-			return Hit{Name: r.Name, Kind: r.Kind, Span: r.Span, Scope: r.Scope, Qualifier: r.Qualifier(), Symbol: NoSymbol}, true
+	for i := range ix.Refs {
+		if ix.Refs[i].hitBy(offset) {
+			return ix.Refs[i].hit(), true
 		}
 	}
 	return Hit{}, false
+}
+
+func (s *Symbol) hitBy(offset int) bool {
+	return !s.Passive && s.Selection.Touches(offset) && s.Selection.End > s.Selection.Start
+}
+
+func (r *Ref) hitBy(offset int) bool { return r.Span.Touches(offset) && r.Span.End > r.Span.Start }
+
+func (ix *Index) declared(symbol int) Hit {
+	s := &ix.Symbols[symbol]
+	return Hit{Name: s.Name, Kind: s.Kind, Span: s.Selection, Scope: s.Scope, Symbol: symbol, Declaration: true}
+}
+
+func (r *Ref) hit() Hit {
+	return Hit{Name: r.Name, Kind: r.Kind, Span: r.Span, Scope: r.Scope, Qualifier: r.Qualifier(), Symbol: NoSymbol}
+}
+
+// Hits is what At gives for each of some ascending offsets.
+func (ix *Index) Hits(offsets []int) map[int]Hit {
+	var symbols, refs []rangemin.Enclosure
+	for i := range ix.Symbols {
+		if s := &ix.Symbols[i]; s.hitBy(s.Selection.Start) {
+			symbols = append(symbols, rangemin.Enclosure{Span: s.Selection, Rank: Narrow(i)})
+		}
+	}
+	for i := range ix.Refs {
+		if r := &ix.Refs[i]; r.hitBy(r.Span.Start) {
+			refs = append(refs, rangemin.Enclosure{Span: r.Span, Rank: Narrow(i)})
+		}
+	}
+	declared, read := rangemin.NewEnclosures(symbols), rangemin.NewEnclosures(refs)
+	out := make(map[int]Hit, len(offsets))
+	for _, offset := range offsets {
+		at := Span{Start: offset, End: offset}
+		if symbol, found := declared.Lowest(at); found {
+			out[offset] = ix.declared(int(symbol))
+		} else if ref, found := read.Lowest(at); found {
+			out[offset] = ix.Refs[ref].hit()
+		}
+	}
+	return out
 }
 
 func (ix *Index) DeclarationAt(offset int) (Hit, bool) {

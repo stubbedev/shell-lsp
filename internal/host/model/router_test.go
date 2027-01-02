@@ -1,6 +1,9 @@
 package model
 
-import "testing"
+import (
+	"math/rand/v2"
+	"testing"
+)
 
 func TestRoutedLookupsFindTheNearestAncestor(t *testing.T) {
 	t.Parallel()
@@ -25,10 +28,40 @@ func TestRoutedLookupsFindTheNearestAncestor(t *testing.T) {
 		m := &Module{Files: []*Index{ix}}
 		routed, key := newRouter(m), nameKey{NamespaceValues, "x"}
 		for scope := range Scope(8) {
-			got, found := routed.nearest(0, extending, key, scope)
-			want, exists := directFinder{m}.nearest(0, extending, key, scope)
+			got, found := routed.nearest(extending, key, Home{Scope: scope})
+			want, exists := directFinder{m}.nearest(extending, key, Home{Scope: scope})
 			if got != want || found != exists {
-				t.Errorf("%s: from scope %d = %d, %v, want %d, %v", tt.name, scope, got, found, want, exists)
+				t.Errorf("%s: from scope %d = %v, %v, want %v, %v", tt.name, scope, got, found, want, exists)
+			}
+		}
+	}
+}
+
+func TestAnEstateHoldsTheNearestAncestorOfEveryName(t *testing.T) {
+	t.Parallel()
+
+	for seed := range uint64(400) {
+		random := rand.New(rand.NewPCG(seed, 1))
+		scopes, names := 2+random.IntN(12), 1+random.IntN(5)
+		ix := &Index{Inherits: map[Scope][]Scope{}}
+		for scope := 1; scope <= scopes; scope++ {
+			for range random.IntN(4) {
+				ix.Inherits[Scope(scope)] = append(ix.Inherits[Scope(scope)], Scope(1+random.IntN(scopes)))
+			}
+			if random.IntN(3) == 0 {
+				ix.Symbols = append(ix.Symbols, Symbol{Name: string(rune('a' + random.IntN(names))), Kind: KindVariable, Scope: Scope(scope)})
+			}
+		}
+		m := &Module{Files: []*Index{ix}}
+		held := newEstate(m, inheriting)
+		for scope := 1; scope <= scopes; scope++ {
+			for name := range names {
+				key, from := nameKey{NamespaceValues, string(rune('a' + name))}, Home{Scope: Scope(scope)}
+				got, found := held.nearest(key, from)
+				want, exists := directFinder{m}.nearest(inheriting, key, from)
+				if (!found || got != from) && (got != want || found != exists) {
+					t.Fatalf("seed %d: %s from scope %d = %v, %v, want %v, %v", seed, key.name, scope, got, found, want, exists)
+				}
 			}
 		}
 	}

@@ -24,6 +24,7 @@ const (
 	exportWord    = "export"
 	unexportWord  = "unexport"
 	overrideWord  = "override"
+	undefineWord  = "undefine"
 	defaultFlags  = "-c"
 	posixFlags    = "-ec"
 )
@@ -32,7 +33,7 @@ var (
 	conditionals        = []string{"ifeq", "ifneq", "ifdef", "ifndef", "else", "endif"}
 	modifiers           = []string{exportWord, overrideWord, "private"}
 	loadDirectives      = []string{"load", "-load"}
-	directives          = append([]string{"include", "-include", "sinclude", "vpath", "undefine", unexportWord, exportWord}, loadDirectives...)
+	directives          = append([]string{"include", "-include", "sinclude", "vpath", undefineWord, unexportWord, exportWord}, loadDirectives...)
 	evaluatingFunctions = []string{"eval", "guile"}
 	assignOps           = []string{":::=", "::=", ":=", "+=", "?=", "!=", "="}
 	recursiveOps        = []string{"=", "?=", ""}
@@ -567,9 +568,9 @@ func (a *Assignment) unterminatedDuring(source int) []model.Window {
 }
 
 func (p *reader) appendsRecursively(a *Assignment) bool {
-	priors := p.file.assigned[a.Name.Text]
+	priors := p.file.assignedLike(a)
 	for _, prior := range slices.Backward(priors) {
-		if prior != a && prior.Op != "?=" && sameTargets(prior.Targets, a.Targets) {
+		if prior != a && prior.Op != "?=" && len(prior.Targets) == len(a.Targets) {
 			return prior.Deferred
 		}
 	}
@@ -582,7 +583,7 @@ func (p *reader) appendsRecursively(a *Assignment) bool {
 		if prior == a {
 			break
 		}
-		if !sameTargets(prior.Targets, a.Targets) {
+		if len(prior.Targets) != len(a.Targets) {
 			continue
 		}
 		if !defined && declares(from, prior.Span.Start) {
@@ -599,10 +600,6 @@ func (p *reader) appendsRecursively(a *Assignment) bool {
 		recursive = false
 	}
 	return recursive
-}
-
-func sameTargets(a, b []Word) bool {
-	return slices.EqualFunc(a, b, func(x, y Word) bool { return fileName(x.Text) == fileName(y.Text) })
 }
 
 func (p *reader) convert(first int, kind ErrorKind, why string) {
@@ -916,7 +913,7 @@ func (p *reader) plainDirective(at int, s, word string, mods []Word) {
 			p.bareExport = word == exportWord
 		}
 	}
-	if word == exportWord || word == unexportWord || word == "undefine" {
+	if word == exportWord || word == unexportWord || word == undefineWord {
 		d.Names = p.fields(argsAt, rest)
 	} else {
 		d.Args = p.expr(argsAt, at+len(s))
@@ -1005,10 +1002,7 @@ func (p *reader) parseRule(s string, colon, at, end int) {
 	}
 	i = topLevel(s, after, ";")
 	rule := &Rule{Targets: targets, DoubleColon: double, Grouped: len(targetText) < colon, Colon: at + colon, Header: Span{Start: at, End: at + i}, Span: Span{Start: at, End: end}}
-	named := knownValue("")
-	for _, t := range targets {
-		named = join(named, p.exprValue(t.Expr, t.Span.Start, nil))
-	}
+	named := p.joinedWords(targets)
 	rule.NoTargets = named.known && blankText(named.text)
 	p.named[rule] = named
 	deps := s[after:i]

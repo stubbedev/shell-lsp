@@ -17,6 +17,8 @@ const maxHintValue = 32
 func (g *Group) InlayHints(within textspan.Span) []assist.Hint {
 	var out []assist.Hint
 	ix := g.Index()
+	constants := g.Module.Search(func(t model.Target) bool { return t.Info().Constant })
+	all := g.Module.Search(func(model.Target) bool { return true })
 	text := g.Self.Doc.Source().Text()
 	inside := func(s textspan.Span) bool { return within.Start <= s.Start && s.End <= within.End }
 	for _, r := range ix.Refs {
@@ -24,16 +26,13 @@ func (g *Group) InlayHints(within textspan.Span) []assist.Hint {
 			continue
 		}
 		if spans := r.ArgSpans(); len(spans) > 0 {
-			out = append(out, g.parameterHints(r, spans, text)...)
+			out = append(out, g.parameterHints(all, r, spans, text)...)
 		}
 		if r.Kind != model.KindVariable {
 			continue
 		}
-		for _, t := range g.Module.Resolve(g.selfAt(), r).Targets {
-			if s := t.Info(); s.Constant {
-				out = append(out, assist.Hint{Offset: r.Span.End, Label: "= " + truncate(s.Value), Kind: assist.HintValue})
-				break
-			}
+		if known := constants.Of(g.selfAt(), r); known.Count > 0 {
+			out = append(out, assist.Hint{Offset: r.Span.End, Label: "= " + truncate(known.First.Info().Value), Kind: assist.HintValue})
 		}
 	}
 	for _, region := range regions(g.Self) {
@@ -48,7 +47,7 @@ func (g *Group) InlayHints(within textspan.Span) []assist.Hint {
 					args = append(args, a)
 				}
 			}
-			out = append(out, g.parameterHints(first, args, text)...)
+			out = append(out, g.parameterHints(all, first, args, text)...)
 		}
 	}
 	return append(out, g.nixHints(within)...)
@@ -75,8 +74,8 @@ func (g *Group) nixHints(within textspan.Span) []assist.Hint {
 	return out
 }
 
-func (g *Group) parameterHints(r model.Ref, args []textspan.Span, text string) []assist.Hint {
-	names := g.parameterNames(r)
+func (g *Group) parameterHints(all *model.Search, r model.Ref, args []textspan.Span, text string) []assist.Hint {
+	names := g.parameterNames(all, r)
 	var out []assist.Hint
 	for i, arg := range args {
 		if i >= len(names) {
@@ -90,15 +89,15 @@ func (g *Group) parameterHints(r model.Ref, args []textspan.Span, text string) [
 	return out
 }
 
-func (g *Group) parameterNames(r model.Ref) []string {
-	res := g.Module.Resolve(g.selfAt(), model.Ref{Name: r.Name, Kind: r.Kind, Scope: r.Scope, Call: r.Call})
+func (g *Group) parameterNames(all *model.Search, r model.Ref) []string {
+	res := all.Of(g.selfAt(), model.Ref{Name: r.Name, Kind: r.Kind, Scope: r.Scope, Call: r.Call})
 	if res.Builtin != nil {
 		return res.Builtin.Params
 	}
-	if len(res.Targets) == 0 {
+	if res.Count == 0 {
 		return nil
 	}
-	t := res.Targets[0]
+	t := res.First
 	ix := t.Module.Files[t.File]
 	var names []string
 	for _, i := range ix.Children(t.Symbol) {

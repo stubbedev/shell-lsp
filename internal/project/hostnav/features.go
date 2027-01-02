@@ -220,7 +220,7 @@ func (g *Group) PrepareRename(sym Symbol) error {
 	if sym.Kind == model.KindModule && g.moduleRoot(sym) != nil && !g.explicitPath(sym) {
 		return fmt.Errorf("%w: module `%s` is found by its name; give it an explicit path first", navigation.ErrNotRenamable, sym.Name)
 	}
-	if slices.ContainsFunc(g.Occurrences(sym), Occurrence.partOfName) {
+	if writtenInParts(g.Occurrences(sym)) {
 		return fmt.Errorf("%w: `%s` is written in parts, as in `archive(a b)`", navigation.ErrNotRenamable, sym.Name)
 	}
 	return nil
@@ -253,8 +253,7 @@ func (g *Group) siteOf(o Occurrence) string {
 	if rel, err := filepath.Rel(filepath.Dir(g.Self.Path), o.File.Path); err == nil {
 		name = rel
 	}
-	line := strings.Count(o.File.Doc.Source().Text()[:o.Span.Start], "\n") + 1
-	return fmt.Sprintf("%s:%d", name, line)
+	return fmt.Sprintf("%s:%d", name, o.File.Doc.Source().SourceLine(o.Span.Start))
 }
 
 func (g *Group) refusal(sym Symbol) string {
@@ -483,6 +482,7 @@ func (g *Group) Links() []Link {
 		return out
 	}
 	ix := g.Index()
+	all := g.Module.Search(func(model.Target) bool { return true })
 	for _, p := range ix.Paths {
 		path := filepath.Join(filepath.Dir(g.Self.Path), filepath.FromSlash(strings.TrimPrefix(p.Path, "/")))
 		if g.exists(path) {
@@ -490,7 +490,7 @@ func (g *Group) Links() []Link {
 		}
 	}
 	for _, r := range ix.Refs {
-		if g.Language != host.Make || r.Kind != model.KindTarget || r.Owner < 0 || g.Module.Resolve(g.selfAt(), r).Found() {
+		if g.Language != host.Make || r.Kind != model.KindTarget || r.Owner < 0 || all.Of(g.selfAt(), r).Found() {
 			continue
 		}
 		if path, ok := g.prerequisite(r.Name); ok {

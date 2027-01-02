@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/document/projection"
@@ -63,6 +64,7 @@ type indexer struct {
 	overridden   map[*Rule]bool
 	usedPatterns map[*Rule]bool
 	evaluator    *reader
+	ruled        func() model.TargetNames
 }
 
 type exportState struct {
@@ -146,12 +148,15 @@ func (f *File) Index(shells map[*Rule]bool) *model.Index {
 		return e.Kind != ErrUnterminated && e.Kind != ErrDeferredUnterminated && e.Kind != ErrPatternUnterminated && e.Kind != ErrPatternMismatch
 	})}
 	ix.Exports = f.exported()
-	ix.Branches = f.alternatives()
+	ix.Arms = model.NewArms(f.alternatives())
+	ix.Conditional = f.conditional()
+	ix.Removed = f.removed()
 	ix.Inherits = map[model.Scope][]model.Scope{}
 	ix.Members = map[model.Scope][]model.Scope{}
 	ix.SharesValue = map[int]int{}
-	replacements := f.replacements()
+	replacements := f.replacements(ix.Arms)
 	in := &indexer{evaluator: f.evaluator(), overridden: f.overridden(replacements), usedPatterns: f.usedPatterns(), f: f, source: f.Text, owners: map[*Assignment]int{}, ix: ix, scopes: map[string]model.Scope{}, exports: f.exportState(), called: map[string]bool{}, bound: map[string]int{}}
+	in.ruled = sync.OnceValue(func() model.TargetNames { return model.NewTargetNames(in.ruleTargets()) })
 	for _, a := range f.Assignments {
 		in.assignment(a)
 	}
@@ -183,6 +188,7 @@ func (f *File) Index(shells map[*Rule]bool) *model.Index {
 	in.dropCallArguments()
 	ix.Findings = f.check(replacements, in.overridden)
 	in.deferred()
+	ix.Targets = in.targets()
 	slices.SortFunc(ix.Tokens, func(a, b semantic.Token) int { return a.Span.Start - b.Span.Start })
 	return ix
 }
@@ -358,6 +364,21 @@ func (in *indexer) ruleTargets() []string {
 	return slices.Compact(out)
 }
 
+func (in *indexer) targets() map[string]model.TargetScope {
+	out := make(map[string]model.TargetScope, len(in.scopes))
+	for name, scope := range in.scopes {
+		out[name] = model.TargetScope{Scope: scope}
+	}
+	if slices.ContainsFunc(in.f.Assignments, func(a *Assignment) bool { return len(a.Targets) > 0 }) {
+		for _, name := range in.ruleTargets() {
+			if scope, known := in.scopes[name]; known {
+				out[name] = model.TargetScope{Scope: scope, Ruled: true}
+			}
+		}
+	}
+	return out
+}
+
 func (in *indexer) text(s Span) string { return in.source[s.Start:s.End] }
 
 func (in *indexer) token(span Span, t semantic.Type, mods semantic.Modifier) {
@@ -431,8 +452,8 @@ func (in *indexer) assignment(a *Assignment) {
 		for _, t := range writtenFiles(a.Targets) {
 			scopes = append(scopes, in.scope(fileName(t.name)))
 			if !t.symbolic && hasPercent(t.name) {
-				for _, name := range in.ruleTargets() {
-					if name != t.name && model.MatchesRulePattern(t.name, name) {
+				for name := range in.ruled().Matching(t.name) {
+					if name != t.name {
 						scopes = append(scopes, in.scope(name))
 					}
 				}
@@ -449,7 +470,7 @@ func (in *indexer) assignment(a *Assignment) {
 	for _, scope := range scopes {
 		i := in.symbol(model.Symbol{
 			Name: a.Name.Text, Kind: model.KindVariable, Span: a.Span, Selection: a.Name.Span, Scope: scope, Parent: model.NoParent,
-			Detail: detail(header), Exported: exported, Unused: !exported && !readByMake(a.Name.Text) && scope == model.Global, Appends: a.Op == "+=", Arity: model.NoArity,
+			Detail: detail(header), Exported: exported, Unused: !exported && !readByMake(a.Name.Text) && scope == model.Global, Appends: a.Op == "+=", Binding: a.binding(), Arity: model.NoArity,
 		})
 		if owner == model.NoSymbol {
 			owner = i
@@ -485,7 +506,7 @@ func (in *indexer) assignment(a *Assignment) {
 	}
 	if !a.Deferred && len(a.Targets) > 0 {
 		for i := first; i < len(in.ix.Refs); i++ {
-			in.ix.Refs[i].Horizon = model.Narrow(a.Span.Start)
+			in.ix.Refs[i].Horizon = model.Narrow(max(a.Span.Start, 1))
 		}
 	}
 	if a.Op == "?=" && (slices.Contains(predefined, a.Name.Text) || in.definedBefore(a)) {
@@ -774,6 +795,20 @@ func (in *indexer) directive(d *Directive) {
 		}
 		in.walk(n.Expr, model.Global, model.NoSymbol, false)
 	}
+}
+
+func (a *Assignment) binding() model.Binding {
+	var out model.Binding
+	if a.Op == "?=" {
+		out |= model.Yields
+	}
+	if slices.ContainsFunc(a.Modifiers, func(m Word) bool { return m.Text == overrideWord }) {
+		out |= model.Overrides
+	}
+	if !a.Deferred {
+		out |= model.Immediate
+	}
+	return out
 }
 
 func (in *indexer) definedBefore(a *Assignment) bool {

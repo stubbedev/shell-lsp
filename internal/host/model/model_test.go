@@ -290,15 +290,17 @@ func TestCyclesAreFoundOnlyOnTheCycle(t *testing.T) {
 		Refs:    []Ref{refTo("loopB", 0), refTo("loopA", 1), refTo("selfish", 2), refTo("loopA", 4)},
 	}
 	m := &Module{Files: []*Index{ix}}
-	starts := make([]node, len(ix.Symbols))
-	for i := range starts {
-		starts[i] = node{0, i}
+	var starts []node
+	for i := range ix.Symbols {
+		starts = append(starts, node{0, i})
 	}
-	search := newCycleSearch(newTimelines(m), whenever, nil, starts)
-	for i, want := range []bool{true, true, true, false, false} {
-		if found := search.onCycle(starts[i]); found != want {
-			t.Errorf("%s: on a cycle = %v, want %v", ix.Symbols[i].Name, found, want)
-		}
+	var found []string
+	for _, c := range m.expansionsOf(starts).circular(0) {
+		found = append(found, ix.Symbols[c.symbol].Name+": "+c.trail.String())
+	}
+	slices.Sort(found)
+	if want := []string{"loopA: loopB() -> loopA()", "loopB: loopA() -> loopB()", "selfish: selfish()"}; !slices.Equal(found, want) {
+		t.Errorf("circles = %q, want %q", found, want)
 	}
 }
 

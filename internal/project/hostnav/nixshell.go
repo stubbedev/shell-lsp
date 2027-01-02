@@ -553,23 +553,6 @@ func (g *Group) hop(targets []model.Target) ([]model.Target, bool) {
 	return out, moved
 }
 
-func (g *Group) nixCommandTargets(module *model.Module, f int, cmd shellCommand) []model.Target {
-	if cmd.hole == nil {
-		return nil
-	}
-	hit, ok := module.Files[f].At(cmd.hole.Head.Start)
-	if !ok || hit.Declaration {
-		return nil
-	}
-	var out []model.Target
-	for _, t := range module.Resolve(f, model.Ref{Name: hit.Name, Kind: hit.Kind, Scope: hit.Scope, Call: model.Qualified(hit.Qualifier)}).Targets {
-		if g.isScript(t) {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
 func (g *Group) isScript(t model.Target) bool {
 	links := t.Module.Links()
 	if links == nil {
@@ -581,6 +564,7 @@ func (g *Group) isScript(t model.Target) bool {
 
 func (g *Group) nixShellOccurrences(sym Symbol) []Occurrence {
 	module := sym.id.module
+	leading := module.Search(sym.names)
 	var out []Occurrence
 	for f := range module.Files {
 		file := g.fileOf(module, f)
@@ -589,7 +573,7 @@ func (g *Group) nixShellOccurrences(sym Symbol) []Occurrence {
 				continue
 			}
 			wanted := slices.ContainsFunc(r.names, func(n shellName) bool { return n.name == sym.Name })
-			if !wanted || !g.resolvesTo(module, f, sym, r.shell.Scope) {
+			if !wanted || !readsVariable(leading, f, sym.Name, r.shell.Scope) {
 				continue
 			}
 			for _, n := range r.names {

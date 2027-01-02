@@ -17,15 +17,16 @@ type momentNode struct {
 	bits        uint64
 }
 
+// Known is a hash table with open addressing, at most half full, of the nodes.
 type momentSets struct {
 	nodes []momentNode
-	known map[momentNode]momentSet
+	known []momentSet
 	full  []momentSet
 	all   momentSet
 }
 
 func newMomentSets(count int) *momentSets {
-	s := &momentSets{nodes: make([]momentNode, 1), known: map[momentNode]momentSet{}}
+	s := &momentSets{nodes: make([]momentNode, 1), known: make([]momentSet, 1<<6)}
 	s.full = append(s.full, s.node(momentNode{bits: ^uint64(0)}))
 	for s.size(s.top()) < count {
 		half := s.full[s.top()]
@@ -43,13 +44,33 @@ func (s *momentSets) node(n momentNode) momentSet {
 	if n == (momentNode{}) {
 		return noMoments
 	}
-	if known, ok := s.known[n]; ok {
+	at := s.slot(n)
+	if known := s.known[at]; known != noMoments {
 		return known
 	}
 	set := momentSet(Narrow(len(s.nodes)))
 	s.nodes = append(s.nodes, n)
-	s.known[n] = set
+	s.known[at] = set
+	if 2*len(s.nodes) > len(s.known) {
+		s.known = make([]momentSet, 2*len(s.known))
+		for i, n := range s.nodes[1:] {
+			s.known[s.slot(n)] = momentSet(Narrow(i + 1))
+		}
+	}
 	return set
+}
+
+// Slot is where a node is in the table, or else the free place for it.
+func (s *momentSets) slot(n momentNode) uint64 {
+	const spread = 0x9e3779b97f4a7c15
+	hash := (uint64(uint32(n.early))<<32 | uint64(uint32(n.late)) ^ n.bits) * spread //nolint:gosec // only the bits matter to a hash
+	hash = (hash ^ hash>>32) * spread
+	mask := uint64(len(s.known) - 1) //nolint:gosec // the table is never empty
+	for at := hash >> 32 & mask; ; at = (at + 1) & mask {
+		if set := s.known[at]; set == noMoments || s.nodes[set] == n {
+			return at
+		}
+	}
 }
 
 func (s *momentSets) between(from, until int) momentSet { return s.spanned(s.top(), from, until) }
@@ -132,6 +153,27 @@ func (s *momentSets) remaining(level int, a, b momentSet) momentSet {
 		return s.node(momentNode{bits: x.bits &^ y.bits})
 	}
 	return s.node(momentNode{early: s.remaining(level-1, x.early, y.early), late: s.remaining(level-1, x.late, y.late)})
+}
+
+func (s *momentSets) has(set momentSet, at int) bool {
+	for level := s.top(); level > 0; level-- {
+		switch half := s.size(level - 1); {
+		case set == noMoments || set == s.full[level]:
+			return set != noMoments
+		case at < half:
+			set = s.nodes[set].early
+		default:
+			set, at = s.nodes[set].late, at-half
+		}
+	}
+	return s.nodes[set].bits>>at&1 != 0
+}
+
+func (s *momentSets) first(set momentSet) int {
+	for from := range s.runs(set) {
+		return from
+	}
+	panic("model: the first moment of an empty set")
 }
 
 func (s *momentSets) runs(set momentSet) iter.Seq2[int, int] {

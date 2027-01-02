@@ -144,18 +144,42 @@ type File struct {
 	values   settledValues
 	lines    *textline.Table
 	assigned map[string][]*Assignment
+	targeted map[string][]*Assignment
 	computed bool
 	declared map[string][]int
 }
 
 func newFile(text string) *File {
-	return &File{Text: text, lines: textline.NewTable(text), assigned: map[string][]*Assignment{}, declared: map[string][]int{}}
+	return &File{Text: text, lines: textline.NewTable(text), assigned: map[string][]*Assignment{}, targeted: map[string][]*Assignment{}, declared: map[string][]int{}}
 }
 
 func (f *File) addAssignment(a *Assignment) {
 	f.Assignments = append(f.Assignments, a)
 	f.assigned[a.Name.Text] = append(f.assigned[a.Name.Text], a)
+	if len(a.Targets) > 0 {
+		key := a.targetKey()
+		f.targeted[key] = append(f.targeted[key], a)
+	}
 	f.computed = f.computed || len(a.Targets) == 0 && a.Name.Expr.Dynamic()
+}
+
+// AssignedLike lists the assignments of the same name to the same targets, and
+// for one without targets all of the name.
+func (f *File) assignedLike(a *Assignment) []*Assignment {
+	if len(a.Targets) > 0 {
+		return f.targeted[a.targetKey()]
+	}
+	return f.assigned[a.Name.Text]
+}
+
+func (a *Assignment) targetKey() string {
+	var key strings.Builder
+	key.WriteString(a.Name.Text)
+	for _, t := range a.Targets {
+		key.WriteByte(0)
+		key.WriteString(fileName(t.Text))
+	}
+	return key.String()
 }
 
 func (f *File) addDirective(d *Directive) {

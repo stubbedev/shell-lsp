@@ -135,7 +135,7 @@ func (f *File) inRecipe(offset int) bool {
 	return false
 }
 
-var namingKeywords = []string{"ifdef", "ifndef", "export", "unexport", "undefine"}
+var namingKeywords = []string{"ifdef", "ifndef", "export", "unexport", undefineWord}
 
 func (f *File) namingDirectives() []Directive {
 	var out []Directive

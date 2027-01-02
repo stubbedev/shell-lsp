@@ -21,8 +21,22 @@ type Occurrence struct {
 	kind        model.Kind
 }
 
-func (o Occurrence) partOfName() bool {
-	return o.File.Native != nil && slices.Contains(o.File.Native.Index.NameParts, o.Span)
+func writtenInParts(occs []Occurrence) bool {
+	parts := map[*workspace.File]map[textspan.Span]bool{}
+	return slices.ContainsFunc(occs, func(o Occurrence) bool {
+		if o.File.Native == nil {
+			return false
+		}
+		known, seen := parts[o.File]
+		if !seen {
+			known = make(map[textspan.Span]bool, len(o.File.Native.Index.NameParts))
+			for _, part := range o.File.Native.Index.NameParts {
+				known[part] = true
+			}
+			parts[o.File] = known
+		}
+		return known[o.Span]
+	})
 }
 
 func (o Occurrence) Edits(newName string) []textedit.Edit {
@@ -41,20 +55,19 @@ type identity struct {
 	module *model.Module
 	ns     model.Namespace
 	name   string
-	scope  model.Scope
-	file   int
+	home   model.Home
 }
 
 func identityOf(t model.Target) identity {
 	s := t.Info()
 	if links := t.Module.Links(); links != nil {
 		if shared, ok := links.Shared(t.File, s.Scope, s.Name); ok {
-			return identity{module: t.Module, ns: model.NamespaceAttributes, name: s.Name, scope: shared.Scope, file: shared.File}
+			return identity{module: t.Module, ns: model.NamespaceAttributes, name: s.Name, home: shared}
 		}
 	}
-	id := identity{module: t.Module, ns: s.Kind.Namespace(), name: s.Name, scope: s.Scope, file: -1}
+	id := identity{module: t.Module, ns: s.Kind.Namespace(), name: s.Name, home: model.Home{File: -1}}
 	if s.Scope != model.Global {
-		id.file = t.File
+		id.home = t.Module.Home(t.File, s.Scope)
 	}
 	return id
 }
@@ -79,6 +92,8 @@ type Symbol struct {
 
 	embedded *embeddedSymbol
 }
+
+func (s Symbol) names(t model.Target) bool { return identityOf(t) == s.id }
 
 type lexicalName struct {
 	origins []Location
@@ -226,13 +241,14 @@ func (g *Group) Occurrences(sym Symbol) []Occurrence {
 	}
 	out := g.Declarations(sym)
 	for _, module := range g.modules() {
+		leading := module.Search(sym.names)
 		for _, at := range module.RefsNamed(sym.Name) {
 			f := int(at.File)
 			r := module.Files[f].Refs[at.Item]
 			if module.Links() == nil && r.Kind.Namespace() != sym.id.ns {
 				continue
 			}
-			if slices.ContainsFunc(module.Resolve(f, r).Targets, func(t model.Target) bool { return identityOf(t) == sym.id }) {
+			if leading.Of(f, r).Count > 0 {
 				out = append(out, Occurrence{File: g.fileOf(module, f), Span: r.Span, Rewrite: refRewrite(module.Files[f], int(at.Item))})
 			}
 		}

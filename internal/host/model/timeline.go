@@ -6,25 +6,8 @@ import (
 	"sort"
 )
 
-// A moment is an offset in one file. To every other file it lies past the end.
-type moment struct {
-	file   int32
-	offset int32
-}
-
-const (
-	nowhere   = -1
-	elsewhere = Never - 1
-)
-
-var whenever = moment{file: nowhere}
-
-func (at moment) in(file int32) int32 {
-	if at.file != file {
-		return elsewhere
-	}
-	return at.offset
-}
+// Whenever is after every file is read.
+const whenever = Never - 1
 
 type period struct{ from, until int32 }
 
@@ -37,10 +20,12 @@ type timeline struct {
 	periods  []period
 	earliest []int32
 	hides    []bool
+	hiding   []int32
+	rivals   *rivals
 }
 
-func newTimeline(ix *Index, items []int32) *timeline {
-	t := &timeline{}
+func newTimeline(ix *Index, items []int32, tick func(offset int) int32, by *rivals) *timeline {
+	t := &timeline{rivals: by}
 	for _, i := range items {
 		if !ix.Symbols[i].Inert {
 			t.symbols = append(t.symbols, i)
@@ -54,8 +39,11 @@ func newTimeline(ix *Index, items []int32) *timeline {
 	onSystem := map[string]int32{}
 	for at, i := range slices.Backward(t.symbols) {
 		s := &ix.Symbols[i]
-		end := Narrow(s.Span.End)
+		end := tick(s.Span.End)
 		until := hidden
+		if by != nil {
+			until = by.until(s, end)
+		}
 		if len(s.Systems) > 0 {
 			covered := int32(0)
 			for _, system := range s.Systems {
@@ -69,7 +57,7 @@ func newTimeline(ix *Index, items []int32) *timeline {
 		}
 		earliest = min(earliest, end)
 		t.periods[at], t.earliest[at] = period{end, until}, earliest
-		if s.Appends {
+		if s.Appends || by != nil {
 			continue
 		}
 		if t.hides[at] = len(s.Systems) == 0; t.hides[at] {
@@ -81,6 +69,14 @@ func newTimeline(ix *Index, items []int32) *timeline {
 				onSystem[system] = end
 			}
 		}
+	}
+	t.hiding = make([]int32, len(t.symbols))
+	last := int32(0)
+	for at, hides := range t.hides {
+		if hides {
+			last = Narrow(at)
+		}
+		t.hiding[at] = last
 	}
 	return t
 }
@@ -96,42 +92,85 @@ func (t *timeline) begins() int32 {
 	return t.earliest[0]
 }
 
-func (t *timeline) period(ix *Index, symbol int) period {
+func (t *timeline) position(ix *Index, symbol int) int {
 	i, _ := slices.BinarySearchFunc(t.symbols, Narrow(symbol), ix.written)
-	return t.periods[i]
+	return i
 }
 
-func (t *timeline) at(offset int32) []int32 {
-	var out []int32
-	for i := sort.Search(len(t.symbols), func(i int) bool { return t.earliest[i] > offset }) - 1; i >= 0; i-- {
-		if t.periods[i].holds(offset) {
-			out = append(out, t.symbols[i])
-		}
-		if t.hides[i] && t.periods[i].from <= offset {
+// Around is the range of positions outside which nothing is visible.
+func (t *timeline) around(tick int32) (first, end int) {
+	end = sort.Search(len(t.symbols), func(i int) bool { return t.earliest[i] > tick })
+	if t.rivals != nil {
+		cleared := t.rivals.cleared(tick)
+		return sort.Search(end, func(i int) bool { return t.periods[i].from >= cleared }), end
+	}
+	for first = end - 1; first > 0; first-- {
+		first = int(t.hiding[first])
+		if t.hides[first] && t.periods[first].from <= tick {
 			break
 		}
 	}
-	slices.Reverse(out)
-	return out
+	return max(first, 0), end
 }
 
 type timelines struct {
-	module *Module
-	known  map[definitions]*timeline
+	module    *Module
+	known     map[definitions]*timeline
+	local     map[nameKey]bool
+	rivalries map[rivalry]*rivals
 }
 
 func newTimelines(m *Module) *timelines {
-	return &timelines{module: m, known: map[definitions]*timeline{}}
+	return &timelines{module: m, known: map[definitions]*timeline{}, local: map[nameKey]bool{}, rivalries: map[rivalry]*rivals{}}
 }
 
 func (t *timelines) of(d definitions) *timeline {
 	known := t.known[d]
 	if known == nil {
-		known = newTimeline(t.module.Files[d.file], t.module.listed(d))
+		ix, items := t.module.Files[d.file], t.module.listed(d)
+		var by *rivals
+		if len(items) > 0 {
+			by = t.rivalsOf(int(d.file), &ix.Symbols[items[0]])
+		}
+		known = newTimeline(ix, items, func(offset int) int32 { return t.tick(d.file, Narrow(offset)) }, by)
 		t.known[d] = known
 	}
 	return known
 }
+
+// RivalsOf gives none where the order of the definitions is not known or does
+// not matter.
+func (t *timelines) rivalsOf(file int, s *Symbol) *rivals {
+	if len(t.module.Inclusions) == 0 || !t.module.clock().once[file] {
+		return nil
+	}
+	home := Home{Scope: Global}
+	if s.Scope != Global {
+		home = t.module.Home(file, s.Scope)
+	}
+	return t.rivals(nameKey{s.Kind.Namespace(), s.Name}, home)
+}
+
+// Edges are the references that a definition expands when it is expanded.
+func (t *timelines) edges(n node) []int32 {
+	if t.immediate(n) {
+		return nil
+	}
+	return t.module.Files[n.file].edgesOf(n.symbol)
+}
+
+// Immediate tells whether what a definition appends is expanded at once, as the
+// value it is appended to was.
+func (t *timelines) immediate(n node) bool {
+	s := &t.module.Files[n.file].Symbols[n.symbol]
+	if !s.Appends {
+		return false
+	}
+	by := t.rivalsOf(n.file, s)
+	return by != nil && by.at(t.tick(Narrow(n.file), Narrow(s.Span.End))).immediate
+}
+
+func (t *timelines) tick(file, offset int32) int32 { return t.module.clock().tick(file, offset) }
 
 type manner uint8
 
@@ -146,9 +185,26 @@ const (
 // moment, which start at a scope of their own or past the one being appended to.
 type demand struct {
 	nameKey
-	file   int32
-	scope  Scope
+	scope  Home
 	manner manner
+}
+
+func (t *timelines) bound(key nameKey, scope Home) bool {
+	for part := range t.module.partsOf(scope) {
+		if t.of(t.module.definitionsIn(part.File, key, part.Scope)).begins() != Never {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *timelines) bindsLocally(key nameKey) bool {
+	local, known := t.local[key]
+	if !known {
+		local = t.module.scopedName(key)
+		t.local[key] = local
+	}
+	return local
 }
 
 func (t *timelines) demanded(file, from int, r *Ref) (demand, bool) {
@@ -158,55 +214,16 @@ func (t *timelines) demanded(file, from int, r *Ref) (demand, bool) {
 	}
 	if m.namesModule(*r) {
 		sub, declared := m.Submodules[r.Name]
-		return demand{nameKey: nameKey{NamespaceModules, r.Name}, file: nowhere, manner: globally}, !declared || sub != nil
+		return demand{nameKey: nameKey{NamespaceModules, r.Name}, manner: globally}, !declared || sub != nil
 	}
-	d := demand{nameKey: r.key(), file: Narrow(file)}
+	d := demand{nameKey: r.key()}
 	switch {
+	case !t.bindsLocally(d.nameKey):
+		d.manner = globally
 	case r.Base:
-		d.manner, d.scope = pastScope, m.Files[file].Symbols[from].Scope
-	case r.Scope != Global && len(m.Files[file].Members[r.Scope]) == 0 && t.of(m.definitionsIn(file, d.nameKey, r.Scope)).begins() != Never:
-		d.manner, d.scope = scopeFirst, r.Scope
-	case !m.Files[file].bindsLocally(d.nameKey):
-		d.manner, d.file = globally, nowhere
+		d.manner, d.scope = pastScope, m.Home(file, m.Files[file].Symbols[from].Scope)
+	case r.Scope != Global && len(m.Files[file].Members[r.Scope]) == 0 && t.bound(d.nameKey, m.Home(file, r.Scope)):
+		d.manner, d.scope = scopeFirst, m.Home(file, r.Scope)
 	}
 	return d, true
 }
-
-func (d demand) scopes(chain []Scope) []Scope {
-	switch d.manner {
-	case scopeFirst:
-		return slices.Concat([]Scope{d.scope}, chain)
-	case pastScope:
-		if at := slices.Index(chain, d.scope); at >= 0 {
-			return chain[at+1:]
-		}
-		return nil
-	case globally:
-		return nil
-	case byChain:
-	}
-	return chain
-}
-
-func (t *timelines) met(d demand, at moment, chain []Scope) []node {
-	collect := func(file int, scope Scope) []node {
-		visible := t.of(t.module.definitionsIn(file, d.nameKey, scope)).at(at.in(Narrow(file)))
-		out := make([]node, len(visible))
-		for i, symbol := range visible {
-			out[i] = node{file, int(symbol)}
-		}
-		return out
-	}
-	for _, scope := range d.scopes(chain) {
-		if found := collect(int(d.file), scope); len(found) > 0 {
-			return found
-		}
-	}
-	var out []node
-	for file := range t.module.Files {
-		out = append(out, collect(file, Global)...)
-	}
-	return out
-}
-
-func (r *Ref) expandedAt(offset int32) bool { return r.Since <= offset }
