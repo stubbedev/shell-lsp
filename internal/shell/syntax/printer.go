@@ -1374,7 +1374,7 @@ func (p *Printer) testExprSameLine(expr TestExpr, coms *[]Comment) {
 		p.testExprSameLine(expr.X, coms)
 		switch expr.Op {
 		case AndTest, OrTest:
-			if p.binNextLine && p.wantsNewline(expr.Y.Pos(), false) {
+			if p.binNextLine && !endsInLoneWord(expr.X) && p.wantsNewline(expr.Y.Pos(), false) {
 				// No need to escape the newlines here.
 				p.heldNewlines(expr.Y.Pos(), coms)
 			} else {
@@ -1414,6 +1414,20 @@ func (p *Printer) testExprSameLine(expr TestExpr, coms *[]Comment) {
 		p.w.WriteByte(char.RightParen)
 	}
 	p.advanceLine(expr.End().Line())
+}
+
+// endsInLoneWord reports whether expr ends in a word without an operator, which
+// only zsh allows a newline after.
+func endsInLoneWord(expr TestExpr) bool {
+	switch expr := expr.(type) {
+	case *Word:
+		return true
+	case *UnaryTest:
+		return expr.Op == TsNot && endsInLoneWord(expr.X)
+	case *BinaryTest:
+		return (expr.Op == AndTest || expr.Op == OrTest) && endsInLoneWord(expr.Y)
+	}
+	return false
 }
 
 // splitComments splits coms, sorted by position, at pos.
@@ -1468,6 +1482,9 @@ func (p *Printer) casePatternJoin(pats []*Word, lparen bool) (opened bool) {
 		if i > 0 {
 			p.spacedToken(TextVerticalBar, Pos{})
 		}
+		if emptyWord(w) {
+			continue
+		}
 		if p.wantsNewline(w.Pos(), true) {
 			if !anyNewline {
 				p.incLevel()
@@ -1490,6 +1507,48 @@ func (p *Printer) casePatternJoin(pats []*Word, lparen bool) (opened bool) {
 func startsWithGroup(w *Word) bool {
 	lit, ok := w.Parts[0].(*Lit)
 	return ok && strings.HasPrefix(lit.Value, TextLeftParen)
+}
+
+// patternNeedsParens reports whether zsh only reads w as a pattern in a list
+// in parentheses, like `a b` in `(a b) cmd`.
+func patternNeedsParens(w *Word) bool {
+	if emptyWord(w) {
+		return true
+	}
+	depth := 0
+	for i, part := range w.Parts {
+		lit, ok := part.(*Lit)
+		if !ok {
+			continue
+		}
+		if i == 0 && strings.HasPrefix(lit.Value, TextHash) {
+			return true
+		}
+		for i := 0; i < len(lit.Value); i++ {
+			switch lit.Value[i] {
+			case char.Backslash:
+				i++
+			case char.LeftParen:
+				depth++
+			case char.RightParen:
+				depth--
+			case char.Space, char.Tab, char.Newline:
+				if depth == 0 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// emptyWord reports whether w is an empty case pattern, as in zsh's `(a|) cmd`.
+func emptyWord(w *Word) bool {
+	if len(w.Parts) != 1 {
+		return false
+	}
+	lit, ok := w.Parts[0].(*Lit)
+	return ok && lit.Value == textNone
 }
 
 func (p *Printer) arrayExpr(ae *ArrayExpr) {
@@ -1839,7 +1898,8 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			before, last := splitComments(ci.Comments, ci.Pos())
 			p.comments(before...)
 			// A literal 'esac' pattern is only valid with a preceding left paren.
-			lparen := keepLparens || ci.Patterns[0].Lit() == TextEsac
+			lparen := keepLparens || ci.Patterns[0].Lit() == TextEsac ||
+				ci.Lparen.IsValid() && slices.ContainsFunc(ci.Patterns, patternNeedsParens)
 			// Lay out the item from the "(" only if we print it.
 			pos := ci.Patterns[0].Pos()
 			if lparen {
@@ -1849,6 +1909,9 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 			p.spacePad(pos)
 			if lparen {
 				p.w.WriteByte(char.LeftParen)
+			}
+			if len(ci.Patterns) == 1 && emptyWord(ci.Patterns[0]) {
+				p.space() // `()` is not a pattern
 			}
 			opened := p.casePatternJoin(ci.Patterns, lparen)
 			p.w.WriteByte(char.RightParen)

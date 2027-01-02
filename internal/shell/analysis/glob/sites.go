@@ -287,22 +287,24 @@ func expanded(part syntax.WordPart, span textspan.Span, src string, glob bool, r
 
 func (s Sites) segments(w *syntax.Word, role Role, resolve Resolver, opts shelloptions.Options) ([]Segment, bool) {
 	parts := w.Parts
-	var qualifiers []syntax.WordPart
 	if role == RoleFilenames && s.tree.Dialect == dialect.Zsh {
-		cut := parser.GlobQualifiers(w, !opts.NoBareGlobQual)
-		parts, qualifiers = w.Parts[:cut], w.Parts[cut:]
+		parts = w.Parts[:parser.GlobQualifiers(w, !opts.NoBareGlobQual)]
 	}
 	segments, ok := s.appendSegments(make([]Segment, 0, len(w.Parts)), parts, resolve, opts)
 	if !ok {
 		return nil, false
 	}
-	for _, q := range qualifiers {
-		span, src, ok := s.source(q)
+	patterns := len(segments)
+	for end := len(w.Parts); end > len(parts); {
+		start := parser.GroupStart(w.Parts[:end])
+		span, src, ok := s.source(&syntax.Word{Parts: w.Parts[start:end]})
 		if !ok {
 			return nil, false
 		}
 		segments = append(segments, Segment{Span: span, Kind: SegmentQualifiers, Text: src})
+		end = start
 	}
+	slices.Reverse(segments[patterns:])
 	return segments, true
 }
 

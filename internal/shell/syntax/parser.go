@@ -246,6 +246,9 @@ type Parser struct {
 	// as parentheses nest and only a matching ')' ends it.
 	extGlobDepth int
 
+	// group is the glob group whose text is being lexed with [globGroup].
+	group openGroup
+
 	// zshBraceDepth counts the unmatched '{' within the current unquoted zsh word.
 	zshBraceDepth int
 	// zshRbrace is the position of a '}' split off the end of a zsh word
@@ -292,7 +295,9 @@ type Parser struct {
 	// lastBquoteEsc is how many times the last backquote token was escaped
 	lastBquoteEsc int
 
-	rxOpenParens int
+	// rxOpenParens and rxOpenBracks count the unclosed '(', and with
+	// [dialect.LangKsh93] the unclosed '[', of the regex being lexed.
+	rxOpenParens, rxOpenBracks int
 
 	// wordCont is set while parsing the parts of a word, when the next token
 	// may continue the word, like the '#' in $foo#bar.
@@ -494,6 +499,9 @@ const (
 	// lexed as literal text where parentheses nest unless escaped,
 	// and which may contain quotes and expansions.
 	extGlobPattern
+	// globGroup is the text of a zsh or ksh93 group like (a|$b), lexed as
+	// literal text which may contain quotes and expansions; see [openGroup].
+	globGroup
 	// paramExpSlice is a slice like ${a:i:j}, which is always arithmetic.
 	paramExpSlice
 	paramExpRepl
@@ -506,7 +514,7 @@ const (
 
 	allKeepSpaces = runeByRune | paramExpRepl | dblQuotes | hdocBody |
 		hdocBodyTabs | hdocBodyBlanks | paramExpExp | zshSubscript |
-		extGlobPattern | paramExpKey
+		extGlobPattern | globGroup | paramExpKey
 	allRegTokens = noState | subCmd | subCmdBckquo | subCmdBraces |
 		hdocWord | switchCase | arrayElems | testExpr
 	allArithmExpr = arithmExpr | arithmExprLet | arithmExprCmd |
@@ -514,18 +522,29 @@ const (
 	allParamExp = paramExpArithm | paramExpSlice | paramExpRepl | paramExpExp
 )
 
+// openGroup is a group lexed with [globGroup].
+type openGroup struct {
+	lparen Pos
+	// depth counts the parentheses left to close. It is zero between the
+	// parentheses around the patterns of a case item, where a '|' or ')' is
+	// a token rather than text.
+	depth int32
+	outer quoteState // the state to go back to after the last ')'
+}
+
 type saveState struct {
 	quote         quoteState
 	buriedHdocs   int
 	zshBraceDepth int
 	wordCont      bool
 	nakedIndex    bool
+	group         openGroup
 	accComs       []Comment
 }
 
 func (p *Parser) preNested(quote quoteState) (s saveState) {
 	s.quote, s.buriedHdocs, s.zshBraceDepth = p.quote, p.buriedHdocs, p.zshBraceDepth
-	s.wordCont, s.nakedIndex = p.wordCont, p.nakedIndex
+	s.wordCont, s.nakedIndex, s.group = p.wordCont, p.nakedIndex, p.group
 	p.buriedHdocs, p.quote, p.zshBraceDepth = len(p.heredocs), quote, 0
 	p.wordCont, p.nakedIndex = false, false
 	s.accComs, p.accComs = p.accComs, nil
@@ -534,7 +553,7 @@ func (p *Parser) preNested(quote quoteState) (s saveState) {
 
 func (p *Parser) postNested(s saveState) {
 	p.quote, p.buriedHdocs, p.zshBraceDepth = s.quote, s.buriedHdocs, s.zshBraceDepth
-	p.wordCont, p.nakedIndex = s.wordCont, s.nakedIndex
+	p.wordCont, p.nakedIndex, p.group = s.wordCont, s.nakedIndex, s.group
 	p.accComs = append(s.accComs, p.accComs...)
 }
 
@@ -548,7 +567,7 @@ func (p *Parser) got(tok token) bool {
 
 func (p *Parser) gotRsrv(val string) (Pos, bool) {
 	pos := p.pos
-	if p.tok == _LitWord && p.val == val {
+	if p.tok == _LitWord && p.val == val && !p.startsGlob() {
 		if p.zshSplit && p.zshKeptRbrace.IsValid() {
 			// zsh keeps the first `}` in a word like `bar}}`, but it would
 			// close the block too once separated by a space or semicolon,

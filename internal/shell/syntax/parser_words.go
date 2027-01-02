@@ -4,8 +4,6 @@
 package syntax
 
 import (
-	"strings"
-
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
@@ -48,16 +46,19 @@ func (p *Parser) wordParts(wps []WordPart) []WordPart {
 		p.enterNode()
 		n := p.wordPart()
 		p.leaveNode()
-		if n == nil {
-			if len(wps) == 0 {
-				return nil // normalize empty lists into nil
+		if n != nil {
+			wps = append(wps, n)
+			if !p.spaced {
+				continue
 			}
-			return wps
 		}
-		wps = append(wps, n)
-		if p.spaced {
-			return wps
+		if p.quote == globGroup && p.group.depth > 0 {
+			p.matchingErr(p.group.lparen, leftParen, rightParen)
 		}
+		if len(wps) == 0 {
+			return nil // normalize empty lists into nil
+		}
+		return wps
 	}
 }
 
@@ -204,13 +205,13 @@ func (p *Parser) wordPart() WordPart {
 			// like ~(E)re or {2}(ab); the only case where ( immediately after
 			// a word is not one is () for a function declaration, which the
 			// parser handles earlier.
-			return p.groupLit(1)
+			return p.groupStart()
 		}
 		return nil
 	case dblLeftParen:
 		if p.lang.In(dialect.LangZsh) {
 			// A group which starts with another one, like ((a|b)|c)*.
-			return p.groupLit(2)
+			return p.groupStart()
 		}
 		return nil
 	case globQuest, globStar, globPlus, globAt, globExcl:
@@ -275,48 +276,26 @@ func (p *Parser) kshPatternGroup() bool {
 	return false
 }
 
-// groupLit lexes a zsh glob qualifier, a zsh or ksh93 parenthesized group, or
-// a ksh93 pattern group as a literal, like (N), (a|(b|c)) or the (E) in
-// ~(E)re, after its opening parentheses, of which there are
-// depth. Nested groups and quoted strings, which glob qualifiers like
-// (e:'...':) use, may contain closing parentheses.
-func (p *Parser) groupLit(depth int) *Lit {
-	pos := p.pos
-	opening := strings.Repeat(TextLeftParen, depth)
-	p.pos = p.nextPos()
-	var quote rune
-loop:
-	for p.newLit(p.r); p.r != runeEOF; p.rune() {
-		switch {
-		case quote == char.SingleQuote:
-			if p.r == char.SingleQuote {
-				quote = 0
-			}
-		case p.r == char.Backslash:
-			p.rune()
-		case quote == char.DoubleQuote:
-			if p.r == char.DoubleQuote {
-				quote = 0
-			}
-		case p.r == char.SingleQuote, p.r == char.DoubleQuote:
-			quote = p.r
-		case p.r == char.LeftParen:
-			depth++
-		case p.r == char.RightParen:
-			if depth--; depth == 0 {
-				break loop
-			}
-		}
-	}
-	if p.r != char.RightParen {
-		p.tok = _EOF // we can only get here due to EOF
-		p.matchingErr(pos, leftParen, rightParen)
-	}
-	p.rune()
-	p.val = p.endLit()
-	l := p.lit(pos, opening+p.val)
+// groupStart starts lexing a zsh glob qualifier, a parenthesized group, or a
+// ksh93 pattern group, like (N), (a|(b|c)) or the (E) in ~(E)re, after its
+// opening parentheses. It returns the text up to the first quote or expansion
+// in it, as in (e:'cmd':) or (a|$b); the next tokens are the rest of the group.
+func (p *Parser) groupStart() *Lit {
+	pos, opening := p.pos, p.tok.String()
+	p.group = openGroup{lparen: pos, depth: int32(len(opening)), outer: p.quote}
+	p.quote = globGroup
+	p.advanceLitGroup(opening)
+	l := p.lit(pos, p.val)
 	p.next()
 	return l
+}
+
+// startsGlob reports whether the current literal word goes on with a zsh
+// group, like `!(a|b)` or `then(a)`, and is thus not a reserved word. Braces
+// are words of their own, as in `{(a)}`.
+func (p *Parser) startsGlob() bool {
+	return p.r == char.LeftParen && p.lang.In(dialect.LangZsh) &&
+		p.val != TextLeftBrace && p.val != TextRightBrace && p.peek() != char.RightParen
 }
 
 // arithmExp parses an arithmetic expansion starting at the current left

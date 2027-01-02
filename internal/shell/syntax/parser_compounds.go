@@ -85,23 +85,37 @@ func (p *Parser) gotBlock(s *Stmt) bool {
 }
 
 // openBlock parses a block if the current token in command position opens one,
-// returning nil otherwise. Zsh also allows `{}`, and splits a leading `{`
-// off any longer word, as in `{foo bar}`.
+// returning nil otherwise.
 func (p *Parser) openBlock() *Block {
+	lbrace, ok := p.gotLbrace()
+	if !ok {
+		return nil
+	}
+	b := &Block{Lbrace: lbrace}
+	b.Stmts, b.Last = p.followStmts(TextLeftBrace, b.Lbrace, TextRightBrace)
+	b.Rbrace = p.matchedRsrv(b.Lbrace, leftBrace, rightBrace)
+	return b
+}
+
+// gotLbrace consumes the "{" which opens a block or a body in braces, if the
+// current token in command position is one. Zsh also allows `{}`, and splits a
+// leading `{` off any longer word, as in `{foo bar}`.
+func (p *Parser) gotLbrace() (Pos, bool) {
 	lbrace := p.pos
 	switch {
 	case p.tok == _LitWord && p.val == TextLeftBrace:
 		p.next()
-		return p.blockBody(lbrace)
-	case p.tok == _LitWord && p.val == TextBraces && p.lang.In(dialect.LangZsh):
-		b := &Block{Lbrace: lbrace, Rbrace: posAddCol(lbrace, 1)}
-		b.Last, p.accComs = p.accComs, nil // e.g. `always # c\n{}`
-		p.next()
-		return b
+		return lbrace, true
 	case !p.lang.In(dialect.LangZsh), p.tok != _LitWord && p.tok != _Lit,
-		!strings.HasPrefix(p.val, TextLeftBrace), p.val == TextBraces,
+		!strings.HasPrefix(p.val, TextLeftBrace),
 		strings.HasPrefix(p.val, textCommentBrace): // would start a comment
-		return nil
+		return lbrace, false
+	case p.tok == _LitWord && p.val == TextBraces:
+		p.zshRbrace = posAddCol(lbrace, 1)
+		p.next()
+		return lbrace, true
+	case p.val == TextBraces:
+		return lbrace, false
 	}
 	end := zshLbraceEnd(p.val)
 	if end == 0 && p.zshBraceDepth > 0 {
@@ -110,7 +124,7 @@ func (p *Parser) openBlock() *Block {
 	rest := p.val[1:]
 	if rest == textNone { // followed by a quote or expansion, as in `{$foo}`
 		p.next()
-		return p.blockBody(lbrace)
+		return lbrace, true
 	}
 	p.pos = posAddCol(p.pos, 1)
 	if p.eqlOffs > 0 {
@@ -128,7 +142,7 @@ func (p *Parser) openBlock() *Block {
 		}
 	}
 	p.val = rest
-	return p.blockBody(lbrace)
+	return lbrace, true
 }
 
 // zshLbraceEnd returns the offset just past the '}' which closes the '{'
@@ -148,13 +162,6 @@ func zshLbraceEnd(s string) int {
 		}
 	}
 	return 0
-}
-
-func (p *Parser) blockBody(lbrace Pos) *Block {
-	b := &Block{Lbrace: lbrace}
-	b.Stmts, b.Last = p.followStmts(TextLeftBrace, b.Lbrace, TextRightBrace)
-	b.Rbrace = p.matchedRsrv(b.Lbrace, leftBrace, rightBrace)
-	return b
 }
 
 func (p *Parser) ifClause(s *Stmt) {
@@ -179,28 +186,44 @@ func (p *Parser) ifClause(s *Stmt) {
 			els := &IfClause{Position: elsePos}
 			// After a branch in braces, zsh allows "else { list }" without "fi";
 			// otherwise, a brace group simply starts the "else" list.
-			if curIf.Braces && p.tok == _LitWord && p.val == TextLeftBrace {
-				els.Braces = true
-				els.Then, els.ThenLast, els.Rbrace = p.bracedBody(rootIf, TextIf)
-			} else {
+			if curIf.Braces {
+				for p.got(_Newl) || p.got(semicolon) {
+				}
+				if lbrace, ok := p.gotLbrace(); ok {
+					els.Braces = true
+					els.Then, els.ThenLast, els.Rbrace = p.bracedBody(rootIf, TextIf, lbrace)
+				}
+			}
+			if !els.Braces {
 				els.Then, els.ThenLast = p.followStmts(TextElse, els.Position, TextFi)
 			}
 			curIf.Else = els
 			curIf = els
 		}
 	}
-	if curIf.Braces || curIf.Short {
-		// zsh's alternate forms do not end with "fi".
-		s.Cmd = rootIf
-		return
+	s.Cmd = rootIf
+	switch {
+	case curIf.Short, curIf.Braces && !curIf.ThenPos.IsValid():
+		return // zsh's alternate forms do not end with "fi"
+	case curIf.Braces:
+		// Without an "else", zsh takes a needless "fi" or a separator, but
+		// nothing else which may follow a command, like `|` or `}`.
+		fiPos, ok := p.gotRsrv(TextFi)
+		if !ok {
+			if p.tok != semicolon && p.tok != _Newl && p.tok != _EOF {
+				p.curErr(msgAfterBracedIf)
+			}
+			return
+		}
+		rootIf.FiPos = fiPos
+	default:
+		curIf.Last, p.accComs = p.accComs, nil
+		rootIf.FiPos = p.stmtEnd(rootIf, TextIf, TextFi)
 	}
-	curIf.Last, p.accComs = p.accComs, nil
-	rootIf.FiPos = p.stmtEnd(rootIf, TextIf, TextFi)
 	for els := rootIf.Else; els != nil; els = els.Else {
 		// All the nested IfClauses share the same FiPos.
 		els.FiPos = rootIf.FiPos
 	}
-	s.Cmd = rootIf
 }
 
 // ifBranch parses the condition and body of an "if" or "elif" branch.
@@ -211,11 +234,12 @@ func (p *Parser) ifBranch(ic *IfClause, rsrv string) {
 	ic.Cond, ic.CondLast = p.followStmts(rsrv, ic.Position, TextThen)
 	p.unsepEnds = false // followStmts may return without parsing a list
 	if p.lang.In(dialect.LangZsh) {
+		lbrace, ok := p.gotLbrace()
 		switch {
-		case p.tok == _LitWord && p.val == TextLeftBrace:
+		case ok:
 			ic.Braces = true
-			ic.ThenPos = p.pos
-			ic.Then, ic.ThenLast, ic.Rbrace = p.bracedBody(ic, rsrv)
+			ic.ThenPos = lbrace
+			ic.Then, ic.ThenLast, ic.Rbrace = p.bracedBody(ic, rsrv, lbrace)
 			return
 		case p.shortBodyStart():
 			ic.Short = true
@@ -227,11 +251,9 @@ func (p *Parser) ifBranch(ic *IfClause, rsrv string) {
 	ic.Then, ic.ThenLast = p.followStmts(TextThen, ic.ThenPos, TextFi, TextElif, TextElse)
 }
 
-// bracedBody parses the body of a compound command in braces, starting at the
-// current "{" token, and returns its statements and the position of "}".
-func (p *Parser) bracedBody(n Node, rsrv string) ([]*Stmt, []Comment, Pos) {
-	lbrace := p.pos
-	p.next()
+// bracedBody parses the body of a compound command after its "{" at lbrace,
+// and returns its statements and the position of "}".
+func (p *Parser) bracedBody(n Node, rsrv string, lbrace Pos) ([]*Stmt, []Comment, Pos) {
 	stmts, last := p.followStmts(TextLeftBrace, lbrace, TextRightBrace)
 	return stmts, last, p.stmtEnd(n, rsrv, TextRightBrace)
 }
@@ -319,7 +341,7 @@ func (p *Parser) loopBody(s *Stmt, n Node, rsrv string) (doPos Pos, end string, 
 	}
 	start := TextDo
 	end = TextDone
-	if pos, ok := p.gotRsrv(TextLeftBrace); ok {
+	if pos, ok := p.gotLbrace(); ok {
 		p.require(pos, dialect.BraceLoop, rsrv)
 		doPos = pos
 		start, end = TextLeftBrace, TextRightBrace

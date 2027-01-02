@@ -146,7 +146,7 @@ func (p *Parser) arrayExpr(name *Lit) *ArrayExpr {
 	}
 	old := p.preNested(newQuote)
 	p.next()
-	p.got(_Newl)
+	p.arraySeparators()
 	if p.lang.In(dialect.LangKsh93) && p.kshCompoundStart() {
 		p.quote = subCmd
 		ae.Stmts, ae.Last = p.stmtList()
@@ -159,7 +159,12 @@ func (p *Parser) arrayExpr(name *Lit) *ArrayExpr {
 		el.Comments, p.accComs = p.accComs, nil
 		if p.tok == leftBrack {
 			left := p.pos
-			el.Index, el.Elems, el.Append = p.elemReference(name, true)
+			el.Index, el.Elems = p.reference(name)
+			if p.tok == addAssgn {
+				el.Append = true
+				p.tok = rightBrack // the lexer stopped right before the `=`
+				p.next()
+			}
 			switch {
 			case p.tok != assgnParen:
 				p.follow(left, descKshIndex, assgn)
@@ -195,12 +200,40 @@ func (p *Parser) arrayExpr(name *Lit) *ArrayExpr {
 			}
 		}
 		ae.Elems = append(ae.Elems, el)
-		p.got(_Newl)
+		p.arraySeparators()
+		if p.lang.In(dialect.LangKsh93) {
+			p.kshElementEnd(ae, el)
+		}
 	}
 	ae.Last, p.accComs = p.accComs, nil
 	p.postNested(old)
 	ae.Rparen = p.matched(ae.Lparen, leftParen, rightParen)
 	return ae
+}
+
+// arraySeparators skips the newlines between the elements of an array, and
+// the semicolons which zsh reads like them.
+func (p *Parser) arraySeparators() {
+	for p.got(_Newl) || p.lang.In(dialect.LangZsh) && p.got(semicolon) {
+	}
+}
+
+// kshElementEnd checks what follows el, the last element so far of a ksh93
+// array: if the first one has a subscript, all of them must, and a `;` may come
+// after each. Otherwise, it may only come at the end, after a word.
+func (p *Parser) kshElementEnd(ae *ArrayExpr, el *ArrayElem) {
+	subscripted := ae.Elems[0].Index != nil
+	if p.tok == semicolon {
+		semi := p.pos
+		p.next()
+		p.got(_Newl)
+		if !subscripted && (el.Value == nil || p.tok != rightParen) {
+			p.posErr(semi, msgArrayWords)
+		}
+	}
+	if subscripted && p.tok != leftBrack && p.tok != rightParen && p.tok != _EOF {
+		p.curErr(msgArraySubscripts)
+	}
 }
 
 // kshCompoundStart reports whether the current token starts the list of a

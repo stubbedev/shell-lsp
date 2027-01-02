@@ -4,10 +4,37 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
+
+func TestZshGroupsAndJoinedArraysAreNotMisread(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		src      string
+		findings int
+	}{
+		{"print -l *(e:'[[ -s $REPLY ]]':)\n", 0},
+		{"print -l x'$REPLY'*(e:'[[ -s $REPLY ]]':)\n", 1},
+		{"[[ $line =~ ^([a-z]*)=(.*)$ ]]\n", 0},
+		{"[[ $1 == ${(j:|:)reply[@]} ]]\n", 0},
+		{"[[ $1 == ${(u)reply[@]} ]]\n", 1},
+	}
+	for _, tc := range tests {
+		got := []finding.Code{}
+		for _, f := range Check(parser.Parse(tc.src, dialect.Zsh), nil, Options{DialectSource: DialectDetected}) {
+			if f.Code == 1072 || f.Code == 2016 || f.Code == 2199 || f.Code == 2211 {
+				got = append(got, f.Code)
+			}
+		}
+		if len(got) != tc.findings {
+			t.Errorf("Check(%q) = %v, want %d of these findings", tc.src, got, tc.findings)
+		}
+	}
+}
 
 func TestQuoteSafeVariables(t *testing.T) {
 	t.Parallel()

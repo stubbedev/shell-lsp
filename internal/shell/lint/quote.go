@@ -110,6 +110,9 @@ func kindOf(pe *syntax.ParamExp) expansionKind {
 	}
 	switch all {
 	case "@":
+		if hasParameterFlag(pe, joiningFlag) {
+			return expandsJoined
+		}
 		return expandsElements
 	case "*":
 		if pe.Excl {
@@ -118,6 +121,14 @@ func kindOf(pe *syntax.ParamExp) expansionKind {
 		return expandsJoined
 	}
 	return expandsScalar
+}
+
+const joiningFlag = 'j'
+
+func hasParameterFlag(pe *syntax.ParamExp, name byte) bool {
+	return pe.Flags() != nil && slices.ContainsFunc(parser.ParameterFlags(pe.Flags()), func(f parser.ZshFlag) bool {
+		return f.Name == name
+	})
 }
 
 func isAlternativeExpansion(pe *syntax.ParamExp) bool {

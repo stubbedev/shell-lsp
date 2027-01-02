@@ -1640,6 +1640,7 @@ var errorCases = []errorCase{
 	errCase(
 		"case i in (",
 		langErr("1:11: case patterns must consist of words"),
+		langErr("1:11: reached EOF without matching `(` with `)`", dialect.LangZsh),
 	),
 	errCase(
 		"case i {",
@@ -1869,15 +1870,52 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"[[ -n\na ]]",
-		langErr("1:4: `-n` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr("1:4: a line break before an operand in `[[ ]]` is a zsh feature; tried parsing as LANG", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
 	),
 	errCase(
 		"[[ a -ef\nb ]]",
-		langErr("1:6: `-ef` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr("1:6: a line break before an operand in `[[ ]]` is a zsh feature; tried parsing as LANG", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
 	),
 	errCase(
 		"[[ a ==\nb ]]",
-		langErr("1:6: `==` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr("1:6: a line break before an operand in `[[ ]]` is a zsh feature; tried parsing as LANG", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
+	),
+	errCase(
+		"[[ a\n]]",
+		langErr("1:4: a line break after a lone word in `[[ ]]` is a zsh feature; tried parsing as LANG", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
+	),
+	errCase(
+		"[[ ! a\n|| b ]]",
+		langErr("1:6: a line break after a lone word in `[[ ]]` is a zsh feature; tried parsing as LANG", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
+	),
+	errCase(
+		"[[ a\n== b ]]",
+		langErr("1:4: a line break after a lone word in `[[ ]]` is a zsh feature; tried parsing as LANG", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
+	),
+	errCase(
+		"[[ a == ]] ]]",
+		langErr("1:6: `==` must be followed by a word", dialect.LangBash|dialect.LangZsh|dialect.LangKsh93),
+	),
+	errCase(
+		"[[ a == } ]]",
+		langErr("1:6: `==` must be followed by a word", dialect.LangZsh),
+	),
+	errCase(
+		"[[ 3<b ]]",
+		langErr("1:4: `3` is a file descriptor right before an operator; put a space between them", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+	),
+	errCase(
+		"[[ a 3< b ]]",
+		langErr("1:6: `3` is a file descriptor right before an operator; put a space between them", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		shellBugConfirm(dialect.LangMirBSDKorn|dialect.LangZsh, "they drop the digit and compare a with b"),
+	),
+	errCase(
+		"[[ {a}<b ]]",
+		langErr("1:4: `{a}` is a file descriptor right before an operator; put a space between them", dialect.LangBash),
+	),
+	errCase(
+		"[[ a =~ #b ]]",
+		langErr("1:6: `=~` must be followed by a word", dialect.LangBash|dialect.LangZsh),
 	),
 	errCase(
 		"[[ a -nt b",
@@ -1921,7 +1959,7 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"[[ (-e ) ]]",
-		langErr("1:5: `-e` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh),
+		langErr("1:5: `-e` must be followed by a word", dialect.LangBash|dialect.LangMirBSDKorn),
 	),
 	errCase(
 		"[[ (a) == b ]]",
@@ -1938,7 +1976,76 @@ var errorCases = []errorCase{
 	),
 	errCase(
 		"[[ a =~ ())",
-		langErr("1:1: reached `)` without matching `[[` with `]]`", dialect.LangBash|dialect.LangZsh),
+		langErr("1:1: reached `)` without matching `[[` with `]]`", dialect.LangBash),
+		langErr("1:6: `=~` must be followed by a word", dialect.LangZsh),
+	),
+	errCase(
+		"[[ a =~ b|c ]]",
+		langErr("1:10: not a valid test operator: `|`", dialect.LangZsh),
+	),
+	errCase(
+		"[[ a =~ (b;c) ]]",
+		langErr("1:9: reached `;` without matching `(` with `)`", dialect.LangZsh),
+	),
+	errCase(
+		"[[ a =~ x(b| >>)c ]]",
+		langErr("1:10: reached `>>` without matching `(` with `)`", dialect.LangZsh),
+	),
+	errCase(
+		"[[ a =~ ([a-z]+)() ]]",
+		langErr("1:17: not a valid test operator: `(`", dialect.LangZsh),
+	),
+	errCase(
+		"echo a(b;c)",
+		langErr("1:7: reached `;` without matching `(` with `)`", dialect.LangZsh),
+	),
+	errCase(
+		"echo a(b()c)",
+		langErr("1:7: reached `(` without matching `(` with `)`", dialect.LangZsh),
+	),
+	errCase(
+		"echo a(b$(c)&d)",
+		langErr("1:7: reached `&` without matching `(` with `)`", dialect.LangZsh),
+	),
+	errCase(
+		"!(a && b)",
+		langErr("1:2: reached `&&` without matching `(` with `)`", dialect.LangZsh),
+	),
+	errCase(
+		"if(a); then b; fi",
+		langErr("1:8: `then` can only be used in an `if`", dialect.LangZsh),
+	),
+	errCase(
+		"case a in b c) d;; esac",
+		langErr("1:13: case patterns must be separated with `|`"),
+	),
+	errCase(
+		"case a in () d;; esac",
+		langErr("1:11: case patterns must consist of words", dialect.LangZsh),
+	),
+	errCase(
+		"case a in (b;c) d;; esac",
+		langErr("1:11: reached `;` without matching `(` with `)`", dialect.LangZsh),
+	),
+	errCase(
+		"a=(b;;c)",
+		langErr("1:5: array element values must be words", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangZsh|dialect.LangKsh93),
+	),
+	errCase(
+		"a=(b;c)",
+		langErr("1:5: array element values must be words", dialect.LangBash|dialect.LangMirBSDKorn|dialect.LangKsh93),
+	),
+	errCase(
+		"a=([1]=b c)",
+		langErr("1:10: array elements must all have a subscript if the first one does", dialect.LangKsh93),
+	),
+	errCase(
+		"{ if ((1)) { a } }",
+		langErr("1:18: an `if` which ends with a body in braces must be followed by `;`, a newline, `else` or `fi`", dialect.LangZsh),
+	),
+	errCase(
+		"if ((1)) {a} | b",
+		langErr("1:14: an `if` which ends with a body in braces must be followed by `;`, a newline, `else` or `fi`", dialect.LangZsh),
 	),
 	errCase(
 		"[[ >",
@@ -1979,10 +2086,6 @@ var errorCases = []errorCase{
 		"a=([i)",
 		langErr("1:4: reached `)` without matching `[` with `]`", dialect.LangBash),
 		langErr("1:4: reached EOF without matching `[` with `]`", dialect.LangZsh),
-	),
-	errCase(
-		"a=([i]+=x)",
-		langErr("1:4: `[x]` must be followed by `=`", dialect.LangZsh),
 	),
 	errCase(
 		"a=([i])",

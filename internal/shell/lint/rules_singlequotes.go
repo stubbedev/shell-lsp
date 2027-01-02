@@ -45,7 +45,7 @@ const (
 )
 
 func checkSingleQuotedExpansion(p *pass, sq *syntax.SglQuoted) {
-	if sq.Dollar || !strings.ContainsAny(sq.Value, "$`") || p.quotesPromptOrVariableName() || p.evaluatedByExpansion() {
+	if sq.Dollar || !strings.ContainsAny(sq.Value, "$`") || p.quotesPromptOrVariableName() || p.evaluatedByExpansion() || p.inGlobQualifier(sq) {
 		return
 	}
 	name := p.quotingCommand()
@@ -62,6 +62,13 @@ func checkSingleQuotedExpansion(p *pass, sq *syntax.SglQuoted) {
 	if span, ok := p.span(sq); ok {
 		p.report(2016, span, "Single quotes keep $ and backticks literal, so nothing is expanded here; use double quotes if expansion is intended.")
 	}
+}
+
+// inGlobQualifier reports whether part belongs to a zsh glob qualifier, like the
+// code in *(e:'[[ -s $REPLY ]]':), which zsh evaluates for each file.
+func (sc *script) inGlobQualifier(part syntax.WordPart) bool {
+	w, ok := sc.parent().(*syntax.Word)
+	return ok && sc.dialect == dialect.Zsh && slices.Contains(w.Parts[parser.GlobQualifiers(w, true):], part)
 }
 
 func (sc *script) shellScriptArgument() bool {
@@ -164,11 +171,7 @@ func namesParameterDirectly(pe *syntax.ParamExp) bool {
 
 func (sc *script) evaluatedByExpansion() bool {
 	for _, n := range sc.stack {
-		pe, ok := n.(*syntax.ParamExp)
-		if !ok || pe.Flags() == nil {
-			continue
-		}
-		if slices.ContainsFunc(parser.ParameterFlags(pe.Flags()), func(f parser.ZshFlag) bool { return f.Name == evaluatingFlag }) {
+		if pe, ok := n.(*syntax.ParamExp); ok && hasParameterFlag(pe, evaluatingFlag) {
 			return true
 		}
 	}

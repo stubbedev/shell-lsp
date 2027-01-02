@@ -304,6 +304,19 @@ func (p *Parser) nextKeepSpaces() {
 		default:
 			p.advanceLitExtGlob(r)
 		}
+	case globGroup:
+		switch {
+		case !p.groupTextEnd(r):
+			p.advanceLitGroup(textNone)
+		case r == char.LeftParen:
+			p.rune()
+			p.tok = leftParen
+		case r == char.VerticalBar:
+			p.rune()
+			p.tok = or
+		default:
+			p.tok = p.regToken(r)
+		}
 	case hdocBody, hdocBodyTabs, hdocBodyBlanks:
 		switch r {
 		case char.Backtick, char.Dollar:
@@ -367,7 +380,7 @@ func (p *Parser) next() {
 	for r == escNewl {
 		r = p.rune()
 	}
-	if p.quote == testExprRegexp && p.rxOpenParens > 0 && (r == char.Space || r == char.Tab) {
+	if p.quote == testExprRegexp && p.rxOpenParens+p.rxOpenBracks > 0 && (r == char.Space || r == char.Tab || r == char.Newline) {
 		// Blanks within the parentheses of a regex are part of it, even
 		// right after an expansion, like in `[[ $x =~ (^$y ) ]]`.
 		p.pos = p.nextPos()
@@ -393,6 +406,9 @@ skipSpace:
 			}
 			p.spaced = true
 			p.tok = _Newl
+			if p.quote == testExprRegexp {
+				p.quote = testExpr
+			}
 			if p.quote != hdocWord && len(p.heredocs) > p.buriedHdocs {
 				p.doHeredocs()
 			}
@@ -425,14 +441,14 @@ skipSpace:
 		case char.LeftBracket:
 			// `[` only starts an `[idx]=val` element when it begins a new word;
 			// otherwise it continues a glob like `foo[0-9]`.
-			if p.quote == arrayElems && (p.spaced || p.tok == leftParen || p.tok == _Newl) {
+			if p.quote == arrayElems && (p.spaced || p.tok == leftParen || p.tok == _Newl || p.tok == semicolon) {
 				p.rune()
 				p.tok = leftBrack
 			} else {
 				p.advanceLitNone(r)
 			}
 		case char.Equals:
-			if p.peek() == char.LeftParen {
+			if p.peek() == char.LeftParen && (p.spaced || !p.wordCont || !p.lang.In(dialect.LangZsh)) {
 				p.rune()
 				p.rune()
 				p.tok = assgnParen
@@ -443,7 +459,10 @@ skipSpace:
 				p.advanceLitNone(r)
 			}
 		case char.Question, char.Asterisk, char.Plus, char.At, char.Bang:
-			if p.extendedGlob() {
+			if r == char.Plus && p.quote == arrayElems && p.tok == rightBrack && !p.wordCont && p.peek() == char.Equals {
+				p.rune() // the `=` may be part of `=(`
+				p.tok = addAssgn
+			} else if p.extendedGlob() {
 				switch r {
 				case char.Question:
 					p.tok = globQuest
@@ -492,11 +511,24 @@ skipSpace:
 			p.quote = testExpr
 			goto skipSpace
 		}
+		ksh93 := p.lang.In(dialect.LangKsh93)
 		switch r {
-		case char.Semicolon, char.DoubleQuote, char.SingleQuote, char.Dollar, char.Ampersand, char.GreaterThan, char.LessThan, char.Backtick:
+		case char.DoubleQuote, char.SingleQuote, char.Dollar, char.Backtick:
 			p.tok = p.regToken(r)
+		case char.Semicolon, char.Ampersand, char.GreaterThan, char.LessThan:
+			if ksh93 {
+				p.advanceLitRe(r)
+			} else {
+				p.tok = p.regToken(r)
+			}
+		case char.Hash:
+			if p.spaced && !ksh93 {
+				p.comment()
+			} else {
+				p.advanceLitRe(r)
+			}
 		case char.RightParen:
-			if p.rxOpenParens > 0 {
+			if p.rxOpenParens > 0 || ksh93 {
 				// continuation of open paren
 				p.advanceLitRe(r)
 			} else {
@@ -562,7 +594,7 @@ func (p *Parser) dblParenArithm(left token) bool {
 	if !p.has(dialect.ArithmCommand) {
 		return true
 	}
-	if left == dblLeftParen && (p.forHeader || p.quote&(noState|subCmd|subCmdBckquo|subCmdBraces) == 0) {
+	if left == dblLeftParen && (p.forHeader || p.quote&(noState|subCmd|subCmdBckquo|subCmdBraces|switchCase) == 0) {
 		return true
 	}
 	n, closed := p.closingParenAhead()
@@ -1317,6 +1349,11 @@ func (p *Parser) endLit() string {
 
 func (p *Parser) isLitRedir() bool {
 	lit := p.litBs[:len(p.litBs)-1]
+	if p.quote == testExpr && !p.lang.In(dialect.LangBashLike) {
+		// In a test, ksh93 reads any text before a `<` as an operand, and
+		// zsh and mksh all but a single digit.
+		return !p.lang.In(dialect.LangKsh93) && len(lit) == 1 && char.Digit(lit[0])
+	}
 	if lit[0] == char.LeftBrace && lit[len(lit)-1] == char.RightBrace {
 		name := lit[1 : len(lit)-1]
 		// Bash also allows an array element such as {name[idx]}.
@@ -1426,6 +1463,14 @@ func (p *Parser) zshNumRange() bool {
 	return len(rest) > 0 && rest[0] == char.GreaterThan
 }
 
+// skipNumRange consumes the text of a range which [Parser.zshNumRange] found,
+// up to its '>'.
+func (p *Parser) skipNumRange() {
+	for p.r != char.GreaterThan && p.r != runeEOF {
+		p.rune()
+	}
+}
+
 // zshBraces reports whether we are lexing unquoted zsh words,
 // where braces are tracked via [Parser.zshBraceDepth].
 // Like zsh, this covers all words besides array elements,
@@ -1490,12 +1535,7 @@ loop:
 			p.rune()
 		case char.GreaterThan, char.LessThan:
 			if r == char.LessThan && p.lang.In(dialect.LangZsh) && p.zshNumRange() {
-				// Zsh numeric range glob like <-> or <1-100>; consume until '>'.
-				for {
-					if r = p.rune(); r == char.GreaterThan || r == runeEOF {
-						break
-					}
-				}
+				p.skipNumRange()
 				continue
 			}
 			if p.peek() == char.LeftParen {
@@ -1692,6 +1732,55 @@ loop:
 	p.tok, p.val = tok, p.endLit()
 }
 
+// groupTextEnd reports whether r ends the literal text within a [globGroup].
+// Unlike blanks and newlines, zsh does not take the other characters which
+// end a word, nor empty parentheses, as part of a group.
+func (p *Parser) groupTextEnd(r rune) bool {
+	switch r {
+	case char.DoubleQuote, char.SingleQuote, char.Dollar, char.Backtick:
+		return true
+	case char.VerticalBar, char.RightParen:
+		return p.group.depth == 0
+	case char.LeftParen:
+		return p.group.depth == 0 || p.lang.In(dialect.LangZsh) && p.peek() == char.RightParen
+	case char.Semicolon, char.Ampersand, char.GreaterThan:
+		return p.lang.In(dialect.LangZsh)
+	case char.LessThan:
+		return p.lang.In(dialect.LangZsh) && !p.zshNumRange()
+	}
+	return false
+}
+
+// advanceLitGroup lexes the literal text of a [globGroup], which follows
+// opening, up to the ')' which closes the group or whatever ends the text.
+func (p *Parser) advanceLitGroup(opening string) {
+	p.litBs = append(p.litBuf[:0], opening...)
+	if p.r < runeEOF {
+		p.litBs = append(p.litBs, p.bs[p.bsp-uint(p.w):p.bsp]...)
+	}
+	for ; p.r != runeEOF && !p.groupTextEnd(p.r); p.rune() {
+		switch p.r {
+		case char.Backslash: // escaped byte follows
+			p.rune()
+		case char.LessThan:
+			if p.lang.In(dialect.LangZsh) {
+				p.skipNumRange()
+			}
+		case char.LeftParen:
+			p.group.depth++
+		case char.RightParen:
+			p.group.depth--
+			if p.group.depth == 0 {
+				p.rune()
+				p.quote = p.group.outer
+				p.tok, p.val = _Lit, p.endLit()
+				return
+			}
+		}
+	}
+	p.tok, p.val = _Lit, p.endLit()
+}
+
 // hdocIndent reports whether r is indentation to skip at the start of a line
 // of a here-document: tabs with <<-, and with ksh93's <<#, spaces as well.
 func (p *Parser) hdocIndent(r rune) bool {
@@ -1859,21 +1948,43 @@ func (p *Parser) quotedHdocWord() *Word {
 	return nil
 }
 
+// advanceLitRe lexes the literal text of a regex operand, which holds any
+// character between parentheses. With [dialect.LangKsh93], only a blank ends
+// it, and only outside of brackets too, as in `[a b]`.
 func (p *Parser) advanceLitRe(r rune) {
+	ksh93 := p.lang.In(dialect.LangKsh93)
 	for p.newLit(r); ; r = p.rune() {
 		switch r {
 		case char.Backslash:
 			p.rune()
+		case char.LeftBracket:
+			if ksh93 {
+				p.rxOpenBracks++
+				if p.peek() == char.RightBracket {
+					p.rune()
+				}
+			}
+		case char.RightBracket:
+			if p.rxOpenBracks > 0 {
+				p.rxOpenBracks--
+			}
 		case char.LeftParen:
 			p.rxOpenParens++
 		case char.RightParen:
-			if p.rxOpenParens--; p.rxOpenParens < 0 {
+			if p.rxOpenParens > 0 {
+				p.rxOpenParens--
+			} else if !ksh93 {
 				p.tok, p.val = _LitWord, p.endLit()
 				p.quote = testExpr
 				return
 			}
-		case char.Space, char.Tab, char.CarriageReturn, char.Newline, char.Semicolon, char.Ampersand, char.GreaterThan, char.LessThan:
-			if p.rxOpenParens <= 0 {
+		case char.Semicolon, char.Ampersand, char.GreaterThan, char.LessThan:
+			if ksh93 {
+				continue
+			}
+			fallthrough
+		case char.Space, char.Tab, char.CarriageReturn, char.Newline:
+			if p.rxOpenParens+p.rxOpenBracks == 0 {
 				p.tok, p.val = _LitWord, p.endLit()
 				p.quote = testExpr
 				return

@@ -90,6 +90,7 @@ const (
 	MultiNameFor
 	CaseBrace
 	RegexTest
+	TestLineBreak
 	MultiNameFunctions
 	BashBuiltin
 )
@@ -187,6 +188,7 @@ var constructs = [...]constructSpec{
 	MultiNameFor:             {name: featureMultiNameFor, languages: LangZsh},
 	CaseBrace:                {name: featureCaseBrace, languages: LangMirBSDKorn | LangZsh},
 	RegexTest:                {name: featureRegexTest, languages: LangBashLike | LangZsh | LangKsh93},
+	TestLineBreak:            {name: featureTestLineBreak, languages: LangZsh},
 	MultiNameFunctions:       {name: featureMultiNameFunc, languages: LangZsh},
 	BashBuiltin:              {name: featureBuiltin, languages: LangBashLike},
 }
@@ -235,6 +237,7 @@ const (
 	featureMultiNameFor    = "multi-name for loops"
 	featureCaseBrace       = "`case i {`"
 	featureRegexTest       = "regex tests"
+	featureTestLineBreak   = "a line break %s in `[[ ]]`"
 	featureMultiNameFunc   = "multi-name functions"
 	featureBuiltin         = "the %#q builtin"
 )

@@ -697,12 +697,12 @@ var printTests = []printCase{
 		"[[ a &&\n\tb &&\n\tc ]]",
 	},
 	{
-		"[[ a\n]]; foo",
-		"[[ a ]]\nfoo",
+		"[[ -n a\n]]; foo",
+		"[[ -n a ]]\nfoo",
 	},
 	{
-		"[[ a\n]] # comment",
-		"[[ a ]] # comment",
+		"[[ -n a\n]] # comment",
+		"[[ -n a ]] # comment",
 	},
 	{
 		"[[ a ]] &&\n# 1\n[[ b && $(c) == d ||\n# 2\ne || f ||\n# 3\ng ]]",
@@ -768,8 +768,8 @@ var printTests = []printCase{
 		"echo $((a +\n-b)) $((\n(a + b))) $((\n! a))",
 	},
 	{
-		"[[ (a\n) && b ]]",
-		"[[ (a) && b ]]",
+		"[[ (-n a\n) && b ]]",
+		"[[ (-n a) && b ]]",
 	},
 	samePrint("{\n\t[[ a || b ]]\n}"),
 	{
@@ -1408,18 +1408,20 @@ func TestPrintBinaryNextLine(t *testing.T) {
 			"a \\\n\t| b \\\n\t|\n\t#c2\n\tc",
 		},
 		samePrint("a \\\n\t&"),
-		samePrint("[[ a\n\t|| b ]]"),
+		samePrint("[[ -n a\n\t|| b ]]"),
+		samePrint("[[ a || b ]]"),
+		samePrint("[[ ! a ||\n\tb ]]"),
 		{
-			"[[ a &&\nb ]]",
-			"[[ a\n\t&& b ]]",
+			"[[ -n a &&\nb ]]",
+			"[[ -n a\n\t&& b ]]",
 		},
 		{
-			"[[ a ||\nb ||\nc ]]",
-			"[[ a\n\t|| b\n\t|| c ]]",
+			"[[ -n a ||\nb ||\nc ]]",
+			"[[ -n a\n\t|| b ||\n\tc ]]",
 		},
 		{
-			"if [[ a ||\nb ]]; then\nc\nfi",
-			"if [[ a\n\t|| b ]]; then\n\tc\nfi",
+			"if [[ -n a ||\nb ]]; then\nc\nfi",
+			"if [[ -n a\n\t|| b ]]; then\n\tc\nfi",
 		},
 		{
 			"((a \\\n\t|| b))",

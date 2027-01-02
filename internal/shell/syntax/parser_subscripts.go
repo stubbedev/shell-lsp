@@ -45,29 +45,17 @@ func (p *Parser) refElems() []RefElem {
 // followed by any further subscripts and members, like the [j] in a[i][j]=x or
 // [i][j]=x, and then lexes the next token.
 func (p *Parser) reference(name *Lit) (ArithmExpr, []RefElem) {
-	index, elems, _ := p.elemReference(name, false)
-	return index, elems
-}
-
-// elemReference parses a reference like [Parser.reference]. If appendable,
-// it also consumes the '+' of a "+=" which follows the reference, as in the
-// array element [i]+=x, and reports whether it did.
-func (p *Parser) elemReference(name *Lit, appendable bool) (ArithmExpr, []RefElem, bool) {
 	if !p.has(dialect.ElementReferences) {
-		return p.subscript(name), nil, false
+		return p.subscript(name), nil
 	}
 	old := p.quote
 	p.quote = runeByRune
 	index := p.subscript(name)
 	elems := p.refElems()
 	p.quote = old
-	appended := appendable && p.r == char.Plus && p.peek() == char.Equals
-	if appended {
-		p.rune()
-	}
 	p.tok = rightBrack // tells next that a `=` belongs to the subscript
 	p.next()
-	return index, elems, appended
+	return index, elems
 }
 
 // subscript parses the subscript of the array named by name, after its '['.

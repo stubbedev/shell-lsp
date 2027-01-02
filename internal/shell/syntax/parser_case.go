@@ -4,7 +4,7 @@
 package syntax
 
 import (
-	"slices"
+	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
@@ -107,100 +107,153 @@ func (p *Parser) caseItems(stop string) (items []*CaseItem) {
 
 // zshCasePatterns parses the patterns of a case item with [dialect.LangZsh], up to the
 // ")" which ends them, left as the current token. A leading "(" either opens
-// the list of patterns, as in `(a|b) cmd`, or starts a parenthesized group
-// which is part of the first pattern, as in `(a|b)*) cmd`; zsh tells them
+// the list of patterns, as in `(a|b) cmd`, or starts a group which is part of
+// the first pattern, as in `(a|b)*) cmd` or `(a|b) | c) cmd`; zsh tells them
 // apart by what follows the matching ")". The position of the opening "("
 // is valid only when the parentheses surround the list of patterns.
 func (p *Parser) zshCasePatterns() (pats []*Word, listLparen Pos) {
-	switch p.tok {
-	case leftParen, dblLeftParen:
+	if p.tok == leftParen || p.tok == dblLeftParen {
 		lparen := p.pos
-		group, bars, rparen := p.zshPatternGroup(lparen, p.tok == dblLeftParen)
+		group, bars := p.zshCaseGroup()
 		if p.err != nil {
 			return nil, Pos{}
 		}
-		switch p.r {
-		case char.Space, char.Tab, char.CarriageReturn, char.Newline, escNewl, char.Semicolon, char.Ampersand, runeEOF:
-			if slices.Contains(group, nil) {
-				p.posErr(lparen, msgPatternWords)
+		if p.zshCaseListEnd() {
+			for i, w := range group {
+				end := p.pos
+				if i < len(bars) {
+					end = bars[i]
+				}
+				group[i] = trimPattern(w, end)
 			}
-			return group, lparen // the optional "(" before the patterns
+			return group, lparen
 		}
-		pats = append(pats, p.zshGroupWord(lparen, group, bars, rparen))
-	default:
+		pats = append(pats, p.zshGroupPattern(lparen, group, bars))
+	} else {
+		start := p.pos
 		pats = append(pats, p.zshCasePattern())
+		if p.pos == start && p.tok != or && p.tok != orOr {
+			p.curErr(msgPatternWords)
+		}
 	}
-	for p.tok == or {
-		p.next()
+	for p.err == nil {
+		switch p.tok {
+		case or:
+			p.next()
+		case orOr:
+			// An empty pattern between the two bars.
+			pats = append(pats, emptyPattern(posAddCol(p.pos, 1)))
+			p.next()
+		case rightParen:
+			return pats, Pos{}
+		default:
+			p.curErr(msgPatternSeparator, or)
+			continue
+		}
 		pats = append(pats, p.zshCasePattern())
-	}
-	if p.tok != rightParen {
-		p.curErr(msgPatternSeparator, or)
 	}
 	return pats, Pos{}
 }
 
-// zshCasePattern parses a single zsh case pattern, which may start with a
-// parenthesized group of patterns.
+// zshCasePattern parses a zsh case pattern outside of parentheses, which may
+// be empty next to a "|", like the last one in `a|) cmd`.
 func (p *Parser) zshCasePattern() *Word {
-	switch p.tok {
-	case leftParen, dblLeftParen:
-		lparen := p.pos
-		group, bars, rparen := p.zshPatternGroup(lparen, p.tok == dblLeftParen)
-		return p.zshGroupWord(lparen, group, bars, rparen)
+	pos := p.pos
+	if w := p.getWord(); w != nil {
+		return w
 	}
-	w := p.getWord()
-	if w == nil {
+	return emptyPattern(pos)
+}
+
+func emptyPattern(pos Pos) *Word {
+	return &Word{Parts: []WordPart{&Lit{ValuePos: pos, ValueEnd: pos}}}
+}
+
+// zshCaseGroup reads the parenthesized group which starts a case item, up to
+// its ")", left as the current token. It returns the patterns in it with the
+// blanks around them, nil for an empty one, and the positions of each "|".
+func (p *Parser) zshCaseGroup() (pats []*Word, bars []Pos) {
+	lparen, quote := p.pos, p.quote
+	p.quote, p.group = globGroup, openGroup{}
+	switch {
+	case p.tok == dblLeftParen: // the first pattern starts with a group
+		p.tok, p.pos = leftParen, posAddCol(p.pos, 1)
+	case p.r == char.RightParen:
 		p.curErr(msgPatternWords)
+	default:
+		p.next()
+	}
+	pats = append(pats, p.getWord())
+	for p.tok == or {
+		bars = append(bars, p.pos)
+		p.next()
+		pats = append(pats, p.getWord())
+	}
+	if p.err == nil && p.tok != rightParen {
+		p.matchingErr(lparen, leftParen, rightParen)
+	}
+	p.quote = quote
+	return pats, bars
+}
+
+// zshCaseListEnd reports whether the current ")" ends the list of patterns of
+// a case item, rather than a group in its first pattern, which goes on right
+// after it or is followed by another "|" or ")".
+func (p *Parser) zshCaseListEnd() bool {
+	for p.r == escNewl {
+		p.rune()
+	}
+	switch p.r {
+	case char.VerticalBar, char.RightParen:
+		return false
+	case char.Space, char.Tab:
+		for i := 0; ; i++ {
+			switch p.byteAhead(i) {
+			case char.Space, char.Tab:
+			case char.VerticalBar, char.RightParen:
+				return false
+			default:
+				return true
+			}
+		}
+	case char.LessThan:
+		return p.peek() != char.LeftParen && !p.zshNumRange()
+	case char.GreaterThan:
+		return p.peek() != char.LeftParen
+	}
+	return p.zshWordEnd(p.r)
+}
+
+// trimPattern drops the blanks around a pattern of a list in parentheses,
+// which ends at end and is nil if empty. Like in zsh, a newline is kept.
+func trimPattern(w *Word, end Pos) *Word {
+	const blanks = " \t"
+	if w == nil {
+		return emptyPattern(end)
+	}
+	if first, ok := w.Parts[0].(*Lit); ok {
+		text := strings.TrimLeft(first.Value, blanks)
+		first.ValuePos = posAddCol(first.ValuePos, len(first.Value)-len(text))
+		if first.Value = text; text == textNone && len(w.Parts) > 1 {
+			w.Parts = w.Parts[1:]
+		}
+	}
+	if last, ok := w.Parts[len(w.Parts)-1].(*Lit); ok {
+		text := strings.TrimRight(last.Value, blanks)
+		if escaped := len(text) - len(strings.TrimRight(text, TextBackslash)); escaped%2 == 1 && len(text) < len(last.Value) {
+			text = last.Value[:len(text)+1]
+		}
+		last.ValueEnd = posAddCol(last.ValueEnd, len(text)-len(last.Value))
+		if last.Value = text; text == textNone && len(w.Parts) > 1 {
+			w.Parts = w.Parts[:len(w.Parts)-1]
+		}
 	}
 	return w
 }
 
-// zshPatternGroup parses the patterns of a parenthesized group, separated by
-// "|", after its "(" at lparen, and returns them with the positions of the
-// "|" and of the closing ")", which is left as the current token. If nested
-// is set, the "(" was lexed as part of "((", so the first pattern starts with
-// another group, as in `((a|b)|c)`.
-func (p *Parser) zshPatternGroup(lparen Pos, nested bool) (pats []*Word, bars []Pos, rparen Pos) {
-	// A '#' directly after '(' is part of the pattern, like in `(#i)foo`.
-	defer func(old bool) { p.wordCont = old }(p.wordCont)
-	p.wordCont = true
-	if nested {
-		inner := posAddCol(lparen, 1)
-		group, innerBars, innerRparen := p.zshPatternGroup(inner, false)
-		pats = append(pats, p.zshGroupWord(inner, group, innerBars, innerRparen))
-	} else {
-		p.next()
-		pats = append(pats, p.zshGroupAlternative())
-	}
-	for p.err == nil && p.tok == or {
-		bars = append(bars, p.pos)
-		p.next()
-		pats = append(pats, p.zshGroupAlternative())
-	}
-	rparen = p.pos
-	if p.err == nil && p.tok != rightParen {
-		p.matchingErr(lparen, leftParen, rightParen)
-	}
-	return pats, bars, rparen
-}
-
-// zshGroupAlternative parses one of the patterns separated by "|" in a
-// parenthesized group, which zsh allows to be empty, as in `(|l)server` or
-// `(un|)install`; an empty one is returned as nil.
-func (p *Parser) zshGroupAlternative() *Word {
-	if p.tok == or || p.tok == rightParen {
-		return nil
-	}
-	return p.zshCasePattern()
-}
-
-// zshGroupWord builds the word for a pattern starting with a parenthesized
-// group, consuming the closing ")" and whatever continues the word after it.
-func (p *Parser) zshGroupWord(lparen Pos, group []*Word, bars []Pos, rparen Pos) *Word {
-	if p.err != nil {
-		return nil
-	}
+// zshGroupPattern builds the word for a pattern which starts with a group at
+// lparen, consuming its ")" and whatever continues the word after it.
+func (p *Parser) zshGroupPattern(lparen Pos, group []*Word, bars []Pos) *Word {
 	// A '#' directly after the closing ')' continues the word,
 	// like in `(a)#b)`, rather than starting a comment.
 	defer func(old bool) { p.wordCont = old }(p.wordCont)
@@ -217,7 +270,7 @@ func (p *Parser) zshGroupWord(lparen Pos, group []*Word, bars []Pos, rparen Pos)
 			parts = append(parts, w.Parts...)
 		}
 	}
-	parts = append(parts, punct(rparen, TextRightParen))
+	parts = append(parts, punct(p.pos, TextRightParen))
 	p.next()
 	if !p.spaced {
 		parts = p.wordParts(parts)

@@ -229,6 +229,15 @@ func dollarOnAssignedName(e Error, text string) (Error, bool) {
 }
 
 func doubleBracketOperand(e Error, text string) (Error, bool) {
+	if name, ok := strings.CutSuffix(e.Message, "` must be followed by a word"); ok {
+		name = strings.TrimPrefix(name, "`")
+		after, ok := strings.CutPrefix(text[e.Span.Start:], name)
+		if !ok || !strings.HasPrefix(strings.TrimLeft(after, " \t"), "]]") {
+			return Error{}, false
+		}
+		e.Message = fmt.Sprintf("`%s` is missing its operand before `]]`", name)
+		return e, true
+	}
 	operator, ok := quotedToken(e.Message, "not a valid test operator: ")
 	if !ok {
 		return Error{}, false
@@ -241,8 +250,6 @@ func doubleBracketOperand(e Error, text string) (Error, bool) {
 	switch {
 	case operator == "]":
 		e.Message = "a test opened with `[[` must be closed with `]]`, not `]`"
-	case last == "]]" && len(words) > 1:
-		e.Message = fmt.Sprintf("`%s` is missing its operand before `]]`", words[len(words)-2])
 	case strings.HasSuffix(last, "]]"):
 		e.Message = fmt.Sprintf("put a space before `]]`; glued to `%s` it does not close the test", strings.TrimSuffix(last, "]]"))
 	case last == "[":

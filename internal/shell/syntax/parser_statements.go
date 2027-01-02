@@ -32,10 +32,8 @@ loop:
 				continue
 			}
 		case _LitWord:
-			for _, stop := range stops {
-				if p.val == stop {
-					break loop
-				}
+			if slices.Contains(stops, p.val) && !p.startsGlob() {
+				break loop
 			}
 			if p.val == TextRightBrace {
 				p.curErr(msgClosesBlock, rightBrace)
@@ -277,7 +275,11 @@ func (p *Parser) command(s *Stmt) *Stmt {
 		// Set for POSIX words which [Parser.posixReserved] rejects
 		// unless they name a func declaration.
 		reserved := dialect.NoConstruct
-		switch p.val {
+		reservedWord := p.val
+		if p.startsGlob() {
+			reservedWord = textNone
+		}
+		switch reservedWord {
 		case TextIf:
 			p.ifClause(s)
 		case TextWhile, TextUntil:

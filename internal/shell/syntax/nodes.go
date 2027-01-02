@@ -456,7 +456,7 @@ func (n *NamespaceClause) End() Pos { return n.Body.End() }
 type IfClause struct {
 	Position Pos // position of the starting "if", "elif", or "else" token
 	ThenPos  Pos // position of "then", or of "{" with Braces; empty with Short or if this is an "else"
-	FiPos    Pos // position of "fi", shared with .Else if non-nil; empty without "fi"
+	FiPos    Pos // position of "fi", shared with .Else if non-nil; empty without "fi", which zsh allows after a body in braces
 	Rbrace   Pos // position of "}" with Braces
 
 	Braces bool // zsh's alternate form with { } instead of "then"
@@ -479,7 +479,7 @@ func (c *IfClause) End() Pos {
 		last = last.Else
 	}
 	switch {
-	case last.Braces:
+	case last.Braces && !c.FiPos.IsValid():
 		return posAddCol(last.Rbrace, len(TextRightBrace))
 	case last.Short:
 		if len(last.Then) > 0 {

@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
@@ -10,32 +11,81 @@ import (
 const explicitQualifierPrefix = "(#q"
 
 func GlobQualifiers(w *syntax.Word, bare bool) int {
-	start := len(w.Parts)
-	if bare && start > 0 && bareQualifier(w.Parts[start-1]) {
-		start--
+	end := len(w.Parts)
+	if start := GroupStart(w.Parts); bare && start >= 0 && bareQualifier(w.Parts[start:]) {
+		end = start
 	}
-	for start > 0 && explicitQualifier(w.Parts[start-1]) {
-		start--
+	for {
+		start := GroupStart(w.Parts[:end])
+		if start < 0 || !litEdge(w.Parts[start], strings.HasPrefix, explicitQualifierPrefix) {
+			return end
+		}
+		end = start
 	}
-	return start
 }
 
-func group(part syntax.WordPart) (string, bool) {
+// GroupStart returns the index of the part which opens the zsh group that the
+// last of parts closes, like the (N) in *(N), or -1 if it closes none. A group
+// with quotes or expansions in it, like (e:'cmd':), takes several parts.
+func GroupStart(parts []syntax.WordPart) int {
+	if len(parts) == 0 || !litEdge(parts[len(parts)-1], strings.HasSuffix, ")") {
+		return -1
+	}
+	depth := 0
+	for i, part := range slices.Backward(parts) {
+		if lit, ok := part.(*syntax.Lit); ok {
+			depth += unopenedParens(lit.Value)
+		}
+		if depth <= 0 {
+			if depth < 0 || !litEdge(part, strings.HasPrefix, "(") {
+				return -1
+			}
+			return i
+		}
+	}
+	return -1
+}
+
+// litEdge reports whether part is a literal with the text at the edge which has
+// looks at.
+func litEdge(part syntax.WordPart, has func(s, edge string) bool, text string) bool {
 	lit, ok := part.(*syntax.Lit)
-	if !ok || len(lit.Value) < 2 || lit.Value[0] != char.LeftParen || lit.Value[len(lit.Value)-1] != char.RightParen {
-		return "", false
+	return ok && has(lit.Value, text)
+}
+
+func unopenedParens(text string) int {
+	count := 0
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case char.Backslash:
+			i++
+		case char.LeftParen:
+			count--
+		case char.RightParen:
+			count++
+		}
 	}
-	return lit.Value, true
+	return count
 }
 
-func explicitQualifier(part syntax.WordPart) bool {
-	value, ok := group(part)
-	return ok && strings.HasPrefix(value, explicitQualifierPrefix)
-}
-
-func bareQualifier(part syntax.WordPart) bool {
-	value, ok := group(part)
-	return ok && QualifierText(value[1:len(value)-1])
+func bareQualifier(group []syntax.WordPart) bool {
+	for i, part := range group {
+		lit, ok := part.(*syntax.Lit)
+		if !ok {
+			continue
+		}
+		text := lit.Value
+		if i == 0 {
+			text = text[1:]
+		}
+		if i == len(group)-1 {
+			text = text[:len(text)-1]
+		}
+		if !QualifierText(text) {
+			return false
+		}
+	}
+	return true
 }
 
 func QualifierText(text string) bool {

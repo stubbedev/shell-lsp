@@ -19,6 +19,7 @@ func (p *Parser) testClause(s *Stmt) {
 	// the comments inside the test belong to its statement.
 	s.Comments = append(s.Comments, p.accComs...)
 	p.accComs = nil
+	p.quote = old.quote // what follows the "]]" is not part of the test
 	tc.Right = p.matchedRsrv(tc.Left, dblLeftBrack, dblRightBrack)
 	p.postNested(old)
 	s.Cmd = tc
@@ -40,11 +41,7 @@ func (p *Parser) testExprAnd() TestExpr {
 func (p *Parser) testExprList(op token, operand func() TestExpr) TestExpr {
 	p.got(_Newl)
 	left := operand()
-	if left == nil {
-		return left
-	}
-	p.got(_Newl)
-	if p.tok != op {
+	if left == nil || p.tok != op {
 		return left
 	}
 	b := &BinaryTest{
@@ -71,7 +68,12 @@ func (p *Parser) testExprBinary() TestExpr {
 		return left
 	}
 	for {
-		p.got(_Newl)
+		if p.tok == _Newl {
+			if _, lone := left.(*Word); lone {
+				p.require(p.pos, dialect.TestLineBreak, descLoneWord)
+			}
+			p.next()
+		}
 		switch p.tok {
 		case andAnd, orOr, _EOF, rightParen:
 			return left
@@ -87,6 +89,8 @@ func (p *Parser) testExprBinary() TestExpr {
 				p.curErr(msgTestOperator, p.val)
 			}
 		case rdrIn, rdrOut:
+		case _LitRedir:
+			p.curErr(msgTestDescriptor, p.val)
 		case _Lit:
 			p.curErr(msgTestOperatorLiteral)
 		default:
@@ -99,18 +103,20 @@ func (p *Parser) testExprBinary() TestExpr {
 		}
 		if b.Op == TsReMatch {
 			p.require(p.pos, dialect.RegexTest)
-			p.rxOpenParens = 0
-			// TODO(mvdan): Using nested states within a regex will break in
-			// all sorts of ways. The better fix is likely to use a stop
-			// token, like we do with heredocs.
-			p.quote = testExprRegexp
+			if !p.lang.In(dialect.LangZsh) { // where it is like any other word
+				p.rxOpenParens, p.rxOpenBracks = 0, 0
+				// TODO(mvdan): Using nested states within a regex will break in
+				// all sorts of ways. The better fix is likely to use a stop
+				// token, like we do with heredocs.
+				p.quote = testExprRegexp
+			}
 		}
 		if _, ok := b.X.(*Word); !ok {
 			p.posErr(b.OpPos, msgComplexTest,
 				AndTest, OrTest, dblRightBrack)
 		}
 		p.next()
-		b.Y = p.followWordTok(token(b.Op), b.OpPos)
+		b.Y = p.testOperand(token(b.Op), b.OpPos)
 		left = b
 	}
 }
@@ -119,9 +125,15 @@ func (p *Parser) testExprUnary() TestExpr {
 	switch p.tok {
 	case _EOF, rightParen:
 		return nil
+	case _LitRedir:
+		p.curErr(msgTestDescriptor, p.val)
 	case _LitWord:
 		op := token(unaryTestOps[p.val])
 		switch op {
+		case exclMark:
+			if !p.startsGlob() {
+				p.tok = op
+			}
 		case illegalTok:
 		case tsRefVar: // not available in mksh nor zsh
 			if p.has(dialect.TestNameRef) {
@@ -151,8 +163,13 @@ func (p *Parser) testExprUnary() TestExpr {
 		tsUsrOwn, tsModif, tsRead, tsWrite, tsExec, tsNoEmpty,
 		tsFdTerm, tsEmpStr, tsNempStr, tsOptSet, tsVarSet, tsRefVar:
 		u := &UnaryTest{OpPos: p.pos, Op: UnTestOperator(p.tok)}
+		name := p.val
 		p.next()
-		u.X = p.followWordTok(token(u.Op), u.OpPos)
+		if p.lang.In(dialect.LangZsh) && p.testOperandsEnd() {
+			// An operator alone is a word like any other, as in `[[ -f ]]`.
+			return p.wordOne(&Lit{ValuePos: u.OpPos, ValueEnd: posAddCol(u.OpPos, len(name)), Value: name})
+		}
+		u.X = p.testOperand(token(u.Op), u.OpPos)
 		return u
 	case leftParen:
 		pe := &ParenTest{Lparen: p.pos}
@@ -163,7 +180,7 @@ func (p *Parser) testExprUnary() TestExpr {
 		pe.Rparen = p.matched(pe.Lparen, leftParen, rightParen)
 		return pe
 	case _LitWord:
-		if p.val == TextDoubleRightBracket {
+		if p.val == TextDoubleRightBracket || p.stopToken() {
 			return nil
 		}
 		fallthrough
@@ -177,6 +194,29 @@ func (p *Parser) testExprUnary() TestExpr {
 		// otherwise we'd return a typed nil above
 		return nil
 	}
+}
+
+// testOperand parses the word after the operator op at pos.
+func (p *Parser) testOperand(op token, pos Pos) *Word {
+	if p.tok == _Newl {
+		p.require(p.pos, dialect.TestLineBreak, descOperand)
+		p.next()
+	}
+	if p.tok == _LitWord {
+		switch p.val {
+		case TextDoubleRightBracket:
+			// mksh takes any word, and ksh93 any regex.
+			if p.lang.In(dialect.LangMirBSDKorn) || op == tsReMatch && p.lang.In(dialect.LangKsh93) {
+				break
+			}
+			p.followErr(pos, op, noQuote(descWord))
+		case TextRightBrace:
+			if p.lang.In(dialect.LangZsh) {
+				p.followErr(pos, op, noQuote(descWord))
+			}
+		}
+	}
+	return p.followWordTok(op, pos)
 }
 
 // zshModuleTestName reports whether name, read where a test operator could
@@ -221,6 +261,7 @@ func (p *Parser) zshPrefixModuleTest(w *Word) *ModuleTest {
 func (p *Parser) zshInfixModuleTest(left *Word) *ModuleTest {
 	mt := &ModuleTest{Left: left, Name: p.lit(p.pos, p.val)}
 	p.next()
+	p.got(_Newl)
 	if arg := p.getWord(); arg != nil {
 		mt.Args = []*Word{arg}
 	} else {
@@ -229,11 +270,12 @@ func (p *Parser) zshInfixModuleTest(left *Word) *ModuleTest {
 	return mt
 }
 
-// testOperandsEnd reports whether the current token ends the operands of a
-// test expression.
+// testOperandsEnd reports whether the current token, or the one after a
+// newline, ends the operands of a zsh test expression.
 func (p *Parser) testOperandsEnd() bool {
+	p.got(_Newl)
 	switch p.tok {
-	case _EOF, _Newl, andAnd, orOr, rightParen:
+	case _EOF, andAnd, orOr, rightParen:
 		return true
 	case _LitWord:
 		return p.val == TextDoubleRightBracket

@@ -32,7 +32,7 @@ func TestSyntaxErrorsExplainTheLikelyMistake(t *testing.T) {
 		{src: "if[ -d /tmp ]; then :; fi\n", message: "put a space between `if` and `[`; glued together they form one word instead of a keyword and a test", at: "["},
 		{src: "if [[ $1 = x ]; then :; fi\n", message: "a test opened with `[[` must be closed with `]]`, not `]`", at: "];"},
 		{src: "if [[ $1 = x]]; then :; fi\n", message: "put a space before `]]`; glued to `x` it does not close the test", at: ";"},
-		{src: "if [[ -z ]]; then :; fi\n", message: "`-z` is missing its operand before `]]`", at: ";"},
+		{src: "if [[ -z ]]; then :; fi\n", message: "`-z` is missing its operand before `]]`", at: "-z"},
 		{src: "if [[ [ -d a ] ]]; then :; fi\n", message: "inside `[[ ]]`, group conditions with `( )`, not with nested `[ ]`", at: "-d"},
 		{src: "if [[ \\( $1 = x \\) ]]; then :; fi\n", message: "inside `[[ ]]`, group conditions with plain `( )`; do not escape or quote the parentheses", at: "$1"},
 		{src: "if [[ echo \"$x\" ]]; then :; fi\n", message: "expected a test operator after `echo`; to check whether a command succeeds, run it without `[[ ]]`", at: "\"$x\""},
