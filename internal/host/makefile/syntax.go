@@ -1,9 +1,11 @@
 package makefile
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
@@ -139,5 +141,34 @@ type File struct {
 	Errors       []Error
 	ExportAll    bool
 
-	values settledValues
+	values   settledValues
+	lines    *textline.Table
+	assigned map[string][]*Assignment
+	computed bool
+	declared map[string][]int
 }
+
+func newFile(text string) *File {
+	return &File{Text: text, lines: textline.NewTable(text), assigned: map[string][]*Assignment{}, declared: map[string][]int{}}
+}
+
+func (f *File) addAssignment(a *Assignment) {
+	f.Assignments = append(f.Assignments, a)
+	f.assigned[a.Name.Text] = append(f.assigned[a.Name.Text], a)
+	f.computed = f.computed || len(a.Targets) == 0 && a.Name.Expr.Dynamic()
+}
+
+func (f *File) addDirective(d *Directive) {
+	f.Directives = append(f.Directives, d)
+	for _, n := range d.Names {
+		f.declared[n.Text] = append(f.declared[n.Text], d.Span.Start)
+	}
+}
+
+func (f *File) declares(name string, from, to int) bool {
+	starts := f.declared[name]
+	i := sort.SearchInts(starts, from)
+	return i < len(starts) && starts[i] < to
+}
+
+func (f *File) line(offset int) int { return f.lines.Line(offset) }

@@ -25,7 +25,7 @@ func (p *reader) expandedSeparator(targets []Word, s ruleText) bool {
 		v := p.exprValue(t.Expr, t.Span.Start, nil)
 		start := line.Len()
 		line.WriteString(v.text)
-		if !v.known || strings.ContainsAny(line.String(), `\#`) {
+		if !v.known || strings.ContainsAny(v.text, `\#`) {
 			return false
 		}
 		if i := strings.IndexAny(v.text, separators); t.Expr.Dynamic() && i >= 0 {

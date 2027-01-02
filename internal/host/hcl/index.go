@@ -10,6 +10,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/host/hcl/syntax"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
 	"github.com/stubbedev/shell-lsp/internal/shell/analysis/semantic"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 )
 
 const maxDetail = 80
@@ -17,6 +18,7 @@ const maxDetail = 80
 type indexer struct {
 	doc    *Document
 	src    string
+	lines  *textline.Table
 	ix     *model.Index
 	scopes model.Scope
 	idents map[int]semantic.Token
@@ -39,7 +41,7 @@ func detail(text string) string {
 func (d *Document) index(shells []model.Shell) *model.Index {
 	f := d.File
 	ix := &model.Index{Shells: shells, Extends: map[model.Scope][]model.Scope{}, Broken: len(f.Errors) > 0}
-	in := &indexer{doc: d, src: f.Text, ix: ix, idents: map[int]semantic.Token{}}
+	in := &indexer{doc: d, src: f.Text, lines: textline.NewTable(f.Text), ix: ix, idents: map[int]semantic.Token{}}
 	if d.Flavour == Bake {
 		in.bakeBody(f.Body)
 	} else {
@@ -510,7 +512,7 @@ func (in *indexer) report(code finding.Code, span Span, format string, args ...a
 	in.ix.Findings = append(in.ix.Findings, hostcheck.Finding(code, span, fmt.Sprintf(format, args...)))
 }
 
-func (in *indexer) line(offset int) int { return strings.Count(in.src[:offset], "\n") + 1 }
+func (in *indexer) line(offset int) int { return in.lines.Line(offset) }
 
 func (in *indexer) duplicates(body *syntax.Body) {
 	attributes := map[string]*syntax.Attribute{}

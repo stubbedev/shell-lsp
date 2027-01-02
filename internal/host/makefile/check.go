@@ -3,12 +3,13 @@ package makefile
 import (
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
+	"sync"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
 	"github.com/stubbedev/shell-lsp/internal/host/model"
-	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
 var errorCodes = map[ErrorKind]finding.Code{
@@ -25,11 +26,12 @@ var errorCodes = map[ErrorKind]finding.Code{
 
 func (f *File) check(replacements []replacement, replaced map[*Rule]bool) []finding.Finding {
 	var out []finding.Finding
+	recipes := sync.OnceValue(f.recipeLines)
 	for _, e := range f.Errors {
 		switch e.Kind {
 		case ErrDeferredUnterminated:
 		case ErrUnterminated:
-			switch r := f.recipeRule(e.Span); {
+			switch r := recipes().ruleAt(e.Span.Start); {
 			case r != nil && replaced[r]:
 				out = append(out, hostcheck.Finding(hostcheck.CodeMakeDeferredUnterminatedReference, e.Span, e.Message+"; a later recipe replaces this one, so make never expands it"))
 			case r != nil && r.NoTargets:
@@ -52,14 +54,29 @@ func (f *File) check(replacements []replacement, replaced map[*Rule]bool) []find
 	return append(out, f.duplicateRecipes(replacements)...)
 }
 
-func (f *File) recipeRule(at Span) *Rule {
-	i := slices.IndexFunc(f.Rules, func(r *Rule) bool {
-		return slices.ContainsFunc(r.Recipe, func(l RecipeLine) bool { return l.Span.Start <= at.Start && at.Start <= l.Span.End })
-	})
-	if i < 0 {
+type ruledLine struct {
+	span Span
+	rule *Rule
+}
+
+type recipeLines []ruledLine
+
+func (f *File) recipeLines() recipeLines {
+	var out recipeLines
+	for _, r := range f.Rules {
+		for _, l := range r.Recipe {
+			out = append(out, ruledLine{span: l.Span, rule: r})
+		}
+	}
+	return out
+}
+
+func (lines recipeLines) ruleAt(offset int) *Rule {
+	i := sort.Search(len(lines), func(i int) bool { return lines[i].span.End >= offset })
+	if i == len(lines) || lines[i].span.Start > offset {
 		return nil
 	}
-	return f.Rules[i]
+	return lines[i].rule
 }
 
 func (f *File) patternUsed(at Span) (string, bool) {
@@ -121,16 +138,6 @@ func (f *File) recipeless() []string {
 		}
 	}
 	return out
-}
-
-func (f *File) line(offset int) int {
-	n := 1
-	for _, c := range f.Text[:offset] {
-		if c == char.Newline {
-			n++
-		}
-	}
-	return n
 }
 
 func (f *File) alternatives() model.Alternatives {

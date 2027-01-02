@@ -332,11 +332,9 @@ func (r *reading) rootOf(chain []syntax.Node, e syntax.Expr, hops int) (evaluate
 func (r *reading) identRoot(chain []syntax.Node, id *syntax.Ident, hops int) (evaluatedRoot, bool) {
 	ref, ok := r.table.Of(id)
 	if ok && ref.Kind == scope.Dynamic && id.Name != pkgsName && id.Name != LibName {
-		for _, with := range r.table.Withs(ref.With) {
-			if root, known := r.rootOf(chain, with.Scope, hops-1); known && root.nixpkgs {
-				root.path = slices.Concat(root.path, []string{id.Name})
-				return root, true
-			}
+		if root, known := r.withRoot(chain, ref.With, hops-1); known {
+			root.path = slices.Concat(root.path, []string{id.Name})
+			return root, true
 		}
 	}
 	if ok && ref.Kind == scope.Definition {
@@ -357,6 +355,36 @@ func (r *reading) identRoot(chain []syntax.Node, id *syntax.Ident, hops int) (ev
 		return evaluatedRoot{nixpkgs: true, path: []string{LibName}}, true
 	}
 	return evaluatedRoot{}, false
+}
+
+type withHop struct {
+	with *syntax.With
+	hops int
+}
+
+type withRoot struct {
+	root  evaluatedRoot
+	known bool
+}
+
+func (r *reading) withRoot(chain []syntax.Node, innermost *syntax.With, hops int) (evaluatedRoot, bool) {
+	var found withRoot
+	var tried []withHop
+	for with := innermost; with != nil && !found.known; with = r.table.OuterWith(with) {
+		at := withHop{with: with, hops: hops}
+		if known, done := r.withs[at]; done {
+			found = known
+			break
+		}
+		tried = append(tried, at)
+		if root, known := r.rootOf(chain, with.Scope, hops); known && root.nixpkgs {
+			found = withRoot{root: root, known: true}
+		}
+	}
+	for _, at := range tried {
+		r.withs[at] = found
+	}
+	return found.root, found.known
 }
 
 func (r *reading) boundRoot(chain []syntax.Node, d *scope.Def, hops int) (evaluatedRoot, bool) {

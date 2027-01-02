@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/document/docstore"
@@ -481,13 +482,14 @@ func (s Script) authored(scripts []textspan.Span, shell dialect.Shell, errs []pa
 		i := min(sort.Search(len(scripts), func(i int) bool { return scripts[i].End > e.Span.Start }), len(scripts)-1)
 		byScript[i] = append(byScript[i], e)
 	}
+	blanked := sync.OnceValue(s.blanked)
 	out := make([]parser.Error, 0, len(errs))
 	for i, within := range byScript {
 		switch {
 		case slices.ContainsFunc(within, written):
 			within = slices.DeleteFunc(within, func(e parser.Error) bool { return !written(e) })
 		case len(within) > 0:
-			if own := s.ownErrors(scripts[i], shell); len(own) > 0 {
+			if own := parser.ParseScripts(blanked(), scripts[i:i+1], shell, s.Doc).Errors; len(own) > 0 {
 				within = own
 			}
 		}
@@ -496,12 +498,12 @@ func (s Script) authored(scripts []textspan.Span, shell dialect.Shell, errs []pa
 	return out
 }
 
-func (s Script) ownErrors(script textspan.Span, shell dialect.Shell) []parser.Error {
+func (s Script) blanked() string {
 	text := []byte(s.Doc.Text())
-	for i := script.Start; i < script.End; i++ {
-		if text[i] != char.Newline && s.Doc.Synthetic(i) {
+	for i, c := range text {
+		if c != char.Newline && s.Doc.Synthetic(i) {
 			text[i] = char.Space
 		}
 	}
-	return parser.ParseScripts(string(text), []textspan.Span{script}, shell, s.Doc).Errors
+	return string(text)
 }

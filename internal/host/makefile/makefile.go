@@ -71,7 +71,7 @@ type reader struct {
 	posix    bool
 	evidence string
 
-	targetShells    []*Assignment
+	targetShells    map[string]*Assignment
 	bareExport      bool
 	exportAllTarget bool
 	evaluating      bool
@@ -81,7 +81,7 @@ type reader struct {
 }
 
 func Parse(text string) *File {
-	p := &reader{text: text, prefix: defaultPrefix, file: &File{Text: text}, named: map[*Rule]value{}, colons: map[armTarget]*Rule{}}
+	p := &reader{text: text, prefix: defaultPrefix, file: newFile(text), named: map[*Rule]value{}, colons: map[armTarget]*Rule{}}
 	if nul := strings.IndexByte(text, 0); nul >= 0 {
 		p.fail(ErrSyntax, Span{Start: nul, End: nul + 1}, "make reads lines as C strings: a NUL byte drops the rest of its line and joins the next one onto it")
 	}
@@ -103,7 +103,7 @@ func project(f *File) (*projection.Map, dialect.Detection, map[*Rule]bool) {
 	detection, analysed := p.dialect()
 	b.Shell(detection)
 	b.Region(encode)
-	prelude := p.prelude(f)
+	options, inherited := p.shellOptions(), projection.Inherit(f.exported())
 	exprs := map[int]Expr{}
 	for _, rule := range f.Rules {
 		for _, l := range rule.Recipe {
@@ -124,10 +124,10 @@ func project(f *File) (*projection.Map, dialect.Detection, map[*Rule]bool) {
 			lines = append(lines, p.recipeLine(l))
 		}
 		if p.oneShell {
-			b.OneShell(prelude, slices.DeleteFunc(lines, projection.RecipeLine.Empty), body)
+			b.OneShell(options, inherited, slices.DeleteFunc(lines, projection.RecipeLine.Empty), body)
 			continue
 		}
-		shells := b.LineShells(prelude)
+		shells := b.LineShells(options, inherited)
 		for _, l := range lines {
 			shells.Add(l, body)
 		}
@@ -136,30 +136,33 @@ func project(f *File) (*projection.Map, dialect.Detection, map[*Rule]bool) {
 }
 
 func (p *reader) ruleShell(r *Rule, global dialect.Detection, analysed bool) (dialect.Detection, bool) {
-	for _, a := range slices.Backward(p.targetShells) {
-		if !slices.ContainsFunc(a.Targets, func(t Word) bool {
-			return slices.ContainsFunc(r.Targets, func(target Word) bool { return target.Text == t.Text })
-		}) {
-			continue
+	var last *Assignment
+	for _, t := range r.Targets {
+		if a := p.targetShells[t.Text]; a != nil && (last == nil || a.Span.Start > last.Span.Start) {
+			last = a
 		}
-		value, literal := a.Value.Literal(p.text)
-		if !literal {
-			return dialect.Detection{}, false
-		}
-		d, ok := shellDialect(value)
-		return dialect.Detection{Dialect: d, Source: dialect.SourceHostSetting, Evidence: oneLine(p.text[a.Span.Start:a.Value.Span.End])}, ok
 	}
-	return global, analysed
+	if last == nil {
+		return global, analysed
+	}
+	value, literal := last.Value.Literal(p.text)
+	if !literal {
+		return dialect.Detection{}, false
+	}
+	d, ok := shellDialect(value)
+	return dialect.Detection{Dialect: d, Source: dialect.SourceHostSetting, Evidence: oneLine(p.text[last.Span.Start:last.Value.Span.End])}, ok
 }
 
 func (f *File) settings() *reader {
-	p := &reader{text: f.Text, prefix: defaultPrefix, file: f}
+	p := &reader{text: f.Text, prefix: defaultPrefix, file: f, targetShells: map[string]*Assignment{}}
 	for _, a := range f.Assignments {
 		if len(a.Targets) == 0 && !a.Define {
 			p.setting(a)
 		}
 		if len(a.Targets) > 0 && a.Name.Text == "SHELL" && a.Op != "+=" && a.Op != "?=" {
-			p.targetShells = append(p.targetShells, a)
+			for _, t := range a.Targets {
+				p.targetShells[t.Text] = a
+			}
 		}
 	}
 	for _, r := range f.Rules {
@@ -240,7 +243,7 @@ func (p *reader) parse() {
 		}
 	}
 	for _, c := range p.open {
-		line := strings.Count(p.text[:c.Open.Keyword.Span.Start], "\n") + 1
+		line := p.file.line(c.Open.Keyword.Span.Start)
 		p.fail(ErrConditional, Span{Start: len(p.text), End: len(p.text)}, fmt.Sprintf("the `%s` on line %d has no `endif`", c.Open.Keyword.Text, line))
 		c.Broken = true
 		c.Span.End = len(p.text)
@@ -424,14 +427,13 @@ func (p *reader) deferred(first int, a *Assignment) {
 }
 
 func (p *reader) read(a *Assignment) {
-	chain := p.appended(a)
-	if len(chain) == 0 || !chain[len(chain)-1].open() {
+	if last := p.lastAppended(a); last == nil || !last.open() {
 		a.Readings = []*Reading{newReading(p.text, a.Value, []Fragment{{Assignment: a, Start: a.Value.Span.Start}})}
 		return
 	}
 	var joined strings.Builder
-	fragments := make([]Fragment, 0, len(chain)+1)
-	for _, f := range append(chain, a) {
+	var fragments []Fragment
+	for _, f := range append(p.appended(a), a) {
 		if joined.Len() > 0 && f.Value.Span.Start < f.Value.Span.End {
 			joined.WriteByte(char.Space)
 		}
@@ -451,13 +453,30 @@ func (p *reader) read(a *Assignment) {
 	}
 }
 
-func (p *reader) appended(a *Assignment) []*Assignment {
+func (p *reader) lastAppended(a *Assignment) *Assignment {
 	if a.Op != "+=" || len(a.Targets) > 0 {
 		return nil
 	}
+	var first *Assignment
+	for _, prior := range slices.Backward(p.file.assigned[a.Name.Text]) {
+		switch {
+		case prior == a || len(prior.Targets) > 0:
+		case prior.Op != "?=":
+			return prior
+		default:
+			first = prior
+		}
+	}
+	if slices.Contains(predefined, a.Name.Text) {
+		return nil
+	}
+	return first
+}
+
+func (p *reader) appended(a *Assignment) []*Assignment {
 	var chain []*Assignment
-	for _, prior := range p.file.Assignments {
-		if prior == a || prior.Name.Text != a.Name.Text || len(prior.Targets) > 0 || prior.Op == "?=" && (len(chain) > 0 || slices.Contains(predefined, a.Name.Text)) {
+	for _, prior := range p.file.assigned[a.Name.Text] {
+		if prior == a || len(prior.Targets) > 0 || prior.Op == "?=" && (len(chain) > 0 || slices.Contains(predefined, a.Name.Text)) {
 			continue
 		}
 		if prior.Op != "+=" {
@@ -535,7 +554,7 @@ func (a *Assignment) unterminatedDuring(source int) []model.Window {
 	var out []model.Window
 	open := false
 	for _, r := range a.Readings {
-		unterminated := slices.Contains(r.Unterminated, r.offset(a, source))
+		_, unterminated := slices.BinarySearch(r.Unterminated, r.offset(a, source))
 		switch {
 		case unterminated && !open:
 			out = append(out, model.Window{Since: r.From})
@@ -548,18 +567,22 @@ func (a *Assignment) unterminatedDuring(source int) []model.Window {
 }
 
 func (p *reader) appendsRecursively(a *Assignment) bool {
+	priors := p.file.assigned[a.Name.Text]
+	for _, prior := range slices.Backward(priors) {
+		if prior != a && prior.Op != "?=" && sameTargets(prior.Targets, a.Targets) {
+			return prior.Deferred
+		}
+	}
 	defined, recursive := len(a.Targets) == 0 && slices.Contains(predefined, a.Name.Text), true
 	declares := func(from, to int) bool {
-		return len(a.Targets) == 0 && slices.ContainsFunc(p.file.Directives, func(d *Directive) bool {
-			return from <= d.Span.Start && d.Span.Start < to && slices.ContainsFunc(d.Names, func(w Word) bool { return w.Text == a.Name.Text })
-		})
+		return len(a.Targets) == 0 && p.file.declares(a.Name.Text, from, to)
 	}
 	from := 0
-	for _, prior := range p.file.Assignments {
+	for _, prior := range priors {
 		if prior == a {
 			break
 		}
-		if prior.Name.Text != a.Name.Text || !sameTargets(prior.Targets, a.Targets) {
+		if !sameTargets(prior.Targets, a.Targets) {
 			continue
 		}
 		if !defined && declares(from, prior.Span.Start) {
@@ -567,8 +590,7 @@ func (p *reader) appendsRecursively(a *Assignment) bool {
 		}
 		from = prior.Span.Start
 		switch {
-		case prior.Op == "?=" && defined:
-		case prior.Op == "+=" && defined:
+		case defined:
 		default:
 			defined, recursive = true, prior.Deferred
 		}
@@ -869,7 +891,7 @@ func (p *reader) define(at int, s string, mods []Word, line Span) {
 		p.fail(ErrDefine, Span{Start: at, End: at + len(s)}, "`define` needs a variable name")
 	}
 	p.namesVariable(a)
-	p.file.Assignments = append(p.file.Assignments, a)
+	p.file.addAssignment(a)
 	p.defining = &define{assignment: a}
 }
 
@@ -899,7 +921,7 @@ func (p *reader) plainDirective(at int, s, word string, mods []Word) {
 	} else {
 		d.Args = p.expr(argsAt, at+len(s))
 	}
-	p.file.Directives = append(p.file.Directives, d)
+	p.file.addDirective(d)
 }
 
 func (p *reader) fields(at int, s string) []Word {
@@ -915,7 +937,7 @@ func (p *reader) fields(at int, s string) []Word {
 				continue
 			}
 			if s[end] == char.Dollar {
-				end = referenceEnd(s, end, len(s))
+				end = closings(nil).referenceEnd(s, end, len(s))
 				continue
 			}
 			end++
@@ -1120,7 +1142,7 @@ func (p *reader) assign(s string, i, at int, mods, targets []Word) {
 	escaped := escapesSeparator(name)
 	if len(targets) == 0 && (escaped || p.spaced(p.expr(at, at+len(name)))) {
 		if k := slices.IndexFunc(mods, exports); k >= 0 {
-			p.file.Directives = append(p.file.Directives, &Directive{Keyword: mods[k], Names: p.fields(at, s), Span: Span{Start: mods[k].Span.Start, End: at + len(s)}})
+			p.file.addDirective(&Directive{Keyword: mods[k], Names: p.fields(at, s), Span: Span{Start: mods[k].Span.Start, End: at + len(s)}})
 			return
 		}
 		if escaped {
@@ -1154,7 +1176,7 @@ func (p *reader) assign(s string, i, at int, mods, targets []Word) {
 	}
 	p.namesVariable(a)
 	p.deferred(first, a)
-	p.file.Assignments = append(p.file.Assignments, a)
+	p.file.addAssignment(a)
 	if len(targets) == 0 {
 		p.setting(a)
 	}
@@ -1296,15 +1318,6 @@ func firstWord(s string) string {
 	return s
 }
 
-func (p *reader) prelude(f *File) string {
-	var sb strings.Builder
-	sb.WriteString(p.shellOptions())
-	for _, name := range f.exported() {
-		sb.WriteString(name + "=" + projection.UnknownValue + "\n")
-	}
-	return sb.String()
-}
-
 func (p *reader) shellOptions() string {
 	flags := p.flags
 	switch {
@@ -1380,8 +1393,8 @@ func (p *reader) holdsOnlyFlags(n Node, visiting []string) bool {
 	}
 	visiting = append(slices.Clip(visiting), name)
 	assigned := false
-	for _, a := range p.file.Assignments {
-		if a.Name.Text != name || len(a.Targets) > 0 {
+	for _, a := range p.file.assigned[name] {
+		if len(a.Targets) > 0 {
 			continue
 		}
 		if a.Define || a.Op == "!=" || slices.ContainsFunc(a.Value.Nodes, func(v Node) bool {

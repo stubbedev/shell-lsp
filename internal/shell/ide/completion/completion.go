@@ -64,6 +64,7 @@ type Environment interface {
 type Input struct {
 	Tree      *parser.Tree
 	Imports   []parser.Import
+	Inherited []string
 	Offset    int
 	ScriptDir string
 	Snippets  bool
@@ -525,6 +526,11 @@ func (c completer) variables() []Item {
 		it := c.item(def.Name, KindVariable, sort)
 		it.Detail = detail
 		it.Resolve = ResolveVariable
+		add(it)
+	}
+	for _, name := range c.Inherited {
+		it := c.item(name, KindVariable, "1")
+		it.Detail = "global"
 		add(it)
 	}
 	for _, imp := range c.Imports {

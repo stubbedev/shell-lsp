@@ -6,6 +6,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/textline"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
@@ -362,6 +363,16 @@ type File struct {
 	recipes     []*Recipe
 	settings    []*Setting
 	assignments []*Assignment
+	setBy       map[string]*Setting
+	assigned    map[string]*Assignment
+	constants   constants
+	lines       *textline.Table
+}
+
+func newFile(text string) *File {
+	f := &File{Text: text, setBy: map[string]*Setting{}, assigned: map[string]*Assignment{}, lines: textline.NewTable(text)}
+	f.constants.f, f.constants.variables = f, map[string]constant{}
+	return f
 }
 
 func (f *File) sortItems() {
@@ -371,8 +382,12 @@ func (f *File) sortItems() {
 			f.recipes = append(f.recipes, it.Recipe)
 		case ItemSetting:
 			f.settings = append(f.settings, it.Setting)
+			if name := it.Setting.Name.Text; f.setBy[name] == nil && !windowsOnly(it.Setting.Attributes) {
+				f.setBy[name] = it.Setting
+			}
 		case ItemAssignment:
 			f.assignments = append(f.assignments, it.Assignment)
+			f.assigned[it.Assignment.Name.Text] = it.Assignment
 		case ItemUnexport, ItemAlias, ItemImport, ItemModule, ItemFunction:
 		}
 	}

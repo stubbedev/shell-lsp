@@ -307,10 +307,14 @@ func (p *reader) expression() Expr {
 	yes := p.expression()
 	if colon := p.peek(); colon.Kind != TokColon {
 		p.fail(colon.Span, "expected `:` after the true result of the condition")
-		return &Conditional{Cond: cond, True: yes, False: &Invalid{At: Span{Start: colon.Span.Start, End: colon.Span.Start}}}
+		return conditional(cond, yes, &Invalid{At: Span{Start: colon.Span.Start, End: colon.Span.Start}})
 	}
 	p.pos++
-	return &Conditional{Cond: cond, True: yes, False: p.expression()}
+	return conditional(cond, yes, p.expression())
+}
+
+func conditional(cond, yes, no Expr) *Conditional {
+	return &Conditional{At: Span{Start: cond.Span().Start, End: no.Span().End}, Cond: cond, True: yes, False: no}
 }
 
 func precedence(k Kind) int {
@@ -341,7 +345,8 @@ func (p *reader) binary(minimum int) Expr {
 			return left
 		}
 		p.pos++
-		left = &Binary{Op: op, Left: left, Right: p.binary(prec + 1)}
+		right := p.binary(prec + 1)
+		left = &Binary{At: Span{Start: left.Span().Start, End: right.Span().End}, Op: op, Left: left, Right: right}
 	}
 }
 
@@ -349,7 +354,8 @@ func (p *reader) unary() Expr {
 	t := p.peek()
 	if t.Kind == TokBang || t.Kind == TokMinus {
 		p.pos++
-		return &Unary{Op: t, Operand: p.unary()}
+		operand := p.unary()
+		return &Unary{Op: t, Operand: operand, End: operand.Span().End}
 	}
 	return p.postfix(p.primary())
 }
@@ -637,6 +643,7 @@ func (p *reader) forExpr(open Token, closer Kind) Expr {
 }
 
 func (p *reader) postfix(e Expr) Expr {
+	start := e.Span().Start
 	for {
 		t := p.peek()
 		switch t.Kind {
@@ -645,13 +652,13 @@ func (p *reader) postfix(e Expr) Expr {
 			switch next.Kind {
 			case TokIdent:
 				p.pos += 2
-				e = &GetAttr{Target: e, Name: p.ident(next)}
+				e = &GetAttr{Start: start, Target: e, Name: p.ident(next)}
 			case TokNumber:
 				p.pos += 2
-				e = &Index{Target: e, Key: &Literal{At: next.Span, Kind: LiteralNumber}, End: next.Span.End}
+				e = &Index{Start: start, Target: e, Key: &Literal{At: next.Span, Kind: LiteralNumber}, End: next.Span.End}
 			case TokStar:
 				p.pos += 2
-				e = &Splat{Target: e, End: next.Span.End}
+				e = &Splat{Start: start, Target: e, End: next.Span.End}
 			default:
 				p.fail(next.Span, "expected an attribute name after `.`")
 				p.pos++
@@ -661,7 +668,7 @@ func (p *reader) postfix(e Expr) Expr {
 			if p.rawAt(1).Kind == TokStar && p.rawAt(2).Kind == TokCBrack {
 				end := p.rawAt(2).Span.End
 				p.pos += 3
-				e = &Splat{Target: e, Full: true, End: end}
+				e = &Splat{Start: start, Target: e, Full: true, End: end}
 				continue
 			}
 			p.pos++
@@ -669,7 +676,7 @@ func (p *reader) postfix(e Expr) Expr {
 			key := p.expression()
 			end := p.closing(t, TokCBrack)
 			restore()
-			e = &Index{Target: e, Key: key, End: end}
+			e = &Index{Start: start, Target: e, Key: key, End: end}
 		default:
 			return e
 		}

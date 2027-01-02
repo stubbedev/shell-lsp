@@ -1,6 +1,7 @@
 package hadolint
 
 import (
+	"math"
 	"math/big"
 	"path"
 	"slices"
@@ -17,6 +18,7 @@ const (
 	latest       = "latest"
 	dockerHub    = "docker.io"
 	maxPort      = 65535
+	noWorkdir    = math.MaxInt
 	rootUser     = "root"
 	rootUID      = "0"
 	stageCopyKey = "from"
@@ -30,6 +32,7 @@ var (
 )
 
 func (c *checker) instructions() {
+	c.workdirs = firstWorkdirs(c.stages)
 	for i, s := range c.stages {
 		c.from(s)
 		c.user(s, i == len(c.stages)-1)
@@ -229,7 +232,7 @@ func (c *checker) sources(s dockerfile.Stage, in *dockerfile.Instruction) {
 	if len(p.sources) > 1 && !strings.HasSuffix(dest, "/") {
 		c.report(hostcheck.DL3021, p.dest.Span, "%s with several sources needs a directory destination ending in /, as in `%s/`", in.Name, p.dest.Text)
 	}
-	if !absolute(dest) && !c.workdirSet(s, in) {
+	if !absolute(dest) && in.Span.Start <= c.workdirs[s.Index] {
 		c.report(hostcheck.DL3045, p.dest.Span, "the destination `%s` is relative, but no WORKDIR is set, so the base image decides where it lands", p.dest.Text)
 	}
 }
@@ -238,31 +241,34 @@ func absolute(p string) bool {
 	return strings.HasPrefix(p, "/") || len(p) >= 2 && p[1] == char.Colon && char.Lower(p[0]|0x20)
 }
 
-func (c *checker) workdirSet(s dockerfile.Stage, before *dockerfile.Instruction) bool {
-	for _, in := range s.Instructions {
-		if in == before {
-			break
-		}
-		if in.Name == "WORKDIR" {
-			return true
+// firstWorkdirs gives for each stage the offset after which it has a WORKDIR.
+func firstWorkdirs(stages []dockerfile.Stage) []int {
+	out := make([]int, len(stages))
+	for i, s := range stages {
+		switch at := slices.IndexFunc(s.Instructions, func(in *dockerfile.Instruction) bool { return in.Name == "WORKDIR" }); {
+		case s.Parent >= 0 && out[s.Parent] < noWorkdir:
+			out[i] = s.Span.Start
+		case at >= 0:
+			out[i] = s.Instructions[at].Span.Start
+		default:
+			out[i] = noWorkdir
 		}
 	}
-	for p := s.Parent; p >= 0; p = c.stages[p].Parent {
-		if slices.ContainsFunc(c.stages[p].Instructions, func(in *dockerfile.Instruction) bool { return in.Name == "WORKDIR" }) {
-			return true
-		}
-	}
-	return false
+	return out
 }
 
 func (c *checker) env(in *dockerfile.Instruction) {
 	pairs := c.File.Pairs(in)
-	for i, p := range pairs {
+	assigned := make(map[string]int, len(pairs))
+	for _, p := range pairs {
+		assigned[p.Key.Text]++
+	}
+	for _, p := range pairs {
 		if p.Legacy || p.Value == nil {
 			continue
 		}
 		for _, ref := range c.File.References(*p.Value) {
-			if slices.ContainsFunc(slices.Delete(slices.Clone(pairs), i, i+1), func(other dockerfile.Pair) bool { return other.Key.Text == ref.Name }) {
+			if n := assigned[ref.Name]; n > 1 || n == 1 && p.Key.Text != ref.Name {
 				c.report(hostcheck.DL3044, ref.Span, "`$%s` expands to the value from before this ENV, not to the one it sets; move it to an ENV of its own", ref.Name)
 			}
 		}
@@ -299,20 +305,35 @@ func (c *checker) archives(s dockerfile.Stage) {
 }
 
 func (c *checker) extracted(s dockerfile.Stage, after *dockerfile.Instruction, name string) bool {
+	if c.unpacked == nil {
+		c.unpacked = c.lastUnpacked()
+	}
+	return c.unpacked[stageFile{stage: s.Index, name: name}] >= after.Span.End
+}
+
+type stageFile struct {
+	stage int
+	name  string
+}
+
+func (c *checker) lastUnpacked() map[stageFile]int {
+	out := map[stageFile]int{}
 	for _, run := range c.Runs {
-		if run.Stage != s.Index || run.Trigger != nil || run.Instruction.Span.Start < after.Span.End {
+		if run.Trigger != nil {
 			continue
 		}
 		for _, cmd := range run.Commands {
 			if !unpacks(cmd) {
 				continue
 			}
-			if slices.ContainsFunc(cmd.Args(), func(w Word) bool { return w.Literal && path.Base(w.Text) == name }) {
-				return true
+			for _, w := range cmd.Args() {
+				if w.Literal {
+					out[stageFile{stage: run.Stage, name: path.Base(w.Text)}] = run.Instruction.Span.Start
+				}
 			}
 		}
 	}
-	return false
+	return out
 }
 
 func unpacks(cmd Command) bool {

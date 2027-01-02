@@ -116,8 +116,12 @@ func (in *indexer) stage(s Stage) {
 	if strings.Contains(in.f.Text[s.Span.Start:s.Span.End], "\n") {
 		in.ix.Folds = append(in.ix.Folds, model.Fold{Span: Span{Start: s.Span.Start, End: lastLineEnd(in.f.Text, s.Span)}})
 	}
+	lastRun := len(s.Instructions) - 1
+	for lastRun >= 0 && s.Instructions[lastRun].Name != "RUN" {
+		lastRun--
+	}
 	for i, instr := range s.Instructions {
-		in.instruction(instr, s.Scope, slices.ContainsFunc(s.Instructions[i+1:], func(later *Instruction) bool { return later.Name == "RUN" }))
+		in.instruction(instr, s.Scope, i < lastRun)
 	}
 }
 

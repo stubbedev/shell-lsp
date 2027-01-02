@@ -13,7 +13,6 @@ import (
 
 const (
 	tool          = "Dockerfile"
-	subshellOpen  = "(\n"
 	subshellClose = "\n)\n"
 )
 
@@ -59,6 +58,7 @@ func (f *File) project() (*projection.Map, dialect.Detection, []model.Shell) {
 	var detections []dialect.Detection
 	stages := f.Stages()
 	ends := make([]runShell, len(stages))
+	exported := make([]*projection.Inherited, len(stages))
 	pragmas := slices.DeleteFunc(f.Pragmas(), func(p Pragma) bool { return p.Kind != PragmaShell })
 	for i, s := range stages {
 		shell := defaultRunShell
@@ -68,7 +68,11 @@ func (f *File) project() (*projection.Map, dialect.Detection, []model.Shell) {
 		for i > 0 && len(pragmas) > 0 && pragmas[0].Span.Start < s.From.Span.Start {
 			pragmas = pragmas[1:]
 		}
-		declared := f.inheritedNames(s)
+		var inherited *projection.Inherited
+		if s.Parent >= 0 {
+			inherited = exported[s.Parent]
+		}
+		declared, environment := inherited.Child(), inherited.Child()
 		for _, in := range s.Instructions {
 			for len(pragmas) > 0 && pragmas[0].Span.Start < in.Span.Start {
 				shell = pragmaShell(f, pragmas[0])
@@ -82,9 +86,17 @@ func (f *File) project() (*projection.Map, dialect.Detection, []model.Shell) {
 					detections = append(detections, shell.detection)
 				}
 			}
-			declared = append(declared, f.declares(in)...)
+			for _, name := range f.declares(in) {
+				if nameEnd(name, 0) != len(name) || name == "" {
+					continue
+				}
+				declared.Add(name)
+				if in.Name == "ENV" {
+					environment.Add(name)
+				}
+			}
 		}
-		ends[i] = shell
+		ends[i], exported[i] = shell, environment
 	}
 	detection := dialect.Choose(detections, func(d dialect.Detection) dialect.Detection { return d }, tool)
 	return p.b.Map(), detection, p.shells
@@ -130,32 +142,15 @@ func (f *File) declares(in *Instruction) []string {
 	return out
 }
 
-func (f *File) inheritedNames(s Stage) []string {
-	var out []string
-	stages := f.Stages()
-	for parent := s.Parent; parent >= 0; parent = stages[parent].Parent {
-		for _, in := range stages[parent].Instructions {
-			if in.Name == "ENV" {
-				out = append(out, f.declares(in)...)
-			}
-		}
+func (p *projector) passed(in *Instruction) string {
+	parts := []string{in.Logical(p.f.Text, in.Command)}
+	for _, h := range in.Heredocs {
+		parts = append(parts, p.f.Text[h.Body.Start:h.Span.End])
 	}
-	return out
+	return strings.Join(parts, "\n")
 }
 
-func prelude(names []string) string {
-	var sb strings.Builder
-	sorted := slices.Clone(names)
-	slices.Sort(sorted)
-	for _, name := range slices.Compact(sorted) {
-		if nameEnd(name, 0) == len(name) && name != "" {
-			sb.WriteString(name + "=" + projection.Dynamic + "\n")
-		}
-	}
-	return sb.String()
-}
-
-func (p *projector) script(in *Instruction, shell runShell, declared []string, scope model.Scope) bool {
+func (p *projector) script(in *Instruction, shell runShell, declared *projection.Inherited, scope model.Scope) bool {
 	if in.Form != FormShell {
 		return false
 	}
@@ -166,7 +161,7 @@ func (p *projector) script(in *Instruction, shell runShell, declared []string, s
 	p.b.Shell(shell.detection)
 	p.b.Region(lineEncoder)
 	p.b.Script()
-	p.b.Opaque(in.Command.Start, in.Command.Start, subshellOpen+shell.options+prelude(declared))
+	p.b.OpenSubshell(in.Command.Start, projection.Prelude{Options: shell.options, Inherited: declared, Value: projection.Dynamic}, p.passed(in))
 	p.command(in)
 	end := in.Command.End
 	for _, h := range in.Heredocs {
@@ -203,7 +198,7 @@ func (p *projector) command(in *Instruction) {
 	}
 }
 
-func (p *projector) heredocScript(h Heredoc, shell runShell, declared []string, scope model.Scope) bool {
+func (p *projector) heredocScript(h Heredoc, shell runShell, declared *projection.Inherited, scope model.Scope) bool {
 	body := p.f.Text[h.Body.Start:h.Body.End]
 	if first, _, _ := strings.Cut(body, "\n"); strings.HasPrefix(first, "#!") {
 		found, ok := shelloptions.InvokeShebang(body)
@@ -215,7 +210,7 @@ func (p *projector) heredocScript(h Heredoc, shell runShell, declared []string, 
 	p.b.Shell(shell.detection)
 	p.b.Region(bodyEncoder)
 	p.b.Script()
-	p.b.Opaque(h.Body.Start, h.Body.Start, subshellOpen+shell.options+prelude(declared))
+	p.b.OpenSubshell(h.Body.Start, projection.Prelude{Options: shell.options, Inherited: declared, Value: projection.Dynamic}, body)
 	p.b.Verbatim(h.Body.Start, h.Body.End)
 	p.b.Opaque(h.Body.End, h.Body.End, subshellClose)
 	p.shells = append(p.shells, model.Shell{Span: h.Body, Scope: scope})

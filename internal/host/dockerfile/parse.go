@@ -46,6 +46,7 @@ func Parse(text string) *File {
 		return end + 1
 	})
 	r.parse()
+	r.file.arrangeStages()
 	return r.file
 }
 
@@ -135,8 +136,9 @@ func (r *reader) continued(body string) bool {
 
 func (r *reader) instruction(i, start int) int {
 	var l logical
+	var joined strings.Builder
 	add := func(from, to int) {
-		l.text += r.text[from:to]
+		joined.WriteString(r.text[from:to])
 		for k := from; k < to; k++ {
 			l.at = append(l.at, k)
 		}
@@ -178,7 +180,7 @@ func (r *reader) instruction(i, start int) int {
 			i++
 		}
 	}
-	l.at = append(l.at, end)
+	l.text, l.at = joined.String(), append(l.at, end)
 	in := r.decode(l, pieces, Span{Start: start, End: end})
 	i = r.heredocs(in, i)
 	r.file.Instructions = append(r.file.Instructions, in)

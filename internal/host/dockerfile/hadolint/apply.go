@@ -2,6 +2,7 @@ package hadolint
 
 import (
 	"slices"
+	"sort"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
@@ -47,14 +48,24 @@ type scoped struct {
 	codes []finding.Code
 }
 
+// scopes holds spans in the order of the file, none of which overlap.
+type scopes []scoped
+
+func (s scopes) hides(at int, code finding.Code) bool {
+	i := sort.Search(len(s), func(i int) bool { return s[i].span.End > at })
+	return i < len(s) && s[i].span.Start <= at && slices.Contains(s[i].codes, code)
+}
+
 type Suppression struct {
-	global    []finding.Code
-	scoped    []scoped
+	global    map[finding.Code]bool
+	pragmas   scopes
+	copies    scopes
 	overrides map[finding.Code]finding.Severity
 }
 
 func NewSuppression(f *dockerfile.File, cfg Config, contexts bake.Contexts) Suppression {
-	s := Suppression{global: expand(cfg.Ignored), overrides: map[finding.Code]finding.Severity{}, scoped: namedContextCopies(f, contexts)}
+	s := Suppression{global: map[finding.Code]bool{}, overrides: map[finding.Code]finding.Severity{}, copies: namedContextCopies(f, contexts)}
+	s.ignore(cfg.Ignored)
 	for code, severity := range cfg.Overrides {
 		for _, c := range expand([]finding.Code{code}) {
 			s.overrides[c] = severity
@@ -66,13 +77,12 @@ func NewSuppression(f *dockerfile.File, cfg Config, contexts bake.Contexts) Supp
 	for _, p := range f.Pragmas() {
 		switch p.Kind {
 		case dockerfile.PragmaGlobalIgnore:
-			s.global = append(s.global, expand(p.Codes)...)
+			s.ignore(p.Codes)
 		case dockerfile.PragmaIgnore:
 			next := lineAfter(f.Text, p.Span.End)
-			for _, in := range f.Instructions {
-				if lineStart(f.Text, in.Span.Start) == next {
-					s.scoped = append(s.scoped, scoped{span: in.Span, codes: expand(p.Codes)})
-				}
+			i := sort.Search(len(f.Instructions), func(i int) bool { return f.Instructions[i].Span.Start >= next })
+			if i < len(f.Instructions) && lineStart(f.Text, f.Instructions[i].Span.Start) == next {
+				s.pragmas = append(s.pragmas, scoped{span: f.Instructions[i].Span, codes: expand(p.Codes)})
 			}
 		case dockerfile.PragmaShell:
 		}
@@ -80,13 +90,17 @@ func NewSuppression(f *dockerfile.File, cfg Config, contexts bake.Contexts) Supp
 	return s
 }
 
+func (s Suppression) ignore(codes []finding.Code) {
+	for _, code := range expand(codes) {
+		s.global[code] = true
+	}
+}
+
 func (s Suppression) Apply(findings []finding.Finding, hostOffset func(int) int) []finding.Finding {
 	out := make([]finding.Finding, 0, len(findings))
 	for _, f := range findings {
 		at := hostOffset(f.Span.Start)
-		if slices.Contains(s.global, f.Code) || slices.ContainsFunc(s.scoped, func(sc scoped) bool {
-			return sc.span.Start <= at && at < sc.span.End && slices.Contains(sc.codes, f.Code)
-		}) {
+		if s.global[f.Code] || s.pragmas.hides(at, f.Code) || s.copies.hides(at, f.Code) {
 			continue
 		}
 		if severity, ok := s.overrides[f.Code]; ok {
@@ -97,8 +111,8 @@ func (s Suppression) Apply(findings []finding.Finding, hostOffset func(int) int)
 	return out
 }
 
-func namedContextCopies(f *dockerfile.File, contexts bake.Contexts) []scoped {
-	var out []scoped
+func namedContextCopies(f *dockerfile.File, contexts bake.Contexts) scopes {
+	var out scopes
 	for _, in := range f.Instructions {
 		if from, _, named := copiedContext(in, contexts); named {
 			out = append(out, scoped{span: from.Span, codes: []finding.Code{hostcheck.CodeDockerUnknownStage}})

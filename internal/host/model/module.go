@@ -240,6 +240,9 @@ func (m *Module) lookup(file int, name string, ns Namespace, scope Scope, horizo
 		if inherited := m.inherited(file, m.Files[file].Extends, name, ns, scope); len(inherited) > 0 {
 			return inherited
 		}
+		if !m.Files[file].scopedName(ns, name) {
+			return m.global(name, ns)
+		}
 		if inherited := m.inherited(file, m.Files[file].Inherits, name, ns, scope); len(inherited) > 0 {
 			return append(m.global(name, ns), inherited...)
 		}
@@ -266,6 +269,9 @@ func (m *Module) global(name string, ns Namespace) []Target {
 
 func (m *Module) inherited(file int, parentsOf map[Scope][]Scope, name string, ns Namespace, scope Scope) []Target {
 	ix := m.Files[file]
+	if len(ix.named(ns, name)) == 0 {
+		return nil
+	}
 	seen := map[Scope]bool{scope: true}
 	parents := slices.Clone(parentsOf[scope])
 	for len(parents) > 0 {
@@ -534,12 +540,23 @@ func (m *Module) expansions() map[Target][]context {
 	return out
 }
 
-func (m *Module) required(declared Ref) bool {
-	return slices.ContainsFunc(m.Files, func(ix *Index) bool {
-		return slices.ContainsFunc(ix.Refs, func(r Ref) bool {
-			return !r.Declares && r.Name == declared.Name && r.Kind.Namespace() == declared.Kind.Namespace()
-		})
-	})
+type nameKey struct {
+	namespace Namespace
+	name      string
+}
+
+func (r Ref) key() nameKey { return nameKey{namespace: r.Kind.Namespace(), name: r.Name} }
+
+func (m *Module) required() map[nameKey]bool {
+	out := map[nameKey]bool{}
+	for _, ix := range m.Files {
+		for _, r := range ix.Refs {
+			if !r.Declares {
+				out[r.key()] = true
+			}
+		}
+	}
+	return out
 }
 
 func (m *Module) Broken() bool {
@@ -554,6 +571,7 @@ func (m *Module) Findings(file int, checks Checks, used Usage) []finding.Finding
 	ix := m.Files[file]
 	certain := m.Complete && !m.Broken() && !m.opaque()
 	expansions := m.expansions()
+	required := sync.OnceValue(m.required)
 	dormant := func(r Ref) bool {
 		if !r.Edge {
 			return false
@@ -576,7 +594,7 @@ func (m *Module) Findings(file int, checks Checks, used Usage) []finding.Finding
 			})
 		}
 		switch {
-		case res.Missing || r.Soft || r.Inert || dormant(r) || r.Declares && m.required(r):
+		case res.Missing || r.Soft || r.Inert || dormant(r) || r.Declares && required()[r.key()]:
 		case !res.Found():
 			if rules := checks.Of(r.Kind); rules.Unknown != 0 && (certain || rules.UnknownWhen == Regardless) {
 				out = append(out, hostcheck.Finding(rules.Unknown, r.Span, fmt.Sprintf("unknown %s `%s`", r.Kind, qualified(r))))

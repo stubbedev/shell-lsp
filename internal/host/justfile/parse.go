@@ -51,10 +51,12 @@ type reader struct {
 	doc     string
 	failure Span
 	lexing  bool
+
+	reported map[Error]bool
 }
 
 func Parse(text string) *File {
-	p := &reader{text: text, file: &File{Text: text}}
+	p := &reader{text: text, file: newFile(text)}
 	if at, ok := invalidUTF8(text); ok {
 		p.lexError(Span{Start: at, End: at + 1}, "just only reads UTF-8, and this byte is not")
 	}
@@ -97,9 +99,14 @@ func (p *reader) known(kind model.Kind, name Name, code finding.Code) {
 
 func (p *reader) report(code finding.Code, span Span, message string) {
 	e := Error{Code: code, Span: span, Message: message}
-	if !slices.Contains(p.file.Errors, e) {
-		p.file.Errors = append(p.file.Errors, e)
+	if p.reported[e] {
+		return
 	}
+	if p.reported == nil {
+		p.reported = map[Error]bool{}
+	}
+	p.reported[e] = true
+	p.file.Errors = append(p.file.Errors, e)
 }
 
 func (p *reader) lineText(start, end int) string {

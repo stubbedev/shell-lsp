@@ -75,9 +75,9 @@ func Runs(f *dockerfile.File, scripts []Script, read []textspan.Span) []*Run {
 				run.Exec, run.Read = true, true
 				run.Commands = execCommands(run.Instruction)
 			}
-			run.Read = run.Read || slices.ContainsFunc(read, func(s textspan.Span) bool {
-				return run.Instruction.Span.Start <= s.Start && s.Start < run.Instruction.Span.End
-			})
+			if i := sort.Search(len(read), func(i int) bool { return read[i].Start >= run.Instruction.Span.Start }); i < len(read) && read[i].Start < run.Instruction.Span.End {
+				run.Read = true
+			}
 			runs = append(runs, run)
 		}
 	}

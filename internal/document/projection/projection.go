@@ -101,18 +101,19 @@ func (s span) hostEnd() HostOffset { return s.host + HostOffset(s.hostLen) }
 func (s span) editable() bool { return s.kind == verbatim || s.kind == escape }
 
 type Map struct {
-	host    string
-	text    string
-	spans   []span
-	regions []*Region
-	scripts []textspan.Span
-	shells  []dialect.Detection
-	sourced []int
-	units   []int
-	reads   []scriptReads
-	parses  map[parser.ParseKey]*syntax.File
-	earlier *Map
-	standIn string
+	host     string
+	text     string
+	spans    []span
+	regions  []*Region
+	scripts  []textspan.Span
+	shells   []dialect.Detection
+	sourced  []int
+	units    []int
+	reads    []scriptReads
+	inherits []inheritance
+	parses   map[parser.ParseKey]*syntax.File
+	earlier  *Map
+	standIn  string
 }
 
 func (m *Map) Host() string { return m.host }
@@ -140,6 +141,7 @@ type Builder struct {
 	sourced      []int
 	units        []int
 	reads        []scriptReads
+	inherits     []inheritance
 	lastUnit     int
 	earlier      *Map
 }
@@ -238,7 +240,7 @@ func (b *Builder) Map() *Map {
 	if cap(b.spans) > 2*len(b.spans) {
 		b.spans = slices.Clone(b.spans)
 	}
-	m := &Map{host: b.host, text: b.text.String(), spans: b.spans, regions: b.regions, scripts: scripts, shells: shells, sourced: b.sourcedScripts(scripts), units: units, reads: b.reads, standIn: b.standIn, earlier: b.earlier}
+	m := &Map{host: b.host, text: b.text.String(), spans: b.spans, regions: b.regions, scripts: scripts, shells: shells, sourced: b.sourcedScripts(scripts), units: units, reads: b.reads, inherits: b.inherits, standIn: b.standIn, earlier: b.earlier}
 	if b.standIn == "" {
 		m.settle(b.placeholders, b.programs)
 	}

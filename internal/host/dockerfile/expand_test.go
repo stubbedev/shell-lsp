@@ -45,9 +45,9 @@ func lastWorkdir(t *testing.T, f *File) (string, bool) {
 	t.Helper()
 	stages := f.Stages()
 	s := stages[len(stages)-1]
-	for _, in := range slices.Backward(s.Instructions) {
+	for i, in := range slices.Backward(s.Instructions) {
 		if in.Name == "WORKDIR" {
-			return f.evaluate(in.Args[0].Text, f.stageEnvironment(s, stages, in))
+			return f.evaluate(in.Args[0].Text, f.stageEnvironment(s, i))
 		}
 	}
 	t.Fatalf("the last stage of %q has no WORKDIR", f.Text)

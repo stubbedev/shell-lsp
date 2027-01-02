@@ -201,6 +201,8 @@ func (t *Table) ScopeOf(owner syntax.Node) (*Scope, bool) {
 	return s, ok
 }
 
+func (t *Table) OuterWith(with *syntax.With) *syntax.With { return t.outerWiths[with] }
+
 func (t *Table) Withs(innermost *syntax.With) []*syntax.With {
 	var out []*syntax.With
 	for w := innermost; w != nil; w = t.outerWiths[w] {

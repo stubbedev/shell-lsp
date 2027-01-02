@@ -73,9 +73,66 @@ func Walk(e Expr, visit func(Node) bool) {
 	}
 }
 
+// deepNesting is the level of references below which their ends are looked up
+// in closings: every level above it reads the whole of what it holds.
+const deepNesting = 8
+
+type closing struct{ first, balanced int }
+
+// closings holds the ends of the brackets of a range by their start. Without
+// any, the end of a bracket is found by reading on from it.
+type closings map[int]closing
+
+func closingsOf(text string, start, end int) closings {
+	out := closings{}
+	for _, open := range []byte{char.LeftParen, char.LeftBrace} {
+		var nested, unclosed []int
+		for i := start; i < end; i++ {
+			switch text[i] {
+			case open:
+				out[i] = closing{first: -1, balanced: -1}
+				nested, unclosed = append(nested, i), append(unclosed, i)
+			case closer(open):
+				for _, at := range unclosed {
+					out[at] = closing{first: i, balanced: -1}
+				}
+				unclosed = unclosed[:0]
+				if n := len(nested); n > 0 {
+					out[nested[n-1]] = closing{first: out[nested[n-1]].first, balanced: i}
+					nested = nested[:n-1]
+				}
+			}
+		}
+	}
+	return out
+}
+
+func within(at, end int) int {
+	if at >= end {
+		return -1
+	}
+	return at
+}
+
+func (c closings) first(text string, open, end int) int {
+	if known, ok := c[open]; ok {
+		return within(known.first, end)
+	}
+	return firstClosing(text, open, end)
+}
+
+func (c closings) balanced(text string, open, end int) int {
+	if known, ok := c[open]; ok {
+		return within(known.balanced, end)
+	}
+	return balanced(text, open, end)
+}
+
 type exprParser struct {
-	text   string
-	errors *[]Error
+	text     string
+	errors   *[]Error
+	depth    int
+	closings closings
 }
 
 func (p exprParser) parse(start, end int) Expr {
@@ -104,7 +161,7 @@ func (p exprParser) parse(start, end int) Expr {
 			i = after - 1
 		default:
 			flush(i)
-			after := referenceEnd(p.text, i, end)
+			after := p.closings.referenceEnd(p.text, i, end)
 			n := Node{Kind: NodeReference, Span: Span{Start: i, End: after}}
 			n.Name = plain(Span{Start: after - 1, End: after})
 			e.Nodes = append(e.Nodes, n)
@@ -116,15 +173,15 @@ func (p exprParser) parse(start, end int) Expr {
 	return e
 }
 
-func closingWith(text string, open, end int) (int, bool) {
+func (c closings) closing(text string, open, end int) (int, bool) {
 	if _, ok := functionName(text, open+1, end); ok {
-		return balanced(text, open, end), false
+		return c.balanced(text, open, end), false
 	}
-	first := firstClosing(text, open, end)
+	first := c.first(text, open, end)
 	if first < 0 || strings.IndexByte(text[open+1:first], char.Dollar) < 0 {
 		return first, false
 	}
-	if closing := balanced(text, open, end); closing >= 0 {
+	if closing := c.balanced(text, open, end); closing >= 0 {
 		return closing, false
 	}
 	return end, true
@@ -173,7 +230,7 @@ func functionName(text string, start, end int) (int, bool) {
 	return nameEnd, true
 }
 
-func referenceEnd(text string, dollar, end int) int {
+func (c closings) referenceEnd(text string, dollar, end int) int {
 	if dollar+1 >= end {
 		return end
 	}
@@ -183,14 +240,17 @@ func referenceEnd(text string, dollar, end int) int {
 	if next := text[dollar+1]; next != char.LeftParen && next != char.LeftBrace {
 		return dollar + 2
 	}
-	if closing, unbalanced := closingWith(text, dollar+1, end); closing >= 0 && !unbalanced {
+	if closing, unbalanced := c.closing(text, dollar+1, end); closing >= 0 && !unbalanced {
 		return closing + 1
 	}
 	return end
 }
 
 func (p exprParser) reference(dollar, end int) (Node, int) {
-	closing, unbalanced := closingWith(p.text, dollar+1, end)
+	if p.depth++; p.depth == deepNesting {
+		p.closings = closingsOf(p.text, dollar, end)
+	}
+	closing, unbalanced := p.closings.closing(p.text, dollar+1, end)
 	inner := dollar + 2
 	n := Node{Kind: NodeReference, Braced: true}
 	if closing < 0 {
@@ -202,7 +262,7 @@ func (p exprParser) reference(dollar, end int) (Node, int) {
 	if unbalanced {
 		n.Span, n.Unbalanced = Span{Start: dollar, End: end}, true
 		n.Name = plain(Span{Start: inner, End: end})
-		first := firstClosing(p.text, dollar+1, end)
+		first := p.closings.first(p.text, dollar+1, end)
 		if name, pattern, ok := strings.Cut(p.text[inner:first], ":"); ok {
 			if from, _, ok := strings.Cut(pattern, "="); ok {
 				colon := inner + len(name)
@@ -256,7 +316,7 @@ func (p exprParser) outsideReferences(start, end int, stop byte) int {
 	for i := start; i < end; i++ {
 		switch p.text[i] {
 		case char.Dollar:
-			i = referenceEnd(p.text, i, end) - 1
+			i = p.closings.referenceEnd(p.text, i, end) - 1
 		case stop:
 			return i
 		}
@@ -270,6 +330,13 @@ func (p exprParser) separator(start, end int, open byte) int {
 	for i := start; i < end; i++ {
 		switch c := p.text[i]; {
 		case c == open:
+			if known, ok := p.closings[i]; ok {
+				if known.balanced < 0 || known.balanced >= end {
+					return -1
+				}
+				i = known.balanced
+				continue
+			}
 			depth++
 		case c == closeByte:
 			depth--

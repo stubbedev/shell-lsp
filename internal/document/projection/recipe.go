@@ -17,12 +17,12 @@ func (l RecipeLine) Empty() bool { return l.Command == l.End }
 type LineShells struct {
 	unit      int
 	b         *Builder
-	prelude   string
+	prelude   Prelude
 	commented bool
 }
 
-func (b *Builder) LineShells(prelude string) *LineShells {
-	return &LineShells{b: b, prelude: prelude, unit: b.NewUnit()}
+func (b *Builder) LineShells(options string, inherited *Inherited) *LineShells {
+	return &LineShells{b: b, prelude: Prelude{Options: options, Inherited: inherited, Value: UnknownValue}, unit: b.NewUnit()}
 }
 
 func (s *LineShells) Add(l RecipeLine, body func(RecipeLine)) {
@@ -39,18 +39,18 @@ func (s *LineShells) Add(l RecipeLine, body func(RecipeLine)) {
 		s.b.Opaque(l.End, l.End, "\n")
 		return
 	}
-	s.b.Opaque(l.Command, l.Command, subshellOpen+s.prelude)
+	s.b.OpenSubshell(l.Command, s.prelude, s.b.host[l.Command:l.End])
 	body(l)
 	s.b.Opaque(l.End, l.End, "\n"+subshellClose)
 }
 
-func (b *Builder) OneShell(prelude string, lines []RecipeLine, body func(RecipeLine)) {
+func (b *Builder) OneShell(options string, inherited *Inherited, lines []RecipeLine, body func(RecipeLine)) {
 	b.UnitScript(b.NewUnit())
 	wrapped := slices.ContainsFunc(lines, func(l RecipeLine) bool { return !l.Empty() && !l.Comment })
 	for i, l := range lines {
 		b.Opaque(l.Start, l.Command, "")
 		if wrapped && i == 0 {
-			b.Opaque(l.Command, l.Command, subshellOpen+prelude)
+			b.OpenSubshell(l.Command, Prelude{Options: options, Inherited: inherited, Value: UnknownValue}, b.host[l.Command:lines[len(lines)-1].End])
 		}
 		body(l)
 		b.Opaque(l.End, l.End, "\n")

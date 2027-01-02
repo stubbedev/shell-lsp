@@ -1,7 +1,10 @@
 package justfile
 
 import (
+	"fmt"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -42,4 +45,46 @@ func TestConstant(t *testing.T) {
 			t.Errorf("%s: Constant = %q, %v, want %q, %v", tt.name, got, ok, tt.want, tt.ok)
 		}
 	}
+}
+
+func TestConstantGivesUpOnValuesWhichKeepDoubling(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ name, first, op string }{
+		{"strings", `"a"`, "+"},
+		{"lists", `["a"]`, "++"},
+		{"lists of empty strings", `[""]`, "++"},
+	} {
+		f := Parse("v0 := " + tt.first + "\n" + doubling(64, tt.op))
+		if got, ok := f.Constant(f.Assignments()[64].Value); ok {
+			t.Errorf("%s: Constant = %d values, want none", tt.name, len(got))
+		}
+		if _, ok := f.Constant(f.Assignments()[4].Value); !ok {
+			t.Errorf("%s: a short value is unknown", tt.name)
+		}
+	}
+}
+
+func TestConstantServesConcurrentRequests(t *testing.T) {
+	t.Parallel()
+
+	f := Parse("v0 := \"a\"\n" + doubling(8, "+"))
+	want := strings.Repeat("a", 1<<8)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if got, ok := f.Constant(f.Assignments()[8].Value); !ok || !slices.Equal(got, []string{want}) {
+				t.Errorf("Constant = %q, %v, want %q", got, ok, want)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func doubling(n int, op string) string {
+	var sb strings.Builder
+	for i := range n {
+		fmt.Fprintf(&sb, "v%d := v%d %s v%d\n", i+1, i, op, i)
+	}
+	return sb.String()
 }

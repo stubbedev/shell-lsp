@@ -97,17 +97,20 @@ type Variable struct {
 }
 
 type GetAttr struct {
+	Start  int
 	Target Expr
 	Name   Ident
 }
 
 type Index struct {
+	Start  int
 	Target Expr
 	Key    Expr
 	End    int
 }
 
 type Splat struct {
+	Start  int
 	Target Expr
 	Full   bool
 	End    int
@@ -151,17 +154,20 @@ type For struct {
 }
 
 type Unary struct {
+	End     int
 	Op      Token
 	Operand Expr
 }
 
 type Binary struct {
+	At    Span
 	Op    Token
 	Left  Expr
 	Right Expr
 }
 
 type Conditional struct {
+	At    Span
 	Cond  Expr
 	True  Expr
 	False Expr
@@ -191,17 +197,17 @@ type Invalid struct {
 func (e *Literal) Span() Span  { return e.At }
 func (e *Variable) Span() Span { return e.Name.Span }
 func (e *Word) Span() Span     { return e.Name.Span }
-func (e *GetAttr) Span() Span  { return Span{Start: e.Target.Span().Start, End: e.Name.Span.End} }
-func (e *Index) Span() Span    { return Span{Start: e.Target.Span().Start, End: e.End} }
-func (e *Splat) Span() Span    { return Span{Start: e.Target.Span().Start, End: e.End} }
+func (e *GetAttr) Span() Span  { return Span{Start: e.Start, End: e.Name.Span.End} }
+func (e *Index) Span() Span    { return Span{Start: e.Start, End: e.End} }
+func (e *Splat) Span() Span    { return Span{Start: e.Start, End: e.End} }
 func (e *Call) Span() Span     { return Span{Start: e.Name.Span.Start, End: e.End} }
 func (e *Tuple) Span() Span    { return e.At }
 func (e *Object) Span() Span   { return e.At }
 func (e *For) Span() Span      { return e.At }
-func (e *Unary) Span() Span    { return Span{Start: e.Op.Span.Start, End: e.Operand.Span().End} }
-func (e *Binary) Span() Span   { return Span{Start: e.Left.Span().Start, End: e.Right.Span().End} }
+func (e *Unary) Span() Span    { return Span{Start: e.Op.Span.Start, End: e.End} }
+func (e *Binary) Span() Span   { return e.At }
 
-func (e *Conditional) Span() Span { return Span{Start: e.Cond.Span().Start, End: e.False.Span().End} }
+func (e *Conditional) Span() Span { return e.At }
 func (e *Paren) Span() Span       { return e.At }
 func (e *Template) Span() Span    { return e.At }
 func (e *Invalid) Span() Span     { return e.At }
@@ -306,7 +312,7 @@ func Children(e Expr) []Expr {
 	case *Paren:
 		return []Expr{x.Inner}
 	case *Template:
-		return partExprs(x.Parts)
+		return partExprs(nil, x.Parts)
 	}
 	return nil
 }
@@ -321,19 +327,18 @@ func present(exprs ...Expr) []Expr {
 	return out
 }
 
-func partExprs(parts []Part) []Expr {
-	var out []Expr
+func partExprs(out []Expr, parts []Part) []Expr {
 	for _, p := range parts {
 		switch x := p.(type) {
 		case *Interp:
 			out = append(out, x.Expr)
 		case *IfPart:
 			out = append(out, x.Cond)
-			out = append(out, partExprs(x.Then)...)
-			out = append(out, partExprs(x.Else)...)
+			out = partExprs(out, x.Then)
+			out = partExprs(out, x.Else)
 		case *ForPart:
 			out = append(out, x.Coll)
-			out = append(out, partExprs(x.Body)...)
+			out = partExprs(out, x.Body)
 		}
 	}
 	return out

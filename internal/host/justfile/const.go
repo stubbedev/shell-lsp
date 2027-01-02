@@ -5,21 +5,41 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
+// maxComputed bounds the size of a string or list put together from others: each
+// variable may double the one before it.
+const maxComputed = 4096
+
+type constant struct {
+	values []string
+	known  bool
+}
+
+// constants keeps what each variable holds. Requests share the file, and a
+// variable counts as unknown while it is evaluated, so one evaluates at a time.
 type constants struct {
-	f        *File
-	visiting map[string]bool
+	f         *File
+	mu        sync.Mutex
+	variables map[string]constant
 }
 
 func (f *File) Constant(e *Expr) ([]string, bool) {
-	c := constants{f: f, visiting: map[string]bool{}}
-	return c.eval(e)
+	f.constants.mu.Lock()
+	defer f.constants.mu.Unlock()
+	return f.constants.eval(e)
 }
 
-func (c constants) scalar(e *Expr) (string, bool) {
+func (f *File) holds(condition *Expr) (holds, known bool) {
+	f.constants.mu.Lock()
+	defer f.constants.mu.Unlock()
+	return f.constants.condition(condition)
+}
+
+func (c *constants) scalar(e *Expr) (string, bool) {
 	values, ok := c.eval(e)
 	if !ok || len(values) != 1 {
 		return "", false
@@ -27,7 +47,7 @@ func (c constants) scalar(e *Expr) (string, bool) {
 	return values[0], true
 }
 
-func (c constants) eval(e *Expr) ([]string, bool) {
+func (c *constants) eval(e *Expr) ([]string, bool) {
 	if e == nil {
 		return nil, false
 	}
@@ -79,7 +99,7 @@ func truth(holds bool) []string {
 	return nil
 }
 
-func (c constants) assertion(e *Expr) ([]string, bool) {
+func (c *constants) assertion(e *Expr) ([]string, bool) {
 	if e.Name.Text != "assert" || len(e.Args) == 0 {
 		return nil, false
 	}
@@ -93,7 +113,7 @@ func (c constants) assertion(e *Expr) ([]string, bool) {
 	return []string{""}, true
 }
 
-func (c constants) binary(e *Expr) ([]string, bool) {
+func (c *constants) binary(e *Expr) ([]string, bool) {
 	switch e.Op {
 	case "||", "&&":
 		left, ok := c.eval(e.Args[0])
@@ -109,10 +129,14 @@ func (c constants) binary(e *Expr) ([]string, bool) {
 	case "++":
 		left, okLeft := c.eval(e.Args[0])
 		right, okRight := c.eval(e.Args[1])
-		return slices.Concat(left, right), okLeft && okRight
+		if !okLeft || !okRight || size(left)+size(right) > maxComputed {
+			return nil, false
+		}
+		return slices.Concat(left, right), true
 	}
-	if holds, ok := c.condition(e); ok {
-		return truth(holds), true
+	if isComparison(e) {
+		holds, ok := c.condition(e)
+		return truth(holds), ok
 	}
 	left, okLeft := c.scalar(e.Args[0])
 	right, okRight := c.scalar(e.Args[1])
@@ -121,14 +145,30 @@ func (c constants) binary(e *Expr) ([]string, bool) {
 	}
 	switch e.Op {
 	case "+":
-		return []string{left + right}, true
+		return computed(left, right)
 	case "/":
-		return []string{left + "/" + right}, true
+		return computed(left, "/", right)
 	}
 	return nil, false
 }
 
-func (c constants) conditional(e *Expr) ([]string, bool) {
+// size counts an empty string too, as a list of them grows like any other.
+func size(values []string) int {
+	total := len(values)
+	for _, value := range values {
+		total += len(value)
+	}
+	return total
+}
+
+func computed(parts ...string) ([]string, bool) {
+	if size(parts) > maxComputed {
+		return nil, false
+	}
+	return []string{strings.Join(parts, "")}, true
+}
+
+func (c *constants) conditional(e *Expr) ([]string, bool) {
 	holds, ok := c.condition(e.Args[0])
 	switch {
 	case !ok:
@@ -141,10 +181,8 @@ func (c constants) conditional(e *Expr) ([]string, bool) {
 	return nil, true
 }
 
-var comparisons = []string{"==", "!=", "=~", "!~"}
-
-func (c constants) condition(cond *Expr) (bool, bool) {
-	if cond.Kind != ExprBinary || !slices.Contains(comparisons, cond.Op) {
+func (c *constants) condition(cond *Expr) (bool, bool) {
+	if !isComparison(cond) {
 		return false, false
 	}
 	left, okLeft := c.scalar(cond.Args[0])
@@ -167,21 +205,21 @@ func (c constants) condition(cond *Expr) (bool, bool) {
 	return false, false
 }
 
-func (c constants) variable(name string) ([]string, bool) {
-	if c.visiting[name] {
+func (c *constants) variable(name string) ([]string, bool) {
+	if held, seen := c.variables[name]; seen {
+		return held.values, held.known
+	}
+	a, assigned := c.f.assigned[name]
+	if !assigned {
 		return nil, false
 	}
-	for _, a := range slices.Backward(c.f.Assignments()) {
-		if a.Name.Text == name {
-			c.visiting[name] = true
-			defer delete(c.visiting, name)
-			return c.eval(a.Value)
-		}
-	}
-	return nil, false
+	c.variables[name] = constant{}
+	values, known := c.eval(a.Value)
+	c.variables[name] = constant{values: values, known: known}
+	return values, known
 }
 
-func (c constants) str(lit *StringLit) (string, bool) {
+func (c *constants) str(lit *StringLit) (string, bool) {
 	switch lit.Prefix {
 	case 'x':
 		return staticExpansion(lit.Value)
@@ -191,7 +229,7 @@ func (c constants) str(lit *StringLit) (string, bool) {
 	return lit.Value, true
 }
 
-func (c constants) format(lit *StringLit) (string, bool) {
+func (c *constants) format(lit *StringLit) (string, bool) {
 	var template strings.Builder
 	var values []string
 	for _, seg := range lit.Segments {

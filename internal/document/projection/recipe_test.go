@@ -38,7 +38,7 @@ func TestLineShells(t *testing.T) {
 	host := "\t# keep\n\ta\n\t\n\tb\n"
 	b := NewBuilder(host)
 	b.Region(upper)
-	shells := b.LineShells("set -e\n")
+	shells := b.LineShells("set -e\n", Inherit(nil))
 	for _, l := range recipeLines(host) {
 		shells.Add(l, copyLine(b))
 	}
@@ -61,7 +61,7 @@ func TestOneShell(t *testing.T) {
 	} {
 		b := NewBuilder(tt.host)
 		b.Region(upper)
-		b.OneShell("set -e\n", recipeLines(tt.host), copyLine(b))
+		b.OneShell("set -e\n", Inherit(nil), recipeLines(tt.host), copyLine(b))
 		m := b.Map()
 		if got := scriptTexts(m); !slices.Equal(got, tt.want) {
 			t.Errorf("%s: scripts %q, want %q", tt.name, got, tt.want)

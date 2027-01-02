@@ -2,6 +2,7 @@ package dockerfile
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -109,8 +110,15 @@ func (d checkDirective) apply(findings []finding.Finding) []finding.Finding {
 }
 
 type checker struct {
-	f   *File
-	out []finding.Finding
+	f                *File
+	out              []finding.Finding
+	traits           []stageTraits
+	declaredGlobally map[string]bool
+}
+
+type stageTraits struct {
+	workdir, shell bool
+	exported       map[string]bool
 }
 
 func (c *checker) report(code finding.Code, span Span, format string, args ...any) {
@@ -118,7 +126,7 @@ func (c *checker) report(code finding.Code, span Span, format string, args ...an
 }
 
 func (f *File) check() []finding.Finding {
-	c := &checker{f: f}
+	c := &checker{f: f, declaredGlobally: map[string]bool{}}
 	for _, e := range f.Errors {
 		c.report(errorCodes[e.Kind], e.Span, "%s", e.Message)
 	}
@@ -129,17 +137,19 @@ func (f *File) check() []finding.Finding {
 	for _, in := range f.Preamble() {
 		if in.Name != "ARG" {
 			c.report(hostcheck.CodeDockerSyntax, in.Keyword.Span, "%s comes before the first FROM, where only ARG may appear", in.Keyword.Text)
+			continue
+		}
+		for _, name := range f.declares(in) {
+			c.declaredGlobally[name] = true
 		}
 	}
-	preamble := f.Preamble()
-	for _, in := range f.Instructions {
-		c.arguments(in, slices.Contains(preamble, in))
+	for i, in := range f.Instructions {
+		c.arguments(in, i < len(f.preamble))
 	}
 	c.casing()
-	stages := f.Stages()
 	seen := map[string]bool{}
-	for _, s := range stages {
-		c.stage(s, stages, seen)
+	for _, s := range f.Stages() {
+		c.stage(s, seen)
 	}
 	for _, e := range f.Empty {
 		c.report(hostcheck.CodeDockerEmptyContinuation, e, "an empty line continues the instruction; BuildKit will treat it as an error")
@@ -269,7 +279,7 @@ func (c *checker) casing() {
 	}
 }
 
-func (c *checker) stage(s Stage, stages []Stage, seen map[string]bool) {
+func (c *checker) stage(s Stage, seen map[string]bool) {
 	if s.Name != nil {
 		key := s.Key()
 		switch {
@@ -300,15 +310,20 @@ func (c *checker) stage(s Stage, stages []Stage, seen map[string]bool) {
 	}
 	c.fromArgs(s)
 	counts := map[string][]*Instruction{}
-	workdir := inherits(s, stages, "WORKDIR")
-	shell := inherits(s, stages, "SHELL")
-	declared := c.f.inheritedNames(s)
-	for _, in := range s.Instructions {
+	var inherited stageTraits
+	if s.Parent >= 0 {
+		inherited = c.traits[s.Parent]
+	}
+	workdir, shell := inherited.workdir, inherited.shell
+	declared, exported := map[string]bool{}, map[string]bool{}
+	maps.Copy(declared, inherited.exported)
+	maps.Copy(exported, inherited.exported)
+	for i, in := range s.Instructions {
 		if slices.Contains(singleton, in.Name) {
 			counts[in.Name] = append(counts[in.Name], in)
 		}
 		if in.Name == "WORKDIR" && len(in.Args) == 1 {
-			dir, known := c.f.evaluate(in.Args[0].Text, c.f.stageEnvironment(s, stages, in))
+			dir, known := c.f.evaluate(in.Args[0].Text, c.f.stageEnvironment(s, i))
 			if known && !workdir && !strings.HasPrefix(dir, "/") {
 				c.report(hostcheck.CodeDockerWorkdirRelative, in.Args[0].Span, "relative WORKDIR `%s` depends on the working directory of the base image; make it absolute", in.Args[0].Text)
 			}
@@ -318,10 +333,19 @@ func (c *checker) stage(s Stage, stages []Stage, seen map[string]bool) {
 			c.report(hostcheck.CodeDockerJSONArgsRecommended, in.Keyword.Span, "the shell form of %s runs the command under `/bin/sh -c`, which does not pass on signals; write it in JSON form", in.Name)
 		}
 		shell = shell || in.Name == "SHELL"
-		c.copyFrom(in, s, stages)
+		c.copyFrom(in, s)
 		c.predefined(in, declared)
-		declared = append(declared, c.f.declares(in)...)
+		for _, name := range c.f.declares(in) {
+			if _, ok := predefinedArgs[name]; !ok {
+				continue
+			}
+			declared[name] = true
+			if in.Name == "ENV" {
+				exported[name] = true
+			}
+		}
 	}
+	c.traits = append(c.traits, stageTraits{workdir: workdir, shell: shell, exported: exported})
 	for _, name := range singleton {
 		list := counts[name]
 		for _, in := range list[:max(len(list)-1, 0)] {
@@ -330,16 +354,7 @@ func (c *checker) stage(s Stage, stages []Stage, seen map[string]bool) {
 	}
 }
 
-func inherits(s Stage, stages []Stage, name string) bool {
-	for parent := s.Parent; parent >= 0; parent = stages[parent].Parent {
-		if slices.ContainsFunc(stages[parent].Instructions, func(in *Instruction) bool { return in.Name == name }) {
-			return true
-		}
-	}
-	return false
-}
-
-func (c *checker) predefined(in *Instruction, declared []string) {
+func (c *checker) predefined(in *Instruction, declared map[string]bool) {
 	if in.Name == "RUN" || in.Name == "CMD" || in.Name == "ENTRYPOINT" || in.Name == "SHELL" || in.Name == "ARG" {
 		return
 	}
@@ -353,7 +368,7 @@ func (c *checker) predefined(in *Instruction, declared []string) {
 	}
 	for _, w := range words {
 		for _, r := range c.f.References(w) {
-			if _, ok := predefinedArgs[r.Name]; ok && !slices.Contains(declared, r.Name) {
+			if _, ok := predefinedArgs[r.Name]; ok && !declared[r.Name] {
 				c.report(hostcheck.CodeDockerUndefinedVariable, r.Span, "`%s` is set for FROM lines only; declare it with `ARG %s` in the stage to use it here", r.Name, r.Name)
 			}
 		}
@@ -379,10 +394,12 @@ func (c *checker) fromArgs(s Stage) {
 			continue
 		}
 		switch {
-		case !c.f.preambleDeclares(r.Name):
+		case !c.declaredGlobally[r.Name]:
 			c.report(hostcheck.CodeDockerUndefinedVariable, r.Span, "FROM uses `%s`, which no ARG before the first FROM declares", r.Name)
-		case known && strings.TrimSpace(image) == "" && env[r.Name].value == "":
-			c.report(hostcheck.CodeDockerInvalidDefaultArgInFrom, r.Span, "the default of ARG %s leaves the image name empty", r.Name)
+		case known && strings.TrimSpace(image) == "":
+			if b, _ := env.lookup(r.Name); b.value == "" {
+				c.report(hostcheck.CodeDockerInvalidDefaultArgInFrom, r.Span, "the default of ARG %s leaves the image name empty", r.Name)
+			}
 		}
 	}
 }
@@ -396,16 +413,7 @@ func (f *File) constantImage(image string) bool {
 	return true
 }
 
-func lastStage(stages []Stage, key string) int {
-	for i, stage := range slices.Backward(stages) {
-		if stage.Key() == key {
-			return i
-		}
-	}
-	return -1
-}
-
-func (c *checker) copyFrom(in *Instruction, s Stage, stages []Stage) {
+func (c *checker) copyFrom(in *Instruction, s Stage) {
 	if in.Name != "COPY" {
 		return
 	}
@@ -420,7 +428,7 @@ func (c *checker) copyFrom(in *Instruction, s Stage, stages []Stage) {
 			continue
 		}
 		key := strings.ToLower(f.Value.Text)
-		i := lastStage(stages, key)
+		i := c.f.lastStage(key)
 		switch {
 		case i == s.Index:
 			c.report(hostcheck.CodeDockerStageUsedBeforeDefinition, f.Value.Span, "stage `%s` copies from itself", f.Value.Text)

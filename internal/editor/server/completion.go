@@ -202,6 +202,7 @@ func (s *Server) handleCompletion(ctx context.Context, docs *docstore.View, comp
 	result, err := completion.Complete(ctx, completion.Input{
 		Tree:      here.Tree,
 		Imports:   s.imports(here.File),
+		Inherited: here.Doc.InheritedNames(here.offset),
 		Offset:    here.offset,
 		ScriptDir: scriptDir,
 		Snippets:  caps.SnippetSupport && !here.Doc.Projected(),

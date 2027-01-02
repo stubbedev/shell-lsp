@@ -6,9 +6,9 @@ func (b *Builder) StandIn(text string) { b.standIn = text }
 
 func (b *Builder) Embed(inner, via *Map) {
 	region := noRegion
-	next := 0
+	next, inherited := 0, 0
 	units := map[int]int{}
-	for _, s := range inner.spans {
+	for i, s := range inner.spans {
 		for next < len(inner.scripts) && int(s.proj) >= inner.scripts[next].Start {
 			b.Shell(inner.shells[next])
 			unit, seen := units[inner.units[next]]
@@ -21,6 +21,11 @@ func (b *Builder) Embed(inner, via *Map) {
 		}
 		if next == 0 {
 			continue
+		}
+		if inherited < len(inner.inherits) && inner.inherits[inherited].span == i {
+			from := inner.inherits[inherited]
+			b.inherits = append(b.inherits, inheritance{span: len(b.spans), scope: from.scope, own: from.own})
+			inherited++
 		}
 		if s.region != noRegion && s.region != region {
 			region = s.region

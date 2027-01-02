@@ -1,6 +1,8 @@
 package dockerfile
 
 import (
+	"sync"
+
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
@@ -83,4 +85,10 @@ type File struct {
 	Comments     []Span
 	Empty        []Span
 	Errors       []Error
+
+	preamble       []*Instruction
+	stages         []Stage
+	stageNamed     map[string]stageRange
+	evaluated      sync.Once
+	stageVariables []*variables
 }

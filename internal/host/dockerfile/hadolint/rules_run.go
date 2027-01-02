@@ -1,8 +1,10 @@
 package hadolint
 
 import (
+	"math"
 	"path"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -154,27 +156,49 @@ func (c *checker) ln(cmd Command) {
 	}
 }
 
-func (c *checker) shellOf(run *Run) []string {
-	stage := c.stages[run.Stage]
-	shell := defaultExec
-	chain := []dockerfile.Stage{stage}
-	for p := stage.Parent; p >= 0; p = c.stages[p].Parent {
-		chain = append(chain, c.stages[p])
+type shellChange struct {
+	at    int
+	shell []string
+}
+
+type stageShells struct {
+	inherited []string
+	changes   []shellChange
+}
+
+func (s stageShells) before(offset int) []string {
+	if i := sort.Search(len(s.changes), func(i int) bool { return s.changes[i].at >= offset }); i > 0 {
+		return s.changes[i-1].shell
 	}
-	for _, s := range slices.Backward(chain) {
+	return s.inherited
+}
+
+func shellsOf(stages []dockerfile.Stage) []stageShells {
+	out := make([]stageShells, len(stages))
+	for i, s := range stages {
+		out[i].inherited = defaultExec
+		if s.Parent >= 0 {
+			out[i].inherited = out[s.Parent].before(math.MaxInt)
+		}
 		for _, in := range s.Instructions {
-			if in == run.Reported() {
-				return shell
+			if in.Name != "SHELL" || in.Form != dockerfile.FormJSON || len(in.JSON) == 0 {
+				continue
 			}
-			if in.Name == "SHELL" && in.Form == dockerfile.FormJSON && len(in.JSON) > 0 {
-				shell = make([]string, len(in.JSON))
-				for i, w := range in.JSON {
-					shell[i] = w.Text
-				}
+			shell := make([]string, len(in.JSON))
+			for j, w := range in.JSON {
+				shell[j] = w.Text
 			}
+			out[i].changes = append(out[i].changes, shellChange{at: in.Span.Start, shell: shell})
 		}
 	}
-	return shell
+	return out
+}
+
+func (c *checker) shellOf(run *Run) []string {
+	if c.shells == nil {
+		c.shells = shellsOf(c.stages)
+	}
+	return c.shells[run.Stage].before(run.Reported().Span.Start)
 }
 
 func (c *checker) pipefail(run *Run) {

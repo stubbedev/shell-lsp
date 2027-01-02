@@ -94,13 +94,11 @@ func ReindentedRecipes(f *File) []Span {
 	return out
 }
 
-func (f *File) line(offset int) int { return strings.Count(f.Text[:offset], "\n") + 1 }
+func (f *File) line(offset int) int { return f.lines.Line(offset) }
 
 func (f *File) column(offset int) int { return offset - f.lineStart(offset) }
 
-func (f *File) lineStart(offset int) int {
-	return strings.LastIndexByte(f.Text[:offset], char.Newline) + 1
-}
+func (f *File) lineStart(offset int) int { return f.lines.Start(offset) }
 
 func trimComment(text string) string { return strings.TrimRightFunc(text, unicode.IsSpace) }
 

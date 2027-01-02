@@ -102,57 +102,72 @@ type definition struct {
 
 func (c *checker) duplicates() {
 	allowRecipes, allowVariables := c.f.Enabled("allow-duplicate-recipes"), c.f.Enabled("allow-duplicate-variables")
-	var recipes, aliases, variables, settings, functions []definition
+	recipes, aliases, variables, settings, functions := definitions{}, definitions{}, definitions{}, definitions{}, definitions{}
 	for _, it := range c.f.Items {
 		switch it.Kind {
 		case ItemRecipe:
 			d := definition{"recipe", it.Recipe.Name, systems(it.Recipe.Attributes)}
-			if prior, ok := clash(aliases, d); ok {
+			if prior, ok := aliases.clash(d); ok {
 				c.report(hostcheck.CodeJustDuplicateAlias, d.name.Span, "alias `%s` defined on line %d is redefined as a recipe on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
 			}
-			if prior, ok := clash(recipes, d); ok && !allowRecipes {
+			if prior, ok := recipes.clash(d); ok && !allowRecipes {
 				c.report(hostcheck.CodeJustDuplicateRecipe, d.name.Span, "recipe `%s` first defined on line %d is redefined on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
 			}
-			recipes = append(recipes, d)
+			recipes.add(d)
 		case ItemAlias:
 			d := definition{"alias", it.Alias.Name, systems(it.Alias.Attributes)}
-			if prior, ok := clash(aliases, d); ok {
+			if prior, ok := aliases.clash(d); ok {
 				c.report(hostcheck.CodeJustDuplicateAlias, d.name.Span, "alias `%s` first defined on line %d is redefined on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
 			}
-			if prior, ok := clash(recipes, d); ok {
+			if prior, ok := recipes.clash(d); ok {
 				c.report(hostcheck.CodeJustDuplicateAlias, d.name.Span, "alias `%s` has the same name as the recipe on line %d", d.name.Text, c.f.line(prior.name.Span.Start))
 			}
-			aliases = append(aliases, d)
+			aliases.add(d)
 		case ItemAssignment:
 			d := definition{"variable", it.Assignment.Name, systems(it.Assignment.Attributes)}
-			if _, ok := clash(variables, d); ok && !allowVariables {
+			if _, ok := variables.clash(d); ok && !allowVariables {
 				c.report(hostcheck.CodeJustDuplicateVariable, d.name.Span, "variable `%s` has multiple definitions", d.name.Text)
 			}
-			variables = append(variables, d)
+			variables.add(d)
 		case ItemSetting:
 			d := definition{"setting", it.Setting.Name, systems(it.Setting.Attributes)}
-			if prior, ok := clash(settings, d); ok {
+			if prior, ok := settings.clash(d); ok {
 				c.report(hostcheck.CodeJustDuplicateSetting, d.name.Span, "setting `%s` first set on line %d is set again on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
 			}
-			settings = append(settings, d)
+			settings.add(d)
 		case ItemFunction:
 			d := definition{"function", it.Function.Name, systems(it.Function.Attributes)}
-			if prior, ok := clash(functions, d); ok {
+			if prior, ok := functions.clash(d); ok {
 				c.report(hostcheck.CodeJustDuplicateFunction, d.name.Span, "function `%s` first defined on line %d is redefined on line %d", d.name.Text, c.f.line(prior.name.Span.Start), c.f.line(d.name.Span.Start))
 			}
-			functions = append(functions, d)
+			functions.add(d)
 		case ItemUnexport, ItemImport, ItemModule:
 		}
 	}
 }
 
-func clash(prior []definition, d definition) (definition, bool) {
-	for _, p := range prior {
-		if p.name.Text == d.name.Text && overlap(p.systems, d.systems) {
+type definitions map[string][]definition
+
+func (ds definitions) clash(d definition) (definition, bool) {
+	for _, p := range ds[d.name.Text] {
+		if overlap(p.systems, d.systems) {
 			return p, true
 		}
 	}
 	return definition{}, false
+}
+
+// add leaves out a definition which an earlier one of the name hides: what
+// clashes with the later one clashes with the earlier one first.
+func (ds definitions) add(d definition) {
+	prior := ds[d.name.Text]
+	if !slices.ContainsFunc(prior, func(p definition) bool { return covers(p.systems, d.systems) }) {
+		ds[d.name.Text] = append(prior, d)
+	}
+}
+
+func covers(a, b []string) bool {
+	return len(a) == 0 || len(b) > 0 && !slices.ContainsFunc(b, func(s string) bool { return !slices.Contains(a, s) })
 }
 
 var listFunctions = []string{"bool", "join_list", "num_jobs", "show", "split", "which"}
@@ -797,7 +812,7 @@ func (c *checker) assertion(e *Expr) (constFailure, bool) {
 	if failure, failed := c.constFailure(e.Args[0]); failed {
 		return failure, true
 	}
-	holds, known := constants{f: c.f, visiting: map[string]bool{}}.condition(e.Args[0])
+	holds, known := c.f.holds(e.Args[0])
 	if !known || holds {
 		return constFailure{}, false
 	}
@@ -813,7 +828,7 @@ func (c *checker) constConditional(e *Expr) (constFailure, bool) {
 	if failure, failed := c.constFailure(e.Args[0]); failed {
 		return failure, true
 	}
-	holds, known := constants{f: c.f, visiting: map[string]bool{}}.condition(e.Args[0])
+	holds, known := c.f.holds(e.Args[0])
 	switch {
 	case !known:
 		return constFailure{}, false
@@ -841,14 +856,13 @@ func (c *checker) nonConstVariable(name string) bool {
 		return failed
 	}
 	c.constVariables[name] = false
-	for _, a := range slices.Backward(c.f.Assignments()) {
-		if a.Name.Text == name {
-			_, failed := c.constFailure(a.Value)
-			c.constVariables[name] = failed
-			return failed
-		}
+	a, assigned := c.f.assigned[name]
+	if !assigned {
+		return false
 	}
-	return false
+	_, failed := c.constFailure(a.Value)
+	c.constVariables[name] = failed
+	return failed
 }
 
 func (c *checker) constAttributes(r *Recipe) {

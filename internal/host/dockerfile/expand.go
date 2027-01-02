@@ -1,19 +1,15 @@
 package dockerfile
 
 import (
-	"maps"
 	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
-type binding struct {
-	value string
-	known bool
-}
-
-type environment map[string]binding
+// maxGrowth bounds how much longer than its text a value may be: each variable
+// may double the one before it.
+const maxGrowth = 4096
 
 type expander struct {
 	text     string
@@ -41,6 +37,9 @@ func (f *File) unquote(text string) string {
 func (f *File) run(e *expander, text string) (string, bool) {
 	e.text, e.escape, e.known = text, f.Escape, true
 	out := e.word(func(byte) bool { return false })
+	if len(out) > len(text)+maxGrowth {
+		return "", false
+	}
 	return out, e.known
 }
 
@@ -108,7 +107,7 @@ func (e *expander) doubleQuoted() string {
 }
 
 func (e *expander) lookup(name string) (string, bool) {
-	b, set := e.env[name]
+	b, set := e.env.lookup(name)
 	if set && !b.known || !set && e.declared {
 		e.known = false
 	}
@@ -205,110 +204,10 @@ func (e *expander) skipBraced() {
 	}
 }
 
-func (f *File) bindings(env environment, in *Instruction) map[string]binding {
-	out := map[string]binding{}
-	for _, p := range f.Pairs(in) {
-		if p.Value == nil {
-			out[p.Key.Text] = binding{}
-			continue
-		}
-		value, known := f.evaluate(p.Value.Text, env)
-		out[p.Key.Text] = binding{value: value, known: known}
-	}
-	return out
-}
-
-func (f *File) declare(env environment, in *Instruction, fallback environment) {
-	for _, p := range f.Pairs(in) {
-		if p.Value == nil {
-			if b, set := fallback[p.Key.Text]; set {
-				env[p.Key.Text] = b
-			}
-			continue
-		}
-		value, known := f.evaluate(p.Value.Text, env)
-		env[p.Key.Text] = binding{value: value, known: known}
-	}
-}
-
-func (f *File) preambleEnvironment() environment {
-	env := environment{}
-	for _, name := range platformArgs {
-		env[name] = binding{}
-	}
-	for _, in := range f.Preamble() {
-		if in.Name == "ARG" {
-			f.declare(env, in, environment{})
-		}
-	}
-	return env
-}
-
-func (f *File) preambleDeclares(name string) bool {
-	return slices.ContainsFunc(f.Preamble(), func(in *Instruction) bool {
-		return in.Name == "ARG" && slices.Contains(f.declares(in), name)
-	})
-}
-
-func (f *File) stageEnvironment(s Stage, stages []Stage, before *Instruction) environment {
-	chain := []Stage{s}
-	for i := s.Parent; i >= 0; i = stages[i].Parent {
-		chain = append(chain, stages[i])
-	}
-	env := environment{"PATH": {value: defaultPath, known: true}}
-	preamble := f.preambleEnvironment()
-	for _, stage := range slices.Backward(chain) {
-		for _, in := range stage.Instructions {
-			if in == before {
-				return env
-			}
-			switch in.Name {
-			case "ENV":
-				maps.Copy(env, f.bindings(env, in))
-			case "ARG":
-				f.declare(env, in, preamble)
-			}
-		}
-	}
-	return env
-}
-
 func (f *File) Expand(at *Instruction, text string) (string, bool) {
 	return f.evaluate(text, f.environmentAt(at))
 }
 
 func (f *File) ExpandDeclared(at *Instruction, text string) (string, bool) {
 	return f.evaluateDeclared(text, f.environmentAt(at))
-}
-
-func (f *File) environmentAt(at *Instruction) environment {
-	stages := f.Stages()
-	for _, s := range stages {
-		if s.From == at {
-			break
-		}
-		for _, in := range s.Instructions {
-			if in == at || in.Inner == at {
-				return f.suppliable(f.stageEnvironment(s, stages, in), s.Instructions, in)
-			}
-		}
-	}
-	return f.suppliable(f.preambleEnvironment(), f.Preamble(), nil)
-}
-
-func (f *File) suppliable(env environment, scope []*Instruction, before *Instruction) environment {
-	for _, in := range scope {
-		if in == before {
-			break
-		}
-		if in.Name != "ARG" {
-			continue
-		}
-		for _, p := range f.Pairs(in) {
-			if _, set := env[p.Key.Text]; !set && p.Value == nil {
-				env[p.Key.Text] = binding{}
-			}
-		}
-	}
-	return env
 }

@@ -22,8 +22,11 @@ type Input struct {
 
 type checker struct {
 	Input
-	stages []dockerfile.Stage
-	out    []finding.Finding
+	stages   []dockerfile.Stage
+	shells   []stageShells
+	workdirs []int
+	unpacked map[stageFile]int
+	out      []finding.Finding
 }
 
 var rules = []func(c *checker){

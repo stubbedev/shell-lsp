@@ -13,8 +13,10 @@ func (f *File) Enclosing(offset int) []Span {
 	for _, it := range f.Items {
 		span := it.Span()
 		attrs := attributesOf(it)
+		if len(attrs) > 0 {
+			span.Start = min(span.Start, strings.LastIndexByte(f.Text[:attrs[0].Span.Start], char.LeftBracket))
+		}
 		for _, a := range attrs {
-			span.Start = min(span.Start, strings.LastIndexByte(f.Text[:a.Span.Start], char.LeftBracket))
 			spans = append(spans, a.Span, a.Name.Span)
 			for _, arg := range a.Args {
 				spans = append(spans, arg.Span, arg.Key.Span)

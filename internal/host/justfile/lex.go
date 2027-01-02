@@ -21,7 +21,7 @@ type lexer struct {
 var closers = map[string]string{")": "(", "]": "[", "}": "{"}
 
 func (f *File) lexicalErrors() {
-	l := &lexer{f: f, r: &reader{text: f.Text, file: &File{Text: f.Text}, lexing: true}, erred: map[int]bool{}, levels: []string{""}}
+	l := &lexer{f: f, r: &reader{text: f.Text, file: newFile(f.Text), lexing: true}, erred: map[int]bool{}, levels: []string{""}}
 	for _, e := range f.Errors {
 		l.erred[f.line(e.Span.Start)] = true
 	}

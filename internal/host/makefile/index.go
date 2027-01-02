@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
@@ -206,13 +207,11 @@ func (in *indexer) deferred() {
 		if e.Kind != ErrDeferredUnterminated {
 			continue
 		}
-		owner := slices.IndexFunc(in.ix.Symbols, func(s model.Symbol) bool {
-			return s.Kind == model.KindVariable && s.Span.Start <= e.Span.Start && e.Span.End <= s.Span.End
-		})
-		if owner < 0 {
+		holder := sort.Search(len(in.f.Assignments), func(i int) bool { return e.Span.End <= in.f.Assignments[i].Span.End })
+		owner, known := in.owners[in.f.Assignments[holder]]
+		if !known || owner < 0 {
 			panic(fmt.Sprintf("makefile: no assignment holds the deferred reference at %d", e.Span.Start))
 		}
-		holder := slices.IndexFunc(in.f.Assignments, func(a *Assignment) bool { return a.Span.Start <= e.Span.Start && e.Span.End <= a.Span.End })
 		in.ix.Deferred = append(in.ix.Deferred, model.Deferred{Symbol: owner, Span: e.Span, Message: e.Message, Used: hostcheck.CodeMakeUnterminatedReference, Unused: hostcheck.CodeMakeDeferredUnterminatedReference, Fails: in.f.Assignments[holder].unterminatedDuring(e.Span.Start)})
 	}
 }
@@ -637,6 +636,7 @@ func (in *indexer) rule(r *Rule, shell bool) {
 	in.inherit(r, scopes)
 	owner := model.NoSymbol
 	phony, declaring := false, false
+	header := detail(in.text(r.Header))
 	for _, t := range writtenFiles(r.Targets) {
 		in.walk(t.word.Expr, model.Global, model.NoSymbol, false, nil)
 		if !t.literal() {
@@ -649,7 +649,7 @@ func (in *indexer) rule(r *Rule, shell bool) {
 			continue
 		}
 		in.namePart(t)
-		i := in.symbol(model.Symbol{Name: fileName(t.name), Kind: model.KindTarget, Span: r.Span, Selection: t.word.Span, Parent: model.NoParent, Detail: detail(in.text(r.Header)), Arity: model.NoArity})
+		i := in.symbol(model.Symbol{Name: fileName(t.name), Kind: model.KindTarget, Span: r.Span, Selection: t.word.Span, Parent: model.NoParent, Detail: header, Arity: model.NoArity})
 		in.token(t.word.Span, semantic.TypeFunction, semantic.ModDeclaration)
 		if owner == model.NoSymbol {
 			owner = i
@@ -734,8 +734,8 @@ func (in *indexer) expand(e Expr) (string, bool) {
 
 func (in *indexer) literalValue(name string) (string, bool) {
 	var found []string
-	for _, a := range in.f.Assignments {
-		if a.Name.Text == name && len(a.Targets) == 0 && !a.Define {
+	for _, a := range in.f.assigned[name] {
+		if len(a.Targets) == 0 && !a.Define {
 			found = append(found, strings.TrimSpace(in.text(a.Value.Span)))
 			if a.Op == "+=" || a.Op == "!=" {
 				return "", false
@@ -770,11 +770,9 @@ func (in *indexer) directive(d *Directive) {
 }
 
 func (in *indexer) definedBefore(a *Assignment) bool {
-	return slices.ContainsFunc(in.f.Assignments, func(prior *Assignment) bool {
-		return prior.Span.Start < a.Span.Start && prior.Name.Text == a.Name.Text && (len(prior.Targets) == 0 || len(a.Targets) > 0)
-	}) || slices.ContainsFunc(in.f.Directives, func(d *Directive) bool {
-		return d.Span.Start < a.Span.Start && slices.ContainsFunc(d.Names, func(w Word) bool { return w.Text == a.Name.Text })
-	})
+	return slices.ContainsFunc(in.f.assigned[a.Name.Text], func(prior *Assignment) bool {
+		return prior.Span.Start < a.Span.Start && (len(prior.Targets) == 0 || len(a.Targets) > 0)
+	}) || in.f.declares(a.Name.Text, 0, a.Span.Start)
 }
 
 func (in *indexer) conditional(c *Conditional) {

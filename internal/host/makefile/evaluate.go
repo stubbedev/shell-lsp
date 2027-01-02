@@ -177,7 +177,7 @@ func (p *reader) sameExpansion(w Word, from, to int) bool {
 }
 
 func (p *reader) dependencies(e Expr) (map[string]bool, bool) {
-	if slices.ContainsFunc(p.file.Assignments, func(a *Assignment) bool { return len(a.Targets) == 0 && a.Name.Expr.Dynamic() }) {
+	if p.file.computed {
 		return nil, false
 	}
 	names := map[string]bool{}
@@ -201,8 +201,8 @@ func (p *reader) dependencies(e Expr) (map[string]bool, bool) {
 				}
 				if !names[name] {
 					names[name] = true
-					if slices.ContainsFunc(p.file.Assignments, func(a *Assignment) bool {
-						return a.Name.Text == name && len(a.Targets) == 0 && !walk(p.file.valueOf(a))
+					if slices.ContainsFunc(p.file.assigned[name], func(a *Assignment) bool {
+						return len(a.Targets) == 0 && !walk(p.file.valueOf(a))
 					}) {
 						return false
 					}
@@ -262,8 +262,8 @@ func (p *reader) evaluates(e Expr) bool {
 
 func (f *File) settles(name string) bool {
 	since := -1
-	for _, a := range f.Assignments {
-		if a.Name.Text != name || len(a.Targets) > 0 {
+	for _, a := range f.assigned[name] {
+		if len(a.Targets) > 0 {
 			continue
 		}
 		if slices.ContainsFunc(a.Modifiers, func(m Word) bool { return m.Text == overrideWord }) || slices.ContainsFunc(f.Conditionals, func(c *Conditional) bool {
@@ -341,16 +341,11 @@ func (p *reader) expandedValue(name string, before int, expanding []expansion) v
 		v, defined = knownValue(program), true
 	}
 	initial, preset := v, defined || inherited
-	declared := func(before int) bool {
-		return slices.ContainsFunc(p.file.Directives, func(d *Directive) bool {
-			return d.Span.Start < before && slices.ContainsFunc(d.Names, func(w Word) bool { return w.Text == name })
-		})
-	}
-	for _, a := range p.file.Assignments {
-		if a.Name.Text != name || len(a.Targets) > 0 || a.Span.End > before {
+	for _, a := range p.file.assigned[name] {
+		if len(a.Targets) > 0 || a.Span.End > before {
 			continue
 		}
-		defined = defined || declared(a.Span.Start)
+		defined = defined || p.file.declares(name, 0, a.Span.Start)
 		if a.Define {
 			return value{}
 		}

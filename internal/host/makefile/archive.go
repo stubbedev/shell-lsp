@@ -25,12 +25,16 @@ func archiveMembers(files []namedFile) []namedFile {
 		}
 		return out
 	}
+	lastClosing := len(files) - 1
+	for lastClosing >= 0 && !closesArchive(files[lastClosing]) {
+		lastClosing--
+	}
 	archive := ""
 	for i, f := range files {
 		name := fileName(f.name)
 		if archive == "" {
 			open := strings.IndexByte(name, char.LeftParen)
-			if open <= 0 || closesArchive(f) || !slices.ContainsFunc(files[i+1:], closesArchive) {
+			if open <= 0 || closesArchive(f) || i >= lastClosing {
 				out = append(out, f)
 				continue
 			}

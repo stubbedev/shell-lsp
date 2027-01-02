@@ -1,8 +1,6 @@
 package dockerfile
 
 import (
-	"strings"
-
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
@@ -46,24 +44,34 @@ func (f *File) References(w Word) []VarRef {
 }
 
 func substitutions(s string, base int, escape byte) []VarRef {
-	var out []VarRef
+	v := varScanner{text: s, base: base, escape: escape}
+	v.scan(0, len(s))
+	return v.out
+}
+
+type varScanner struct {
+	text    string
+	base    int
+	escape  byte
+	out     []VarRef
+	closers map[int]int
+}
+
+func (v *varScanner) scan(from, to int) {
 	var quote byte
-	for i := 0; i < len(s); i++ {
-		c := s[i]
+	for i := from; i < to; i++ {
+		c := v.text[i]
 		switch {
-		case c == escape && quote != char.SingleQuote && i+1 < len(s):
+		case c == v.escape && quote != char.SingleQuote && i+1 < to:
 			i++
 		case c == char.SingleQuote && quote != char.DoubleQuote:
 			quote = toggle(quote, char.SingleQuote)
 		case c == char.DoubleQuote && quote != char.SingleQuote:
 			quote = toggle(quote, char.DoubleQuote)
-		case c == char.Dollar && quote != char.SingleQuote && i+1 < len(s):
-			refs, end := substitution(s, i, base, escape)
-			out = append(out, refs...)
-			i = end - 1
+		case c == char.Dollar && quote != char.SingleQuote && i+1 < to:
+			i = v.substitution(i+1, to) - 1
 		}
 	}
-	return out
 }
 
 func toggle(quote, q byte) byte {
@@ -73,34 +81,51 @@ func toggle(quote, q byte) byte {
 	return q
 }
 
-func substitution(s string, dollar, base int, escape byte) ([]VarRef, int) {
-	if s[dollar+1] != char.LeftBrace {
-		end := paramEnd(s, dollar+1, false)
-		if end == dollar+1 {
-			return nil, dollar + 1
-		}
-		return []VarRef{{Name: s[dollar+1 : end], Span: Span{Start: base + dollar + 1, End: base + end}}}, end
+func (v *varScanner) refer(start, end int) {
+	v.out = append(v.out, VarRef{Name: v.text[start:end], Span: Span{Start: v.base + start, End: v.base + end}})
+}
+
+func (v *varScanner) substitution(start, to int) int {
+	braced := v.text[start] == char.LeftBrace
+	if braced {
+		start++
 	}
-	start := dollar + 2
-	end := paramEnd(s, start, true)
+	end := paramEnd(v.text[:to], start, braced)
 	if end == start {
-		return nil, dollar + 2
+		return start
 	}
-	out := []VarRef{{Name: s[start:end], Span: Span{Start: base + start, End: base + end}}}
-	depth, i := 1, end
-	for i < len(s) && depth > 0 {
-		switch {
-		case s[i] == escape && i+1 < len(s):
-			i++
-		case s[i] == char.LeftBrace:
-			depth++
-		case s[i] == char.RightBrace:
-			depth--
+	v.refer(start, end)
+	if !braced {
+		return end
+	}
+	if end < to && v.text[end] == char.RightBrace {
+		return end + 1
+	}
+	after := min(v.afterCloser(start-1), to)
+	v.scan(end, after-1)
+	return after
+}
+
+// afterCloser pairs the braces of the rest of the text when the first of them
+// is asked about: an expansion nests, and each level would read it again.
+func (v *varScanner) afterCloser(brace int) int {
+	if v.closers == nil {
+		v.closers = map[int]int{}
+		var open []int
+		for i := brace; i < len(v.text); i++ {
+			switch c := v.text[i]; {
+			case c == v.escape:
+				i++
+			case c == char.LeftBrace:
+				open = append(open, i)
+			case c == char.RightBrace && len(open) > 0:
+				v.closers[open[len(open)-1]] = i + 1
+				open = open[:len(open)-1]
+			}
 		}
-		i++
 	}
-	if word := s[end:max(end, i-1)]; strings.ContainsRune(word, char.Dollar) {
-		out = append(out, substitutions(word, base+end, escape)...)
+	if after, closed := v.closers[brace]; closed {
+		return after
 	}
-	return out, i
+	return len(v.text)
 }

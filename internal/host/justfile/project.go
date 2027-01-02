@@ -2,6 +2,7 @@ package justfile
 
 import (
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/document/projection"
@@ -40,8 +41,9 @@ type script struct {
 }
 
 type projector struct {
-	file *File
-	text string
+	file     *File
+	text     string
+	exported *projection.Inherited
 }
 
 type Analysis struct {
@@ -63,7 +65,7 @@ func Project(text string) (*projection.Map, dialect.Detection) {
 }
 
 func (f *File) project() (*projection.Map, dialect.Detection, []*Recipe) {
-	p := projector{file: f, text: f.Text}
+	p := projector{file: f, text: f.Text, exported: projection.Inherit(f.exported())}
 	scripts := p.scripts()
 	detection := dialect.Choose(scripts, func(s script) dialect.Detection { return s.detection }, tool)
 	b := projection.NewBuilder(f.Text)
@@ -91,12 +93,8 @@ func (r *Recipe) lines(text string) []line {
 }
 
 func (f *File) setting(name string) (*Setting, bool) {
-	for _, s := range f.Settings() {
-		if s.Name.Text == name && !windowsOnly(s.Attributes) {
-			return s, true
-		}
-	}
-	return nil, false
+	s, ok := f.setBy[name]
+	return s, ok
 }
 
 func (f *File) Enabled(name string) bool {
@@ -211,8 +209,9 @@ func (f *File) exported() []string {
 	return shellNames(names)
 }
 
-func (f *File) ExportedTo(r *Recipe) []string {
-	names := f.exported()
+func (p projector) inheritedBy(r *Recipe) *projection.Inherited {
+	var names []string
+	f := p.file
 	all := f.Enabled("export")
 	for _, param := range r.Params {
 		if param.Export || all {
@@ -225,7 +224,11 @@ func (f *File) ExportedTo(r *Recipe) []string {
 			names = append(names, values...)
 		}
 	}
-	return shellNames(names)
+	inherited := p.exported.Child()
+	for _, name := range shellNames(names) {
+		inherited.Add(name)
+	}
+	return inherited
 }
 
 func shellNames(names []string) []string {
@@ -240,32 +243,24 @@ func shellName(name string) bool {
 	return !strings.Contains(name, "-")
 }
 
-func (p projector) prelude(s script) string {
-	var sb strings.Builder
-	sb.WriteString(s.options)
-	for _, name := range p.file.ExportedTo(s.recipe) {
-		sb.WriteString(name + "=" + projection.UnknownValue + "\n")
-	}
-	return sb.String()
-}
-
 func (p projector) project(b *projection.Builder, s script) {
 	b.Region(encoder(s.whole, s.recipe.Indent))
-	prelude := p.prelude(s)
+	inherited := p.inheritedBy(s.recipe)
+	fragments := s.recipe.fragments()
 	if s.whole {
 		lines := make([]projection.RecipeLine, len(s.lines))
 		for i, l := range s.lines {
 			start := p.start(l, s.recipe.Indent)
 			lines[i] = projection.RecipeLine{Start: l.start, Command: start, End: l.end, Comment: start < l.end && p.text[start] == char.Hash}
 		}
-		b.OneShell(prelude, lines, func(l projection.RecipeLine) { p.fragment(b, s.recipe, l.Command, l.End) })
+		b.OneShell(s.options, inherited, lines, func(l projection.RecipeLine) { p.fragment(b, fragments, l.Command, l.End) })
 		return
 	}
-	shells := b.LineShells(prelude)
+	shells := b.LineShells(s.options, inherited)
 	sigils := p.file.Sigils()
 	for i := 0; i < len(s.lines); {
 		n := p.logicalLength(s.lines[i:])
-		p.logicalLine(b, shells, s, s.lines[i:i+n], sigils)
+		p.logicalLine(b, shells, s.recipe.Indent, fragments, s.lines[i:i+n], sigils)
 		i += n
 	}
 }
@@ -290,9 +285,9 @@ func (p projector) start(l line, indent string) int {
 	return l.start + min(len(indent), len(content)-len(strings.TrimLeft(content, " \t")))
 }
 
-func (p projector) logicalLine(b *projection.Builder, shells *projection.LineShells, s script, lines []line, sigils string) {
+func (p projector) logicalLine(b *projection.Builder, shells *projection.LineShells, indent string, fragments []Fragment, lines []line, sigils string) {
 	first, last := lines[0], lines[len(lines)-1]
-	start := p.start(first, s.recipe.Indent)
+	start := p.start(first, indent)
 	command := start
 	for command < first.end && strings.IndexByte(sigils, p.text[command]) >= 0 {
 		command++
@@ -301,34 +296,41 @@ func (p projector) logicalLine(b *projection.Builder, shells *projection.LineShe
 	shells.Add(projection.RecipeLine{Start: first.start, Command: command, End: last.end, Comment: comment}, func(projection.RecipeLine) {
 		from := command
 		for i, l := range lines[:len(lines)-1] {
-			p.fragment(b, s.recipe, from, l.end-1)
+			p.fragment(b, fragments, from, l.end-1)
 			next := lines[i+1]
 			content := p.text[next.start:next.end]
 			from = next.start + len(content) - len(strings.TrimLeft(content, " \t"))
 			b.Opaque(l.end-1, from, "")
 		}
-		p.fragment(b, s.recipe, from, last.end)
+		p.fragment(b, fragments, from, last.end)
 	})
 }
 
-func (p projector) fragment(b *projection.Builder, r *Recipe, start, end int) {
-	at := start
+func (r *Recipe) fragments() []Fragment {
+	var out []Fragment
 	for _, l := range r.Body {
-		for _, f := range l.Fragments {
-			from, to := max(f.Span.Start, start), min(f.Span.End, end)
-			if from >= to {
-				continue
-			}
-			switch f.Kind {
-			case FragmentText:
-				b.Verbatim(max(from, at), to)
-			case FragmentEscape:
-				b.Escape(f.Span.Start, f.Span.End, interpolationOpen)
-			case FragmentInterpolation:
-				b.Placeholder(max(from, at), to)
-			}
-			at = to
+		out = append(out, l.Fragments...)
+	}
+	return out
+}
+
+func (p projector) fragment(b *projection.Builder, fragments []Fragment, start, end int) {
+	at := start
+	first := sort.Search(len(fragments), func(i int) bool { return fragments[i].Span.End > start })
+	for _, f := range fragments[first:] {
+		from, to := max(f.Span.Start, start), min(f.Span.End, end)
+		if from >= to {
+			break
 		}
+		switch f.Kind {
+		case FragmentText:
+			b.Verbatim(max(from, at), to)
+		case FragmentEscape:
+			b.Escape(f.Span.Start, f.Span.End, interpolationOpen)
+		case FragmentInterpolation:
+			b.Placeholder(max(from, at), to)
+		}
+		at = to
 	}
 	b.Verbatim(max(at, start), end)
 }

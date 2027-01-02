@@ -29,10 +29,11 @@ type reading struct {
 	formals map[*syntax.Ident]*syntax.Formal
 	project *Project
 	unit    *symbolTable
+	withs   map[withHop]withRoot
 }
 
 func newReading(d *Document, chain []syntax.Node, files Files) *reading {
-	r := &reading{Document: d, files: files, formals: map[*syntax.Ident]*syntax.Formal{}}
+	r := &reading{Document: d, files: files, formals: map[*syntax.Ident]*syntax.Formal{}, withs: map[withHop]withRoot{}}
 	for _, n := range chain {
 		lambda, ok := n.(*syntax.Lambda)
 		if !ok {

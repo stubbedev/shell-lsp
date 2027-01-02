@@ -491,3 +491,33 @@ func TestNixFixAllRemovesAnUnusedBinding(t *testing.T) {
 		t.Errorf("executeCommand error = %+v", done.Error)
 	}
 }
+
+func TestCompletionOffersWhatAHostPassesToItsScripts(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name, file, language, text string
+		line, character            int
+		want                       []string
+	}{
+		{"a Dockerfile stage", "Dockerfile", "dockerfile", "FROM a AS b\nENV FOOBAR=1\nARG FOOARG=2\nRUN echo $FOO\nENV FOOLATER=3\n", 3, 13, []string{"FOOARG", "FOOBAR"}},
+		{"an inheriting Dockerfile stage", "Dockerfile", "dockerfile", "FROM a AS b\nENV FOOBAR=1\nARG FOOARG=2\nFROM b\nRUN echo $FOO\n", 4, 13, []string{"FOOBAR"}},
+		{"a later Dockerfile stage", "Dockerfile", "dockerfile", "FROM a\nENV FOOBAR=1\nFROM c\nRUN echo $FOO\n", 3, 13, nil},
+		{"a Makefile", "Makefile", "makefile", "export FOOBAR = 1\nall:\n\techo $$FOO\n", 2, 11, []string{"FOOBAR"}},
+		{"a justfile", "justfile", "just", "export FOOBAR := 'x'\na $FOOARG:\n  echo $FOO\nb:\n  echo c\n", 2, 11, []string{"FOOARG", "FOOBAR"}},
+		{"a Makefile after a requoted line", "Makefile", "makefile", "export FOOBAR = 1\nall:\n\techo 'a$(B)c'\n\techo $$FOO\n", 3, 11, []string{"FOOBAR"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c, _ := startClient(t, `{"capabilities": {}}`)
+			uri := "file:///nonexistent/" + tt.file
+			c.notify("textDocument/didOpen", openLanguageParams(uri, tt.language, tt.text))
+			labels := completionLabels(c.result[lsp.CompletionList]("textDocument/completion", positionParams(uri, tt.line, tt.character, "")))
+			labels = slices.DeleteFunc(labels, func(label string) bool { return !strings.HasPrefix(label, "FOO") })
+			slices.Sort(labels)
+			if !slices.Equal(labels, tt.want) {
+				t.Errorf("completion = %v, want %v", labels, tt.want)
+			}
+		})
+	}
+}
