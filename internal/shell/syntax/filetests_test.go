@@ -1594,17 +1594,42 @@ var fileTests = []fileTestCase{
 	fileTest(
 		[]string{"function f1 f2; a b", "function f1 f2\na b"},
 		langFile(&FuncDecl{
-			RsrvWord: true,
-			Names:    lits("f1", "f2"),
-			Body:     litStmt("a", "b"),
+			RsrvWord:  true,
+			Separated: true,
+			Names:     lits("f1", "f2"),
+			Body:      litStmt("a", "b"),
 		}, dialect.LangZsh),
+	),
+	fileTest(
+		[]string{"function f1 if a; then b; fi"},
+		langFile(&FuncDecl{
+			RsrvWord: true,
+			Name:     lit("f1"),
+			Body: stmt(&IfClause{
+				Cond: litStmts("a"),
+				Then: litStmts("b"),
+			}),
+		}, dialect.LangBash),
+	),
+	fileTest(
+		[]string{"foo() { a; } && b"},
+		langFile(&BinaryCmd{
+			Op: AndStmt,
+			X: stmt(&FuncDecl{
+				Parens: true,
+				Name:   lit("foo"),
+				Body:   stmt(block(litStmt("a"))),
+			}),
+			Y: litStmt("b"),
+		}),
 	),
 	fileTest(
 		[]string{"function f1; if a; then b; fi"},
 		langFile(&FuncDecl{
-			RsrvWord: true,
-			Name:     lit("f1"),
-			Body:     stmt(&IfClause{Cond: litStmts("a"), Then: litStmts("b")}),
+			RsrvWord:  true,
+			Separated: true,
+			Name:      lit("f1"),
+			Body:      stmt(&IfClause{Cond: litStmts("a"), Then: litStmts("b")}),
 		}, dialect.LangZsh),
 	),
 	fileTest(

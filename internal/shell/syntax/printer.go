@@ -1779,7 +1779,7 @@ func (p *Printer) command(cmd Command, redirs []*Redirect) (startRedirs int) {
 		if !cmd.RsrvWord || cmd.Parens {
 			p.w.WriteString(TextParens)
 			p.wantSpace = spaceNotRequired
-		} else if startsWithWord(cmd.Body) {
+		} else if cmd.Separated && startsWithWord(cmd.Body) {
 			// With zsh's `function f; cmd`, a body which starts with a word
 			// would otherwise be read as one more function name.
 			p.w.WriteByte(char.Semicolon)

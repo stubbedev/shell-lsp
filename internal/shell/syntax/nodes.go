@@ -655,6 +655,10 @@ type FuncDecl struct {
 	// [dialect.LangKsh93], such as x and y in `function .sh.math.hypot x y { ... }`.
 	Params []*Lit
 
+	// Separated is set if a semicolon or newline ends the names with
+	// [dialect.LangZsh], which reads any words before it as more names.
+	Separated bool
+
 	Body *Stmt
 
 	// Args are the arguments to an anonymous func with [dialect.LangZsh],

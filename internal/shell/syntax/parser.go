@@ -2553,16 +2553,65 @@ func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 			p.posErr(s.Pos(), msgNegatedTwice)
 		}
 	}
-	if s = p.gotStmtPipe(s, false); s == nil || p.err != nil {
+	if s = p.pipeline(s); s == nil || p.err != nil {
 		return nil
 	}
+	if !binCmd {
+		// left associativity: in a list of BinaryCmds, the
+		// right recursion should only read a single element
+		if s = p.listFrom(s); s == nil {
+			return nil
+		}
+	}
+	if readEnd {
+		switch p.tok {
+		case semicolon, and, orAnd, andPipe, andBang:
+			s.Background = p.tok == and
+			s.Coprocess = p.tok == orAnd
+			s.Disown = p.tok == andPipe || p.tok == andBang
+			s.Semicolon = p.pos
+			p.next()
+		}
+	}
+	if !binCmd && !fnBody {
+		p.gotLineCom(s)
+	}
+	return s
+}
+
+// funcBody parses the body of a function. A compound command is all of it,
+// so that in `f() { foo; } && bar`, bar is not part of the function.
+func (p *Parser) funcBody() *Stmt {
+	if p.tok == _LitWord && p.val == TextBang {
+		return p.getStmt(false, false, true)
+	}
+	defer func(n int) { p.openNodes = n }(p.openNodes)
+	p.enterNode()
+	s := p.command(p.stmtAt(p.pos))
+	if s == nil || p.err != nil {
+		return nil
+	}
+	if isCompound(s.Cmd) {
+		return s
+	}
+	if s = p.pipelineFrom(s); p.err != nil {
+		return nil
+	}
+	return p.listFrom(s)
+}
+
+func isCompound(cmd Command) bool {
+	switch cmd.(type) {
+	case *Block, *Subshell, *IfClause, *WhileClause, *ForClause, *RepeatClause, *CaseClause, *TestClause, *ArithmCmd, *TryClause:
+		return true
+	}
+	return false
+}
+
+// listFrom parses the rest of an and-or list which starts with s.
+func (p *Parser) listFrom(s *Stmt) *Stmt {
 	// instead of using recursion, iterate manually
 	for p.tok == andAnd || p.tok == orOr {
-		if binCmd {
-			// left associativity: in a list of BinaryCmds, the
-			// right recursion should only read a single element
-			return s
-		}
 		// Each operator in a chain nests the syntax tree one level deeper.
 		p.enterNode()
 		b := &BinaryCmd{
@@ -2585,19 +2634,6 @@ func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 		s.Cmd = b
 		s.Comments, b.X.Comments = b.X.Comments, nil
 	}
-	if readEnd {
-		switch p.tok {
-		case semicolon, and, orAnd, andPipe, andBang:
-			s.Background = p.tok == and
-			s.Coprocess = p.tok == orAnd
-			s.Disown = p.tok == andPipe || p.tok == andBang
-			s.Semicolon = p.pos
-			p.next()
-		}
-	}
-	if !binCmd && !fnBody {
-		p.gotLineCom(s)
-	}
 	return s
 }
 
@@ -2619,7 +2655,14 @@ func (p *Parser) posixReserved(s *Stmt, pos Pos, construct dialect.Construct) {
 	}
 }
 
-func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
+func (p *Parser) pipeline(s *Stmt) *Stmt {
+	if s = p.command(s); s == nil {
+		return nil
+	}
+	return p.pipelineFrom(s)
+}
+
+func (p *Parser) command(s *Stmt) *Stmt {
 	s.Comments, p.accComs = p.accComs, nil
 	for p.peekRedir() {
 		p.doRedirect(s)
@@ -2809,14 +2852,14 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 	for p.peekRedir() {
 		p.doRedirect(s)
 	}
+	return s
+}
+
+// pipelineFrom parses the rest of a pipeline which starts with s.
+func (p *Parser) pipelineFrom(s *Stmt) *Stmt {
 	// instead of using recursion, iterate manually
 	defer func(n int) { p.openNodes = n }(p.openNodes)
 	for p.tok == or || p.tok == orAnd {
-		if binCmd {
-			// left associativity: in a list of BinaryCmds, the
-			// right recursion should only read a single element
-			return s
-		}
 		if p.tok == orAnd && p.has(dialect.CoprocessPipe) {
 			// No need to check for LangPOSIX, as on that language
 			// we parse |& as two tokens.
@@ -2827,7 +2870,7 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		b := &BinaryCmd{OpPos: p.pos, Op: BinCmdOperator(p.tok), X: s}
 		p.next()
 		p.got(_Newl)
-		if b.Y = p.gotStmtPipe(p.stmtAt(p.pos), true); b.Y == nil || p.err != nil {
+		if b.Y = p.command(p.stmtAt(p.pos)); b.Y == nil || p.err != nil {
 			if p.recoverError() {
 				b.Y = p.stmtAt(recoveredPos)
 			} else {
@@ -3774,7 +3817,7 @@ func (p *Parser) timeClause(s *Stmt) {
 		tc.PosixFormat = true
 	}
 	p.enterNode()
-	tc.Stmt = p.gotStmtPipe(p.stmtAt(p.pos), false)
+	tc.Stmt = p.pipeline(p.stmtAt(p.pos))
 	p.leaveNode()
 	s.Cmd = tc
 }
@@ -3785,12 +3828,12 @@ func (p *Parser) coprocClause(s *Stmt) {
 	defer p.leaveNode()
 	if p.next(); isBashCompoundCommand(p.tok, p.val) {
 		// has no name
-		cc.Stmt = p.gotStmtPipe(p.stmtAt(p.pos), false)
+		cc.Stmt = p.pipeline(p.stmtAt(p.pos))
 		s.Cmd = cc
 		return
 	}
 	cc.Name = p.getWord()
-	cc.Stmt = p.gotStmtPipe(p.stmtAt(p.pos), false)
+	cc.Stmt = p.pipeline(p.stmtAt(p.pos))
 	if cc.Stmt == nil {
 		if cc.Name == nil {
 			p.posErr(cc.Coproc, msgCoprocCommand)
@@ -3834,6 +3877,9 @@ func (p *Parser) bashFuncDecl(s *Stmt) {
 	names := make([]*Lit, 0, 1)
 	var params []*Lit
 	for p.tok == _LitWord && p.val != TextLeftBrace {
+		if len(names) == 1 && p.lang.In(dialect.LangBash|dialect.LangBats) && p.compoundAhead() {
+			break // as in `function f if foo; then bar; fi`
+		}
 		if !p.validFuncName(p.val) {
 			p.curErr(msgFuncName)
 			return
@@ -4050,11 +4096,13 @@ func (p *Parser) funcDecl(s *Stmt, pos Pos, long, withParens bool, names ...*Lit
 	}
 	if p.lang.In(dialect.LangZsh) {
 		// Zsh allows a separator before the body, as in `function f; cmd`.
-		p.got(semicolon)
+		fd.Separated = p.got(semicolon)
+		fd.Separated = p.got(_Newl) || fd.Separated
+	} else {
+		p.got(_Newl)
 	}
-	p.got(_Newl)
 	// TODO: reject any body which isn't a compound command, like a quoted word
-	if fd.Body = p.getStmt(false, false, true); fd.Body == nil {
+	if fd.Body = p.funcBody(); fd.Body == nil {
 		p.followErr(fd.Pos(), descFunc, noQuote(descStmt))
 	} else if tc, ok := fd.Body.Cmd.(*TryClause); ok {
 		// Zsh only allows `always` after a block which is a statement by itself.
@@ -4180,7 +4228,7 @@ func (p *Parser) zshCoprocClause(s *Stmt) {
 	p.enterNode()
 	defer p.leaveNode()
 	p.next()
-	if cc.Stmt = p.gotStmtPipe(p.stmtAt(p.pos), false); cc.Stmt == nil {
+	if cc.Stmt = p.pipeline(p.stmtAt(p.pos)); cc.Stmt == nil {
 		p.posErr(cc.Coproc, msgCoprocCommand)
 	}
 	s.Cmd = cc

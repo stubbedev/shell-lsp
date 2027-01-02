@@ -518,7 +518,6 @@ func (b *builder) enter(node syntax.Node) {
 		b.index.Comments = append(b.index.Comments, Comment{Span: b.span(n), Text: n.Text})
 	case *syntax.Stmt:
 		b.index.Statements++
-		liftFunctionList(n)
 		b.recoveredStmt(n)
 	case *syntax.Lit:
 		b.recoveredLit(n)

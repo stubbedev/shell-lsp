@@ -163,6 +163,28 @@ func TestFormat(t *testing.T) {
 	}
 }
 
+func TestFormatFunctionBodies(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		dialect   dialect.Dialect
+		src, want string
+	}{
+		{dialect.Bash, "f()   { :; } && g\n", "f() { :; } && g\n"},
+		{dialect.Bash, "function f   { :; } || g\n", "function f { :; } || g\n"},
+		{dialect.Bash, "function f   if a; then b; fi\n", "function f if a; then b; fi\n"},
+		{dialect.Bash, "function f   [[ a = b ]]\n", "function f [[ a = b ]]\n"},
+		{dialect.Zsh, "function f;   if a; then b; fi\n", "function f; if a; then b; fi\n"},
+		{dialect.Zsh, "function f\necho   x\n", "function f; echo x\n"},
+		{dialect.Zsh, "function f   { :; } | g\n", "function f { :; } | g\n"},
+	} {
+		got, err := Format(parser.ParseOnly(tc.src, dialect.ShellOf(tc.dialect, dialect.Input{Text: tc.src})), Options{})
+		if err != nil || got != tc.want {
+			t.Errorf("%s: Format(%q) = %q, %v, want %q", tc.dialect, tc.src, got, err, tc.want)
+		}
+	}
+}
+
 func TestFormatOptions(t *testing.T) {
 	t.Parallel()
 

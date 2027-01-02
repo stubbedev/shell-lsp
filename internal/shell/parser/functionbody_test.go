@@ -14,11 +14,14 @@ func TestFunctionDefinitionInAList(t *testing.T) {
 		"f() { return 0; } && complete -F f x\n",
 		"f() ( true ) || echo failed\n",
 		"f() { :; } && g && h\n",
+		"f() { :; } | g\n",
+		"f() if true; then :; fi && g\n",
+		"function f { :; } || g\n",
 	} {
 		tree := Parse(src, dialect.Bash)
 		list, ok := tree.File.Stmts[0].Cmd.(*syntax.BinaryCmd)
 		if !ok {
-			t.Fatalf("%q: top-level command is %T, want the and/or list", src, tree.File.Stmts[0].Cmd)
+			t.Fatalf("%q: top-level command is %T, want the list", src, tree.File.Stmts[0].Cmd)
 		}
 		for inner, ok := list.X.Cmd.(*syntax.BinaryCmd); ok; inner, ok = inner.X.Cmd.(*syntax.BinaryCmd) {
 			list = inner
@@ -31,7 +34,7 @@ func TestFunctionDefinitionInAList(t *testing.T) {
 			t.Errorf("%q: function body still contains the list", src)
 		}
 		if fn, ok := tree.FunctionNamed("f"); !ok || fn.Decl != decl {
-			t.Errorf("%q: index does not point at the lifted function", src)
+			t.Errorf("%q: index does not point at the function", src)
 		}
 	}
 }
