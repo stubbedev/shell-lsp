@@ -95,7 +95,7 @@ func TestParseAgreesWithBuildKit(t *testing.T) {
 		t.Fatalf("no parse fixtures: %v", err)
 	}
 	if *update {
-		hosttest.RequireTool(t, "dockerfile-oracle", hosttest.DockerfileVersion)
+		hosttest.RequireDockerfileOracle(t)
 	}
 	for _, path := range paths {
 		t.Run(filepath.Base(path), func(t *testing.T) {

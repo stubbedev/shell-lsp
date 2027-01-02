@@ -61,7 +61,7 @@ func TestEvaluateAgreesWithBuildKit(t *testing.T) {
 	golden := strings.TrimSuffix(path, ".txt") + ".golden"
 	cases := hosttest.Sections(t, path)
 	if *update {
-		hosttest.RequireTool(t, "dockerfile-oracle", hosttest.DockerfileVersion)
+		hosttest.RequireDockerfileOracle(t)
 		var sb strings.Builder
 		for _, c := range cases {
 			fmt.Fprintf(&sb, "-- %s --\n%s\n", c.Name, buildkitWorkdir(t, c.Text))

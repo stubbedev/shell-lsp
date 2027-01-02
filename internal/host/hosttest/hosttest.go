@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -154,10 +156,47 @@ func Agree(t *testing.T, text string, v oracle.Verdict, findings []lint.Finding)
 }
 
 const (
-	MakeVersion       = "GNU Make 4.4.1"
-	DockerfileVersion = "dockerfile-oracle 0.35.1"
-	HadolintVersion   = "Haskell Dockerfile Linter 2.14.0"
+	MakeVersion     = "GNU Make 4.4.1"
+	HadolintVersion = "Haskell Dockerfile Linter 2.14.0"
 )
+
+const dockerfileOracle = "dockerfile-oracle"
+
+var buildkitRequirement = regexp.MustCompile(`(?m)^\s*github\.com/moby/buildkit v(\S+)`)
+
+func dockerfileVersion(tb testing.TB) string {
+	tb.Helper()
+	module := filepath.Join("tools", dockerfileOracle, "go.mod")
+	dir, err := os.Getwd()
+	if err != nil {
+		tb.Fatal(err)
+	}
+	for {
+		raw, err := os.ReadFile(filepath.Join(dir, module)) //nolint:gosec // G304: the path is a file of this repository
+		if err == nil {
+			required := buildkitRequirement.FindSubmatch(raw)
+			if required == nil {
+				tb.Fatalf("%s in %s requires no BuildKit", module, dir)
+			}
+			return dockerfileOracle + " " + string(required[1])
+		}
+		parent := filepath.Dir(dir)
+		if !errors.Is(err, fs.ErrNotExist) || parent == dir {
+			tb.Fatalf("finding the BuildKit version the oracle is built with: %v", err)
+		}
+		dir = parent
+	}
+}
+
+func RequireDockerfileOracle(t *testing.T) {
+	t.Helper()
+	RequireTool(t, dockerfileOracle, dockerfileVersion(t))
+}
+
+func LiveDockerfileOracle(tb testing.TB) {
+	tb.Helper()
+	LiveTool(tb, dockerfileOracle, dockerfileVersion(tb))
+}
 
 func RequireTool(t *testing.T, name, want string) {
 	t.Helper()
