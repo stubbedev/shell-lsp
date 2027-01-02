@@ -154,7 +154,7 @@ func TestWalkFileTests(t *testing.T) {
 var nodeType = reflect.TypeFor[Node]()
 
 // reachableValues calls fn with v and each value reachable from it via
-// non-nil pointers and interfaces, slices, and struct fields,
+// non-nil pointers and interfaces, slices, and exported struct fields,
 // along with the name of the struct field which holds each value.
 func reachableValues(v reflect.Value, field string, fn func(v reflect.Value, field string)) {
 	if (v.Kind() == reflect.Interface || v.Kind() == reflect.Pointer) && v.IsNil() {
@@ -174,7 +174,9 @@ func reachableValues(v reflect.Value, field string, fn func(v reflect.Value, fie
 		}
 	case reflect.Struct:
 		for sf, fv := range v.Fields() {
-			reachableValues(fv, v.Type().Name()+"."+sf.Name, fn)
+			if sf.IsExported() {
+				reachableValues(fv, v.Type().Name()+"."+sf.Name, fn)
+			}
 		}
 	default:
 	}

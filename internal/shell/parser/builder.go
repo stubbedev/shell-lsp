@@ -137,6 +137,16 @@ func (b *builder) expansionWord(lit *syntax.Lit) *syntax.Word {
 }
 
 func withinText(node syntax.Node, text string) bool {
+	switch n := node.(type) {
+	case *syntax.BinaryArithm:
+		if offset(n.OpPos) < len(text) {
+			return true // without walking down a chain of operators for its start
+		}
+	case *syntax.BinaryTest:
+		if offset(n.OpPos) < len(text) {
+			return true
+		}
+	}
 	pos := node.Pos()
 	return !pos.IsValid() || offset(pos) < len(text)
 }

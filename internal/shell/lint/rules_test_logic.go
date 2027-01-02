@@ -98,7 +98,7 @@ func splitBracketTest(cmd *syntax.BinaryCmd) (testCommand, bool) {
 	if cmd.Op == syntax.AndStmt {
 		op = syntax.AndTest
 	}
-	expr := &syntax.BinaryTest{OpPos: cmd.OpPos, Op: op, X: head.expr, Y: tail.expr}
+	expr := syntax.NewBinaryTest(cmd.OpPos, op, head.expr, tail.expr)
 	return testCommand{style: singleBracket, expr: expr, opaque: append(head.opaque, tail.opaque...), complete: true}, true
 }
 

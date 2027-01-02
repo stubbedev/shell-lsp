@@ -619,9 +619,11 @@ func (p *Parser) dblParenArithm(left token) bool {
 	if p.probing || p.lang.In(dialect.LangZsh) {
 		return true
 	}
+	key := probeKey{start: p.offs + int64(p.bsp), left: left}
 	body := p.bs[p.bsp : int(p.bsp)+n]
-	probe := p.probeParser()
-	return probe.parsesArithm(body, left) || !probe.parsesStmts(body)
+	probe := p.probeParser(key)
+	found, known := p.probed(key, key.start+int64(n))
+	return known && found.meansArithm() || !known && probe.parsesArithm(body, left) || !probe.parsesStmts(body)
 }
 
 // dollParenToken returns the token which starts with a '$' and the '(' that is
@@ -632,109 +634,6 @@ func (p *Parser) dollParenToken() token {
 		return dollDblParen
 	}
 	return dollParen
-}
-
-// closingParenAhead finds the ')' which closes the '(' that is the current
-// rune, skipping quoted and escaped characters, nested parentheses and the
-// braces of parameter expansions, like Bash does to find the end of "((".
-// It returns the offset of that ')' from the byte after the current rune,
-// and false if the input ends first.
-func (p *Parser) closingParenAhead() (int, bool) {
-	n, _, closed := closingAhead(char.RightParen, p.byteAhead)
-	return n, closed
-}
-
-// textAhead returns the text which starts at the current rune, after an
-// opening '[' or "${", up to closer, the ']' or '}' which closes it, skipping
-// what [Parser.closingParenAhead] does and nested brackets; false if the
-// input ends first.
-func (p *Parser) textAhead(closer byte) ([]byte, bool) {
-	var first [utf8.UTFMax]byte
-	w := utf8.EncodeRune(first[:], p.r)
-	n, _, closed := closingAhead(closer, func(i int) int {
-		if i < w {
-			return int(first[i])
-		}
-		return p.byteAhead(i - w)
-	})
-	if !closed {
-		return nil, false
-	}
-	return append(first[:w:w], p.bs[p.bsp:int(p.bsp)+n-w]...), true
-}
-
-// closingAhead finds closer, the ')' or ']' which closes an opener, reading
-// the bytes after the opener with byteAt, which returns -1 at the end of the
-// input. It also reports whether a blank stands in between which nothing
-// quotes or nests.
-func closingAhead(closer byte, byteAt func(int) int) (n int, blank, closed bool) {
-	return closeAhead(append(make([]byte, 0, 8), closer), byteAt)
-}
-
-// closeAhead is [closingAhead] for closers, the last of which is the closer to
-// find. The one before it, if any, ends the string which the text is in, whose
-// quotes are text, and false is returned if it comes first.
-func closeAhead(closers []byte, byteAt func(int) int) (n int, blank, closed bool) {
-	outer := len(closers) - 1
-	for i := 0; ; i++ {
-		b := byteAt(i)
-		if b < 0 {
-			return 0, blank, false
-		}
-		top := closers[len(closers)-1]
-		if b == int(top) {
-			if closers = closers[:len(closers)-1]; len(closers) == outer {
-				return i, blank, true
-			}
-			continue
-		}
-		switch top {
-		case char.SingleQuote:
-			continue
-		case char.Backtick:
-			if b == char.Backslash {
-				i++
-			}
-			continue
-		}
-		if outer > 0 && top == closers[outer] {
-			switch b {
-			case int(closers[outer-1]):
-				return 0, blank, false
-			case char.SingleQuote, char.DoubleQuote:
-				continue
-			}
-		}
-		switch b {
-		case char.Space, char.Tab:
-			blank = blank || len(closers) == outer+1
-		case char.Backslash:
-			i++
-		case char.Backtick, char.DoubleQuote:
-			closers = append(closers, byte(b))
-		case char.SingleQuote:
-			if top != char.DoubleQuote {
-				closers = append(closers, char.SingleQuote)
-			}
-		case char.Dollar:
-			switch byteAt(i + 1) {
-			case char.LeftParen:
-				closers = append(closers, char.RightParen)
-				i++
-			case char.LeftBrace:
-				closers = append(closers, char.RightBrace)
-				i++
-			}
-		case char.LeftParen:
-			if top == char.RightParen {
-				closers = append(closers, char.RightParen)
-			}
-		case char.LeftBracket:
-			if top == char.RightBracket {
-				closers = append(closers, char.RightBracket)
-			}
-		}
-	}
 }
 
 // byteAhead returns the byte i bytes after the current rune, reading more of
@@ -1658,16 +1557,11 @@ func (p *Parser) indexAssign() bool {
 	byteAt := p.byteAhead
 	i := 0
 	for {
-		n, blank, closed := closingAhead(char.RightBracket, func(k int) int {
-			if b := byteAt(i + k); b != char.Newline && b != char.CarriageReturn {
-				return b
-			}
-			return -1
-		})
+		n, blank, closed := p.closeAhead(i, char.RightBracket, endsAtNewline)
 		if !closed || blank {
 			return true
 		}
-		i += n
+		i = n
 		if p.lang.In(dialect.LangKsh93) {
 			i = p.skipMembers(i)
 		}

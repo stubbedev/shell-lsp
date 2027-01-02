@@ -48,11 +48,16 @@ func (p *Parser) subshell(s *Stmt) {
 
 func (p *Parser) arithmExpCmd(s *Stmt) {
 	ar := &ArithmCmd{Left: p.pos}
+	probe := p.probeArithm(dblLeftParen)
+	if probe.failed {
+		return
+	}
 	old := p.preNested(arithmExprCmd)
 	p.next()
 	ar.Unsigned = p.unsignedPrefix(ar.Left)
-	ar.X = p.followArithm(dblLeftParen, ar.Left)
+	ar.X = probe.followArithm(ar.Left)
 	ar.Right = p.arithmEnd(dblLeftParen, ar.Left, old)
+	probe.note(ar.Left, ar.Right)
 	s.Cmd = ar
 }
 
@@ -117,7 +122,7 @@ func (p *Parser) gotLbrace() (Pos, bool) {
 	case p.val == TextBraces:
 		return lbrace, false
 	}
-	end := zshLbraceEnd(p.val)
+	end := p.zshLbraceEnd()
 	if end == 0 && p.zshBraceDepth > 0 {
 		p.zshBraceDepth-- // the lexer counted the leading '{' as open
 	}
@@ -146,22 +151,43 @@ func (p *Parser) gotLbrace() (Pos, bool) {
 }
 
 // zshLbraceEnd returns the offset just past the '}' which closes the '{'
-// starting a literal, or zero if there is none.
-func zshLbraceEnd(s string) int {
-	depth := 0
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
+// starting the literal p.val, or zero if there is none.
+func (p *Parser) zshLbraceEnd() int {
+	at := int(p.pos.Offset())
+	if at < p.zshLbraces.start || at >= p.zshLbraces.start+len(p.zshLbraces.ends) {
+		p.zshLbraces = leadingBraces(p.val, at, p.zshLbraces.ends[:0])
+	}
+	skipped := at - p.zshLbraces.start
+	return max(p.zshLbraces.ends[skipped]-skipped, 0)
+}
+
+// zshLbraces is the run of '{' which starts a word at the offset start, and
+// for each the offset in the word just past the '}' which closes it, or zero.
+// [Parser.gotLbrace] takes them off the word one at a time.
+type zshLbraces struct {
+	start int
+	ends  []int
+}
+
+func leadingBraces(word string, start int, ends []int) zshLbraces {
+	for strings.HasPrefix(word[len(ends):], TextLeftBrace) {
+		ends = append(ends, 0)
+	}
+	depth, open := len(ends), len(ends)
+	for i := len(ends); i < len(word) && open > 0; i++ {
+		switch word[i] {
 		case char.Backslash:
 			i++ // escaped byte follows
 		case char.LeftBrace:
 			depth++
 		case char.RightBrace:
-			if depth--; depth == 0 {
-				return i + 1
+			if depth--; depth < open {
+				open = depth
+				ends[open] = i + 1
 			}
 		}
 	}
-	return 0
+	return zshLbraces{start, ends}
 }
 
 func (p *Parser) ifClause(s *Stmt) {
@@ -202,6 +228,19 @@ func (p *Parser) ifClause(s *Stmt) {
 		}
 	}
 	s.Cmd = rootIf
+	p.ifEnd(rootIf, curIf)
+	p.settleBranches(rootIf)
+}
+
+func (p *Parser) settleBranches(ic *IfClause) {
+	if ic.Else != nil {
+		p.settleBranches(ic.Else)
+	}
+	p.settle(ic)
+}
+
+// ifEnd consumes the "fi" of an "if" whose final branch is curIf.
+func (p *Parser) ifEnd(rootIf, curIf *IfClause) {
 	switch {
 	case curIf.Short, curIf.Braces && !curIf.ThenPos.IsValid():
 		return // zsh's alternate forms do not end with "fi"
@@ -301,6 +340,7 @@ func (p *Parser) whileClause(s *Stmt) {
 	var end string
 	wc.DoPos, end, wc.Do, wc.DoLast, wc.DonePos = p.loopBody(s, wc, rsrv)
 	wc.Braces, wc.Short = end == TextRightBrace, end == textNone
+	p.settle(wc)
 	s.Cmd = wc
 }
 
@@ -315,6 +355,7 @@ func (p *Parser) forClause(s *Stmt) {
 	var end string
 	fc.DoPos, end, fc.Do, fc.DoLast, fc.DonePos = p.loopBody(s, fc, rsrv)
 	fc.Braces, fc.Foreach, fc.Short = end == TextRightBrace, end == TextEnd, end == textNone
+	p.settle(fc)
 	s.Cmd = fc
 }
 
@@ -325,6 +366,7 @@ func (p *Parser) repeatClause(s *Stmt) {
 	var end string
 	rc.DoPos, end, rc.Do, rc.DoLast, rc.DonePos = p.loopBody(s, rc, TextRepeat)
 	rc.Braces, rc.Short = end == TextRightBrace, end == textNone
+	p.settle(rc)
 	s.Cmd = rc
 }
 
@@ -503,6 +545,7 @@ func (p *Parser) timeClause(s *Stmt) {
 	p.enterNode()
 	tc.Stmt = p.pipeline(p.stmtAt(p.pos))
 	p.leaveNode()
+	p.settle(tc)
 	s.Cmd = tc
 }
 
@@ -513,6 +556,7 @@ func (p *Parser) coprocClause(s *Stmt) {
 	if p.next(); isBashCompoundCommand(p.tok, p.val) {
 		// has no name
 		cc.Stmt = p.pipeline(p.stmtAt(p.pos))
+		p.settle(cc)
 		s.Cmd = cc
 		return
 	}
@@ -534,6 +578,7 @@ func (p *Parser) coprocClause(s *Stmt) {
 			cc.Name = nil
 		}
 	}
+	p.settle(cc)
 	s.Cmd = cc
 }
 
@@ -547,6 +592,7 @@ func (p *Parser) zshCoprocClause(s *Stmt) {
 	if cc.Stmt = p.pipeline(p.stmtAt(p.pos)); cc.Stmt == nil {
 		p.posErr(cc.Coproc, msgCoprocCommand)
 	}
+	p.settle(cc)
 	s.Cmd = cc
 }
 

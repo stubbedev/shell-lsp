@@ -298,9 +298,7 @@ func outsideHeredocsPastText(file *syntax.File, text string) bool {
 		if past {
 			return false
 		}
-		if pos := n.Pos(); pos.IsValid() && pos.Offset() >= end {
-			past = true
-		}
+		past = !withinText(n, text)
 		return !past
 	})
 	return past
@@ -341,6 +339,9 @@ func closeAtEndOfText(file *syntax.File, text string) map[*syntax.Redirect]bool 
 		}
 		return true
 	})
+	if len(closed) > 0 {
+		syntax.Settle(file)
+	}
 	return closed
 }
 

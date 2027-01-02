@@ -95,7 +95,12 @@ func (p *Parser) wordPart() WordPart {
 			cs.Right = p.matchedRsrv(cs.Left, dollBrace, rightBrace)
 			return cs
 		default:
-			if p.unexpandableStart() || p.unexpandableAhead() {
+			switch {
+			case p.unexpandableStart():
+				return p.unexpandableParamExp()
+			case p.probing:
+				return p.probedParamExp()
+			case p.unexpandableAhead():
 				return p.unexpandableParamExp()
 			}
 			return p.paramExp()
@@ -307,10 +312,14 @@ func (p *Parser) groupFollows() bool {
 // redirections.
 func (p *Parser) arithmExp(left token) *ArithmExp {
 	ar := &ArithmExp{Left: p.pos, Bracket: left == dollBrack, Bare: left == dblLeftParen}
+	probe := p.probeArithm(left)
+	if probe.failed {
+		return ar
+	}
 	old := p.preNested(arithmExpr)
 	p.next()
 	ar.Unsigned = p.unsignedPrefix(ar.Left)
-	ar.X = p.followArithm(left, ar.Left)
+	ar.X = probe.followArithm(ar.Left)
 	if ar.Bracket {
 		if p.tok != rightBrack {
 			if p.recoverCloser(rightBrack.String()) {
@@ -324,6 +333,7 @@ func (p *Parser) arithmExp(left token) *ArithmExp {
 		p.next()
 	} else {
 		ar.Right = p.arithmEnd(left, ar.Left, old)
+		probe.note(ar.Left, ar.Right)
 	}
 	return ar
 }

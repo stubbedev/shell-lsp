@@ -70,16 +70,21 @@ type expansionState struct {
 
 func (p *Parser) enterExpansion() expansionState {
 	outer := expansionState{p.quote, p.operand}
-	quoted := outer.operand.quoted
-	if outer.quote&expansionText == 0 {
-		quoted = outer.quote&quotedText != 0 && p.has(dialect.LiteralOperandQuotes)
-		if p.lang.In(dialect.LangMirBSDKorn) && outer.quote&allArithmExpr != 0 {
-			quoted = false // mksh wants the quote closed there
-		}
-	}
+	p.operand = operandState{quoted: p.quotesExpansion(), openers: int32(len(p.openers))}
 	p.quote = runeByRune
-	p.operand = operandState{quoted: quoted, openers: int32(len(p.openers))}
 	return outer
+}
+
+// quotesExpansion reports whether a single quote is text in an expansion which
+// starts at the current token.
+func (p *Parser) quotesExpansion() bool {
+	switch {
+	case p.quote&expansionText != 0:
+		return p.operand.quoted
+	case p.lang.In(dialect.LangMirBSDKorn) && p.quote&allArithmExpr != 0:
+		return false // mksh wants the quote closed there
+	}
+	return p.quote&quotedText != 0 && p.has(dialect.LiteralOperandQuotes)
 }
 
 func (p *Parser) leaveExpansion(outer expansionState) {
@@ -339,14 +344,14 @@ func (p *Parser) modifierText(r rune) bool {
 // a name like $a in the text of a string, has the ']' which makes it a zsh
 // subscript. Without one before the string ends, it is text.
 func (p *Parser) quotedSubscriptCloses(outer expansionState) bool {
-	var end byte
+	var limit closeLimit
 	switch {
 	case outer.quote == dblQuotes:
-		end = char.DoubleQuote
+		limit = endsAtDoubleQuote
 	case outer.quote&hdocText != 0:
-		end = char.Newline
+		limit = endsAtLine
 	case outer.quote&operandText != 0 && outer.operand.quoted:
-		end = char.RightBrace
+		limit = endsAtBrace
 	default:
 		return true
 	}
@@ -357,15 +362,11 @@ func (p *Parser) quotedSubscriptCloses(outer expansionState) bool {
 	case start < p.unclosedTo:
 		return p.simpleSubscriptAhead(int(p.unclosedTo - start))
 	}
-	read := 0
-	n, _, closed := closeAhead(append(make([]byte, 0, 8), end, char.RightBracket), func(i int) int {
-		read = i
-		return p.byteAhead(i)
-	})
+	n, _, closed := p.closeAhead(0, char.RightBracket, limit)
 	if closed {
 		p.closedTo = start + int64(n)
 	} else {
-		p.unclosedTo = start + int64(read)
+		p.unclosedTo = start + int64(n)
 	}
 	return closed
 }

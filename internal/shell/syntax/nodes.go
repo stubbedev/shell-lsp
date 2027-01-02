@@ -69,6 +69,56 @@ func stmtsEnd(stmts []*Stmt, last []Comment) Pos {
 	return Pos{}
 }
 
+// settler is a node which starts or ends where a node within it does, which may
+// do so as well, and so on for as long as the input nests them. It holds the
+// positions once [Parser.settle] calls settle, which comes after the nodes
+// within it, as following them from every node would take time quadratic in the
+// nesting. A node made by hand need not hold them.
+type settler interface {
+	Node
+	settle()
+	lastPos() Pos
+}
+
+func settledEnd(end Pos, n settler) Pos {
+	if end != (Pos{}) {
+		return end
+	}
+	return n.lastPos()
+}
+
+// Settle brings the positions up to date which the nodes below root hold of
+// the nodes within them, for when those changed.
+func Settle(root Node) {
+	var open []Node
+	Walk(root, func(n Node) bool {
+		if n != nil {
+			open = append(open, n)
+			return true
+		}
+		last := len(open) - 1
+		if s, ok := open[last].(settler); ok {
+			s.settle()
+		}
+		open = open[:last]
+		return true
+	})
+}
+
+// NewBinaryTest returns the test which joins x and y by op, at opPos.
+func NewBinaryTest(opPos Pos, op BinTestOperator, x, y TestExpr) *BinaryTest {
+	b := &BinaryTest{OpPos: opPos, Op: op, X: x, Y: y}
+	b.settle()
+	return b
+}
+
+// NewUnaryTest returns the test which applies op, at opPos, to x.
+func NewUnaryTest(opPos Pos, op UnTestOperator, x TestExpr) *UnaryTest {
+	u := &UnaryTest{OpPos: opPos, Op: op, X: x}
+	u.settle()
+	return u
+}
+
 // Pos is a position within a shell source file.
 type Pos struct {
 	offs, lineCol uint32
@@ -470,24 +520,30 @@ type IfClause struct {
 	Else *IfClause // if non-nil, an "elif" or an "else"
 
 	Last []Comment // comments on the first "elif", "else", or "fi"
+
+	end Pos // see [settler]
 }
 
 func (c *IfClause) Pos() Pos { return c.Position }
-func (c *IfClause) End() Pos {
-	last := c
-	for last.Else != nil {
-		last = last.Else
+func (c *IfClause) End() Pos { return settledEnd(c.end, c) }
+func (c *IfClause) settle()  { c.end = c.lastPos() }
+
+func (c *IfClause) lastPos() Pos {
+	if c.FiPos != (Pos{}) {
+		return posAddCol(c.FiPos, len(TextFi))
 	}
 	switch {
-	case last.Braces && !c.FiPos.IsValid():
-		return posAddCol(last.Rbrace, len(TextRightBrace))
-	case last.Short:
-		if len(last.Then) > 0 {
-			return last.Then[len(last.Then)-1].End()
+	case c.Else != nil:
+		return c.Else.End()
+	case c.Braces:
+		return posAddCol(c.Rbrace, len(TextRightBrace))
+	case c.Short:
+		if len(c.Then) > 0 {
+			return c.Then[len(c.Then)-1].End()
 		}
-		return posAddCol(last.Position, len(TextIf)) // as long as "elif"
+		return posAddCol(c.Position, len(TextIf)) // as long as "elif"
 	}
-	return posAddCol(c.FiPos, len(TextFi))
+	return Pos{}
 }
 
 // WhileClause represents a while or an until clause.
@@ -501,10 +557,15 @@ type WhileClause struct {
 	CondLast []Comment
 	Do       []*Stmt
 	DoLast   []Comment
+
+	end Pos // see [settler]
 }
 
 func (w *WhileClause) Pos() Pos { return w.WhilePos }
-func (w *WhileClause) End() Pos {
+func (w *WhileClause) End() Pos { return settledEnd(w.end, w) }
+func (w *WhileClause) settle()  { w.end = w.lastPos() }
+
+func (w *WhileClause) lastPos() Pos {
 	if end, ok := loopEnd(w.Braces, false, w.Short, w.DonePos, w.Do); ok {
 		return end
 	}
@@ -543,10 +604,15 @@ type ForClause struct {
 
 	Do     []*Stmt
 	DoLast []Comment
+
+	end Pos // see [settler]
 }
 
 func (f *ForClause) Pos() Pos { return f.ForPos }
-func (f *ForClause) End() Pos {
+func (f *ForClause) End() Pos { return settledEnd(f.end, f) }
+func (f *ForClause) settle()  { f.end = f.lastPos() }
+
+func (f *ForClause) lastPos() Pos {
 	if end, ok := loopEnd(f.Braces, f.Foreach, f.Short, f.DonePos, f.Do); ok {
 		return end
 	}
@@ -567,10 +633,15 @@ type RepeatClause struct {
 
 	Do     []*Stmt
 	DoLast []Comment
+
+	end Pos // see [settler]
 }
 
 func (r *RepeatClause) Pos() Pos { return r.RepeatPos }
-func (r *RepeatClause) End() Pos {
+func (r *RepeatClause) End() Pos { return settledEnd(r.end, r) }
+func (r *RepeatClause) settle()  { r.end = r.lastPos() }
+
+func (r *RepeatClause) lastPos() Pos {
 	if end, ok := loopEnd(r.Braces, false, r.Short, r.DonePos, r.Do); ok {
 		return end
 	}
@@ -649,6 +720,9 @@ type FuncDecl struct {
 	Position Pos
 	RsrvWord bool // non-posix "function f" style
 	Parens   bool // with () parentheses, can only be false when RsrvWord==true
+	// Separated is set if a semicolon or newline ends the names with
+	// [dialect.LangZsh], which reads any words before it as more names.
+	Separated bool
 
 	// Only one of these is set at a time.
 	// Neither is set when declaring an anonymous func with [dialect.LangZsh].
@@ -662,10 +736,6 @@ type FuncDecl struct {
 	// [dialect.LangKsh93], such as x and y in `function .sh.math.hypot x y { ... }`.
 	Params []*Lit
 
-	// Separated is set if a semicolon or newline ends the names with
-	// [dialect.LangZsh], which reads any words before it as more names.
-	Separated bool
-
 	// Body has neither a command nor redirects if the declaration ends without
 	// one, as `f()` may with [dialect.LangMirBSDKorn] and `function f` with
 	// [dialect.LangZsh].
@@ -674,6 +744,8 @@ type FuncDecl struct {
 	// Args are the arguments to an anonymous func with [dialect.LangZsh],
 	// which runs immediately.
 	Args []*Word
+
+	end Pos // see [settler]
 }
 
 func (f *FuncDecl) Pos() Pos { return f.Position }
@@ -682,7 +754,10 @@ func (f *FuncDecl) anonymous() bool { return f.Name == nil && len(f.Names) == 0 
 
 func (f *FuncDecl) bodyless() bool { return f.Body.Cmd == nil && len(f.Body.Redirs) == 0 }
 
-func (f *FuncDecl) End() Pos {
+func (f *FuncDecl) End() Pos { return settledEnd(f.end, f) }
+func (f *FuncDecl) settle()  { f.end = f.lastPos() }
+
+func (f *FuncDecl) lastPos() Pos {
 	if len(f.Args) > 0 {
 		return f.Args[len(f.Args)-1].End()
 	}
@@ -800,7 +875,8 @@ const (
 
 // ParamExp represents a parameter expansion.
 type ParamExp struct {
-	Dollar, Rbrace Pos
+	Dollar Pos
+	Rbrace Pos // or where the short form with an index ends; see [settler]
 
 	Short bool // $a instead of ${a}
 
@@ -914,6 +990,17 @@ func (p *ParamExp) End() Pos {
 	if !p.Short {
 		return posAddCol(p.Rbrace, 1)
 	}
+	return settledEnd(p.Rbrace, p)
+}
+
+func (p *ParamExp) settle() {
+	if p.Short && p.Index != nil {
+		p.Rbrace = p.lastPos()
+	}
+}
+
+// lastPos returns the end of the short form.
+func (p *ParamExp) lastPos() Pos {
 	// In short mode, we can only end in either an index or a simple name.
 	if p.Index != nil {
 		return refEnd(p.Index, p.Elems())
@@ -1032,10 +1119,20 @@ type BinaryArithm struct {
 	OpPos Pos
 	Op    BinAritOperator
 	X, Y  ArithmExpr
+
+	start, end Pos // see [settler]
 }
 
-func (b *BinaryArithm) Pos() Pos { return b.X.Pos() }
-func (b *BinaryArithm) End() Pos { return b.Y.End() }
+func (b *BinaryArithm) Pos() Pos {
+	if b.start != (Pos{}) {
+		return b.start
+	}
+	return b.X.Pos()
+}
+func (b *BinaryArithm) End() Pos { return settledEnd(b.end, b) }
+func (b *BinaryArithm) settle()  { b.start, b.end = b.X.Pos(), b.lastPos() }
+
+func (b *BinaryArithm) lastPos() Pos { return b.Y.End() }
 
 // UnaryArithm represents an unary arithmetic expression. The unary operator
 // may come before or after the sub-expression.
@@ -1048,6 +1145,8 @@ type UnaryArithm struct {
 	Op    UnAritOperator
 	Post  bool
 	X     ArithmExpr
+
+	end Pos // see [settler]
 }
 
 func (u *UnaryArithm) Pos() Pos {
@@ -1057,7 +1156,10 @@ func (u *UnaryArithm) Pos() Pos {
 	return u.OpPos
 }
 
-func (u *UnaryArithm) End() Pos {
+func (u *UnaryArithm) End() Pos { return settledEnd(u.end, u) }
+func (u *UnaryArithm) settle()  { u.end = u.lastPos() }
+
+func (u *UnaryArithm) lastPos() Pos {
 	if u.Post {
 		return posAddCol(u.OpPos, 2)
 	}
@@ -1084,10 +1186,15 @@ type FlagsArithm struct {
 	Flags    *Lit
 	Brackets bool // [flags] instead of (flags)
 	X        ArithmExpr
+
+	end Pos // see [settler]
 }
 
 func (z *FlagsArithm) Pos() Pos { return posAddCol(z.Flags.Pos(), -1) }
-func (z *FlagsArithm) End() Pos {
+func (z *FlagsArithm) End() Pos { return settledEnd(z.end, z) }
+func (z *FlagsArithm) settle()  { z.end = z.lastPos() }
+
+func (z *FlagsArithm) lastPos() Pos {
 	if z.X != nil {
 		return z.X.End()
 	}
@@ -1184,10 +1291,20 @@ type BinaryTest struct {
 	OpPos Pos
 	Op    BinTestOperator
 	X, Y  TestExpr
+
+	start, end Pos // see [settler]
 }
 
-func (b *BinaryTest) Pos() Pos { return b.X.Pos() }
-func (b *BinaryTest) End() Pos { return b.Y.End() }
+func (b *BinaryTest) Pos() Pos {
+	if b.start != (Pos{}) {
+		return b.start
+	}
+	return b.X.Pos()
+}
+func (b *BinaryTest) End() Pos { return settledEnd(b.end, b) }
+func (b *BinaryTest) settle()  { b.start, b.end = b.X.Pos(), b.lastPos() }
+
+func (b *BinaryTest) lastPos() Pos { return b.Y.End() }
 
 // UnaryTest represents a unary test expression. The unary operator may come
 // before or after the sub-expression.
@@ -1195,10 +1312,15 @@ type UnaryTest struct {
 	OpPos Pos
 	Op    UnTestOperator
 	X     TestExpr
+
+	end Pos // see [settler]
 }
 
 func (u *UnaryTest) Pos() Pos { return u.OpPos }
-func (u *UnaryTest) End() Pos { return u.X.End() }
+func (u *UnaryTest) End() Pos { return settledEnd(u.end, u) }
+func (u *UnaryTest) settle()  { u.end = u.lastPos() }
+
+func (u *UnaryTest) lastPos() Pos { return u.X.End() }
 
 // ParenTest represents a test expression within parentheses.
 type ParenTest struct {
@@ -1366,10 +1488,15 @@ type TimeClause struct {
 	Time        Pos
 	PosixFormat bool
 	Stmt        *Stmt
+
+	end Pos // see [settler]
 }
 
 func (c *TimeClause) Pos() Pos { return c.Time }
-func (c *TimeClause) End() Pos {
+func (c *TimeClause) End() Pos { return settledEnd(c.end, c) }
+func (c *TimeClause) settle()  { c.end = c.lastPos() }
+
+func (c *TimeClause) lastPos() Pos {
 	if c.Stmt == nil {
 		return posAddCol(c.Time, 4)
 	}
@@ -1384,10 +1511,15 @@ type CoprocClause struct {
 	Coproc Pos
 	Name   *Word
 	Stmt   *Stmt
+
+	end Pos // see [settler]
 }
 
 func (c *CoprocClause) Pos() Pos { return c.Coproc }
-func (c *CoprocClause) End() Pos { return c.Stmt.End() }
+func (c *CoprocClause) End() Pos { return settledEnd(c.end, c) }
+func (c *CoprocClause) settle()  { c.end = c.lastPos() }
+
+func (c *CoprocClause) lastPos() Pos { return c.Stmt.End() }
 
 // LetClause represents a Bash let clause.
 //

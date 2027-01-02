@@ -56,6 +56,7 @@ func (p *Parser) testExprList(op token, operand func() TestExpr) TestExpr {
 	if b.Y == nil {
 		p.followErrExp(b.OpPos, b.Op)
 	}
+	p.settle(b)
 	return b
 }
 
@@ -117,6 +118,7 @@ func (p *Parser) testExprBinary() TestExpr {
 		}
 		p.next()
 		b.Y = p.testOperand(token(b.Op), b.OpPos)
+		p.settle(b)
 		left = b
 	}
 }
@@ -157,6 +159,7 @@ func (p *Parser) testExprUnary() TestExpr {
 		if u.X == nil {
 			p.followErrExp(u.OpPos, u.Op)
 		}
+		p.settle(u)
 		return u
 	case tsExists, tsRegFile, tsDirect, tsCharSp, tsBlckSp, tsNmPipe,
 		tsSocket, tsSmbLink, tsSticky, tsGIDSet, tsUIDSet, tsGrpOwn,

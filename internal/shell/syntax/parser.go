@@ -80,6 +80,7 @@ func NewParser(options ...ParserOption) *Parser {
 		lang:      dialect.LangBash,
 		startLine: 1,
 		startCol:  1,
+		ahead:     &lookahead{},
 	}
 	for _, opt := range options {
 		opt(p)
@@ -105,7 +106,23 @@ func (p *Parser) Parse(r io.Reader, name string) (*File, error) {
 		// trigger the parsing error.
 		p.doHeredocs()
 	}
+	for _, n := range p.unsettled {
+		n.settle()
+	}
 	return p.f, p.err
+}
+
+// settle has n, which is complete, hold the positions it takes from the nodes
+// within it. Where here-documents are pending it waits for these, as n may end
+// after one of them.
+func (p *Parser) settle(n settler) {
+	switch {
+	case p.err != nil:
+	case len(p.heredocs) > 0:
+		p.unsettled = append(p.unsettled, n)
+	default:
+		n.settle()
+	}
 }
 
 // Document parses a single here-document word. That is, it parses the input as
@@ -180,7 +197,12 @@ type Parser struct {
 
 	spaced bool // whether [Parser.tok] has whitespace on its left, or otherwise starts a new word
 
-	err     error // lexer/parser error
+	parseFailure
+	// errOffset is how far the input was read when err was set.
+	errOffset int64
+	// closed is the position of the opener whose closer was read last.
+	closed Pos
+
 	readErr error // got a read error, but bytes left
 	readEOF bool  // [Parser.src] already gave us an [io.EOF] error
 
@@ -192,6 +214,13 @@ type Parser struct {
 
 	// position of the first rune, as set by [StartAt]
 	startOffs, startLine, startCol int64
+	// startNodes and startQuoted are the nesting depth and whether single
+	// quotes are text at the start of the input, which are those around what
+	// [Parser.probe] reads.
+	startNodes  int
+	startQuoted bool
+	// srcEnd is the offset at which the input of [Parser.probe] ends.
+	srcEnd int64
 
 	// escNewlPos is the position of the backslash starting the last run of
 	// escaped newlines, and escNewlEnd is the offset right after the run;
@@ -212,16 +241,6 @@ type Parser struct {
 	// opens the header of a C-style loop; see [Parser.dblParenArithm].
 	forHeader bool
 
-	// tooDeep is set once nesting exceeds [maxNesting].
-	tooDeep bool
-	// notName is set once an arithmetic operator which assigns, like `=` or
-	// `++`, follows something other than a name.
-	notName bool
-	// badParamText is set when the first error is text which a parameter
-	// expansion cannot hold, like the quotes in ${x"y"}, which bash, POSIX
-	// shells and mksh only reject when the expansion runs.
-	badParamText bool
-
 	// probing is set on [Parser.probe], so that its own lexing of "((" does
 	// not probe further, which would take time exponential in the nesting.
 	probing bool
@@ -239,6 +258,8 @@ type Parser struct {
 	// probe is the parser [Parser.dblParenArithm] tries the text after a
 	// "((" with, created when first needed.
 	probe *Parser
+	// ahead is shared with probe.
+	ahead *lookahead
 
 	// assocArrays holds the names declared so far as associative arrays,
 	// as `declare -A m` makes `m[a.b]` a string key rather than arithmetic.
@@ -271,6 +292,8 @@ type Parser struct {
 	// right before a split '}', as in `{ foo bar}}`; see [Parser.gotRsrv].
 	zshKeptRbrace Pos
 
+	zshLbraces zshLbraces
+
 	keepComments bool
 	lang         dialect.Language
 
@@ -282,6 +305,8 @@ type Parser struct {
 	// list of pending heredoc bodies
 	buriedHdocs int
 	heredocs    []*Redirect
+	// unsettled are the nodes which wait for heredocs; see [Parser.settle].
+	unsettled []settler
 
 	hdocStops [][]byte // stack of end words for open heredocs
 	// hdocParenEnds is whether the end word of the heredocs being read may
@@ -391,13 +416,16 @@ func (p *Parser) reset() {
 	p.offs, p.line, p.col = p.startOffs, p.startLine, p.startCol
 	p.escNewlPos, p.escNewlEnd = Pos{}, -1
 	p.r, p.w = 0, 0
-	p.err, p.readErr, p.readEOF = nil, nil, false
+	p.parseFailure, p.closed, p.readErr, p.readEOF = parseFailure{}, Pos{}, nil, false
 	p.quote, p.forbidNested, p.wordCont = noState, false, false
 	p.zshBraceDepth, p.zshRbrace, p.zshSplit, p.zshKeptRbrace = 0, Pos{}, false, Pos{}
-	p.openNodes, p.tooDeep, p.notName, p.badParamText = 0, false, false, false
+	p.zshLbraces.ends = p.zshLbraces.ends[:0]
+	p.openNodes = p.startNodes
 	p.recoveredErrors = 0
 	p.eofClosers = p.eofClosers[:0]
 	p.heredocs, p.buriedHdocs = p.heredocs[:0], 0
+	clear(p.unsettled)
+	p.unsettled = p.unsettled[:0]
 	p.hdocStops = nil
 	p.openBquotes = 0
 	p.openBquoteDbls = 0
@@ -406,10 +434,14 @@ func (p *Parser) reset() {
 	clear(p.openStmts[:cap(p.openStmts)])
 	p.openStmts = p.openStmts[:0]
 	p.litBs = nil
-	p.operand, p.openers = operandState{}, p.openers[:0]
+	p.operand, p.openers = operandState{quoted: p.startQuoted}, p.openers[:0]
 	p.closedTo, p.unclosedTo = 0, 0
 	clear(p.kshTypes)
 	clear(p.assocArrays)
+	if !p.probing {
+		clear(p.ahead.ends)
+		clear(p.ahead.probes)
+	}
 }
 
 // nextPos returns the position of the next rune, [Parser.r].

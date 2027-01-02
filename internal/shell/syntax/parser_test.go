@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	gotoken "go/token"
 	"io"
 	"os/exec"
 	"reflect"
@@ -435,7 +436,13 @@ func confirmParse(in, cmd string, wantErr bool) func(*testing.T) {
 	}
 }
 
-var cmpOpt = cmp.FilterValues(func(p1, p2 Pos) bool { return true }, cmp.Ignore())
+var cmpOpt = cmp.Options{
+	cmp.FilterValues(func(p1, p2 Pos) bool { return true }, cmp.Ignore()),
+	cmp.FilterPath(func(path cmp.Path) bool {
+		field, ok := path.Last().(cmp.StructField)
+		return ok && !gotoken.IsExported(field.Name())
+	}, cmp.Ignore()),
+}
 
 // shellBug names the real shells which crash, hang or contradict themselves
 // on a test's input, so that the input cannot be confirmed with them, and why.

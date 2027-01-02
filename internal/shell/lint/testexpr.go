@@ -172,7 +172,7 @@ func (tp *testArgParser) or() syntax.TestExpr {
 			break
 		}
 		op := tp.take()
-		x = &syntax.BinaryTest{OpPos: op.Pos(), Op: syntax.OrTest, X: x, Y: tp.and()}
+		x = syntax.NewBinaryTest(op.Pos(), syntax.OrTest, x, tp.and())
 	}
 	return x
 }
@@ -184,7 +184,7 @@ func (tp *testArgParser) and() syntax.TestExpr {
 			break
 		}
 		op := tp.take()
-		x = &syntax.BinaryTest{OpPos: op.Pos(), Op: syntax.AndTest, X: x, Y: tp.not()}
+		x = syntax.NewBinaryTest(op.Pos(), syntax.AndTest, x, tp.not())
 	}
 	return x
 }
@@ -193,7 +193,7 @@ func (tp *testArgParser) not() syntax.TestExpr {
 	if tp.peek(0) == "!" && tp.remaining() > 1 {
 		if _, _, binary := tp.binaryAhead(); !binary {
 			op := tp.take()
-			return &syntax.UnaryTest{OpPos: op.Pos(), Op: syntax.TsNot, X: tp.not()}
+			return syntax.NewUnaryTest(op.Pos(), syntax.TsNot, tp.not())
 		}
 	}
 	return tp.primary()
@@ -228,7 +228,7 @@ func (tp *testArgParser) primary() syntax.TestExpr {
 	}
 	if op := testOperators[lit]; op.kind == unaryTest && tp.remaining() > 1 {
 		opWord := tp.take()
-		return &syntax.UnaryTest{OpPos: opWord.Pos(), Op: op.unary, X: tp.take()}
+		return syntax.NewUnaryTest(opWord.Pos(), op.unary, tp.take())
 	}
 	if name := tp.peek(1); tp.remaining() > 2 && name != testAnd && name != testOr && isDashOperator(name) {
 		return tp.binary(name, testOperator{})
@@ -244,7 +244,7 @@ func (tp *testArgParser) primary() syntax.TestExpr {
 func (tp *testArgParser) binary(name string, op testOperator) syntax.TestExpr {
 	x, opWord, y := tp.take(), tp.take(), tp.take()
 	if binary, ok := op.treeBinary(); ok {
-		return &syntax.BinaryTest{OpPos: opWord.Pos(), Op: binary, X: x, Y: y}
+		return syntax.NewBinaryTest(opWord.Pos(), binary, x, y)
 	}
 	tp.opaque = append(tp.opaque, opaqueTest{op: opWord, name: name, x: x, y: y})
 	return x

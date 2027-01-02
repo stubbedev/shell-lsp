@@ -149,12 +149,14 @@ func (p *Parser) matchedRsrv(lpos Pos, left, right token) Pos {
 
 func (p *Parser) matched(lpos Pos, left, right token) Pos {
 	pos := p.pos
-	if !p.got(right) {
-		if p.recoverCloser(closerText(left, right)) {
-			return recoveredPos
-		}
-		p.matchingErr(lpos, left, right)
+	if p.got(right) {
+		p.closed = lpos
+		return pos
 	}
+	if p.recoverCloser(closerText(left, right)) {
+		return recoveredPos
+	}
+	p.matchingErr(lpos, left, right)
 	return pos
 }
 
@@ -177,6 +179,7 @@ func wordCloser(word string) string {
 func (p *Parser) errPass(err error) {
 	if p.err == nil {
 		p.err = err
+		p.errOffset = p.offs + int64(p.bsp)
 		p.bsp = uint(len(p.bs)) + 1
 		p.r = runeEOF
 		p.w = 1

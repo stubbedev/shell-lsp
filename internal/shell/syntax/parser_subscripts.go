@@ -72,24 +72,63 @@ func (p *Parser) subscript(name *Lit) ArithmExpr {
 	if name != nil && p.assocArray(name.Value) && (!p.lang.In(dialect.LangZsh) || p.r != char.LeftParen) {
 		return p.keyIndex()
 	}
+	if p.probing && p.has(dialect.KeySubscripts) {
+		return p.probedIndex()
+	}
 	if p.keySubscriptAhead() {
 		return p.keyIndex()
 	}
 	return p.eitherIndex()
 }
 
+// probedIndex is [Parser.eitherIndex] for [Parser.probe], which notes how it
+// went for [Parser.keySubscriptAhead].
+func (p *Parser) probedIndex() ArithmExpr {
+	key := p.probeStart(leftBrack)
+	if p.knownBad(key) {
+		return nil
+	}
+	lpos, old := p.pos, p.quote
+	expr := p.arithmIndex(lpos)
+	// What a period ends may be a decimal number, which
+	// [Parser.parsesSubscriptArithm] tells.
+	decides := p.err != nil || p.tok != period
+	rpos := p.pos
+	p.quote = old
+	p.matchedArithm(lpos, leftBrack, rightBrack)
+	if decides && !literalIndex(expr) {
+		p.noteProbe(key, lpos, rpos)
+	}
+	return expr
+}
+
+// literalIndex reports whether a subscript is a literal, which is read faster
+// than how that went is looked up.
+func literalIndex(expr ArithmExpr) bool {
+	w, ok := expr.(*Word)
+	if !ok {
+		return false
+	}
+	_, ok = singleLit([]*Word{w})
+	return ok
+}
+
 // keySubscriptAhead reports whether the subscript starting at the current
 // rune, after its '[', is text which does not parse as an arithmetic
 // expression, so that it can only be a string key.
 func (p *Parser) keySubscriptAhead() bool {
-	if p.probing || !p.has(dialect.KeySubscripts) || p.r == char.RightBracket || p.r == escNewl || p.r == runeEOF {
+	if !p.has(dialect.KeySubscripts) || p.r == char.RightBracket || p.r == escNewl || p.r == runeEOF {
 		return false
 	}
 	body, closed := p.textAhead(char.RightBracket)
 	if !closed || plainSubscript(body) {
 		return false
 	}
-	return !p.probeParser().parsesSubscriptArithm(body)
+	key := p.probeStart(leftBrack)
+	if found, known := p.probed(key, key.start+int64(len(body))); known {
+		return found.err != nil
+	}
+	return !p.probeParser(key).parsesSubscriptArithm(body)
 }
 
 // plainSubscript reports whether a subscript is a name, a number, `@` or `*`,
@@ -151,15 +190,19 @@ func (p *Parser) eitherIndex() ArithmExpr {
 		return p.zshSubscript(lpos)
 	}
 	old := p.quote
+	expr := p.arithmIndex(lpos)
+	p.quote = old
+	p.matchedArithm(lpos, leftBrack, rightBrack)
+	return expr
+}
+
+func (p *Parser) arithmIndex(lpos Pos) ArithmExpr {
 	p.quote = paramExpArithm
 	p.next()
 	if p.tok == star || p.tok == at {
 		p.tok, p.val = _LitWord, p.tok.String()
 	}
-	expr := p.followArithm(leftBrack, lpos)
-	p.quote = old
-	p.matchedArithm(lpos, leftBrack, rightBrack)
-	return expr
+	return p.followArithm(leftBrack, lpos)
 }
 
 // zshSubscript parses a subscript as a word, as zsh treats the text between
@@ -202,6 +245,7 @@ func (p *Parser) zshSubscript(lpos Pos) ArithmExpr {
 		if w != nil {
 			flags.X = w
 		}
+		p.settle(flags)
 		return flags
 	}
 	if w == nil {

@@ -48,12 +48,7 @@ func (p *Parser) arithmExprAssign(compact bool) ArithmExpr {
 		if y == nil {
 			p.followErrExp(pos, tok)
 		}
-		return &BinaryArithm{
-			OpPos: pos,
-			Op:    BinAritOperator(tok),
-			X:     value,
-			Y:     y,
-		}
+		return p.binaryArithm(pos, BinAritOperator(tok), value, y)
 	}
 	return value
 }
@@ -96,17 +91,13 @@ func (p *Parser) arithmExprTernary(compact bool) ArithmExpr {
 	if falseExpr == nil {
 		p.followErrExp(colonPos, TernColon)
 	}
-	return &BinaryArithm{
-		OpPos: questPos,
-		Op:    TernQuest,
-		X:     value,
-		Y: &BinaryArithm{
-			OpPos: colonPos,
-			Op:    TernColon,
-			X:     trueExpr,
-			Y:     falseExpr,
-		},
-	}
+	return p.binaryArithm(questPos, TernQuest, value, p.binaryArithm(colonPos, TernColon, trueExpr, falseExpr))
+}
+
+func (p *Parser) binaryArithm(opPos Pos, op BinAritOperator, x, y ArithmExpr) *BinaryArithm {
+	b := &BinaryArithm{OpPos: opPos, Op: op, X: x, Y: y}
+	p.settle(b)
+	return b
 }
 
 func (p *Parser) arithmExprLor(compact bool) ArithmExpr {
@@ -169,12 +160,7 @@ func (p *Parser) arithmExprPower(compact bool) ArithmExpr {
 	if y == nil {
 		p.followErrExp(pos, op)
 	}
-	return &BinaryArithm{
-		OpPos: pos,
-		Op:    BinAritOperator(op),
-		X:     value,
-		Y:     y,
-	}
+	return p.binaryArithm(pos, BinAritOperator(op), value, y)
 }
 
 func (p *Parser) arithmExprUnary(compact bool) ArithmExpr {
@@ -195,6 +181,7 @@ func (p *Parser) arithmExprUnary(compact bool) ArithmExpr {
 		if ue.X == nil {
 			p.followErr(ue.OpPos, ue.Op, noQuote(descName))
 		}
+		p.settle(ue)
 		return ue
 	case Not, BitNegation, Plus, Minus:
 		ue := &UnaryArithm{OpPos: p.pos, Op: op}
@@ -205,6 +192,7 @@ func (p *Parser) arithmExprUnary(compact bool) ArithmExpr {
 		if ue.X == nil {
 			p.followErrExp(ue.OpPos, ue.Op)
 		}
+		p.settle(ue)
 		return ue
 	}
 	return p.arithmExprValue(compact)
@@ -233,6 +221,7 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 		if !literal && (paren && !p.lang.In(dialect.LangZsh) || !p.isArithName(ue.X)) {
 			p.followErr(ue.OpPos, ue.Op, noQuote(descLiteral))
 		}
+		p.settle(ue)
 		return ue
 	case leftParen:
 		pe := &ParenArithm{Lparen: p.pos}
@@ -287,6 +276,7 @@ func (p *Parser) arithmExprValue(compact bool) ArithmExpr {
 		for p.tok == leftBrack && !p.spaced && p.has(dialect.RepeatedSubscripts) {
 			pe.extras().Elems = append(pe.Elems(), RefElem{Index: p.eitherIndex()})
 		}
+		p.settle(pe)
 		x = p.wordOne(pe)
 	case bckQuote:
 		if p.quote == arithmExprLet && p.openBquotes > 0 {
@@ -349,6 +339,7 @@ func (p *Parser) zshOutputBase(compact bool) ArithmExpr {
 	if fa.X = p.arithmExpr(compact); fa.X == nil {
 		p.followErrExp(lbrack, leftBrack)
 	}
+	p.settle(fa)
 	return fa
 }
 
@@ -422,12 +413,7 @@ func (p *Parser) arithmExprBinary(compact bool, nextOp func(bool) ArithmExpr, op
 			p.followErrExp(pos, foundOp)
 		}
 
-		value = &BinaryArithm{
-			OpPos: pos,
-			Op:    foundOp,
-			X:     value,
-			Y:     y,
-		}
+		value = p.binaryArithm(pos, foundOp, value, y)
 	}
 }
 
@@ -529,7 +515,9 @@ func (p *Parser) sliceArithm(colonPos Pos) ArithmExpr {
 	if !p.unsignedPrefix(pos) {
 		return p.followArithm(colon, colonPos)
 	}
-	return &UnaryArithm{OpPos: pos, Op: Unsigned, X: p.followArithm(colon, colonPos)}
+	ue := &UnaryArithm{OpPos: pos, Op: Unsigned, X: p.followArithm(colon, colonPos)}
+	p.settle(ue)
+	return ue
 }
 
 func (p *Parser) followArithm(ftok token, fpos Pos) ArithmExpr {
@@ -565,13 +553,16 @@ func (p *Parser) arithmMatchingErr(pos Pos, left, right token) {
 }
 
 func (p *Parser) matchedArithm(lpos Pos, left, right token) {
-	if !p.got(right) {
-		p.arithmMatchingErr(lpos, left, right)
+	if p.got(right) {
+		p.closed = lpos
+		return
 	}
+	p.arithmMatchingErr(lpos, left, right)
 }
 
 func (p *Parser) arithmEnd(ltok token, lpos Pos, old saveState) Pos {
-	if !p.peekArithmEnd() {
+	closed := p.peekArithmEnd()
+	if !closed {
 		if p.recoverCloser(dblRightParen.String()) {
 			return recoveredPos
 		}
@@ -581,17 +572,10 @@ func (p *Parser) arithmEnd(ltok token, lpos Pos, old saveState) Pos {
 	p.postNested(old)
 	pos := p.pos
 	p.next()
-	return pos
-}
-
-// probeParser returns [Parser.probe], set up for the language of p.
-func (p *Parser) probeParser() *Parser {
-	if p.probe == nil {
-		p.probe = NewParser()
-		p.probe.probing = true
+	if closed {
+		p.closed = lpos
 	}
-	p.probe.lang = p.lang
-	return p.probe
+	return pos
 }
 
 // parsesArithm reports whether src parses as the expression of an arithmetic
@@ -603,10 +587,7 @@ func (p *Parser) probeParser() *Parser {
 // zsh and ksh93, and one nested too deeply count as one, so that the problem
 // is reported rather than the text read as commands.
 func (p *Parser) parsesArithm(src []byte, left token) bool {
-	p.reset()
-	p.f = &File{}
-	p.src = bytes.NewReader(src)
-	p.rune()
+	p.startProbe(src)
 	p.quote = arithmExpr
 	if left == dblLeftParen {
 		p.quote = arithmExprCmd
@@ -617,10 +598,15 @@ func (p *Parser) parsesArithm(src []byte, left token) bool {
 	if p.err == nil && p.tok != _EOF {
 		p.arithmMatchingErr(p.pos, left, dblRightParen)
 	}
-	if _, ok := errors.AsType[LangError](p.err); ok || p.notName || p.tooDeep {
-		return true
-	}
-	return expr != nil && p.err == nil
+	return p.meansArithm() && (expr != nil || p.err != nil)
+}
+
+// meansArithm reports whether what the parser read is an arithmetic
+// expression, be it one which is wrong in what it means;
+// see [Parser.parsesArithm].
+func (f parseFailure) meansArithm() bool {
+	_, otherLang := errors.AsType[LangError](f.err)
+	return f.err == nil || otherLang || f.notName || f.tooDeep
 }
 
 // parsesSubscriptArithm reports whether src, the text of a subscript, parses
@@ -629,30 +615,22 @@ func (p *Parser) parsesArithm(src []byte, left token) bool {
 // except for a decimal number like `0.5`, which ShellCheck too reads as
 // arithmetic, so that the decimal is reported.
 func (p *Parser) parsesSubscriptArithm(src []byte) bool {
-	p.reset()
-	p.f = &File{}
-	p.src = bytes.NewReader(src)
-	p.rune()
+	p.startProbe(src)
 	p.quote = paramExpArithm
 	p.next()
 	expr := p.arithmExpr(false)
 	if p.err == nil && p.tok == period {
-		return decimalBefore(src, int(p.pos.Offset()))
+		return decimalBefore(src, int(int64(p.pos.Offset())-p.startOffs))
 	}
 	return expr != nil && p.err == nil && p.tok == _EOF
 }
 
-// parsesBadParamText reports whether body, the text of a parameter expansion
-// between its ${ and }, fails to parse first on text which an expansion
-// cannot hold; see [Parser.unexpandableAhead].
-func (p *Parser) parsesBadParamText(body []byte) bool {
-	p.reset()
-	p.f = &File{}
-	src := make([]byte, 0, len(TextParamStart)+len(body)+len(TextRightBrace))
-	src = append(append(append(src, TextParamStart...), body...), char.RightBrace)
-	p.src = bytes.NewReader(src)
-	p.rune()
-	p.next()
+// parsesBadParamText reports whether src, the text of a parameter expansion
+// after its "${", along with its '}', fails to parse first on text which an
+// expansion cannot hold; see [Parser.unexpandableAhead].
+func (p *Parser) parsesBadParamText(src []byte) bool {
+	p.startProbe(src)
+	p.tok, p.pos, p.quote = dollBrace, p.nextPos(), paramExpExp
 	p.paramExp()
 	return p.badParamText
 }

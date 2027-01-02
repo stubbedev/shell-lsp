@@ -43,56 +43,39 @@ func (p *Parser) unexpandableStart() bool {
 // is a parameter, with an optional prefix and subscript, which is followed
 // by nothing or by an operator, as nearly every expansion is.
 func (p *Parser) unexpandableAhead() bool {
-	if p.probing || !p.has(dialect.LazyParamExpansion) || p.r == escNewl || p.r == runeEOF {
+	if p.plainExpansionAhead() {
 		return false
 	}
 	body, closed := p.textAhead(char.RightBrace)
-	if !closed || plainParamExp(body) {
+	if !closed {
 		return false
 	}
-	return p.probeParser().parsesBadParamText(body)
+	key := p.probeStart(dollBrace)
+	if found, known := p.probed(key, key.start+int64(len(body))); known {
+		return found.badParamText
+	}
+	return p.probeParser(key).parsesBadParamText(body[:len(body)+1])
 }
 
-// plainParamExp reports whether body, the text of a parameter expansion
-// between its ${ and }, is a parameter with an optional '#' or '!' prefix,
-// and with an optional subscript if it is a name, followed by nothing or by
-// the first rune of an operator, which never holds text that
-// [Parser.unexpandableAhead] looks for.
-func plainParamExp(body []byte) bool {
-	rest := body
-	if len(rest) > 1 && (rest[0] == char.Hash || rest[0] == char.Bang) {
-		rest = rest[1:]
+// plainExpansionAhead reports whether the ${ token just lexed needs none of
+// the search of [Parser.unexpandableAhead].
+func (p *Parser) plainExpansionAhead() bool {
+	return !p.has(dialect.LazyParamExpansion) || p.r == escNewl || p.r == runeEOF || p.plainParamAhead()
+}
+
+// probedParamExp is [Parser.paramExp] for [Parser.probe], which notes how it
+// went for [Parser.unexpandableAhead].
+func (p *Parser) probedParamExp() *ParamExp {
+	if p.plainExpansionAhead() {
+		return p.paramExp()
 	}
-	n := 0
-	for n < len(rest) && paramNameRune(rest[n]) {
-		n++
+	key := p.probeStart(dollBrace)
+	if p.knownBad(key) {
+		return &ParamExp{Dollar: p.pos}
 	}
-	name := n > 0 && !char.Digit(rest[0])
-	switch {
-	case n > 0 && !name && !numberLiteral(string(rest[:n])):
-		return false
-	case n == 0 && len(rest) > 0 && singleRuneParam(rest[0]):
-		n = 1
-	case n == 0:
-		return false
-	}
-	rest = rest[n:]
-	if len(rest) > 0 && rest[0] == char.LeftBracket {
-		if !name {
-			return false
-		}
-		end, _, closed := closingAhead(char.RightBracket, func(i int) int {
-			if i+1 < len(rest) {
-				return int(rest[i+1])
-			}
-			return -1
-		})
-		if !closed {
-			return false
-		}
-		rest = rest[end+2:]
-	}
-	return len(rest) == 0 || strings.IndexByte(textParamOperators, rest[0]) >= 0
+	pe := p.paramExp()
+	p.noteProbe(key, pe.Dollar, pe.Rbrace)
+	return pe
 }
 
 // unexpandableParamExp parses an expansion which [Parser.unexpandableStart]
@@ -234,6 +217,7 @@ zshPrefixLoop:
 			p.rune()
 			pe.Index = p.subscript(pe.Param)
 			p.tok = rightBrack // tells next that the word goes on
+			p.settle(pe)
 		}
 		p.leaveExpansion(outer)
 		p.next()
@@ -273,9 +257,8 @@ zshPrefixLoop:
 	p.pos = p.nextPos()
 	p.tok = p.paramToken(p.r)
 	if p.tok == rightBrace {
-		pe.Rbrace = p.pos
 		p.leaveExpansion(outer)
-		p.next()
+		pe.Rbrace = p.matched(pe.Dollar, dollBrace, rightBrace)
 		return pe
 	}
 	// Zsh applies ${#name} to the result of any further operator,

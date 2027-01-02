@@ -25,6 +25,9 @@ func Simplify(n Node) bool {
 	for node := range Preorder(n) {
 		s.visit(node)
 	}
+	if s.modified {
+		Settle(n)
+	}
 	return s.modified
 }
 

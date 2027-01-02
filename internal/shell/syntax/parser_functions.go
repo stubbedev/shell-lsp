@@ -257,6 +257,7 @@ func (p *Parser) funcDecl(s *Stmt, fd *FuncDecl, header Pos) {
 	if fd.anonymous() && p.lang.In(dialect.LangZsh) {
 		p.anonFuncArgs(s, fd)
 	}
+	p.settle(fd)
 	s.Cmd = fd
 }
 
