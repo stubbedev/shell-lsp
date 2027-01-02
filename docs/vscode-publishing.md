@@ -26,9 +26,10 @@ export SHELL_LSP_VSCODE_EXECUTABLE="$(NIXPKGS_ALLOW_UNFREE=1 nix build --impure 
 nix shell nixpkgs#xvfb-run -c xvfb-run -a npm run test:integration
 ```
 
-CI packages the extension in the `release-assets` job, which keeps the `.vsix`
-files as the `vscode-extension` artifact of every run, and runs the rest in the
-`vscode` job.
+The `release-assets` workflow packages the extension every day, before each
+release and when the extension changes, and keeps the `.vsix` files as the
+`vscode-extension` artifact of the run. CI runs the rest in the `vscode` job on
+every change.
 
 ## Releases
 

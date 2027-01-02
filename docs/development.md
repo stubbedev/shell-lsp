@@ -47,8 +47,8 @@ described in [corpus.md](corpus.md).
 
 With Nix:
 
-- `nix build` builds the package, stamped with the commit date, and runs the
-  test suite; update `vendorHash` in `nix/package.nix` whenever go.mod
+- `nix build` builds the package, stamped with the commit date, without
+  running the tests; update `vendorHash` in `nix/package.nix` whenever go.mod
   dependencies change
 - `nix run` runs it
 - `nix fmt` formats the nix files with nixfmt

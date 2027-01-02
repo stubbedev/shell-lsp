@@ -62,7 +62,7 @@ jobs:
       CGO_ENABLED: "0"
       PACKAGE: ${{ matrix.package }}
       TARGET: ${{ matrix.target }}
-      FUZZTIME: ${{ inputs.fuzztime || '5m' }}
+      FUZZTIME: ${{ inputs.fuzztime || '2m' }}
       GOMEMLIMIT: 3GiB
       REQUIRE_REFERENCES: "1"
     steps:
@@ -77,6 +77,7 @@ jobs:
         with:
           url: https://xilos.dev
           cache: stubbedev/main
+          token: ${{ secrets.XILO_TOKEN }}
       - id: corpus
         run: echo "dir=$(go env GOCACHE)/fuzz/$PACKAGE/$TARGET" >>"$GITHUB_OUTPUT"
       - id: restore

@@ -84,12 +84,12 @@ anyone can rerun, rather than on line-by-line review of the code:
   linter to ShellCheck and the parser to the shells' own `-n` over a pinned
   corpus of public repositories and the Oils spec tests, against committed
   baselines that CI enforces ([corpus.md](corpus.md)).
-- **The same gates for every change.** `go vet`, a strict golangci-lint
+- **The same gates for every release**, most of them on every push. `go vet`, a strict golangci-lint
   configuration, the test suite on Linux, macOS and Windows (with the seed
   corpora of its fuzz tests, whose targets are also fuzzed every night),
   headless Neovim and VS Code integration tests, a check that release
   binaries match the ones the VS Code extension bundles, the Nix build,
-  the test suite again in the Nix dev shell, where
+  the test suite in the Nix dev shell, where
   the lint fixtures are checked against ShellCheck and the parser against
   bash, dash, mksh, zsh and ksh93, and CodeQL, govulncheck and Grype scans.
 

@@ -140,7 +140,7 @@ counting the same scripts and cases as `lintcheck shellcheck`, and with
 `just lintcheck PATH...` over any directory, every script in it counted
 whole, which helps when working on one code.
 
-Once a week, and on demand from the Actions tab, the `upstream` job of
+Once a week, and on demand with `gh workflow run corpus.yml -f upstream=true`, the `upstream` job of
 [corpus.yml](../.github/workflows/corpus.yml) builds ShellCheck from the
 master branch of koalaman/shellcheck, checks the fixtures against it and
 writes `lintcheck compare` over the cached corpus to the run summary. It
@@ -291,7 +291,9 @@ count and each added or removed line should be explained by the change.
 
 ## CI
 
-The `corpus` workflow fetches the corpus once, caches it with
+The `corpus` workflow runs every day, before each release and on pull requests
+that change the corpus or `cmd/lintcheck`; start it by hand with
+`gh workflow run corpus.yml --ref BRANCH`. It fetches the corpus once, caches it with
 `actions/cache` under a key derived from `corpus/repos.txt`, and runs the
 ShellCheck and the shells comparisons as two jobs in the Nix development
 shell, so they use the tools `flake.lock` pins. A third job checks the

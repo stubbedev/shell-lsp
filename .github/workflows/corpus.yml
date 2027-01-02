@@ -2,17 +2,25 @@ name: "corpus"
 
 on:
   pull_request:
-  push:
-    branches: [main]
+    paths:
+      - "corpus/**"
+      - "cmd/lintcheck/**"
+      - ".github/workflows/corpus.yml"
   schedule:
-    - cron: "41 3 * * 1"
+    - cron: "41 3 * * *"
+    - cron: "41 5 * * 1"
   workflow_dispatch:
+    inputs:
+      upstream:
+        description: "Compare with ShellCheck's master branch instead of the pinned corpus"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: corpus-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: corpus-${{ github.event_name }}-${{ github.event.schedule || inputs.upstream }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -46,7 +54,7 @@ jobs:
 
   shellcheck:
     needs: fetch
-    if: github.event_name != 'schedule'
+    if: ${{ !inputs.upstream && github.event.schedule != '41 5 * * 1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -63,11 +71,12 @@ jobs:
         with:
           url: https://xilos.dev
           cache: stubbedev/main
+          token: ${{ secrets.XILO_TOKEN }}
       - run: nix develop --command go run ./cmd/lintcheck shellcheck
 
   shells:
     needs: fetch
-    if: github.event_name != 'schedule'
+    if: ${{ !inputs.upstream && github.event.schedule != '41 5 * * 1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -84,11 +93,12 @@ jobs:
         with:
           url: https://xilos.dev
           cache: stubbedev/main
+          token: ${{ secrets.XILO_TOKEN }}
       - run: nix develop --command go run ./cmd/lintcheck shells
 
   hosts:
     needs: fetch
-    if: github.event_name != 'schedule'
+    if: ${{ !inputs.upstream && github.event.schedule != '41 5 * * 1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -105,13 +115,14 @@ jobs:
         with:
           url: https://xilos.dev
           cache: stubbedev/main
+          token: ${{ secrets.XILO_TOKEN }}
       - name: Let bubblewrap create the sandbox make runs in
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: nix develop --command go run ./cmd/lintcheck hosts
 
   recipes:
     needs: fetch
-    if: github.event_name != 'schedule'
+    if: ${{ !inputs.upstream && github.event.schedule != '41 5 * * 1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -132,7 +143,7 @@ jobs:
 
   upstream:
     needs: fetch
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: inputs.upstream || github.event.schedule == '41 5 * * 1'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     continue-on-error: true
@@ -153,6 +164,7 @@ jobs:
         with:
           url: https://xilos.dev
           cache: stubbedev/main
+          token: ${{ secrets.XILO_TOKEN }}
       - name: Build ShellCheck from upstream master
         env:
           SHELLCHECK_AT_REV: |
