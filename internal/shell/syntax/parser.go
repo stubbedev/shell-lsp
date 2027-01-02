@@ -2591,7 +2591,7 @@ func (p *Parser) funcBody() *Stmt {
 	if s == nil || p.err != nil {
 		return nil
 	}
-	if isCompound(s.Cmd) {
+	if IsCompound(s.Cmd) {
 		return s
 	}
 	if s = p.pipelineFrom(s); p.err != nil {
@@ -2600,7 +2600,8 @@ func (p *Parser) funcBody() *Stmt {
 	return p.listFrom(s)
 }
 
-func isCompound(cmd Command) bool {
+// IsCompound reports whether cmd may be the body of a function in every shell.
+func IsCompound(cmd Command) bool {
 	switch cmd.(type) {
 	case *Block, *Subshell, *IfClause, *WhileClause, *ForClause, *RepeatClause, *CaseClause, *TestClause, *ArithmCmd, *TryClause:
 		return true

@@ -10,6 +10,14 @@ function shout echo HELLO
 >>> SC1072 1:16
 >>> SC1073 1:1
 
+### negated body
+greet() ! { echo hello; }
+>>> SC1064 1:9
+
+### loop body in a list
+greet() while read -r x; do echo "$x"; done && echo defined
+>>> none
+
 ### brace body
 greet() { echo hello; }
 >>> none

@@ -175,20 +175,10 @@ func checkFunctionBody(p *pass, fn *syntax.FuncDecl) {
 	if fn.Name == nil || fn.Body == nil || p.dialect == dialect.Zsh || strings.HasSuffix(fn.Name.Value, "{") {
 		return
 	}
-	body := fn.Body
-	for {
-		list, ok := body.Cmd.(*syntax.BinaryCmd)
-		if !ok {
-			break
-		}
-		body = list.X
-	}
-	switch body.Cmd.(type) {
-	case *syntax.Block, *syntax.Subshell, *syntax.IfClause, *syntax.WhileClause, *syntax.ForClause, *syntax.RepeatClause, *syntax.TryClause,
-		*syntax.CaseClause, *syntax.TestClause, *syntax.ArithmCmd:
+	if syntax.IsCompound(fn.Body.Cmd) && !fn.Body.Negated {
 		return
 	}
-	span, ok := p.span(body)
+	span, ok := p.span(fn.Body)
 	if !ok {
 		return
 	}
