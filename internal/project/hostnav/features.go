@@ -33,11 +33,7 @@ func (g *Group) moduleFindings() []finding.Finding {
 	if !checks.Active() {
 		return nil
 	}
-	used := g.Module.Usage()
-	for t := range g.shellUsage() {
-		used[t] = true
-	}
-	out := g.Module.Findings(g.selfAt(), checks, used)
+	out := g.Module.Findings(g.selfAt(), checks, g.Module.UsageWith(g.shellReads))
 	for _, r := range g.missing {
 		if r.unreadable != nil {
 			out = append(out, model.UnreadableInclude(checks, r.include, r.unreadable))

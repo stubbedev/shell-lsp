@@ -226,21 +226,16 @@ func (g *Group) Environment() []string {
 	return slices.Compact(names)
 }
 
-func (g *Group) shellUsage() model.Usage {
-	used := model.Usage{}
+func (g *Group) shellReads(yield func(file int, read model.Ref) bool) {
 	for f := range g.Module.Files {
-		file := g.fileOf(g.Module, f)
-		for _, r := range regions(file) {
+		for _, r := range regions(g.fileOf(g.Module, f)) {
 			for _, n := range r.names {
-				for _, t := range g.Module.Resolve(f, model.Ref{Name: n.name, Kind: model.KindVariable, Scope: r.shell.Scope}).Targets {
-					if s := t.Info(); s.Exported || t.Module.Files[t.File].ExportAll {
-						used[t] = true
-					}
+				if !yield(f, model.Ref{Name: n.name, Kind: model.KindVariable, Scope: r.shell.Scope}) {
+					return
 				}
 			}
 		}
 	}
-	return used
 }
 
 func (g *Group) callOccurrences(sym Symbol) []Occurrence {

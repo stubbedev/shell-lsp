@@ -266,11 +266,13 @@ func TestCyclesAreFoundOnlyOnTheCycle(t *testing.T) {
 		Refs:    []Ref{refTo("loopB", 0), refTo("loopA", 1), refTo("selfish", 2), refTo("loopA", 4)},
 	}
 	m := &Module{Files: []*Index{ix}}
-	search := newCycleSearch(m)
-	whenever := []context{{at: whenever}}
+	starts := make([]node, len(ix.Symbols))
+	for i := range starts {
+		starts[i] = node{0, i}
+	}
+	search := newCycleSearch(newTimelines(m), whenever, nil, starts)
 	for i, want := range []bool{true, true, true, false, false} {
-		_, _, found := search.cycle(node{0, i}, whenever)
-		if found != want {
+		if found := search.onCycle(starts[i]); found != want {
 			t.Errorf("%s: on a cycle = %v, want %v", ix.Symbols[i].Name, found, want)
 		}
 	}
@@ -396,22 +398,4 @@ func TestNarrowRejectsWhatDoesNotFitIn32Bits(t *testing.T) {
 			Narrow(n)
 		}()
 	}
-}
-
-func TestScopeChainsRoundTrip(t *testing.T) {
-	t.Parallel()
-
-	want := []Scope{3, 1, math.MaxInt32}
-	if got := (context{chain: chainOf(want)}).scopes(); !slices.Equal(got, want) {
-		t.Errorf("scopes() = %v, want %v", got, want)
-	}
-	if got := (context{}).scopes(); got != nil {
-		t.Errorf("scopes() of the global chain = %v, want nil", got)
-	}
-	defer func() {
-		if recover() == nil {
-			t.Error("a chain holding a number past 32 bits did not panic")
-		}
-	}()
-	context{chain: "1,2147483648,"}.scopes()
 }

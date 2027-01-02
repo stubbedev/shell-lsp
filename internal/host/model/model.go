@@ -429,6 +429,17 @@ func (a Alternatives) Exclusive(x, y int) bool {
 	})
 }
 
+// Innermost is the start of the smallest arm around an offset, or -1.
+func (a Alternatives) innermost(offset int) int {
+	start := -1
+	for _, b := range a {
+		if arm := b.arm(offset); arm >= 0 {
+			start = max(start, b[arm].Start)
+		}
+	}
+	return start
+}
+
 func (ix *Index) tables() {
 	ix.lookups.Do(func() {
 		visible := 0
@@ -522,28 +533,53 @@ func (ix *Index) buildNameRuns() {
 	}
 }
 
-func (ix *Index) named(ns Namespace, name string) []int32 {
+func (ix *Index) runOf(ns Namespace, name string) nameRun {
 	ix.tables()
 	if len(ix.byName) == 0 {
-		return nil
+		return nameRun{}
 	}
 	mask := uint64(len(ix.nameRuns) - 1) //nolint:gosec // the table is never empty here
 	for slot := nameHash(ns, name) & mask; ix.nameRuns[slot].end != 0; slot = (slot + 1) & mask {
 		run := ix.nameRuns[slot]
 		if ix.sameName(ix.byName[run.first], ns, name) {
-			return ix.byName[run.first:run.end]
+			return run
 		}
 	}
-	return nil
+	return nameRun{}
 }
 
+func (ix *Index) scoped(run nameRun, scope Scope) nameRun {
+	items := ix.byName[run.first:run.end]
+	compare := func(i int) int { return cmp.Compare(ix.Symbols[items[i]].Scope, scope) }
+	first := sort.Search(len(items), func(i int) bool { return compare(i) >= 0 })
+	if first == len(items) || compare(first) != 0 {
+		return nameRun{}
+	}
+	count := sort.Search(len(items)-first, func(i int) bool { return compare(first+i) > 0 })
+	return nameRun{first: run.first + Narrow(first), end: run.first + Narrow(first+count)}
+}
+
+func (ix *Index) listed(run nameRun) []int32 {
+	if run.first == run.end {
+		return nil
+	}
+	return ix.byName[run.first:run.end]
+}
+
+func (ix *Index) named(ns Namespace, name string) []int32 { return ix.listed(ix.runOf(ns, name)) }
+
 func (ix *Index) namedIn(ns Namespace, name string, scope Scope) []int32 {
-	return equalRun(ix.named(ns, name), func(item int32) int { return cmp.Compare(ix.Symbols[item].Scope, scope) })
+	return ix.listed(ix.scoped(ix.runOf(ns, name), scope))
 }
 
 func (ix *Index) scopedName(ns Namespace, name string) bool {
 	run := ix.named(ns, name)
 	return len(run) > 0 && ix.Symbols[run[len(run)-1]].Scope != Global
+}
+
+func (ix *Index) bindsLocally(key nameKey) bool {
+	run := ix.named(key.namespace, key.name)
+	return len(run) > 0 && (ix.Symbols[run[0]].Scope != Global || ix.Symbols[run[len(run)-1]].Scope != Global)
 }
 
 func (ix *Index) settled(offset int) int {
