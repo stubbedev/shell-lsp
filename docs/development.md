@@ -15,10 +15,10 @@ which `nix develop .#fuzz` provides beside your own Go toolchain.
 | Recipe | What it does |
 | --- | --- |
 | `just check` | Every release gate in order: vet, lint, test, build |
-| `just vet` | Static analysis with `go vet`, also over the forked parser |
+| `just vet` | Static analysis with `go vet` |
 | `just lint` | `golangci-lint run` against the strict config in `.golangci.yml` |
 | `just lint-fix` | Apply the fixes golangci-lint can make on its own |
-| `just test` | `go test ./...`, also over the forked parser |
+| `just test` | `go test ./...` |
 | `just build` | Compile-check every package |
 | `just fmt` | Format every Go source in place |
 | `just smoke` | Drive the server from headless Neovim |
@@ -41,6 +41,8 @@ which `nix develop .#fuzz` provides beside your own Go toolchain.
 | `just sync-flake` | Recompute `vendorHash` in `nix/package.nix` from go.mod and go.sum |
 | `just spdx` | Rewrite the license identifiers the Dockerfile label checks accept from the pinned SPDX list |
 | `just release LEVEL` | Bump the pre-commit rev, sync `vendorHash`, run the gates, push, wait for CI and tag; `just release-preview` shows the versions it would cut |
+
+## Layout
 
 The packages are grouped by what they are about:
 

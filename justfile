@@ -9,7 +9,7 @@ default:
 # Run every release gate in order: vet, format, lint, test, build.
 check: vet fmt-check lint test build
 
-# Static analysis of every package with go vet, the forked parser included.
+# Static analysis of every package with go vet.
 vet:
     go vet ./...
 
@@ -21,7 +21,7 @@ lint:
 lint-fix:
     golangci-lint run --fix
 
-# Run the test suite for every package, the forked parser included.
+# Run the test suite for every package.
 test:
     go test ./...
 
@@ -33,7 +33,7 @@ build:
 fmt:
     gofmt -w .
 
-# Fail when gofmt would change any Go source, the forked parser included, which golangci-lint does not check; hidden directories such as .worktrees are left out.
+# Fail when gofmt would change any Go source, which golangci-lint does not check; hidden directories such as .worktrees are left out.
 fmt-check:
     #!/usr/bin/env bash
     set -euo pipefail
