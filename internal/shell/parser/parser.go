@@ -62,16 +62,16 @@ func (t *Tree) Bats() bool { return t.Shell.Bats() || len(t.Tests) > 0 }
 
 func (t *Tree) Runners() Wrappers { return Wrappers{Bats: t.Bats(), Programs: true} }
 
-func newSyntaxParser(lang dialect.Language) *syntax.Parser {
-	return syntax.NewParser(syntax.Variant(lang), syntax.KeepComments(true), syntax.RecoverErrors(maxRecoveredTokens))
+func newSyntaxParser(lang dialect.Language, more ...syntax.ParserOption) *syntax.Parser {
+	return syntax.NewParser(append([]syntax.ParserOption{syntax.Variant(lang), syntax.KeepComments(true), syntax.RecoverErrors(maxRecoveredTokens)}, more...)...)
 }
 
 func ParseSnippet(text string, lang dialect.Language) (*syntax.File, error) {
-	return newSyntaxParser(lang).Parse(strings.NewReader(text), "")
+	return newSyntaxParser(lang, syntax.SharedText(text, 0)).Parse(strings.NewReader(text), "")
 }
 
 func ParseDocument(text string, lang dialect.Language) (*syntax.Word, error) {
-	return newSyntaxParser(lang).Document(strings.NewReader(text))
+	return newSyntaxParser(lang, syntax.SharedText(text, 0)).Document(strings.NewReader(text))
 }
 
 func Closed(closer syntax.Pos) bool { return closer.IsValid() && !closer.IsRecovered() }
@@ -79,7 +79,7 @@ func Closed(closer syntax.Pos) bool { return closer.IsValid() && !closer.IsRecov
 func ParseEdit(previous *Tree, text string, shell dialect.Shell) *Tree {
 	src := []byte(text)
 	blankByteOrderMark(src)
-	file, errs, closedAtEnd := parseSource(newSyntaxParser(shell.Lang()), src, 0, text, shell)
+	file, errs, closedAtEnd := parseSource(newSyntaxParser(shell.Lang(), syntax.SharedText(text, 0)), src, 0, text, shell)
 	return newTree(previous, file, errs, closedAtEnd, text, shell, nil)
 }
 
@@ -99,12 +99,14 @@ func NewSyntaxParser(shell dialect.Shell) SyntaxParser {
 }
 
 func (p SyntaxParser) Parse(text string) *syntax.File {
+	syntax.SharedText(text, 0)(p.parser)
 	file, _, _ := parseSource(p.parser, []byte(text), 0, text, p.shell)
 	return file
 }
 
 func (p SyntaxParser) ParseFragment(text string, at FragmentStart) (*syntax.File, bool) {
 	syntax.StartAt(uint(at.Offset), uint(at.Line), 1)(p.parser)
+	syntax.SharedText(text, uint(at.Offset))(p.parser)
 	file, err := p.parser.Parse(strings.NewReader(text), "")
 	return file, err == nil
 }
@@ -152,6 +154,8 @@ func ParseKept(previous *Tree, text string, scripts []textspan.Span, shell diale
 			continue
 		}
 		syntax.StartAt(uint(script.Start), uint(line), uint(key.Column))(reused)
+		key.Text = strings.Clone(key.Text)
+		syntax.SharedText(key.Text, uint(script.Start))(reused)
 		part, partErrs, closed := parseSource(reused, []byte(text[script.Start:script.End]), script.Start, text[:script.End], shell)
 		if len(partErrs) == 0 && len(closed) == 0 {
 			parses.Keep(key, part)

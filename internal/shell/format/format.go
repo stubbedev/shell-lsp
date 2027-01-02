@@ -103,7 +103,7 @@ func Format(tree *parser.Tree, opts Options) (string, error) {
 }
 
 func parse(text string, lang dialect.Language, simplify bool) (*syntax.File, error) {
-	file, err := syntax.NewParser(syntax.Variant(lang), syntax.KeepComments(true)).Parse(strings.NewReader(text), "")
+	file, err := syntax.NewParser(syntax.Variant(lang), syntax.KeepComments(true), syntax.SharedText(text, 0)).Parse(strings.NewReader(text), "")
 	if err != nil {
 		return nil, fmt.Errorf("parsing %s for formatting: %w", lang, err)
 	}

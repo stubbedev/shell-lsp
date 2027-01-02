@@ -71,6 +71,13 @@ func StartAt(offset, line, col uint) ParserOption {
 	}
 }
 
+// SharedText gives the parser the input as a string which starts at the given
+// offset. Literals which stand in it as they are share its memory rather than
+// each getting a copy, so the nodes keep the text in memory.
+func SharedText(text string, offset uint) ParserOption {
+	return func(p *Parser) { p.text, p.textStart = text, int64(offset) }
+}
+
 // NewParser allocates a new [Parser] and applies any number of options.
 func NewParser(options ...ParserOption) *Parser {
 	p := &Parser{
@@ -317,8 +324,14 @@ type Parser struct {
 	// on a later line when it follows escaped newlines.
 	lineCom Pos
 
-	litBatch  []Lit
-	wordBatch []wordAlloc
+	nodes nodeSlabs
+	// openStmts holds the statements of the lists being parsed, innermost last.
+	openStmts []*Stmt
+
+	// text is the input as a string, if known, which starts at the offset
+	// textStart; literals share its memory. See [SharedText].
+	text      string
+	textStart int64
 
 	// readBuf holds the bytes read from [Parser.src], and grows when a
 	// lookahead like [Parser.closingParenAhead] needs more of them.
@@ -377,8 +390,9 @@ func (p *Parser) reset() {
 	p.openBquotes = 0
 	p.openBquoteDbls = 0
 	p.accComs, p.curComs = nil, &p.accComs
-	p.litBatch = nil
-	p.wordBatch = nil
+	p.nodes = nodeSlabs{}
+	clear(p.openStmts[:cap(p.openStmts)])
+	p.openStmts = p.openStmts[:0]
 	p.litBs = nil
 	clear(p.kshTypes)
 	clear(p.assocArrays)
@@ -424,53 +438,38 @@ func (p *Parser) litEnd(pos Pos) Pos {
 }
 
 func (p *Parser) lit(pos Pos, val string) *Lit {
-	if len(p.litBatch) == 0 {
-		p.litBatch = make([]Lit, 32)
-	}
-	l := &p.litBatch[0]
-	p.litBatch = p.litBatch[1:]
+	l := p.nodes.lits.in(p.text).Alloc()
 	l.ValuePos = pos
 	l.ValueEnd = p.litEnd(pos)
 	l.Value = val
 	return l
 }
 
-type wordAlloc struct {
-	word  Word
-	parts [1]WordPart
-}
-
-func (p *Parser) allocWord() *wordAlloc {
-	if len(p.wordBatch) == 0 {
-		p.wordBatch = make([]wordAlloc, 32)
-	}
-	alloc := &p.wordBatch[0]
-	p.wordBatch = p.wordBatch[1:]
-	return alloc
-}
-
 func (p *Parser) wordAnyNumber() *Word {
-	alloc := p.allocWord()
+	alloc := p.nodes.words.in(p.text).Alloc()
 	w := &alloc.word
 	w.Parts = p.wordParts(alloc.parts[:0])
 	return w
 }
 
 func (p *Parser) wordOne(part WordPart) *Word {
-	alloc := p.allocWord()
+	alloc := p.nodes.words.in(p.text).Alloc()
 	w := &alloc.word
 	w.Parts = alloc.parts[:1]
 	w.Parts[0] = part
 	return w
 }
 
+func (p *Parser) stmtAt(pos Pos) *Stmt {
+	s := p.nodes.stmts.in(p.text).Alloc()
+	s.Position = pos
+	return s
+}
+
 func (p *Parser) call(w *Word) *CallExpr {
-	var alloc struct {
-		ce CallExpr
-		ws [4]*Word
-	}
-	ce := &alloc.ce
-	ce.Args = alloc.ws[:1]
+	alloc := p.nodes.calls.in(p.text).Alloc()
+	ce := &alloc.call
+	ce.Args = alloc.args[:1]
 	ce.Args[0] = w
 	return ce
 }
@@ -1051,13 +1050,18 @@ loop:
 }
 
 func (p *Parser) stmtList(stops ...string) ([]*Stmt, []Comment) {
-	var stmts []*Stmt
 	var last []Comment
-	fn := func(s *Stmt, err error) bool {
-		stmts = append(stmts, s)
+	outer := len(p.openStmts)
+	p.stmts(func(s *Stmt, err error) bool {
+		p.openStmts = append(p.openStmts, s)
 		return true
+	}, stops...)
+	var stmts []*Stmt
+	if own := p.openStmts[outer:]; len(own) > 0 {
+		stmts = p.nodes.stmtLists.in(p.text).AllocSlice(len(own))
+		copy(stmts, own)
 	}
-	p.stmts(fn, stops...)
+	p.openStmts = p.openStmts[:outer]
 	split := len(p.accComs)
 	if p.tok == _LitWord && (p.val == TextElif || p.val == TextElse || p.val == TextFi) {
 		// Split the comments, so that any aligned with an opening token
@@ -1203,7 +1207,8 @@ func (p *Parser) wordPart() WordPart {
 		ps.Rparen = p.matched(ps.OpPos, token(ps.Op), rightParen)
 		return ps
 	case sglQuote, dollSglQuote:
-		sq := &SglQuoted{Left: p.pos, Dollar: p.tok == dollSglQuote}
+		sq := p.nodes.single.in(p.text).Alloc()
+		sq.Left, sq.Dollar = p.pos, p.tok == dollSglQuote
 		r := p.r
 		for p.newLit(r); ; r = p.rune() {
 			switch r {
@@ -1340,7 +1345,8 @@ func (p *Parser) compoundAhead() bool {
 }
 
 func (p *Parser) cmdSubst() *CmdSubst {
-	cs := &CmdSubst{Left: p.pos}
+	cs := p.nodes.substs.in(p.text).Alloc()
+	cs.Left = p.pos
 	old := p.preNested(subCmd)
 	p.next()
 	cs.Stmts, cs.Last = p.stmtList()
@@ -1350,13 +1356,9 @@ func (p *Parser) cmdSubst() *CmdSubst {
 }
 
 func (p *Parser) dblQuoted() *DblQuoted {
-	alloc := &struct {
-		quoted DblQuoted
-		parts  [1]WordPart
-	}{
-		quoted: DblQuoted{Left: p.pos, Dollar: p.tok == dollDblQuote},
-	}
+	alloc := p.nodes.quoted.in(p.text).Alloc()
 	q := &alloc.quoted
+	q.Left, q.Dollar = p.pos, p.tok == dollDblQuote
 	old := p.quote
 	p.quote = dblQuotes
 	p.next()
@@ -2287,7 +2289,7 @@ func (p *Parser) getAssign(needEqual bool) *Assign {
 // assign parses an assignment, which [Parser.getAssign] wraps to keep
 // a trailing '}' in its value with [dialect.LangZsh].
 func (p *Parser) assign(needEqual bool) *Assign {
-	as := &Assign{}
+	as := p.nodes.assigns.in(p.text).Alloc()
 	if p.eqlOffs > 0 { // foo=bar
 		nameEnd := p.eqlOffs
 		if p.has(dialect.AppendAssignment) && p.val[p.eqlOffs-1] == char.Plus {
@@ -2485,7 +2487,7 @@ func (p *Parser) doRedirect(s *Stmt) {
 		r = &alloc.redir
 		s.Redirs = append(s.Redirs, r)
 	} else {
-		r = &Redirect{}
+		r = p.nodes.redirects.in(p.text).Alloc()
 		s.Redirs = append(s.Redirs, r)
 	}
 	r.N = p.getLit()
@@ -2536,7 +2538,7 @@ func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 	defer func(n int) { p.openNodes = n }(p.openNodes)
 	p.enterNode()
 	pos, ok := p.gotRsrv(TextBang)
-	s := &Stmt{Position: pos}
+	s := p.stmtAt(pos)
 	if ok {
 		s.Negated = true
 		if p.stopToken() {
@@ -2568,13 +2570,13 @@ func (p *Parser) getStmt(readEnd, binCmd, fnBody bool) *Stmt {
 		b.Y = p.getStmt(false, true, false)
 		if b.Y == nil || p.err != nil {
 			if p.recoverError() {
-				b.Y = &Stmt{Position: recoveredPos}
+				b.Y = p.stmtAt(recoveredPos)
 			} else {
 				p.followErr(b.OpPos, b.Op, noQuote(descStmt))
 				return nil
 			}
 		}
-		s = &Stmt{Position: s.Position}
+		s = p.stmtAt(s.Position)
 		s.Cmd = b
 		s.Comments, b.X.Comments = b.X.Comments, nil
 	}
@@ -2820,15 +2822,15 @@ func (p *Parser) gotStmtPipe(s *Stmt, binCmd bool) *Stmt {
 		b := &BinaryCmd{OpPos: p.pos, Op: BinCmdOperator(p.tok), X: s}
 		p.next()
 		p.got(_Newl)
-		if b.Y = p.gotStmtPipe(&Stmt{Position: p.pos}, true); b.Y == nil || p.err != nil {
+		if b.Y = p.gotStmtPipe(p.stmtAt(p.pos), true); b.Y == nil || p.err != nil {
 			if p.recoverError() {
-				b.Y = &Stmt{Position: recoveredPos}
+				b.Y = p.stmtAt(recoveredPos)
 			} else {
 				p.followErr(b.OpPos, b.Op, noQuote(descStmt))
 				break
 			}
 		}
-		s = &Stmt{Position: s.Position}
+		s = p.stmtAt(s.Position)
 		s.Cmd = b
 		s.Comments, b.X.Comments = b.X.Comments, nil
 		// in "! x | y", the bang applies to the entire pipeline
@@ -3767,7 +3769,7 @@ func (p *Parser) timeClause(s *Stmt) {
 		tc.PosixFormat = true
 	}
 	p.enterNode()
-	tc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false)
+	tc.Stmt = p.gotStmtPipe(p.stmtAt(p.pos), false)
 	p.leaveNode()
 	s.Cmd = tc
 }
@@ -3778,19 +3780,19 @@ func (p *Parser) coprocClause(s *Stmt) {
 	defer p.leaveNode()
 	if p.next(); isBashCompoundCommand(p.tok, p.val) {
 		// has no name
-		cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false)
+		cc.Stmt = p.gotStmtPipe(p.stmtAt(p.pos), false)
 		s.Cmd = cc
 		return
 	}
 	cc.Name = p.getWord()
-	cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false)
+	cc.Stmt = p.gotStmtPipe(p.stmtAt(p.pos), false)
 	if cc.Stmt == nil {
 		if cc.Name == nil {
 			p.posErr(cc.Coproc, msgCoprocCommand)
 			return
 		}
 		// name was in fact the stmt
-		cc.Stmt = &Stmt{Position: cc.Name.Pos()}
+		cc.Stmt = p.stmtAt(cc.Name.Pos())
 		cc.Stmt.Cmd = p.call(cc.Name)
 		cc.Name = nil
 	} else if cc.Name != nil {
@@ -4173,7 +4175,7 @@ func (p *Parser) zshCoprocClause(s *Stmt) {
 	p.enterNode()
 	defer p.leaveNode()
 	p.next()
-	if cc.Stmt = p.gotStmtPipe(&Stmt{Position: p.pos}, false); cc.Stmt == nil {
+	if cc.Stmt = p.gotStmtPipe(p.stmtAt(p.pos), false); cc.Stmt == nil {
 		p.posErr(cc.Coproc, msgCoprocCommand)
 	}
 	s.Cmd = cc

@@ -1290,14 +1290,17 @@ func (p *Parser) newLit(r rune) {
 	}
 }
 
-func (p *Parser) endLit() (s string) {
-	if p.r == runeEOF || p.r == escNewl {
-		s = string(p.litBs)
-	} else {
-		s = string(p.litBs[:len(p.litBs)-p.w])
+func (p *Parser) endLit() string {
+	lit, end := p.litBs, p.offs+int64(p.bsp)
+	if p.r != runeEOF && p.r != escNewl {
+		lit, end = lit[:len(lit)-p.w], end-int64(p.w)
 	}
 	p.litBs = nil
-	return s
+	end -= p.textStart
+	if start := end - int64(len(lit)); start >= 0 && end <= int64(len(p.text)) && p.text[start:end] == string(lit) {
+		return p.text[start:end]
+	}
+	return string(lit)
 }
 
 func (p *Parser) isLitRedir() bool {
