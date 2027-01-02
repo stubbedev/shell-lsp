@@ -36,6 +36,10 @@
 
       devShells.fuzz = pkgs.mkShellNoCC { packages = fuzzReferences; };
 
+      # `just sync-flake` runs here in CI: the default shell builds the
+      # Dockerfile oracle, which fails on the stale vendorHash it rewrites.
+      devShells.sync-flake = pkgs.mkShellNoCC { packages = [ pkgs.just ]; };
+
       devShells.default = pkgs.mkShell {
         env.HCLFMT_VERSION = "v${pkgs.hclfmt.version}";
         env.SHELLCHECK_VERSION = shellcheck.version;

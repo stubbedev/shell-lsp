@@ -11,8 +11,9 @@ permissions:
 
 jobs:
   vendor-hash:
-    uses: stubbedev/dependabot-fixes/.github/workflows/vendor-hash.yml@0279d7b9581375424ca4827de56777f77e5341bd
+    uses: stubbedev/dependabot-fixes/.github/workflows/vendor-hash.yml@6c16bdc2e23b3b52f076d188d6acb206888cb4f9
     with:
       recipe: sync-flake
+      shell: sync-flake
     secrets:
       VENDOR_HASH_DEPLOY_KEY: ${{ secrets.VENDOR_HASH_DEPLOY_KEY }}
