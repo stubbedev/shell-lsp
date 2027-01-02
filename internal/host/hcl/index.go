@@ -114,7 +114,7 @@ func (in *indexer) genericBody(body *syntax.Body, scope model.Scope, parent int)
 	}
 }
 
-func (in *indexer) genericBlock(b *syntax.Block, scope model.Scope, parent int) int {
+func (in *indexer) genericBlock(b *syntax.Block, scope model.Scope, parent int) {
 	header := blockHeader(b)
 	selection := b.Type.Span
 	if len(b.Labels) > 0 {
@@ -124,7 +124,6 @@ func (in *indexer) genericBlock(b *syntax.Block, scope model.Scope, parent int) 
 	in.mark(b.Type.Span, semantic.TypeKeyword, 0)
 	in.labels(b)
 	in.genericBody(b.Body, in.newScope(b.Body.Span), sym)
-	return sym
 }
 
 func (in *indexer) labels(b *syntax.Block) {

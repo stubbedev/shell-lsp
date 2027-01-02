@@ -233,9 +233,9 @@ func toolVersion(tb testing.TB, name string) (string, error) {
 	return version, nil
 }
 
-func Findings(ix *model.Index, checks model.Checks, builtins model.Builtins) []finding.Finding {
+func RunChecks(ix *model.Index, checks model.Checks, builtins model.Builtins) {
 	m := &model.Module{Files: []*model.Index{ix}, Complete: len(ix.Includes) == 0, Builtins: builtins}
-	return append(slices.Clone(ix.Findings), m.Findings(0, checks, m.Usage())...)
+	m.Findings(0, checks, m.Usage())
 }
 
 func Bounded(t *testing.T, text string, ix *model.Index) {

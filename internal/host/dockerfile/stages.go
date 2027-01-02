@@ -1,6 +1,7 @@
 package dockerfile
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/host/model"
@@ -71,12 +72,7 @@ func (f *File) Stages() []Stage {
 	return out
 }
 
-func (f *File) StageNamed(name string, before int) (Stage, bool) {
+func (f *File) HasStage(name string, before int) bool {
 	key := strings.ToLower(name)
-	for _, s := range f.Stages() {
-		if s.Index < before && s.Key() == key {
-			return s, true
-		}
-	}
-	return Stage{}, false
+	return slices.ContainsFunc(f.Stages(), func(s Stage) bool { return s.Index < before && s.Key() == key })
 }

@@ -232,7 +232,7 @@ func (d *Document) toBindings(selection model.Span) (Refactoring, bool) {
 	from := ""
 	if stmt.From != nil {
 		from = d.text(syntax.Unparenthesized(stmt.From.Inner).Span()) + "."
-		if _, atomic := selectable(stmt.From.Inner); !atomic {
+		if !selectable(stmt.From.Inner) {
 			from = d.text(stmt.From.Span()) + "."
 		}
 	}
@@ -259,13 +259,12 @@ func (d *Document) toBindings(selection model.Span) (Refactoring, bool) {
 	return r, offered
 }
 
-func selectable(e syntax.Expr) (syntax.Expr, bool) {
-	inner := syntax.Unparenthesized(e)
-	switch inner.(type) {
+func selectable(e syntax.Expr) bool {
+	switch syntax.Unparenthesized(e).(type) {
 	case *syntax.Ident, *syntax.Select, *syntax.AttrSet:
-		return inner, true
+		return true
 	}
-	return inner, false
+	return false
 }
 
 func (d *Document) toggledAttr(selection model.Span) (Refactoring, bool) {

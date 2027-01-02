@@ -89,7 +89,7 @@ func (p *Project) Refusal(file, symbol int) (string, bool) {
 	if o.set != nil && o.set.lambda != nil {
 		return p.formalRefusal(flowLambda{unit: u, fn: o.set.lambda}, sym.Name)
 	}
-	return p.fileAttrRefusal(file, o)
+	return "", p.fileAttrRenamable(file, o)
 }
 
 func (p *Project) foreignMember(s *space, name string) bool {
@@ -183,9 +183,9 @@ func passes(c flowCaller, name string) bool {
 	return named
 }
 
-func (p *Project) fileAttrRefusal(file int, o owner) (string, bool) {
+func (p *Project) fileAttrRenamable(file int, o owner) bool {
 	if o.def != nil || o.set == nil {
-		return "", false
+		return false
 	}
 	top := o.set
 	for top.parent != nil {
@@ -193,18 +193,18 @@ func (p *Project) fileAttrRefusal(file int, o owner) (string, bool) {
 	}
 	u := p.units[file]
 	if !slices.Contains(p.fileValue(p.paths[file]), flowValue(flowSet{unit: u, set: top})) {
-		return "", false
+		return false
 	}
 	sites := p.sites[file]
 	if len(sites) == 0 || p.incomplete() != "" || slices.Contains(sites, false) {
-		return "", false
+		return false
 	}
 	for at := o.set; at != nil; at = at.parent {
 		if p.escapedSets[at] {
-			return "", false
+			return false
 		}
 	}
-	return "", true
+	return true
 }
 
 func (p *Project) Conflict(file, symbol int, newName string) string {

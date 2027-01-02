@@ -46,17 +46,12 @@ func (c *checker) expand(in *dockerfile.Instruction, text string) (string, bool)
 	return value, known && value != ""
 }
 
-func (c *checker) stageNamed(name string, before int) bool {
-	_, ok := c.File.StageNamed(name, before)
-	return ok
-}
-
 func (c *checker) image(s dockerfile.Stage) (dockerfile.Reference, bool) {
 	if s.Image == nil {
 		return dockerfile.Reference{}, false
 	}
 	text, known := c.expand(s.From, s.Image.Text)
-	if !known || text == scratch || c.stageNamed(text, s.Index) {
+	if !known || text == scratch || c.File.HasStage(text, s.Index) {
 		return dockerfile.Reference{}, false
 	}
 	return dockerfile.ParseReference(text)
@@ -102,7 +97,7 @@ func (c *checker) contextTags(name dockerfile.Word, values []bake.Value, effect 
 
 func (c *checker) copiedContextTags(s dockerfile.Stage, in *dockerfile.Instruction) {
 	from, values, named := copiedContext(in, c.Contexts)
-	if !named || c.stageNamed(from.Text, s.Index) {
+	if !named || c.File.HasStage(from.Text, s.Index) {
 		return
 	}
 	c.contextTags(from, values, "each build may copy from a different image")

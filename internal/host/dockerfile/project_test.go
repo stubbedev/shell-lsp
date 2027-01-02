@@ -7,9 +7,8 @@ import (
 )
 
 func projectedSetLines(text string) []string {
-	m, _ := Project(text)
 	lines := []string{}
-	for line := range strings.SplitSeq(m.Text(), "\n") {
+	for line := range strings.SplitSeq(Analyze(text).Map.Text(), "\n") {
 		if strings.HasPrefix(line, "set ") {
 			lines = append(lines, line)
 		}

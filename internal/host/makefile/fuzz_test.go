@@ -36,7 +36,7 @@ func FuzzAnalyze(f *testing.F) {
 			t.Fatalf("the projection maps other text than %q", text)
 		}
 		hosttest.Bounded(t, text, a.Index)
-		hosttest.Findings(a.Index, Checks, Builtins)
+		hosttest.RunChecks(a.Index, Checks, Builtins)
 		for offset := range len(text) + 1 {
 			a.File.Invocation(offset)
 			spans := a.File.Enclosing(offset)

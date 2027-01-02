@@ -41,11 +41,6 @@ func Analyze(text string) Analysis {
 	return Analysis{File: f, Map: m, Detection: detection, Index: f.Index(shells)}
 }
 
-func Project(text string) (*projection.Map, dialect.Detection) {
-	m, detection, _ := Parse(text).project()
-	return m, detection
-}
-
 type projector struct {
 	f      *File
 	b      *projection.Builder
