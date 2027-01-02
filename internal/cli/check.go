@@ -282,7 +282,7 @@ type staticLoader struct {
 
 func (l staticLoader) Load(path string) (*workspace.File, error) { return l.ws.Load(path) }
 
-func (staticLoader) Generation() uint64 { return 0 }
+func (staticLoader) Lookups() uint64 { return 0 }
 
 type linted struct {
 	report  fileReport

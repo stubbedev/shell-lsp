@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
@@ -272,8 +271,7 @@ func TestSourcedFilesInvalidateARememberedReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := workspace.New(func(string) (*workspace.File, bool) { return nil, false }, workspace.Detect, gitrepo.Environment{})
-	generation := &countingLoader{ws: ws}
-	env := navigation.Env{Loader: generation, Roots: []string{dir}}
+	env := navigation.Env{Loader: ws, Roots: []string{dir}}
 	path := filepath.Join(dir, "file.nix")
 	src := "{ pkgs }: [\n  (pkgs.writeShellScript \"a\" ''\n    source ./lib.sh\n    echo \"$from_lib\"\n  '')\n  (pkgs.writeShellScript \"b\" ''\n    echo b\n  '')\n]\n"
 	open := func() *workspace.File {
@@ -286,23 +284,16 @@ func TestSourcedFilesInvalidateARememberedReport(t *testing.T) {
 	if err := os.WriteFile(lib, []byte("#!/bin/bash\nsomething_else=1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	generation.bump()
-	got := reportsOf(memory.Check(open(), env, Settings{}))
+	ws.Invalidate(lib)
+	report := memory.Check(open(), env, Settings{})
+	if got := codes(report.Findings); !slices.Contains(got, 2154) {
+		t.Errorf("the sourced file no longer assigns from_lib: %v", got)
+	}
+	got := reportsOf(report)
 	if want := reportsOf(Check(open(), env, Settings{})); got != want {
 		t.Errorf("a report outlived the file it sourced\nremembered: %s\nfull:       %s", got, want)
 	}
 }
-
-type countingLoader struct {
-	ws         *workspace.Workspace
-	generation atomic.Uint64
-}
-
-func (l *countingLoader) Load(path string) (*workspace.File, error) { return l.ws.Load(path) }
-
-func (l *countingLoader) Generation() uint64 { return l.generation.Load() }
-
-func (l *countingLoader) bump() { l.generation.Add(1) }
 
 func TestFalseFindingsAScriptAloneCouldHaveAreGone(t *testing.T) {
 	t.Parallel()

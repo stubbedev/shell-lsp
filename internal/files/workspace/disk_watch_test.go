@@ -264,3 +264,30 @@ func TestAQuietWorkspaceIsNotWalkedAgain(t *testing.T) {
 		t.Errorf("listing after a new file = %q", after)
 	}
 }
+
+func TestADiskEventMovesLookupsOnly(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(diskwatchtest.Dir(t), "a.sh")
+	if err := os.WriteFile(path, []byte("echo 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	disk := diskwatchtest.New(t)
+	ws := New(func(string) (*File, bool) { return nil, false }, Detect, gitrepo.Environment{})
+	ws.WatchDisk(disk)
+	if _, err := ws.Load(path); err != nil {
+		t.Fatal(err)
+	}
+	generation, lookups := ws.Generation(), ws.Lookups()
+	diskwatchtest.AwaitChange(t, disk, func() {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if ws.Lookups() == lookups {
+		t.Error("a path lost its file and lookups were kept")
+	}
+	if ws.Generation() != generation {
+		t.Error("one file's event outdated the results of every file")
+	}
+}

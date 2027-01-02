@@ -277,7 +277,7 @@ func (noSources) Load(path string) (*workspace.File, error) {
 	return nil, fmt.Errorf("following %s from a corpus unit, which is linted alone like shellcheck reading standard input: %w", path, fs.ErrNotExist)
 }
 
-func (noSources) Generation() uint64 { return 0 }
+func (noSources) Lookups() uint64 { return 0 }
 
 func ours(u unit) []observation {
 	doc := docstore.NewDocument("", "", 0, u.text)

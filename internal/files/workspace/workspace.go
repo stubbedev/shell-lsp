@@ -279,7 +279,10 @@ func (w *Workspace) SetRoots(roots []string) {
 	w.generation.Add(1)
 }
 
-func (w *Workspace) Generation() uint64 { return w.generation.Load() + w.disk.Generation() }
+func (w *Workspace) Generation() uint64 { return w.generation.Load() }
+
+// Lookups changes when a path may name another file than it did, or none.
+func (w *Workspace) Lookups() uint64 { return w.generation.Load() + w.disk.Generation() }
 
 func (w *Workspace) Roots() []string {
 	w.mu.Lock()

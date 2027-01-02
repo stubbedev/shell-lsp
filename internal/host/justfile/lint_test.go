@@ -20,7 +20,7 @@ func (noFiles) Load(path string) (*workspace.File, error) {
 	return nil, errors.New("no file to load at " + path)
 }
 
-func (noFiles) Generation() uint64 { return 0 }
+func (noFiles) Lookups() uint64 { return 0 }
 
 func TestShellFlagsReachErrexitChecks(t *testing.T) {
 	t.Parallel()

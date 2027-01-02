@@ -22,7 +22,7 @@ type loader struct {
 
 func (l loader) Load(path string) (*workspace.File, error) { return l.ws.Load(path) }
 
-func (loader) Generation() uint64 { return 0 }
+func (loader) Lookups() uint64 { return 0 }
 
 func codes(findings []finding.Finding) []finding.Code {
 	out := make([]finding.Code, len(findings))

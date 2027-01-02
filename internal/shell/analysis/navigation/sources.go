@@ -21,7 +21,7 @@ const maxChain = 64
 
 type Loader interface {
 	Load(path string) (*workspace.File, error)
-	Generation() uint64
+	Lookups() uint64
 }
 
 type Env struct {
@@ -52,7 +52,7 @@ type resolvedSource struct {
 }
 
 func Sources(file *workspace.File, env Env) []SourceRef {
-	resolved := workspace.Memo(file, "navigation.sources", env.Loader.Generation(), func() []resolvedSource { return resolveSources(file, env) })
+	resolved := workspace.Memo(file, "navigation.sources", env.Loader.Lookups(), func() []resolvedSource { return resolveSources(file, env) })
 	refs := make([]SourceRef, len(resolved))
 	for i, r := range resolved {
 		refs[i] = SourceRef{Command: r.command, File: r.file, Arg: r.arg, Directive: r.directive}
@@ -114,9 +114,14 @@ func SourcesStamp(file *workspace.File, env Env) uint64 {
 		binary.LittleEndian.PutUint64(number[:], n)
 		_, _ = hash.Write(number[:])
 	}
-	write(env.Loader.Generation())
-	for _, sourced := range Chain(file, env) {
-		write(sourced.Revision())
+	for _, sourcing := range append([]*workspace.File{file}, Chain(file, env)...) {
+		for _, ref := range Sources(sourcing, env) {
+			if ref.Target == nil {
+				write(0)
+				continue
+			}
+			write(ref.Target.Revision())
+		}
 	}
 	return max(1, hash.Sum64())
 }
