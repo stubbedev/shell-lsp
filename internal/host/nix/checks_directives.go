@@ -236,6 +236,9 @@ func UnusedDirectiveFindings(text string) []finding.Finding {
 
 func (d *Document) IgnoreFixes(findings []finding.Finding) [][]finding.Fix {
 	starts := outermostNodes(d.tree)
+	inHeader := finding.PerCode(func(code finding.Code) (textedit.Edit, bool) {
+		return shellcheckrc.HeaderDisableEdit(d.tree.Text, code)
+	})
 	out := make([][]finding.Fix, len(findings))
 	for i, f := range findings {
 		if !f.Code.Nix() || f.Code == hostcheck.CodeNixSyntax {
@@ -244,7 +247,7 @@ func (d *Document) IgnoreFixes(findings []finding.Finding) [][]finding.Fix {
 		if edit, ok := d.ignoreHere(f, starts); ok {
 			out[i] = append(out[i], finding.Fix{Title: "Ignore " + f.Code.String() + " here", Safety: finding.Review, Edits: []textedit.Edit{edit}})
 		}
-		if edit, ok := shellcheckrc.HeaderDisableEdit(d.tree.Text, f.Code); ok {
+		if edit, ok := inHeader(f.Code); ok {
 			out[i] = append(out[i], finding.Fix{Title: "Ignore " + f.Code.String() + " in this file", Safety: finding.Review, Edits: []textedit.Edit{edit}})
 		}
 	}

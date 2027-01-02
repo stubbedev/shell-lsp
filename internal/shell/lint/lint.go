@@ -69,9 +69,32 @@ type Report struct {
 }
 
 type DisabledCode struct {
-	Span       textspan.Span
-	Text       string
-	Suppressed []int
+	Span textspan.Span
+	Text string
+
+	scope    textspan.Span
+	codes    finding.CodeSet
+	silenced silencedFindings
+	shift    int
+}
+
+// Suppressed gives the positions in [Report.Suppressed] of what the code
+// silenced.
+func (d DisabledCode) Suppressed() []int {
+	var out []int
+	for f := range d.silenced.within(d.scope, d.codes) {
+		if f.index != unreported {
+			out = append(out, f.index+d.shift)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Shifted is the code in a report whose suppressed findings follow count others.
+func (d DisabledCode) Shifted(count int) DisabledCode {
+	d.shift += count
+	return d
 }
 
 func Check(tree *parser.Tree, imports []parser.Import, opts Options) []finding.Finding {
@@ -91,11 +114,11 @@ func Run(tree *parser.Tree, imports []parser.Import, opts Options) Report {
 	found := slices.CompactFunc(p.findings, sameFinding)
 	suppressed := p.suppressions()
 	for _, f := range p.probes {
-		suppressed.cover(f, -1)
+		suppressed.silence(f, unreported)
 	}
 	report := Report{Findings: found[:0]}
 	keep := func(f finding.Finding) {
-		if len(suppressed.cover(f, len(report.Suppressed))) > 0 {
+		if suppressed.silence(f, len(report.Suppressed)) {
 			report.Suppressed = append(report.Suppressed, f)
 			return
 		}

@@ -10,6 +10,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/format"
 	"github.com/stubbedev/shell-lsp/internal/shell/lint"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
+	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
@@ -244,7 +245,7 @@ func TestFixAllAppliesOnlySafeFixes(t *testing.T) {
 func TestDisableForFileWithoutShebang(t *testing.T) {
 	t.Parallel()
 
-	edit, _ := disableForFile(parser.Parse("echo $x", dialect.Bash), 2086)
+	edit, _ := shellcheckrc.HeaderDisableEdit("echo $x", 2086)
 	if got := textedit.Apply("echo $x", []textedit.Edit{edit}); got != "# shellcheck disable=SC2086\necho $x" {
 		t.Errorf("disable for file = %q", got)
 	}
@@ -323,11 +324,11 @@ func TestIgnoreInFileUsesTheHeader(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("ignore in file %q = %q, want %q", tc.text, got, tc.want)
 		}
-		if _, again := disableForFile(parser.Parse(got, dialect.Bash), 2086); again {
+		if _, again := shellcheckrc.HeaderDisableEdit(got, 2086); again {
 			t.Errorf("ignoring SC2086 twice would edit %q again", got)
 		}
 	}
-	if _, ok := disableForFile(parser.Parse("#!/bin/bash\n# shellcheck disable=SC2000-SC2100\necho $1\n", dialect.Bash), 2086); ok {
+	if _, ok := shellcheckrc.HeaderDisableEdit("#!/bin/bash\n# shellcheck disable=SC2000-SC2100\necho $1\n", 2086); ok {
 		t.Error("offered to ignore a code the header already disables through a range")
 	}
 }

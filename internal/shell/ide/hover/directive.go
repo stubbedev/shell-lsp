@@ -108,13 +108,14 @@ func (h hoverer) silenced(report lint.Report, span textspan.Span) string {
 		if d.Span != span {
 			continue
 		}
-		switch n := len(d.Suppressed); n {
+		switch suppressed := d.Suppressed(); len(suppressed) {
 		case 0:
 			return "Silences nothing here."
 		default:
+			n := len(suppressed)
 			var sb strings.Builder
 			sb.WriteString("Silences " + plural(n, "finding") + " here:")
-			for _, i := range d.Suppressed[:min(n, suppressedSampleSize)] {
+			for _, i := range suppressed[:min(n, suppressedSampleSize)] {
 				f := report.Suppressed[i]
 				fmt.Fprintf(&sb, "\n- line %d, %s: %s", h.Tree.SourceLine(f.Span.Start), f.Code, f.Message)
 			}

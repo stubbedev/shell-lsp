@@ -78,6 +78,24 @@ func TestCheckTimeGrowsLinearlyWithInputSize(t *testing.T) {
 		{"many glob case patterns", 2_500, func(n int) string {
 			return casePatterns(n, func(i int) string { return "p" + strconv.Itoa(i) + "*" })
 		}},
+		{"commands with a disable directive each", 1_000, func(n int) string {
+			return strings.Repeat("# shellcheck disable=SC2086\necho $x\n", n)
+		}},
+		{"unused disable directives", 1_000, func(n int) string {
+			return "# shellcheck enable=unused-directives\n:\n" + strings.Repeat("# shellcheck disable=SC2086\necho x\n", n)
+		}},
+		{"one directive with many unused codes", 1_000, func(n int) string {
+			return "# shellcheck enable=unused-directives\n:\n# shellcheck disable=" + strings.Repeat("SC2086,", n) + "SC2116\necho x\n"
+		}},
+		{"consecutive directives", 1_000, func(n int) string {
+			return "if x; then\n:\n" + strings.Repeat("# shellcheck disable=SC2086\n", n) + "fi\n"
+		}},
+		{"directives of substitutions on continued lines", 1_000, func(n int) string {
+			return ":\necho " + strings.Repeat("`# shellcheck disable=SC2086 ` \\\n", n) + "\n"
+		}},
+		{"sourced files with a source directive each", 1_000, func(n int) string {
+			return strings.Repeat("# shellcheck source=\n. \"$x\"\n", n)
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

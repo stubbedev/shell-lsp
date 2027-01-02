@@ -47,6 +47,7 @@ type script struct {
 	executed            *bool
 	lastResolved        resolvedCall
 	quotedHeredocs      map[int]bool
+	namedSources        map[int]string
 }
 
 const maxExcerpt = 120

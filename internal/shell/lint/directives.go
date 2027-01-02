@@ -2,9 +2,11 @@ package lint
 
 import (
 	"cmp"
+	"iter"
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/stubbedev/shell-lsp/internal/check/directive"
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
@@ -33,41 +35,94 @@ type directiveComment struct {
 	parsed      directive.Directive
 	placement   placement
 	interrupted textspan.Span
+	lineStart   int
+	next        int
 }
 
 func (d directiveComment) at(offset int) int { return d.span.Start + offset }
 
 func parseDirectives(tree *parser.Tree) []directiveComment {
 	var out []directiveComment
+	around := surroundings{tree: tree}
 	for _, c := range tree.Comments {
 		parsed, ok := directive.Parse("#" + c.Text)
 		if !ok {
 			continue
 		}
-		out = append(out, directiveComment{span: c.Span, parsed: parsed, placement: lexicalPlacement(tree, c.Span)})
+		d := directiveComment{span: c.Span, parsed: parsed, lineStart: around.logicalLineStart(c.Span.Start), next: around.nextToken(c.Span.End)}
+		d.placement = d.lexicalPlacement(tree)
+		out = append(out, d)
 	}
 	slices.SortFunc(out, func(a, b directiveComment) int { return cmp.Compare(a.span.Start, b.span.Start) })
 	return out
 }
 
-func lexicalPlacement(tree *parser.Tree, comment textspan.Span) placement {
+func (d directiveComment) lexicalPlacement(tree *parser.Tree) placement {
 	text := tree.Text()
-	start := logicalLineStart(tree, comment.Start)
-	before := strings.TrimSpace(text[start:comment.Start])
-	if before != "" && !opensCommand(tree, before, start+strings.Index(text[start:comment.Start], before)) {
+	before := strings.TrimLeftFunc(text[d.lineStart:d.span.Start], unicode.IsSpace)
+	start := d.span.Start - len(before)
+	before = strings.TrimRightFunc(before, unicode.IsSpace)
+	if before != "" && !opensCommand(tree, before, start) {
 		return placedAfterCommand
 	}
-	_, pl := followingKeyword(text[nextToken(text, comment.End):])
+	_, pl := followingKeyword(text[d.next:])
 	return pl
 }
 
-func logicalLineStart(tree *parser.Tree, offset int) int {
-	text := tree.Text()
-	start := textline.Start(text, offset)
-	for start > 1 && text[start-2] == char.Backslash && !escaped(text, start-2) && !insideComment(tree, start-2) {
-		start = textline.Start(text, start-1)
+// surroundings finds what stands around one comment after another, and
+// remembers the last answers so that comments which share a line or follow each
+// other do not read the same text again.
+type surroundings struct {
+	tree *parser.Tree
+
+	lineOffset, lineStart int
+	blankFrom, blankEnd   int
+}
+
+func (s *surroundings) logicalLineStart(offset int) int {
+	if offset < s.lineOffset {
+		s.lineOffset, s.lineStart = 0, 0
 	}
+	text := s.tree.Text()
+	var start int
+	for end := offset; ; end = start - 1 {
+		newline := strings.LastIndexByte(text[s.lineOffset:end], char.Newline)
+		if newline < 0 {
+			start = s.lineStart
+			break
+		}
+		start = s.lineOffset + newline + 1
+		if start < 2 || text[start-2] != char.Backslash || escaped(text, start-2) || insideComment(s.tree, start-2) {
+			break
+		}
+	}
+	s.lineOffset, s.lineStart = offset, start
 	return start
+}
+
+func (s *surroundings) nextToken(from int) int {
+	s.blankFrom, s.blankEnd = from, s.tokenAfter(from)
+	return s.blankEnd
+}
+
+func (s *surroundings) tokenAfter(from int) int {
+	text := s.tree.Text()
+	for from < len(text) {
+		switch text[from] {
+		case char.Newline:
+			if s.blankFrom <= from && from < s.blankEnd {
+				return s.blankEnd
+			}
+			from++
+		case char.Space, char.Tab, char.CarriageReturn:
+			from++
+		case char.Hash:
+			from = textline.End(text, from)
+		default:
+			return from
+		}
+	}
+	return from
 }
 
 func escaped(text string, offset int) bool {
@@ -105,20 +160,6 @@ func keywordAt(tree *parser.Tree, name string, offset int) bool {
 	return i < len(tree.Keywords) && tree.Keywords[i].Span.Start == offset && tree.Keywords[i].Name == name
 }
 
-func nextToken(text string, from int) int {
-	for from < len(text) {
-		switch text[from] {
-		case char.Space, char.Tab, char.CarriageReturn, char.Newline:
-			from++
-		case char.Hash:
-			from = textline.End(text, from)
-		default:
-			return from
-		}
-	}
-	return from
-}
-
 var keywordPlacements = []struct {
 	keyword   string
 	placement placement
@@ -152,46 +193,102 @@ type itemPlace struct {
 }
 
 type disabledItem struct {
-	scope    textspan.Span
-	span     textspan.Span
-	text     string
-	codes    finding.CodeSet
-	place    itemPlace
-	hits     int
-	findings []int
-}
-
-func (d disabledItem) matches(code finding.Code, at int) bool {
-	return at >= d.scope.Start && at <= d.scope.End && d.codes.Has(code)
+	scope  textspan.Span
+	span   textspan.Span
+	text   string
+	codes  finding.CodeSet
+	place  itemPlace
+	unused bool
 }
 
 type suppressions struct {
 	items    []disabledItem
 	heredocs []parser.Heredoc
+	scopes   map[finding.Code][]textspan.Span
+	silenced silencedFindings
 }
 
 func (s *suppressions) covers(f finding.Finding) bool {
-	return len(s.cover(f, -1)) > 0
+	if len(s.items) == 0 {
+		return false
+	}
+	return s.disabledAt(f.Code, s.anchor(f.Span.Start))
 }
 
-func (s *suppressions) cover(f finding.Finding, index int) []int {
+func (s *suppressions) silence(f finding.Finding, index int) bool {
 	if len(s.items) == 0 {
-		return nil
+		return false
 	}
 	at := s.anchor(f.Span.Start)
-	var matched []int
+	if !s.disabledAt(f.Code, at) {
+		return false
+	}
+	s.silenced[f.Code] = append(s.silenced[f.Code], silencedFinding{at: at, index: index})
+	return true
+}
+
+func (s *suppressions) disabledAt(code finding.Code, at int) bool {
+	scopes, known := s.scopes[code]
+	if !known {
+		scopes = s.scopesOf(code)
+		s.scopes[code] = scopes
+	}
+	i := sort.Search(len(scopes), func(i int) bool { return scopes[i].End >= at })
+	return i < len(scopes) && scopes[i].Start <= at
+}
+
+func (s *suppressions) scopesOf(code finding.Code) []textspan.Span {
+	var scopes []textspan.Span
 	for i := range s.items {
-		item := &s.items[i]
-		if !item.matches(f.Code, at) {
+		if s.items[i].codes.Has(code) {
+			scopes = append(scopes, s.items[i].scope)
+		}
+	}
+	slices.SortFunc(scopes, func(a, b textspan.Span) int { return cmp.Compare(a.Start, b.Start) })
+	joined := scopes[:0]
+	for _, scope := range scopes {
+		if last := len(joined) - 1; last >= 0 && scope.Start <= joined[last].End {
+			joined[last].End = max(joined[last].End, scope.End)
 			continue
 		}
-		item.hits++
-		if index >= 0 {
-			item.findings = append(item.findings, index)
-		}
-		matched = append(matched, i)
+		joined = append(joined, scope)
 	}
-	return matched
+	return joined
+}
+
+const unreported = -1
+
+type silencedFinding struct {
+	at, index int
+}
+
+type silencedFindings map[finding.Code][]silencedFinding
+
+func (s silencedFindings) sort() {
+	for _, found := range s {
+		slices.SortFunc(found, func(a, b silencedFinding) int {
+			return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.index, b.index))
+		})
+	}
+}
+
+func (s silencedFindings) within(scope textspan.Span, codes finding.CodeSet) iter.Seq[silencedFinding] {
+	return func(yield func(silencedFinding) bool) {
+		for code, found := range s {
+			if !codes.Has(code) {
+				continue
+			}
+			first := sort.Search(len(found), func(i int) bool { return found[i].at >= scope.Start })
+			for _, f := range found[first:] {
+				if f.at > scope.End {
+					break
+				}
+				if !yield(f) {
+					return
+				}
+			}
+		}
+	}
 }
 
 func (s *suppressions) anchor(offset int) int {
@@ -233,6 +330,7 @@ func (sc *script) suppressions() *suppressions {
 		}
 	}
 	if len(out.items) > 0 {
+		out.scopes, out.silenced = map[finding.Code][]textspan.Span{}, silencedFindings{}
 		out.heredocs = outermostHeredocs(sc.tree.Heredocs)
 	}
 	return out
@@ -334,7 +432,7 @@ func (sc *script) directiveScope(d directiveComment) (textspan.Span, bool) {
 	case d.span.End <= sc.firstCommand:
 		return textspan.Span{Start: 0, End: len(sc.text)}, true
 	case d.placement == placedAfterCommand:
-		return textspan.Span{Start: logicalLineStart(sc.tree, d.span.Start), End: d.span.Start}, true
+		return textspan.Span{Start: d.lineStart, End: d.span.Start}, true
 	case d.placement == placedInContinuation:
 		return d.interrupted, true
 	}

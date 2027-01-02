@@ -70,10 +70,7 @@ func ParseFailures(file *workspace.File, s Settings) []finding.Finding {
 
 func merge(into *lint.Report, report lint.Report) {
 	for _, d := range report.Disabled {
-		for i := range d.Suppressed {
-			d.Suppressed[i] += len(into.Suppressed)
-		}
-		into.Disabled = append(into.Disabled, d)
+		into.Disabled = append(into.Disabled, d.Shifted(len(into.Suppressed)))
 	}
 	into.Findings = append(into.Findings, report.Findings...)
 	into.Suppressed = append(into.Suppressed, report.Suppressed...)

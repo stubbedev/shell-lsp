@@ -340,7 +340,6 @@ func (u scriptUnit) placed(report lint.Report) lint.Report {
 	out := lint.Report{Findings: u.placedFindings(report.Findings), Suppressed: u.placedFindings(report.Suppressed)}
 	for _, d := range report.Disabled {
 		d.Span = u.placedSpan(d.Span)
-		d.Suppressed = slices.Clone(d.Suppressed)
 		out.Disabled = append(out.Disabled, d)
 	}
 	return out

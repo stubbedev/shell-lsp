@@ -10,6 +10,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/check/rule"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
+	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
 const nullDevice = "/dev/null"
@@ -24,14 +25,18 @@ var sourcesFamily = family{
 }
 
 func checkSources(p *pass) {
+	followed := make(map[textspan.Span]*parser.Tree, len(p.sources))
+	for _, s := range slices.Backward(p.sources) {
+		followed[s.Command] = s.Tree
+	}
 	for _, cmd := range p.tree.Commands {
 		if cmd.IsSourceBuiltin() {
-			p.checkSource(cmd)
+			p.checkSource(cmd, followed[cmd.Span])
 		}
 	}
 }
 
-func (p *pass) checkSource(cmd parser.Command) {
+func (p *pass) checkSource(cmd parser.Command, followed *parser.Tree) {
 	word, hasFile := cmd.SourcedFile()
 	if !hasFile {
 		p.report(1090, cmd.NameSpan, cmd.Name+" has no file argument, so there is nothing to follow.")
@@ -41,8 +46,8 @@ func (p *pass) checkSource(cmd parser.Command) {
 	if !ok {
 		return
 	}
-	if i := slices.IndexFunc(p.sources, func(s Source) bool { return s.Command == cmd.Span }); i >= 0 {
-		if slices.ContainsFunc(p.sources[i].Tree.Errors, func(e parser.Error) bool { return e.Kind == parser.ErrSyntax }) {
+	if followed != nil {
+		if slices.ContainsFunc(followed.Errors, func(e parser.Error) bool { return e.Kind == parser.ErrSyntax }) {
 			p.report(1094, span, "The sourced file has syntax errors, so what it defines may be missing here; fix the errors reported in that file.")
 		}
 		return
@@ -63,17 +68,45 @@ func (p *pass) checkSource(cmd parser.Command) {
 }
 
 func (sc *script) sourceDirective(at int) (string, bool) {
-	name, found := "", false
+	if sc.namedSources == nil {
+		sc.namedSources = sc.sourceDirectives()
+	}
+	name, found := sc.namedSources[at]
+	return name, found
+}
+
+func (sc *script) sourceDirectives() map[int]string {
+	named := map[int]string{}
+	var names []string
+	var scopes []textspan.Span
 	for _, d := range sc.directives {
 		value, ok := d.parsed.Value(directive.Source)
 		if !ok {
 			continue
 		}
-		if scope, ok := sc.directiveScope(d); ok && scope.Touches(at) {
-			name, found = value, true
+		if scope, ok := sc.directiveScope(d); ok {
+			names, scopes = append(names, value), append(scopes, scope)
 		}
 	}
-	return name, found
+	if len(names) == 0 {
+		return named
+	}
+	var commands []int
+	for _, cmd := range sc.tree.Commands {
+		if cmd.IsSourceBuiltin() {
+			commands = append(commands, cmd.Span.Start)
+		}
+	}
+	slices.Sort(commands)
+	for i, scope := range scopes {
+		scopes[i] = scope.Among(commands)
+	}
+	for i, last := range textspan.FirstCovering(len(commands), slices.Backward(scopes)) {
+		if last != textspan.Uncovered {
+			named[commands[i]] = names[last]
+		}
+	}
+	return named
 }
 
 func (sc *script) staticSourceName(word *syntax.Word) (string, bool) {

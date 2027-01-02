@@ -51,6 +51,8 @@ func (p *Parsed) Line(offset int) int {
 	return sort.SearchInts(p.lineStarts, offset+1)
 }
 
+func (p *Parsed) LineStart(offset int) int { return p.lineStarts[p.Line(offset)-1] }
+
 type Tree struct {
 	Parsed
 	Index

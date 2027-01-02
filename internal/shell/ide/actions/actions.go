@@ -171,8 +171,11 @@ func Refactorings() []RefactorKind {
 
 func Actions(in Input) []Action {
 	var out []Action
-	for _, d := range in.Diagnostics {
-		out = append(out, quickFixes(in, d)...)
+	if len(in.Diagnostics) > 0 {
+		fixer := newQuickFixer(in)
+		for _, d := range in.Diagnostics {
+			out = append(out, fixer.fixes(d)...)
+		}
 	}
 	s := newSite(in.Document, in.Selection)
 	for _, ref := range refactorings {
@@ -210,32 +213,50 @@ func FixAll(diags []Diagnostic) []textedit.Edit {
 	return finding.SafeEdits(fixSets)
 }
 
-func quickFixes(in Input, d Diagnostic) []Action {
+type quickFixer struct {
+	fixAll           func(finding.Code) (Change, bool)
+	ignoreStatement  func(Diagnostic) (textedit.Edit, bool)
+	ignoreFile       func(finding.Code) (textedit.Edit, bool)
+	disableWorkspace func(finding.Code) (SettingsEdit, bool)
+}
+
+func newQuickFixer(in Input) quickFixer {
+	return quickFixer{
+		fixAll:          finding.PerCode(func(code finding.Code) (Change, bool) { return FixAllOf(code, in.AllDiagnostics) }),
+		ignoreStatement: statementIgnorer(in.Tree, in.Diagnostics),
+		ignoreFile: finding.PerCode(func(code finding.Code) (textedit.Edit, bool) {
+			return shellcheckrc.HeaderDisableEdit(in.Tree.Text(), code)
+		}),
+		disableWorkspace: finding.PerCode(func(code finding.Code) (SettingsEdit, bool) { return DisableForWorkspace(in.Settings, code) }),
+	}
+}
+
+func (q quickFixer) fixes(d Diagnostic) []Action {
 	out := make([]Action, 0, len(d.Fixes)+4)
 	for i, f := range d.Fixes {
 		out = append(out, Action{Title: f.Title, Kind: QuickFix, Diagnostics: []int{d.Index}, Preferred: i == 0, Edits: f.Edits})
 	}
 	if len(d.Fixes) > 0 {
-		if fixAll, ok := FixAllOf(d.Code, in.AllDiagnostics); ok {
+		if fixAll, ok := q.fixAll(d.Code); ok {
 			out = append(out, Action{Title: fixAll.Title, Kind: QuickFix, Diagnostics: []int{d.Index}, Edits: fixAll.Edits, FixAllCode: &d.Code})
 		}
 	}
-	out = append(out, directiveIgnores(in.Tree, d)...)
-	if edit, ok := DisableForWorkspace(in.Settings, d.Code); ok {
+	out = append(out, q.directiveIgnores(d)...)
+	if edit, ok := q.disableWorkspace(d.Code); ok {
 		out = append(out, Action{Title: WorkspaceDisableTitle(d.Code), Kind: QuickFix, Diagnostics: []int{d.Index}, Settings: &edit})
 	}
 	return out
 }
 
-func directiveIgnores(tree *parser.Tree, d Diagnostic) []Action {
+func (q quickFixer) directiveIgnores(d Diagnostic) []Action {
 	if d.Code == finding.ParseFailure {
 		return nil
 	}
 	var out []Action
-	if edit, ok := disableForStatement(tree, d); ok {
+	if edit, ok := q.ignoreStatement(d); ok {
 		out = append(out, Action{Title: fmt.Sprintf("Ignore %s for this command", d.Code), Kind: QuickFix, Diagnostics: []int{d.Index}, Edits: []textedit.Edit{edit}})
 	}
-	if edit, ok := disableForFile(tree, d.Code); ok {
+	if edit, ok := q.ignoreFile(d.Code); ok {
 		out = append(out, Action{Title: fmt.Sprintf("Ignore %s in this file", d.Code), Kind: QuickFix, Diagnostics: []int{d.Index}, Edits: []textedit.Edit{edit}})
 	}
 	return out
@@ -281,20 +302,6 @@ func DisableForWorkspace(settings func() (SettingsFile, bool), code finding.Code
 		return SettingsEdit{URI: file.URI, Edits: []textedit.Edit{edit}}, true
 	}
 	return SettingsEdit{URI: file.URI, Create: true, Edits: []textedit.Edit{{NewText: textedit.Apply(file.Text, []textedit.Edit{edit})}}}, true
-}
-
-func disableForStatement(tree *parser.Tree, d Diagnostic) (textedit.Edit, bool) {
-	stmt, ok := outermostStmtOnLine(tree, d.Span.Start)
-	if !ok {
-		return textedit.Edit{}, false
-	}
-	text := tree.Text()
-	start := textline.Start(text, stmt.Start)
-	return shellcheckrc.StatementDisableEdit(text, start, leadingSpace(text, start), d.Code)
-}
-
-func disableForFile(tree *parser.Tree, code finding.Code) (textedit.Edit, bool) {
-	return shellcheckrc.HeaderDisableEdit(tree.Text(), code)
 }
 
 type site struct {
@@ -665,23 +672,6 @@ func innermostStmt(path []parser.Located) (textspan.Span, bool) {
 		}
 	}
 	return textspan.Span{}, false
-}
-
-func outermostStmtOnLine(tree *parser.Tree, offset int) (textspan.Span, bool) {
-	text := tree.Text()
-	line := textline.Start(text, offset)
-	var best textspan.Span
-	found := false
-	for _, located := range tree.PathAt(offset) {
-		if _, ok := located.Node.(*syntax.Stmt); !ok {
-			continue
-		}
-		if textline.Start(text, located.Span.Start) == line {
-			return located.Span, true
-		}
-		best, found = located.Span, true
-	}
-	return best, found
 }
 
 func uniqueName(tree *parser.Tree, base string) string {

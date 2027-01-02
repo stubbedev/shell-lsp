@@ -94,7 +94,7 @@ func checkDirectives(p *pass) {
 		if problem := d.parsed.Problem; problem != nil {
 			p.report(rule.CodeBadDisabledCode, textspan.Span{Start: d.at(problem.Offset), End: d.span.End}, malformedDirectiveMessage(problem.Kind))
 		}
-		p.checkPlacement(d, i > 0 && p.directives[i-1].placement == d.placement && sameRun(p.text, p.directives[i-1], d))
+		p.checkPlacement(d, i > 0 && p.directives[i-1].placement == d.placement && p.directives[i-1].next == d.next)
 	}
 }
 
@@ -160,10 +160,6 @@ func (r *reporter) checkDisabledCodes(span textspan.Span, value string) {
 	}
 }
 
-func sameRun(text string, previous, current directiveComment) bool {
-	return nextToken(text, previous.span.End) == nextToken(text, current.span.End)
-}
-
 func (p *pass) checkPlacement(d directiveComment, continuesRun bool) {
 	switch d.placement {
 	case placedAfterCommand:
@@ -176,7 +172,7 @@ func (p *pass) checkPlacement(d directiveComment, continuesRun bool) {
 		if continuesRun {
 			return
 		}
-		keyword, _ := followingKeyword(p.text[nextToken(p.text, d.span.End):])
+		keyword, _ := followingKeyword(p.text[d.next:])
 		p.report(1123, d.span, misplacedBeforeKeywordMessage(keyword, d.placement))
 	case placedBeforeCommand:
 	}

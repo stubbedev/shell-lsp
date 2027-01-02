@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"iter"
 	"slices"
 	"strings"
 
@@ -19,42 +20,86 @@ func (s *suppressions) disabledCodes() []DisabledCode {
 	if len(s.items) == 0 {
 		return nil
 	}
+	s.silenced.sort()
 	out := make([]DisabledCode, len(s.items))
 	for i, item := range s.items {
-		out[i] = DisabledCode{Span: item.span, Text: item.text, Suppressed: item.findings}
+		out[i] = DisabledCode{Span: item.span, Text: item.text, scope: item.scope, codes: item.codes, silenced: s.silenced}
 	}
 	return out
+}
+
+func (s *suppressions) used(item disabledItem) bool {
+	for range s.silenced.within(item.scope, item.codes) {
+		return true
+	}
+	return false
 }
 
 func (p *pass) reportUnusedDirectives(suppressed *suppressions) {
 	if !p.active(rule.CodeUnusedDirective) {
 		return
 	}
-	items := suppressed.items
-	silencedHere := map[int]bool{}
-	for _, item := range items {
-		if item.codes.Has(rule.CodeUnusedDirective) {
-			silencedHere[item.place.directive] = true
-		}
-	}
-	unused := make([]bool, len(items))
-	for i, item := range items {
-		unused[i] = item.hits == 0 && !silencedHere[item.place.directive] && p.reportableWhenUnused(item)
-	}
-	for i, item := range items {
-		if !unused[i] {
+	suppressed.silenced.sort()
+	for items := range runsOf(suppressed.items, func(item disabledItem) int { return item.place.directive }) {
+		if slices.ContainsFunc(items, func(item disabledItem) bool { return item.codes.Has(rule.CodeUnusedDirective) }) {
 			continue
 		}
-		var fixes []finding.Fix
-		if item.place.item >= 0 {
-			fixes = append(fixes, p.removeDisabled(items, unused, i))
+		for i := range items {
+			items[i].unused = !suppressed.used(items[i]) && p.reportableWhenUnused(items[i])
 		}
-		p.report(rule.CodeUnusedDirective, item.span, unusedMessage(item), fixes...)
+		p.reportUnusedItems(items)
 	}
 }
 
+func runsOf[T any](items []T, key func(T) int) iter.Seq[[]T] {
+	return func(yield func([]T) bool) {
+		for start := 0; start < len(items); {
+			end := start + 1
+			for end < len(items) && key(items[end]) == key(items[start]) {
+				end++
+			}
+			if !yield(items[start:end]) {
+				return
+			}
+			start = end
+		}
+	}
+}
+
+func (p *pass) reportUnusedItems(items []disabledItem) {
+	d := p.directives[items[0].place.directive]
+	commentUnused := d.parsed.Problem == nil && allUnused(items) &&
+		!slices.ContainsFunc(d.parsed.Pairs, func(pair directive.Pair) bool { return !pair.Is(directive.Disable) })
+	for list := range runsOf(items, func(item disabledItem) int { return item.place.pair }) {
+		pair := d.parsed.Pairs[list[0].place.pair]
+		use := listUse{directive: d, pair: pair, listed: directive.Items(pair), commentUnused: commentUnused, unused: allUnused(list)}
+		for _, item := range list {
+			if !item.unused {
+				continue
+			}
+			var fixes []finding.Fix
+			if item.place.item >= 0 {
+				fixes = append(fixes, p.removeDisabled(use, item))
+			}
+			p.report(rule.CodeUnusedDirective, item.span, unusedMessage(item), fixes...)
+		}
+	}
+}
+
+func allUnused(items []disabledItem) bool {
+	return !slices.ContainsFunc(items, func(item disabledItem) bool { return !item.unused })
+}
+
+type listUse struct {
+	directive     directiveComment
+	pair          directive.Pair
+	listed        []directive.Item
+	commentUnused bool
+	unused        bool
+}
+
 func (p *pass) reportableWhenUnused(item disabledItem) bool {
-	if item.codes.Has(rule.CodeUnusedDirective) || p.directives[item.place.directive].placement != placedBeforeCommand {
+	if p.directives[item.place.directive].placement != placedBeforeCommand {
 		return false
 	}
 	if slices.ContainsFunc(sourceDependentCodes, item.codes.Has) {
@@ -82,37 +127,20 @@ func unusedMessage(item disabledItem) string {
 	return "Nothing here is silenced by disabling " + name + ", so it can be removed from the directive."
 }
 
-func (sc *script) removeDisabled(items []disabledItem, unused []bool, i int) finding.Fix {
-	at := items[i].place
-	d := sc.directives[at.directive]
-	commentUnused := d.parsed.Problem == nil
-	for _, pair := range d.parsed.Pairs {
-		commentUnused = commentUnused && pair.Is(directive.Disable)
-	}
-	pairUnused := true
-	for j, item := range items {
-		if item.place.directive != at.directive {
-			continue
-		}
-		commentUnused = commentUnused && unused[j]
-		if item.place.pair == at.pair {
-			pairUnused = pairUnused && unused[j]
-		}
-	}
-	listed := directive.Items(d.parsed.Pairs[at.pair])
+func (sc *script) removeDisabled(use listUse, item disabledItem) finding.Fix {
+	d, listed := use.directive, use.listed
 	switch {
-	case commentUnused:
+	case use.commentUnused:
 		return finding.SafeFix("Remove the unused directive", sc.removeComment(d.span))
-	case pairUnused || len(listed) == 1:
-		pair := d.parsed.Pairs[at.pair]
-		start := d.at(pair.KeyOffset)
+	case use.unused || len(listed) == 1:
+		start := d.at(use.pair.KeyOffset)
 		for start > d.span.Start && char.Blank(sc.text[start-1]) {
 			start--
 		}
-		return finding.SafeFix("Remove the unused disable list", textedit.Edit{Start: start, End: d.at(pair.ValueEnd)})
+		return finding.SafeFix("Remove the unused disable list", textedit.Edit{Start: start, End: d.at(use.pair.ValueEnd)})
 	}
-	k := at.item
-	title := "Remove " + items[i].text + " from the directive"
+	k := item.place.item
+	title := "Remove " + item.text + " from the directive"
 	if k+1 < len(listed) {
 		return finding.SafeFix(title, textedit.Edit{Start: d.at(listed[k].Offset), End: d.at(listed[k+1].Offset)})
 	}

@@ -57,16 +57,34 @@ func TestRunReportsWhatEachDisabledCodeSilenced(t *testing.T) {
 		t.Fatalf("disabled = %+v", report.Disabled)
 	}
 	used, unused := report.Disabled[0], report.Disabled[1]
-	if used.Text != "SC2086" || script[used.Span.Start:used.Span.End] != "SC2086" || len(used.Suppressed) != 2 {
+	if used.Text != "SC2086" || script[used.Span.Start:used.Span.End] != "SC2086" || len(used.Suppressed()) != 2 {
 		t.Errorf("SC2086 = %+v", used)
 	}
-	for _, i := range used.Suppressed {
+	for _, i := range used.Suppressed() {
 		if report.Suppressed[i].Code != 2086 {
 			t.Errorf("SC2086 points at a %s finding", report.Suppressed[i].Code)
 		}
 	}
-	if unused.Text != "SC2116" || len(unused.Suppressed) != 0 {
+	if unused.Text != "SC2116" || len(unused.Suppressed()) != 0 {
 		t.Errorf("SC2116 = %+v", unused)
+	}
+}
+
+func TestEveryDirectiveAroundAFindingSilencesIt(t *testing.T) {
+	t.Parallel()
+
+	script := "#!/bin/bash\n:\n# shellcheck disable=SC2086\n{\n  echo $1\n  # shellcheck disable=SC2000-SC2100\n  echo $2\n}\necho $3\n"
+	report := Run(parser.Parse(script, dialect.Bash), nil, Options{})
+	if len(report.Findings) != 1 || len(report.Disabled) != 2 {
+		t.Fatalf("findings = %+v, disabled = %+v", report.Findings, report.Disabled)
+	}
+	for i, want := range [][]int{{0, 1}, {1}} {
+		if got := report.Disabled[i].Suppressed(); !slices.Equal(got, want) {
+			t.Errorf("%s silences %v, want %v", report.Disabled[i].Text, got, want)
+		}
+	}
+	if got := report.Disabled[0].Shifted(3).Suppressed(); !slices.Equal(got, []int{3, 4}) {
+		t.Errorf("behind three other findings, the first code silences %v", got)
 	}
 }
 
