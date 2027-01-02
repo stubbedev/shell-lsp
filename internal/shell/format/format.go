@@ -68,36 +68,36 @@ func orZero[T any](preferred, fallback *T) T {
 	return zero
 }
 
-func Format(tree *parser.Tree, opts Options) (string, error) {
-	if len(tree.Errors) > 0 {
-		first := tree.Errors[0]
-		return "", fmt.Errorf("cannot format a document with syntax errors: line %d: %s", tree.Line(first.Span.Start), first.Message)
+func Format(script *parser.Parsed, opts Options) (string, error) {
+	if len(script.Errors) > 0 {
+		first := script.Errors[0]
+		return "", fmt.Errorf("cannot format a document with syntax errors: line %d: %s", script.Line(first.Span.Start), first.Message)
 	}
-	file := tree.File
+	file := script.File
 	if opts.Simplify {
-		fresh, err := parse(tree.Text(), tree.Lang(), true)
+		fresh, err := parse(script.Text(), script.Lang(), true)
 		if err != nil {
 			return "", err
 		}
 		file = fresh
 	}
-	once, err := render(file, tree.Dialect, opts, len(tree.Text()))
+	once, err := render(file, script.Dialect, opts, len(script.Text()))
 	if err != nil {
 		return "", err
 	}
-	if once == tree.Text() {
+	if once == script.Text() {
 		return once, nil
 	}
-	reparsed, err := parse(once, tree.Lang(), opts.Simplify)
+	reparsed, err := parse(once, script.Lang(), opts.Simplify)
 	if err != nil {
-		return "", fmt.Errorf("%w: the formatted %s no longer parses: %w", ErrNotIdempotent, tree.Dialect, err)
+		return "", fmt.Errorf("%w: the formatted %s no longer parses: %w", ErrNotIdempotent, script.Dialect, err)
 	}
-	twice, err := render(reparsed, tree.Dialect, opts, len(once))
+	twice, err := render(reparsed, script.Dialect, opts, len(once))
 	if err != nil {
 		return "", err
 	}
 	if once != twice {
-		return "", fmt.Errorf("%w for this %s document; refusing to format", ErrNotIdempotent, tree.Dialect)
+		return "", fmt.Errorf("%w for this %s document; refusing to format", ErrNotIdempotent, script.Dialect)
 	}
 	return once, nil
 }

@@ -15,7 +15,6 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/files/workspace"
 	"github.com/stubbedev/shell-lsp/internal/process/parallel"
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
-	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/project"
 )
 
@@ -135,7 +134,7 @@ func walkTargets(operand, dir string, git gitrepo.Environment, keeps func(path s
 	return out, failures
 }
 
-func parseText(path, raw string, resolve func(dialect.Input) (project.Resolution, error)) (*workspace.File, project.Resolution, error) {
+func openText(path, raw string, resolve func(dialect.Input) (project.Resolution, error)) (*docstore.Document, project.Resolution, error) {
 	uri := ""
 	if path != "" {
 		uri = fileuri.FromPath(path)
@@ -145,5 +144,5 @@ func parseText(path, raw string, resolve func(dialect.Input) (project.Resolution
 	if err != nil {
 		return nil, project.Resolution{}, err
 	}
-	return &workspace.File{Path: path, URI: uri, Doc: doc, Tree: parser.ParseEdit(nil, doc.Text(), resolved.Shell), Detection: resolved.Detection}, resolved, nil
+	return doc, resolved, nil
 }

@@ -33,6 +33,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/lint"
 	"github.com/stubbedev/shell-lsp/internal/shell/lint/filelint"
+	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/project"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
@@ -496,13 +497,13 @@ func (c *checker) parse(t target, s fileSettings) (*workspace.File, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading standard input: %w", err)
 		}
-		file, _, err := parseText("", string(raw), func(in dialect.Input) (project.Resolution, error) {
+		doc, resolved, err := openText("", string(raw), func(in dialect.Input) (project.Resolution, error) {
 			return project.Resolve(c.editor, "", s.lint.Forced(), in)
 		})
 		if err != nil {
 			return nil, &configError{err}
 		}
-		return file, nil
+		return &workspace.File{Doc: doc, Tree: parser.ParseEdit(nil, doc.Text(), resolved.Shell), Detection: resolved.Detection}, nil
 	}
 	if t.path == c.namedPath {
 		if _, err := c.stdin(); err != nil {

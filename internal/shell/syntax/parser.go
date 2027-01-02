@@ -664,6 +664,9 @@ func (p *Parser) gotRsrv(val string) (Pos, bool) {
 	return pos, false
 }
 
+// Recovered reports whether the last parse went on past an error.
+func (p *Parser) Recovered() bool { return p.recoveredErrors > 0 }
+
 func (p *Parser) recoverError() bool {
 	if p.recoveredErrors < p.recoverErrorsMax {
 		p.recoveredErrors++

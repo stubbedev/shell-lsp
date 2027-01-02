@@ -226,8 +226,6 @@ func (t *Tree) PathAt(offset int) []Located {
 	return path
 }
 
-func (t *Tree) Text() string { return t.text }
-
 func (t *Tree) Unexpandable(l *syntax.Lit) bool {
 	return unexpandable(t.text, l)
 }
@@ -238,10 +236,6 @@ func unexpandable(text string, l *syntax.Lit) bool {
 	}
 	start, end := Offset(l.ValuePos), Offset(l.ValueEnd)
 	return start <= end && end <= len(text) && text[start:end] == l.Value
-}
-
-func (t *Tree) Line(offset int) int {
-	return sort.SearchInts(t.lineStarts, offset+1)
 }
 
 func (t *Tree) SourceLine(offset int) int {

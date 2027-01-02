@@ -279,7 +279,7 @@ func BenchmarkCodeActions(b *testing.B) {
 func BenchmarkFormat(b *testing.B) {
 	tree := parser.Parse(text, dialect.Bash)
 	for b.Loop() {
-		formatted, err := format.Format(tree, format.Options{})
+		formatted, err := format.Format(&tree.Parsed, format.Options{})
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -288,13 +288,13 @@ func BenchmarkFormat(b *testing.B) {
 }
 
 func BenchmarkFormatFormatted(b *testing.B) {
-	formatted, err := format.Format(parser.Parse(text, dialect.Bash), format.Options{})
+	formatted, err := format.Format(parser.ParseOnly(text, dialect.ShellOf(dialect.Bash, dialect.Input{Text: text})), format.Options{})
 	if err != nil {
 		b.Fatal(err)
 	}
 	tree := parser.Parse(formatted, dialect.Bash)
 	for b.Loop() {
-		again, err := format.Format(tree, format.Options{})
+		again, err := format.Format(&tree.Parsed, format.Options{})
 		if err != nil {
 			b.Fatal(err)
 		}

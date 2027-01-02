@@ -67,7 +67,7 @@ func (s *Server) format(docs *docstore.View, uri string, opts lsp.FormattingOpti
 		return []lsp.TextEdit{}, nil
 	}
 	text := snap.Doc.Text()
-	formatted, err := format.Format(snap.Tree, snap.formatStyle().Over(clientStyle(opts)).Options())
+	formatted, err := format.Format(&snap.Tree.Parsed, snap.formatStyle().Over(clientStyle(opts)).Options())
 	if err != nil {
 		return nil, jsonrpc.NewError(jsonrpc.CodeRequestFailed, "%v", err)
 	}

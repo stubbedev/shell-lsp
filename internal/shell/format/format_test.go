@@ -146,7 +146,7 @@ func TestFormat(t *testing.T) {
 	t.Parallel()
 
 	src := "if true;then\necho  hi\nfi\nf(){\nx=1\n}\n"
-	got, err := Format(parser.Parse(src, dialect.Bash), Options{})
+	got, err := Format(&parser.Parse(src, dialect.Bash).Parsed, Options{})
 	if err != nil {
 		t.Fatalf("Format() error = %v", err)
 	}
@@ -154,7 +154,7 @@ func TestFormat(t *testing.T) {
 	if got != want {
 		t.Errorf("Format() = %q, want %q", got, want)
 	}
-	spaces, err := Format(parser.Parse(src, dialect.Bash), Options{Indent: 2, FunctionNextLine: true})
+	spaces, err := Format(&parser.Parse(src, dialect.Bash).Parsed, Options{Indent: 2, FunctionNextLine: true})
 	if err != nil {
 		t.Fatalf("Format(spaces) error = %v", err)
 	}
@@ -167,7 +167,7 @@ func TestFormatOptions(t *testing.T) {
 	t.Parallel()
 
 	src := "case $x in\na) ls >out && echo `date` ;;\nesac\n"
-	got, err := Format(parser.Parse(src, dialect.Bash), Options{SwitchCaseIndent: true, SpaceRedirects: true, Simplify: true})
+	got, err := Format(&parser.Parse(src, dialect.Bash).Parsed, Options{SwitchCaseIndent: true, SpaceRedirects: true, Simplify: true})
 	if err != nil {
 		t.Fatalf("Format() error = %v", err)
 	}
@@ -176,7 +176,7 @@ func TestFormatOptions(t *testing.T) {
 			t.Errorf("Format() = %q, lacks %q", got, want)
 		}
 	}
-	minified, err := Format(parser.Parse("f() {\n\techo hi\n}\n", dialect.Bash), Options{Minify: true})
+	minified, err := Format(&parser.Parse("f() {\n\techo hi\n}\n", dialect.Bash).Parsed, Options{Minify: true})
 	if err != nil || strings.Contains(minified, "\t") {
 		t.Errorf("Format(minify) = %q, %v", minified, err)
 	}
@@ -186,11 +186,11 @@ func TestFormatLeavesTheTreeUntouched(t *testing.T) {
 	t.Parallel()
 
 	tree := parser.Parse("echo $(( $x + 1 ))\n", dialect.Bash)
-	simplified, err := Format(tree, Options{Simplify: true})
+	simplified, err := Format(&tree.Parsed, Options{Simplify: true})
 	if err != nil || simplified != "echo $((x + 1))\n" {
 		t.Fatalf("Format(simplify) = %q, %v", simplified, err)
 	}
-	plain, err := Format(tree, Options{})
+	plain, err := Format(&tree.Parsed, Options{})
 	if err != nil || plain != "echo $(($x + 1))\n" {
 		t.Errorf("Format after a simplifying format = %q, %v", plain, err)
 	}
@@ -199,10 +199,10 @@ func TestFormatLeavesTheTreeUntouched(t *testing.T) {
 func TestFormatRefusesBrokenInput(t *testing.T) {
 	t.Parallel()
 
-	if _, err := Format(parser.Parse("if true; then\n", dialect.Bash), Options{}); err == nil || !strings.Contains(err.Error(), "syntax errors") {
+	if _, err := Format(&parser.Parse("if true; then\n", dialect.Bash).Parsed, Options{}); err == nil || !strings.Contains(err.Error(), "syntax errors") {
 		t.Errorf("Format(broken) error = %v", err)
 	}
-	if _, err := Format(parser.Parse("echo ${name@Q}\n", dialect.Ksh), Options{}); err == nil {
+	if _, err := Format(&parser.Parse("echo ${name@Q}\n", dialect.Ksh).Parsed, Options{}); err == nil {
 		t.Error("Format accepted a bash expansion operator in ksh")
 	}
 }
@@ -210,7 +210,7 @@ func TestFormatRefusesBrokenInput(t *testing.T) {
 func TestFormatZsh(t *testing.T) {
 	t.Parallel()
 
-	got, err := Format(parser.Parse("for f in **/*(.); do\nprint -r -- ${(U)f:t}\ndone\n", dialect.Zsh), Options{})
+	got, err := Format(&parser.Parse("for f in **/*(.); do\nprint -r -- ${(U)f:t}\ndone\n", dialect.Zsh).Parsed, Options{})
 	if err != nil {
 		t.Fatalf("Format(zsh) error = %v", err)
 	}
@@ -255,7 +255,7 @@ func TestCorpusFormatsIdempotently(t *testing.T) {
 				t.Fatalf("syntax errors %v", tree.Errors)
 			}
 			for _, opts := range styles {
-				got, err := Format(tree, opts)
+				got, err := Format(&tree.Parsed, opts)
 				if err != nil {
 					t.Fatalf("Format(%+v) error = %v", opts, err)
 				}
@@ -348,7 +348,7 @@ func TestRangeEditsStaySmallWhenTheFormatterChangesWords(t *testing.T) {
 
 	const before = "if a\nthen\nb\nfi\n\nf() {\necho a ;\n}\n"
 	tree := parser.Parse(before, dialect.Bash)
-	after, err := Format(tree, Options{Indent: 2})
+	after, err := Format(&tree.Parsed, Options{Indent: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

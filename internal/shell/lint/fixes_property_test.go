@@ -50,7 +50,7 @@ func TestFixAllConvergesOnFixtures(t *testing.T) {
 		d, source := fixtureDialect(c.Script)
 		opts := Options{Optional: []string{finding.All}, DialectSource: source}
 		original := parser.Parse(c.Script, d)
-		_, formatErr := format.Format(original, format.Options{})
+		_, formatErr := format.Format(&original.Parsed, format.Options{})
 		text := c.Script
 		converged := false
 		for range fixAllRounds {
@@ -74,7 +74,7 @@ func TestFixAllConvergesOnFixtures(t *testing.T) {
 			t.Errorf("%s: fix all introduced %q:\n%s", c.ID(), fixed.Errors[0].Message, text)
 			continue
 		}
-		if _, err := format.Format(fixed, format.Options{}); err != nil && formatErr == nil {
+		if _, err := format.Format(&fixed.Parsed, format.Options{}); err != nil && formatErr == nil {
 			t.Errorf("%s: the fixed script no longer formats: %v\n%s", c.ID(), err, text)
 		}
 	}
