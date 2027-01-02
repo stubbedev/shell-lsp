@@ -62,33 +62,29 @@ func (s *Server) hostStamp(docs *docstore.View, language host.Language) string {
 	return sb.String()
 }
 
-func (s *Server) nixGraphStamp(docs *docstore.View) string {
+func (s *Server) graphStamp(docs *docstore.View, language host.Language) string {
 	var sb strings.Builder
 	sb.WriteString(strconv.FormatUint(s.workspace.Generation(), 10))
 	for _, doc := range docs.Documents() {
-		l, known := host.Of(doc.URI, doc.Language)
-		if !known || l != host.Nix {
+		if l, known := host.Of(doc.URI, doc.Language); !known || l != language {
 			continue
 		}
 		snap, err := s.snapshot(docs, doc.URI)
 		if err != nil || snap.Native == nil {
 			continue
 		}
-		sb.WriteString(" " + doc.URI)
+		sb.WriteString("\n" + doc.URI)
 		for _, inc := range snap.Native.Index.Includes {
-			if !inc.Probe && !inc.Dynamic {
-				sb.WriteString(" " + inc.Path)
+			if inc.Probe || inc.Dynamic {
+				continue
+			}
+			sb.WriteString("\n\t" + inc.Module)
+			for _, candidate := range inc.Candidates {
+				sb.WriteString("\x00" + candidate)
 			}
 		}
 	}
 	return sb.String()
-}
-
-func (s *Server) graphStamp(docs *docstore.View, language host.Language) string {
-	if language == host.Nix {
-		return s.nixGraphStamp(docs)
-	}
-	return s.hostStamp(docs, language)
 }
 
 func (g *hostGraphs) of(ctx context.Context, s *Server, docs *docstore.View, language host.Language, env hostnav.Env) (*hostnav.Graph, error) {
