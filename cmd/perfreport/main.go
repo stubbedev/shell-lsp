@@ -2,16 +2,15 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/files/atomicfile"
 	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
+	"github.com/stubbedev/shell-lsp/internal/testkit/subcommand"
 )
 
 const usage = `usage:
@@ -27,37 +26,14 @@ const (
 	readmeFile        = "README.md"
 )
 
-var errUsage = errors.New(usage)
-
-var subcommands = map[string]func(ctx context.Context, args []string) error{
+var subcommands = map[string]subcommand.Command{
 	"run":    runMeasure,
 	"readme": runReadme,
 	"notes":  runNotes,
 }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	err := dispatch(ctx, os.Args[1:])
-	stop()
-	switch {
-	case errors.Is(err, errUsage):
-		fmt.Fprintln(os.Stderr, usage)
-		os.Exit(2)
-	case err != nil:
-		fmt.Fprintln(os.Stderr, "perfreport:", err)
-		os.Exit(1)
-	}
-}
-
-func dispatch(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return errUsage
-	}
-	sub, ok := subcommands[args[0]]
-	if !ok {
-		return errUsage
-	}
-	return sub(ctx, args[1:])
+	subcommand.Program{Name: "perfreport", Usage: usage, Commands: subcommands}.Main()
 }
 
 type runOptions struct {
@@ -78,12 +54,12 @@ func parseRun(args []string) (runOptions, error) {
 	fs.StringVar(&o.nixpkgs, "nixpkgs", defaultNixpkgs, "manifest entry whose scripts and Nix files are checked and formatted, and which NIX_PATH names")
 	references := fs.String("references", defaultReferences, "comma-separated Nix servers whose memory is compared")
 	fs.IntVar(&o.repeats, "repeats", defaultRepeats, "runs of each timed measurement; the report keeps the median")
-	if err := fs.Parse(args); err != nil {
-		return runOptions{}, errUsage
+	if err := subcommand.ParseFlags(fs, args); err != nil {
+		return runOptions{}, err
 	}
 	o.references = strings.Split(*references, ",")
 	if fs.NArg() != 0 || o.runner == "" || o.out == "" || o.repeats <= 0 || o.nixpkgs == "" || *references == "" {
-		return runOptions{}, errUsage
+		return runOptions{}, subcommand.ErrUsage
 	}
 	return o, nil
 }
@@ -109,7 +85,7 @@ func runMeasure(ctx context.Context, args []string) error {
 
 func singleReport(args []string) (report, error) {
 	if len(args) != 1 {
-		return report{}, errUsage
+		return report{}, subcommand.ErrUsage
 	}
 	return readReport(args[0])
 }

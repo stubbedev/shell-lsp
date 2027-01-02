@@ -19,6 +19,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
+	"github.com/stubbedev/shell-lsp/internal/testkit/subcommand"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
@@ -160,11 +161,11 @@ func runShells(ctx context.Context, args []string) error {
 	baselineFile := fs.String("baseline", shellsBaselineFile, "baseline to compare with or rewrite")
 	update := fs.Bool("update", false, "rewrite the baseline instead of comparing with it")
 	explain := fs.Bool("explain", false, "print each difference with the shell's message or the parser's first error")
-	if err := parseFlags(fs, args); err != nil {
+	if err := subcommand.ParseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return errUsage
+		return subcommand.ErrUsage
 	}
 	repos, err := c.Fetched()
 	if err != nil {

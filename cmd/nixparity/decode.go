@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/shell-lsp/internal/document/docstore"
+	"github.com/stubbedev/shell-lsp/internal/editor/config"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
 	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
 	"github.com/stubbedev/shell-lsp/internal/protocol/lsp"
@@ -51,11 +52,6 @@ func fromItems(items []string) answer {
 	return answer{outcome: outcomeAnswered, items: slices.Compact(items)}
 }
 
-func isNull(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
-}
-
 func classify(spec featureSpec, ctx decodeContext, r reply) (answer, error) {
 	switch r.state {
 	case replyTimedOut:
@@ -74,7 +70,7 @@ func classify(spec featureSpec, ctx decodeContext, r reply) (answer, error) {
 }
 
 func decodeResult(spec featureSpec, ctx decodeContext, r reply) (answer, error) {
-	if isNull(r.result) {
+	if config.IsAbsent(r.result) {
 		return answer{outcome: outcomeEmpty, latency: r.elapsed}, nil
 	}
 	a, err := spec.decode(ctx, r.result)
@@ -227,7 +223,7 @@ func decodeRename(ctx decodeContext, raw json.RawMessage) (answer, error) {
 }
 
 func contentsEmpty(raw json.RawMessage) (bool, error) {
-	if isNull(raw) {
+	if config.IsAbsent(raw) {
 		return true, nil
 	}
 	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {

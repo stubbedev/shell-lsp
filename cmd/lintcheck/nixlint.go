@@ -30,6 +30,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/host/nix/statix"
 	"github.com/stubbedev/shell-lsp/internal/host/nix/syntax"
 	"github.com/stubbedev/shell-lsp/internal/process/parallel"
+	"github.com/stubbedev/shell-lsp/internal/testkit/subcommand"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
@@ -90,7 +91,7 @@ func runNixLint(ctx context.Context, args []string) error {
 	update := fs.Bool("update", false, "rewrite the baseline instead of comparing with it")
 	examples := fs.Int("examples", 0, "print this many differences for each lint")
 	skip := fs.String("skip", "", "comma-separated directory names to leave out of PATHs")
-	if err := parseFlags(fs, args); err != nil {
+	if err := subcommand.ParseFlags(fs, args); err != nil {
 		return err
 	}
 	if err := requireNixLintTools(ctx); err != nil {

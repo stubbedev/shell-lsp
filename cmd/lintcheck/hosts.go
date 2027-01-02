@@ -24,6 +24,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/project/hostnav"
 	"github.com/stubbedev/shell-lsp/internal/project/workspace"
 	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
+	"github.com/stubbedev/shell-lsp/internal/testkit/subcommand"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 )
 
@@ -47,11 +48,11 @@ func runHosts(ctx context.Context, args []string) error {
 	registerCorpus(fs, &c)
 	baselineFile := fs.String("baseline", hostsBaselineFile, "baseline to compare with or rewrite")
 	update := fs.Bool("update", false, "rewrite the baseline instead of comparing with it")
-	if err := parseFlags(fs, args); err != nil {
+	if err := subcommand.ParseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return errUsage
+		return subcommand.ErrUsage
 	}
 	repos, err := c.Fetched()
 	if err != nil {

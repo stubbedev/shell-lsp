@@ -3,18 +3,17 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/stubbedev/shell-lsp/internal/files/atomicfile"
 	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
+	"github.com/stubbedev/shell-lsp/internal/testkit/subcommand"
 )
 
 const usage = `usage:
@@ -32,61 +31,17 @@ const (
 	defaultTimeout   = 30 * time.Second
 )
 
-var errUsage = errors.New(usage)
-
-var subcommands = map[string]func(ctx context.Context, args []string) error{
+var subcommands = map[string]subcommand.Command{
 	"compare": runCompare,
-	"fetch":   runFetch,
+	"fetch":   subcommand.Fetch(registerCorpus),
 }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	err := dispatch(ctx, os.Args[1:])
-	stop()
-	switch {
-	case errors.Is(err, errUsage):
-		fmt.Fprintln(os.Stderr, usage)
-		os.Exit(2)
-	case err != nil:
-		fmt.Fprintln(os.Stderr, "nixparity:", err)
-		os.Exit(1)
-	}
-}
-
-func dispatch(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return errUsage
-	}
-	sub, ok := subcommands[args[0]]
-	if !ok {
-		return errUsage
-	}
-	return sub(ctx, args[1:])
-}
-
-func parseFlags(fs *flag.FlagSet, args []string) error {
-	if err := fs.Parse(args); err != nil {
-		return errUsage
-	}
-	return nil
+	subcommand.Program{Name: "nixparity", Usage: usage, Commands: subcommands}.Main()
 }
 
 func registerCorpus(fs *flag.FlagSet, c *corpus.Source) {
 	c.Register(fs, defaultManifest, "corpus-nix")
-}
-
-func runFetch(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("fetch", flag.ContinueOnError)
-	var c corpus.Source
-	registerCorpus(fs, &c)
-	if err := parseFlags(fs, args); err != nil {
-		return err
-	}
-	if fs.NArg() != 0 {
-		return errUsage
-	}
-	_, err := c.Fetch(ctx)
-	return err
 }
 
 type compareOptions struct {
@@ -120,11 +75,11 @@ func parseCompare(args []string) (compareOptions, string, error) {
 	fs.StringVar(&o.out, "out", "", "also write the report to PREFIX.md and PREFIX.json")
 	fs.StringVar(&o.baseline, "baseline", "", "counts file to compare with or rewrite")
 	fs.BoolVar(&o.update, "update", false, "rewrite the baseline instead of comparing with it")
-	if err := parseFlags(fs, args); err != nil {
+	if err := subcommand.ParseFlags(fs, args); err != nil {
 		return compareOptions{}, "", err
 	}
 	if o.settings.positions <= 0 || o.settings.fileLimit <= 0 || o.timeout <= 0 || o.examples < 0 || o.oursSettle < 0 || (o.update && o.baseline == "") {
-		return compareOptions{}, "", errUsage
+		return compareOptions{}, "", subcommand.ErrUsage
 	}
 	if o.oursInit != "" && !json.Valid([]byte(o.oursInit)) {
 		return compareOptions{}, "", fmt.Errorf("-ours-init is not JSON: %s", o.oursInit)
@@ -136,7 +91,7 @@ func parseCompare(args []string) (compareOptions, string, error) {
 	case o.repo == "" && fs.NArg() == 1:
 		return o, fs.Arg(0), nil
 	}
-	return compareOptions{}, "", errUsage
+	return compareOptions{}, "", subcommand.ErrUsage
 }
 
 func serverArgv(name, commandLine string) ([]string, error) {

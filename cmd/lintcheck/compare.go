@@ -12,6 +12,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
+	"github.com/stubbedev/shell-lsp/internal/testkit/subcommand"
 )
 
 func runCompare(ctx context.Context, args []string) error {
@@ -20,7 +21,7 @@ func runCompare(ctx context.Context, args []string) error {
 	registerCorpus(fs, &corpusSource)
 	examples := fs.Int("examples", 5, "mismatches to print per code and side")
 	only := fs.String("code", "", "only report this code, e.g. SC2086")
-	if err := parseFlags(fs, args); err != nil {
+	if err := subcommand.ParseFlags(fs, args); err != nil {
 		return err
 	}
 	listing, err := compareUnits(corpusSource, fs.Args())

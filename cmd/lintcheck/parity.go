@@ -15,6 +15,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/files/atomicfile"
 	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckoracle"
 	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
+	"github.com/stubbedev/shell-lsp/internal/testkit/subcommand"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
 	"github.com/stubbedev/shell-lsp/internal/text/scan"
 )
@@ -63,11 +64,11 @@ func runShellcheck(ctx context.Context, args []string) error {
 	baselineFile := fs.String("baseline", parityBaselineFile, "baseline to compare with or rewrite")
 	update := fs.Bool("update", false, "rewrite the baseline instead of comparing with it")
 	explain := fs.String("explain", "", "print every disagreeing finding of this code, e.g. SC2086")
-	if err := parseFlags(fs, args); err != nil {
+	if err := subcommand.ParseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return errUsage
+		return subcommand.ErrUsage
 	}
 	explained, err := explainedCode(*explain)
 	if err != nil {

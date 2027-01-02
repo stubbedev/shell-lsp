@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stubbedev/shell-lsp/internal/editor/config"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
 	"github.com/stubbedev/shell-lsp/internal/process/proctree"
 	"github.com/stubbedev/shell-lsp/internal/protocol/jsonrpc"
@@ -326,7 +327,7 @@ func initializeParams(rootURI string, options json.RawMessage) map[string]any {
 
 func (s *server) supports(capability string) bool {
 	raw, ok := s.capabilities[capability]
-	if !ok || isNull(raw) {
+	if !ok || config.IsAbsent(raw) {
 		return false
 	}
 	return string(raw) != "false"

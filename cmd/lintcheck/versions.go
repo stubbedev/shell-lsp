@@ -14,6 +14,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/dialect"
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/testkit/fixturelabel"
+	"github.com/stubbedev/shell-lsp/internal/testkit/subcommand"
 )
 
 const (
@@ -39,17 +40,17 @@ func runVersions(ctx context.Context, args []string) error {
 	update := fs.Bool("update", false, "rewrite the baseline instead of comparing with it")
 	explain := fs.Bool("explain", false, "print each difference with the shell's message or the parser's first error")
 	only := fs.String("shell", "", "ask only this shell and print its differences")
-	if err := parseFlags(fs, args); err != nil {
+	if err := subcommand.ParseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 || *only != "" && *update {
-		return errUsage
+		return subcommand.ErrUsage
 	}
 	asked := slices.Collect(realShellValues())
 	if *only != "" {
 		shell, ok := named[realShell](realShellNames(), *only)
 		if !ok {
-			return fmt.Errorf("unknown shell %q: %w", *only, errUsage)
+			return fmt.Errorf("unknown shell %q: %w", *only, subcommand.ErrUsage)
 		}
 		asked = []realShell{shell}
 	}

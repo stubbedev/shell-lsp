@@ -15,6 +15,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/project/filelint"
 	"github.com/stubbedev/shell-lsp/internal/project/navigation"
 	"github.com/stubbedev/shell-lsp/internal/testkit/corpus"
+	"github.com/stubbedev/shell-lsp/internal/testkit/subcommand"
 )
 
 const recipesBaselineFile = "corpus/recipes.md"
@@ -35,11 +36,11 @@ func runRecipes(ctx context.Context, args []string) error {
 	registerCorpus(fs, &c)
 	baselineFile := fs.String("baseline", recipesBaselineFile, "baseline to compare with or rewrite")
 	update := fs.Bool("update", false, "rewrite the baseline instead of comparing with it")
-	if err := parseFlags(fs, args); err != nil {
+	if err := subcommand.ParseFlags(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return errUsage
+		return subcommand.ErrUsage
 	}
 	repos, err := c.Fetched()
 	if err != nil {
