@@ -213,11 +213,12 @@ type Index struct {
 
 	expansionWords map[*syntax.Lit]*syntax.Word
 
-	definitionsByBinding map[binding][]int
-	attrsByBinding       map[binding]Attr
+	bindings             map[binding]uint32
+	definitionsByBinding groups
+	attrsByBinding       []Attr
 	attrsByName          map[string]Attr
-	definitionsByScope   map[ScopeID][]int
-	localScopes          map[string]map[ScopeID]bool
+	definitionsByScope   groups
+	localScopes          map[string][]ScopeID
 	functionsByName      map[string]int
 	functionsByBody      map[ScopeID]int
 }
@@ -1627,27 +1628,30 @@ func assignedWord(n *syntax.Assign) *syntax.Word {
 }
 
 func (ix *Index) buildLookups() {
-	ix.definitionsByBinding = make(map[binding][]int, len(ix.Definitions))
-	ix.attrsByBinding = make(map[binding]Attr, len(ix.Definitions))
-	ix.attrsByName = make(map[string]Attr, len(ix.Definitions))
-	ix.definitionsByScope = make(map[ScopeID][]int, len(ix.Scopes))
-	ix.localScopes = map[string]map[ScopeID]bool{}
+	ix.localScopes = map[string][]ScopeID{}
 	for _, def := range ix.Definitions {
-		if !def.Local {
-			continue
+		if def.Local && !slices.Contains(ix.localScopes[def.Name], def.Within) {
+			ix.localScopes[def.Name] = append(ix.localScopes[def.Name], def.Within)
 		}
-		if ix.localScopes[def.Name] == nil {
-			ix.localScopes[def.Name] = map[ScopeID]bool{}
-		}
-		ix.localScopes[def.Name][def.Within] = true
 	}
+	ix.bindings = map[binding]uint32{}
+	ix.attrsByName = map[string]Attr{}
+	bindingOf := make([]uint32, len(ix.Definitions))
+	scopeOf := make([]uint32, len(ix.Definitions))
 	for i, def := range ix.Definitions {
 		key := ix.visibleBinding(def.Name, def.Within)
-		ix.definitionsByBinding[key] = append(ix.definitionsByBinding[key], i)
-		ix.attrsByBinding[key] |= def.Attrs
+		id, known := ix.bindings[key]
+		if !known {
+			id = number(len(ix.bindings))
+			ix.bindings[key] = id
+			ix.attrsByBinding = append(ix.attrsByBinding, 0)
+		}
+		bindingOf[i], scopeOf[i] = id, number(int(def.Within))
+		ix.attrsByBinding[id] |= def.Attrs
 		ix.attrsByName[def.Name] |= def.Attrs
-		ix.definitionsByScope[def.Within] = append(ix.definitionsByScope[def.Within], i)
 	}
+	ix.definitionsByBinding = groupBy(bindingOf, len(ix.bindings))
+	ix.definitionsByScope = groupBy(scopeOf, len(ix.Scopes))
 	ix.functionsByName = make(map[string]int, len(ix.Functions))
 	ix.functionsByBody = make(map[ScopeID]int, len(ix.Functions))
 	for i, fn := range ix.Functions {

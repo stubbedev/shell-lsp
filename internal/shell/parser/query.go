@@ -46,7 +46,7 @@ func (ix *Index) Inherits(shell, from ShellID) bool {
 func (ix *Index) Binding(name string, scope ScopeID) (ScopeID, bool) {
 	locals := ix.localScopes[name]
 	for s := scope; ; s = ix.Scopes[s].Parent {
-		if locals[s] {
+		if slices.Contains(locals, s) {
 			return s, true
 		}
 		if s == FileScope {
@@ -57,7 +57,7 @@ func (ix *Index) Binding(name string, scope ScopeID) (ScopeID, bool) {
 
 type Definitions struct {
 	all       []Definition
-	positions []int
+	positions []uint32
 }
 
 func (d Definitions) Len() int { return len(d.positions) }
@@ -94,7 +94,11 @@ func (ix *Index) visibleBinding(name string, scope ScopeID) binding {
 }
 
 func (ix *Index) Visible(name string, scope ScopeID) Definitions {
-	return Definitions{all: ix.Definitions, positions: ix.definitionsByBinding[ix.visibleBinding(name, scope)]}
+	id, known := ix.bindings[ix.visibleBinding(name, scope)]
+	if !known {
+		return Definitions{}
+	}
+	return Definitions{all: ix.Definitions, positions: ix.definitionsByBinding.of(id)}
 }
 
 func (ix *Index) DefinitionBefore(name string, at int) (*Definition, bool) {
@@ -108,7 +112,11 @@ func (ix *Index) DefinitionBefore(name string, at int) (*Definition, bool) {
 }
 
 func (ix *Index) VisibleAttrs(name string, scope ScopeID) Attr {
-	return ix.attrsByBinding[ix.visibleBinding(name, scope)]
+	id, known := ix.bindings[ix.visibleBinding(name, scope)]
+	if !known {
+		return 0
+	}
+	return ix.attrsByBinding[id]
 }
 
 func (ix *Index) Defines(name string) bool {
@@ -121,7 +129,7 @@ func (ix *Index) AttrsAnywhere(name string) Attr {
 }
 
 func (ix *Index) DefinitionsIn(scope ScopeID) Definitions {
-	return Definitions{all: ix.Definitions, positions: ix.definitionsByScope[scope]}
+	return Definitions{all: ix.Definitions, positions: ix.definitionsByScope.of(number(int(scope)))}
 }
 
 func (ix *Index) FunctionNamed(name string) (Function, bool) {
@@ -257,7 +265,7 @@ func (t *Tree) VisibleAt(name string, scope ScopeID, at int) Definitions {
 		return defs
 	}
 	shell := t.origin.ShellOf(at)
-	kept := make([]int, 0, len(defs.positions))
+	kept := make([]uint32, 0, len(defs.positions))
 	for _, p := range defs.positions {
 		if t.origin.ShellOf(defs.all[p].NameSpan.Start) == shell {
 			kept = append(kept, p)
