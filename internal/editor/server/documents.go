@@ -2,11 +2,15 @@ package server
 
 import (
 	"context"
+	"slices"
 
 	"github.com/stubbedev/shell-lsp/internal/editor/docstore"
 	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/files/platform"
+	"github.com/stubbedev/shell-lsp/internal/files/workspace"
 	"github.com/stubbedev/shell-lsp/internal/host"
+	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
 )
 
 func (s *Server) handleDidOpen(_ context.Context, openParams lsp.DidOpenTextDocumentParams) error {
@@ -92,4 +96,26 @@ func negotiateEncoding(preferred []string) docstore.Encoding {
 		}
 	}
 	return docstore.EncodingUTF16
+}
+
+func (s *Server) openSourcing(uri string) []string {
+	path, err := fileuri.ToPath(uri)
+	if err != nil {
+		return nil
+	}
+	view, env := s.docs.View(), s.navigationEnv()
+	var sourcing []string
+	for _, doc := range view.Documents() {
+		if doc.URI == uri {
+			continue
+		}
+		snap, err := s.snapshot(view, doc.URI)
+		if err != nil {
+			continue
+		}
+		if slices.ContainsFunc(navigation.Chain(snap.File, env), func(f *workspace.File) bool { return platform.Native.Fold(f.Path) == platform.Native.Fold(path) }) {
+			sourcing = append(sourcing, doc.URI)
+		}
+	}
+	return sourcing
 }

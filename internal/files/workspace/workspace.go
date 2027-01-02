@@ -63,6 +63,19 @@ type File struct {
 	memoMu sync.Mutex
 	memo   map[string]*memoEntry
 	memoOf *File
+
+	revision atomic.Uint64
+}
+
+var revisions atomic.Uint64
+
+// Revision tells this reading of the file from every other one.
+func (f *File) Revision() uint64 {
+	if known := f.revision.Load(); known != 0 {
+		return known
+	}
+	f.revision.CompareAndSwap(0, revisions.Add(1))
+	return f.revision.Load()
 }
 
 func (f *File) At(offset int) *File {
@@ -266,7 +279,7 @@ func (w *Workspace) SetRoots(roots []string) {
 	w.generation.Add(1)
 }
 
-func (w *Workspace) Generation() uint64 { return w.generation.Load() }
+func (w *Workspace) Generation() uint64 { return w.generation.Load() + w.disk.Generation() }
 
 func (w *Workspace) Roots() []string {
 	w.mu.Lock()
@@ -478,7 +491,7 @@ func (w *Workspace) load(path, languageID string) (*File, error) {
 	cached, ok := w.files[key]
 	known := cached.file()
 	ok = ok && known != nil && known.parsedAs(languageID)
-	fresh := ok && (w.watchedLocked(path) || now.Sub(cached.checked) < DiskRecheck || w.disk.Unchanged(cached.stamp))
+	fresh := ok && (w.watchedLocked(path) || w.disk.Fresh(cached.stamp, now.Sub(cached.checked), DiskRecheck))
 	w.mu.Unlock()
 	var uri string
 	if ok {
@@ -495,7 +508,7 @@ func (w *Workspace) load(path, languageID string) (*File, error) {
 	w.mu.Lock()
 	absent, missing := w.missing[key]
 	w.mu.Unlock()
-	if missing && (now.Sub(absent.since) < DiskRecheck || w.disk.Unchanged(absent.stamp)) {
+	if missing && w.disk.Fresh(absent.stamp, now.Sub(absent.since), DiskRecheck) {
 		return nil, fmt.Errorf("loading %s: %w", path, fs.ErrNotExist)
 	}
 	stamp := w.disk.Track(path)
@@ -684,7 +697,7 @@ func (w *Workspace) scan(ctx context.Context, limit int) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	w.lastScan.Store(&scanned{stamp: stamp, limit: limit, roots: roots, files: files})
+	w.lastScan.Store(&scanned{stamp: stamp.And(w.disk.Current()), limit: limit, roots: roots, files: files})
 	return slices.Clone(files), nil
 }
 

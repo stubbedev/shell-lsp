@@ -81,7 +81,7 @@ func (m *Memory) check(run uint64, file *workspace.File, env navigation.Env, s S
 		opts.Sources = followed(file, env)
 		return shown(file, lint.Run(file.Tree, navigation.Imports(file, env), opts))
 	}
-	c := unitCheck{memory: m, run: run, settings: settingsKey(file, s), file: file, env: env, lint: s}
+	c := unitCheck{memory: m, run: run, settings: settingsKey(file, s), file: file, env: env, lint: s, sources: sync.OnceValue(func() uint64 { return navigation.SourcesStamp(file, env) })}
 	var merged lint.Report
 	if len(shared) > 0 {
 		c.shared = placeUnit(shared)
@@ -106,6 +106,7 @@ type unitCheck struct {
 	shared    scriptUnit
 	sharedKey unitKey
 	buffer    []byte
+	sources   func() uint64
 }
 
 func (c *unitCheck) sharedReport() lint.Report {
@@ -154,8 +155,7 @@ func (c *unitCheck) sharedImport() func() []parser.Import {
 }
 
 func (c *unitCheck) report(u scriptUnit, key unitKey, neighbours func() []parser.Import) lint.Report {
-	generation := c.env.Loader.Generation()
-	if remembered, ok := c.memory.recall(key, c.run, generation); ok {
+	if remembered, ok := c.memory.recall(key, c.run, c.sources); ok {
 		return u.placed(remembered)
 	}
 	origin := &unitOrigin{doc: c.file.Doc, unit: u}
@@ -173,14 +173,14 @@ func (c *unitCheck) report(u scriptUnit, key unitKey, neighbours func() []parser
 	opts.Normalized = lint.Normalized{CarriageReturns: u.carriageReturns(c.file.Doc)}
 	report := lint.Run(tree, imports, opts)
 	if !origin.lineAsked.Load() {
-		c.memory.remember(key, c.run, report, sourcesStamp(tree, generation))
+		c.memory.remember(key, c.run, report, c.sourcesOf(tree))
 	}
 	return u.placed(report)
 }
 
-func sourcesStamp(tree *parser.Tree, generation uint64) uint64 {
+func (c *unitCheck) sourcesOf(tree *parser.Tree) uint64 {
 	if slices.ContainsFunc(tree.Commands, parser.Command.IsSourceBuiltin) {
-		return generation + 1
+		return max(1, c.sources())
 	}
 	return 0
 }
@@ -194,13 +194,15 @@ func (c *unitCheck) sharedTree() *parser.Tree {
 	return tree
 }
 
-func (m *Memory) recall(key unitKey, run, generation uint64) (lint.Report, bool) {
+func (m *Memory) recall(key unitKey, run uint64, sources func() uint64) (lint.Report, bool) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	remembered, held := m.reports[key]
-	if !held || remembered.sources != 0 && remembered.sources != generation+1 {
+	m.mu.Unlock()
+	if !held || remembered.sources != 0 && remembered.sources != sources() {
 		return lint.Report{}, false
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	remembered.lastRun = run
 	return remembered.report, true
 }

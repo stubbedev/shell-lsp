@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stubbedev/shell-lsp/internal/editor/protocol/lsp"
 	"github.com/stubbedev/shell-lsp/internal/files/fileuri"
+	"github.com/stubbedev/shell-lsp/internal/files/watch/diskwatch/diskwatchtest"
 )
 
 func TestSourcedFilesActAsImports(t *testing.T) {
@@ -99,6 +101,66 @@ func TestLintFollowsSourcedFiles(t *testing.T) {
 		var p lsp.PublishDiagnosticsParams
 		return json.Unmarshal(raw, &p) == nil && p.URI == uri && slices.Contains(codes(p.Diagnostics), "SC2086")
 	})
+}
+
+func TestLintFollowsEditsInAnotherOpenFile(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	lib := filepath.Join(root, "lib.sh")
+	if err := os.WriteFile(lib, []byte("lib_name=world\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	uri, libURI := fileuri.FromPath(filepath.Join(root, "main.sh")), fileuri.FromPath(lib)
+	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(root)+`", "capabilities": {}}`)
+	c.notify("textDocument/didOpen", openParams(libURI, "lib_name=world\n"))
+	c.notify("textDocument/didOpen", openParams(uri, "#!/bin/bash\nsource ./lib.sh\necho $lib_name\n"))
+	if got := awaitPublished(c, uri, 1); len(got.Diagnostics) != 0 {
+		t.Fatalf("diagnostics with a spaceless imported value = %v, want none", codes(got.Diagnostics))
+	}
+
+	c.notify("textDocument/didChange", `{"textDocument": {"uri": "`+libURI+`", "version": 2}, "contentChanges": [{"text": "lib_name='hello world'\n"}]}`)
+	c.awaitNotification("textDocument/publishDiagnostics", func(raw json.RawMessage) bool {
+		var p lsp.PublishDiagnosticsParams
+		return json.Unmarshal(raw, &p) == nil && p.URI == uri && slices.Contains(codes(p.Diagnostics), "SC2086")
+	})
+}
+
+func TestPulledLintSeesASourcedFileChangeOnDisk(t *testing.T) {
+	t.Parallel()
+
+	root := diskwatchtest.Dir(t)
+	lib := filepath.Join(root, "lib.sh")
+	uri := fileuri.FromPath(filepath.Join(root, "main.sh"))
+	c, _ := startClient(t, `{"rootUri": "`+fileuri.FromPath(root)+`", "capabilities": {"textDocument": {"diagnostic": {}}}}`)
+	c.notify("textDocument/didOpen", openParams(uri, "#!/bin/bash\nsource ./lib.sh\necho $lib_name\n"))
+	pull := func() []string {
+		t.Helper()
+		return codes(decodeResult[lsp.FullDocumentDiagnosticReport](t, c.call("textDocument/diagnostic", `{"textDocument": {"uri": "`+uri+`"}}`)).Items)
+	}
+	awaitCodes := func(what string, want func([]string) bool) {
+		t.Helper()
+		got := pull()
+		for deadline := time.Now().Add(diskwatchtest.Patience); !want(got); got = pull() {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: diagnostics = %v", what, got)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	awaitCodes("before the file exists", func(got []string) bool { return slices.Contains(got, "SC1091") })
+	for _, step := range []struct {
+		what, text string
+		want       func([]string) bool
+	}{
+		{"the file appears", "lib_name=world\n", func(got []string) bool { return len(got) == 0 }},
+		{"its value gains a space", "lib_name='hello world'\n", func(got []string) bool { return slices.Contains(got, "SC2086") }},
+	} {
+		if err := os.WriteFile(lib, []byte(step.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		awaitCodes(step.what, step.want)
+	}
 }
 
 func TestLintReportsUnfollowedAndBrokenSources(t *testing.T) {

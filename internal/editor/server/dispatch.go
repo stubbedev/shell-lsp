@@ -171,7 +171,12 @@ func New(conn *jsonrpc.Conn, version string, process Process) *Server {
 		sem:          make(chan struct{}, maxConcurrency),
 		exiting:      make(chan struct{}),
 	}
-	s.warmth = newPushScheduler(warmQuiet, func(_ context.Context, uri string) { s.warmNow(uri) })
+	s.warmth = newPushScheduler(warmQuiet, func(ctx context.Context, uri string) {
+		s.warmNow(uri)
+		if sourcing := s.openSourcing(uri); len(sourcing) > 0 {
+			s.delivery.redeliver(ctx, sourcing)
+		}
+	})
 	s.watchDisk()
 	s.usePages(manpage.NewLookup(process.ManPath, process.Path))
 	s.delivery = pullDelivery{server: s}

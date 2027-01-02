@@ -22,9 +22,9 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/host/dockerfile/hadolint"
 	"github.com/stubbedev/shell-lsp/internal/host/hostnav"
 	"github.com/stubbedev/shell-lsp/internal/host/nix"
+	"github.com/stubbedev/shell-lsp/internal/shell/analysis/navigation"
 	"github.com/stubbedev/shell-lsp/internal/shell/lint"
 	"github.com/stubbedev/shell-lsp/internal/shell/lint/filelint"
-	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/shellcheck/shellcheckrc"
 )
 
@@ -52,7 +52,7 @@ func (s *Server) lintReport(file *workspace.File, settings config.Settings, gene
 	if !settings.Lint.Enabled {
 		return lint.Report{Findings: filelint.ParseFailures(file, lintSettings)}, 0
 	}
-	stamp := s.sourcesStamp(file.Tree)
+	stamp := navigation.SourcesStamp(file, s.navigationEnv())
 	if h, ok := hostnav.Of(file); ok {
 		if g, ok := s.hostGroup(h); ok {
 			lintSettings.Environment = g.Environment()
@@ -240,13 +240,6 @@ func hashOf(text string) uint64 {
 	hash := fnv.New64a()
 	_, _ = hash.Write([]byte(text))
 	return hash.Sum64()
-}
-
-func (s *Server) sourcesStamp(tree *parser.Tree) uint64 {
-	if !slices.ContainsFunc(tree.Commands, parser.Command.IsSourceBuiltin) {
-		return 0
-	}
-	return s.workspace.Generation()
 }
 
 func (s *Server) handleDocumentDiagnostic(_ context.Context, docs *docstore.View, diagParams lsp.DocumentDiagnosticParams) (any, error) {

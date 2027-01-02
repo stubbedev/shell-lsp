@@ -1,6 +1,8 @@
 package navigation
 
 import (
+	"encoding/binary"
+	"hash/fnv"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -98,6 +100,25 @@ func Imports(file *workspace.File, env Env) []parser.Import {
 		imports[i] = parser.Import{Name: RelativeName(file.Path, f.Path), Tree: f.Tree}
 	}
 	return imports
+}
+
+// SourcesStamp changes when a file that this one sources, directly or through
+// another, is another file or reads differently. It is zero without sources.
+func SourcesStamp(file *workspace.File, env Env) uint64 {
+	if !slices.ContainsFunc(file.Tree.Commands, parser.Command.IsSourceBuiltin) {
+		return 0
+	}
+	hash := fnv.New64a()
+	var number [8]byte
+	write := func(n uint64) {
+		binary.LittleEndian.PutUint64(number[:], n)
+		_, _ = hash.Write(number[:])
+	}
+	write(env.Loader.Generation())
+	for _, sourced := range Chain(file, env) {
+		write(sourced.Revision())
+	}
+	return max(1, hash.Sum64())
 }
 
 func RelativeName(from, to string) string {
