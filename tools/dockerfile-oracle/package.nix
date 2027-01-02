@@ -7,7 +7,7 @@ buildGoModule {
     )
   );
   src = ./.;
-  vendorHash = "sha256-FY1+2dgbKIVItZRButdeSOFizJK8DFbTDjEIA4OBBDw=";
+  vendorHash = "sha256-UZzB078zgGPxhTpaGD/y7QJQuKBNMt/aRa0e0wAr42E=";
   env.CGO_ENABLED = 0;
   meta.description = "BuildKit's Dockerfile parser and checks as a black box for the shell-lsp fixtures";
 }
