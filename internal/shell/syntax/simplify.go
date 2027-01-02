@@ -104,11 +104,9 @@ func (s *simplifier) visit(node Node) {
 	case *Word:
 		node.Parts = s.simplifyWord(node.Parts)
 	case *TestClause:
-		node.X = s.removeParensTest(node.X)
-		node.X = s.removeNegateTest(node.X)
+		node.X = s.simplifyGroupedTest(node.X)
 	case *ParenTest:
-		node.X = s.removeParensTest(node.X)
-		node.X = s.removeNegateTest(node.X)
+		node.X = s.simplifyGroupedTest(node.X)
 	case *BinaryTest:
 		node.X = s.unquoteParams(node.X)
 		node.X = s.removeNegateTest(node.X)
@@ -244,8 +242,11 @@ func (s *simplifier) unquoteParams(x TestExpr) TestExpr {
 	return w
 }
 
-func (s *simplifier) removeParensTest(x TestExpr) TestExpr {
+// simplifyGroupedTest simplifies a test which is all there is between its
+// brackets or parentheses, where a double negation may leave parentheses.
+func (s *simplifier) simplifyGroupedTest(x TestExpr) TestExpr {
 	for {
+		x = s.removeNegateTest(x)
 		par, _ := x.(*ParenTest)
 		if par == nil {
 			return x
@@ -256,36 +257,39 @@ func (s *simplifier) removeParensTest(x TestExpr) TestExpr {
 }
 
 func (s *simplifier) removeNegateTest(x TestExpr) TestExpr {
-	u, _ := x.(*UnaryTest)
-	if u == nil || u.Op != TsNot {
+	for {
+		u, _ := x.(*UnaryTest)
+		if u == nil || u.Op != TsNot {
+			return x
+		}
+		switch y := u.X.(type) {
+		case *UnaryTest:
+			switch y.Op {
+			case TsEmpStr:
+				y.Op = TsNempStr
+			case TsNempStr:
+				y.Op = TsEmpStr
+			case TsNot:
+				s.modified = true
+				x = y.X
+				continue
+			default:
+				return x
+			}
+			s.modified = true
+			return y
+		case *BinaryTest:
+			switch y.Op {
+			case TsMatch, TsMatchShort:
+				y.Op = TsNoMatch
+			case TsNoMatch:
+				y.Op = TsMatch
+			default:
+				return x
+			}
+			s.modified = true
+			return y
+		}
 		return x
 	}
-	switch y := u.X.(type) {
-	case *UnaryTest:
-		switch y.Op {
-		case TsEmpStr:
-			y.Op = TsNempStr
-			s.modified = true
-			return y
-		case TsNempStr:
-			y.Op = TsEmpStr
-			s.modified = true
-			return y
-		case TsNot:
-			s.modified = true
-			return y.X
-		}
-	case *BinaryTest:
-		switch y.Op {
-		case TsMatch:
-			y.Op = TsNoMatch
-			s.modified = true
-			return y
-		case TsNoMatch:
-			y.Op = TsMatch
-			s.modified = true
-			return y
-		}
-	}
-	return x
 }

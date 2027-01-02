@@ -54,6 +54,12 @@ var simplifyTests = [...]simplifyTest{
 	{`[[ ! -n $foo ]]`, `[[ -z $foo ]]`},
 	{`[[ ! ! -e a && ! -z $b ]]`, `[[ -e a && -n $b ]]`},
 	{`[[ (! a == b) || (! c != d) ]]`, `[[ (a != b) || (c == d) ]]`},
+	{`[[ ! "$a" = b ]]`, `[[ $a != b ]]`},
+	{`[[ x && ! "$a" = b ]]`, `[[ x && $a != b ]]`},
+	{`[[ ! ! ! -n $a ]]`, `[[ -z $a ]]`},
+	{`[[ ! ! (a == b) ]]`, `[[ a == b ]]`},
+	{`[[ ! ! (! ! (a)) ]]`, `[[ a ]]`},
+	noSimple(`[[ ! (a == b) ]]`),
 	noSimple(`[[ -n a$b && -n $c ]]`),
 	noSimple(`[[ ! -e foo ]]`),
 	noSimple(`[[ foo == bar ]]`),
@@ -108,6 +114,10 @@ func TestSimplify(t *testing.T) {
 				printer.Print(&buf, prog)
 				qt.Assert(t, qt.Equals(buf.String(), tc.want+"\n"), comment)
 				qt.Assert(t, qt.Equals(simplified, tc.in != tc.want), qt.Commentf("Simplify return value for %q", tc.in))
+
+				again, err := parser.Parse(strings.NewReader(tc.want), "")
+				qt.Assert(t, qt.IsNil(err), comment)
+				qt.Assert(t, qt.IsFalse(Simplify(again)), qt.Commentf("simplifying %q again", tc.want))
 			})
 		}
 	}
