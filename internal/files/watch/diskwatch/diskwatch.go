@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/stubbedev/fsd"
 
@@ -15,6 +16,13 @@ import (
 )
 
 const handlesPinAncestors = runtime.GOOS == "windows"
+
+// retryInterval outlasts the second for which the caches keep what they read
+// without asking, so that nothing read before a path was watched is trusted.
+const (
+	retryInterval    = 2 * time.Second
+	maxFailedRetries = 16
+)
 
 type Stamp struct {
 	generation uint64
@@ -31,6 +39,7 @@ type Watcher struct {
 	listings   *fsd.Watcher
 	contents   *fsd.Watcher
 	immutable  func(path string) bool
+	now        func() time.Time
 	generation atomic.Uint64
 	partial    atomic.Bool
 
@@ -41,7 +50,15 @@ type Watcher struct {
 	entered   map[string]uint64
 	watched   map[string]struct{}
 	literal   map[string]struct{}
+	failed    map[string]failedPath
+	retried   time.Time
+	recovered time.Time
 	closed    bool
+}
+
+type failedPath struct {
+	path  string
+	track trackFunc
 }
 
 func New() (*Watcher, error) {
@@ -65,6 +82,8 @@ func New() (*Watcher, error) {
 		entered:   map[string]uint64{},
 		watched:   map[string]struct{}{},
 		literal:   map[string]struct{}{},
+		failed:    map[string]failedPath{},
+		now:       time.Now,
 	}, nil
 }
 
@@ -84,6 +103,7 @@ func (w *Watcher) Close() {
 		return
 	}
 	w.closed = true
+	w.partial.Store(true)
 	for _, source := range w.sources() {
 		_ = source.Close()
 	}
@@ -93,11 +113,27 @@ func (w *Watcher) Unchanged(s Stamp) bool {
 	return w != nil && s.tracked && s.generation == w.generation.Load()
 }
 
+// Fresh reports whether what was read at the stamp, that long ago, still
+// stands: the events tell for a tracked path, the time for any other.
+func (w *Watcher) Fresh(s Stamp, age, recheck time.Duration) bool {
+	if w != nil && s.tracked {
+		return w.Unchanged(s)
+	}
+	return age < recheck
+}
+
 func (w *Watcher) Current() Stamp {
 	if w == nil || w.partial.Load() {
 		return Stamp{}
 	}
 	return Stamp{generation: w.generation.Load(), tracked: true}
+}
+
+func (w *Watcher) Generation() uint64 {
+	if w == nil {
+		return 0
+	}
+	return w.generation.Load()
 }
 
 func (s Stamp) And(other Stamp) Stamp {
@@ -126,6 +162,40 @@ func (w *Watcher) Drain() {
 	}
 	for _, source := range w.sources() {
 		w.flush(source)
+	}
+	if w.partial.Load() {
+		w.retryFailed()
+	}
+}
+
+func (w *Watcher) retryFailed() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	now := w.now()
+	if w.closed || now.Sub(w.retried) < retryInterval {
+		return
+	}
+	w.retried = now
+	if len(w.failed) == 0 {
+		w.partial.Store(now.Sub(w.recovered) < retryInterval)
+		return
+	}
+	failures := 0
+	for at, failed := range w.failed {
+		if failed.track(failed.path, w.generation.Load()) {
+			w.recoverLocked(at, now)
+			continue
+		}
+		if failures++; failures == maxFailedRetries {
+			return
+		}
+	}
+}
+
+func (w *Watcher) recoverLocked(at string, now time.Time) {
+	if _, failed := w.failed[at]; failed {
+		delete(w.failed, at)
+		w.recovered = now
 	}
 }
 
@@ -243,23 +313,33 @@ type trackFunc func(path string, generation uint64) bool
 func (w *Watcher) track(path string, tracked map[string]uint64, trackLocked trackFunc) Stamp {
 	stamp := Stamp{generation: w.generation.Load(), tracked: true}
 	path, ok := absClean(path)
-	if !ok {
-		w.partial.Store(true)
-		return Stamp{}
-	}
-	if w.trusted(path) {
+	if ok && w.trusted(path) {
 		return stamp
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if !w.closed {
-		if at, known := tracked[key(path)]; known && at == stamp.generation || trackLocked(path, stamp.generation) {
+	if w.closed {
+		return Stamp{}
+	}
+	at := key(path)
+	if ok {
+		if last, known := tracked[at]; known && last == stamp.generation {
+			return stamp
+		}
+		if trackLocked(path, stamp.generation) {
+			w.recoverLocked(at, w.now())
 			return stamp
 		}
 	}
+	if !ok {
+		trackLocked = untrackable
+	}
+	w.failed[at] = failedPath{path: path, track: trackLocked}
 	w.partial.Store(true)
 	return Stamp{}
 }
+
+func untrackable(string, uint64) bool { return false }
 
 func (w *Watcher) trackLocked(path string, generation uint64) bool {
 	parent, ok := w.ancestorLocked(filepath.Dir(path), generation)
@@ -277,6 +357,9 @@ func (w *Watcher) trackLocked(path string, generation uint64) bool {
 
 func (w *Watcher) trackPresentLocked(path, parent string, generation uint64) bool {
 	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrPermission) {
+		return true
+	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false
 	}
@@ -298,7 +381,7 @@ func (w *Watcher) followLocked(link string, generation uint64) bool {
 
 func (w *Watcher) trackDirLocked(dir string, generation uint64) bool {
 	at, ok := w.ancestorLocked(dir, generation)
-	if !ok || at.present && !w.trusted(at.real) && !w.watchDirLocked(at.real) {
+	if !ok || at.present && !w.trusted(at.real) && !w.watchDirLocked(at.real) && !sealed(at.real) {
 		return false
 	}
 	w.dirs[key(at.real)] = generation
@@ -336,7 +419,7 @@ func (w *Watcher) ancestorLocked(dir string, generation uint64) (ancestor, bool)
 func (w *Watcher) enterLocked(dir string, generation uint64) (ancestor, bool) {
 	absent := ancestor{generation: generation, real: dir}
 	info, err := os.Lstat(dir)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
 		return absent, true
 	}
 	if err != nil {
@@ -358,7 +441,12 @@ func (w *Watcher) enterLocked(dir string, generation uint64) (ancestor, bool) {
 	if !info.IsDir() {
 		return absent, true
 	}
-	return ancestor{generation: generation, real: dir, present: true}, w.watchDirLocked(dir)
+	return ancestor{generation: generation, real: dir, present: true}, w.watchDirLocked(dir) || sealed(dir)
+}
+
+func sealed(dir string) bool {
+	_, err := os.Lstat(dir + string(filepath.Separator) + ".")
+	return errors.Is(err, fs.ErrPermission)
 }
 
 func (w *Watcher) watchDirLocked(dir string) bool {

@@ -358,7 +358,7 @@ func (p *Projects) project(ctx context.Context, env Env, request nix.Request) *l
 	if ctx.Err() != nil {
 		return nil
 	}
-	l.key, l.stamp, l.checked, l.disk = key, env.Stamp, p.now(), watched
+	l.key, l.stamp, l.checked, l.disk = key, env.Stamp, p.now(), watched.And(env.Disk.Current())
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if l.project.Truncated() {
@@ -391,7 +391,7 @@ func (p *Projects) refreshed(l *linkedProject, env Env) bool {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	l.stamp, l.checked, l.disk = env.Stamp, p.now(), watched
+	l.stamp, l.checked, l.disk = env.Stamp, p.now(), watched.And(env.Disk.Current())
 	return true
 }
 
