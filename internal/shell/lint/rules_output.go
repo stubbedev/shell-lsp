@@ -13,6 +13,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/shell/parser"
 	"github.com/stubbedev/shell-lsp/internal/shell/syntax"
 	"github.com/stubbedev/shell-lsp/internal/text/char"
+	"github.com/stubbedev/shell-lsp/internal/text/prose"
 	"github.com/stubbedev/shell-lsp/internal/text/textedit"
 )
 
@@ -197,7 +198,7 @@ func checkPrintfArguments(p *pass, c command) {
 		return
 	}
 	p.reportNode(2183, call.format, fmt.Sprintf("This printf format expects %s but is given %s.",
-		plural(len(conversions), "argument"), plural(len(call.data), "argument")))
+		prose.Count(len(conversions), "argument"), prose.Count(len(call.data), "argument")))
 }
 
 func (sc *script) constantWord(w *syntax.Word) bool {
@@ -255,13 +256,6 @@ func argumentsFit(conversions []byte, given int) bool {
 		return true
 	}
 	return given < len(conversions) && strings.Trim(string(conversions[given:]), "T") == ""
-}
-
-func plural(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 const printfNumericConversion = "diouxXfFeEgGaA*"

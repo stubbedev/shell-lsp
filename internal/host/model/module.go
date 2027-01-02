@@ -11,6 +11,7 @@ import (
 
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/check/hostcheck"
+	"github.com/stubbedev/shell-lsp/internal/text/prose"
 )
 
 type Module struct {
@@ -251,19 +252,14 @@ func arity(checks Checks, r *Ref, kind Kind, a Arity) []finding.Finding {
 }
 
 func (a Arity) String() string {
-	plural := func(n int) string {
-		if n == 1 {
-			return "1 argument"
-		}
-		return fmt.Sprintf("%d arguments", n)
-	}
+	const argument = "argument"
 	switch {
 	case a.Max == Variadic:
-		return "at least " + plural(int(a.Min))
+		return "at least " + prose.Count(int(a.Min), argument)
 	case a.Min == a.Max:
-		return plural(int(a.Min))
+		return prose.Count(int(a.Min), argument)
 	}
-	return fmt.Sprintf("%d to %s", a.Min, plural(int(a.Max)))
+	return fmt.Sprintf("%d to %s", a.Min, prose.Count(int(a.Max), argument))
 }
 
 func (m *Module) notPhony(file int, code finding.Code) []finding.Finding {

@@ -20,6 +20,16 @@ func TestListJoinsTheLastItemWithTheConjunction(t *testing.T) {
 	}
 }
 
+func TestCountAgreesWithTheNumber(t *testing.T) {
+	t.Parallel()
+
+	for n, want := range []string{"0 files", "1 file", "2 files"} {
+		if got := Count(n, "file"); got != want {
+			t.Errorf("Count(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
 func TestCodeFencesTextThatHoldsBackticks(t *testing.T) {
 	t.Parallel()
 

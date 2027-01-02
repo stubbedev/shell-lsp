@@ -9,6 +9,7 @@ import (
 	"github.com/stubbedev/shell-lsp/internal/check/directive"
 	"github.com/stubbedev/shell-lsp/internal/check/finding"
 	"github.com/stubbedev/shell-lsp/internal/shell/lint"
+	"github.com/stubbedev/shell-lsp/internal/text/prose"
 	"github.com/stubbedev/shell-lsp/internal/text/textspan"
 )
 
@@ -114,7 +115,7 @@ func (h hoverer) silenced(report lint.Report, span textspan.Span) string {
 		default:
 			n := len(suppressed)
 			var sb strings.Builder
-			sb.WriteString("Silences " + plural(n, "finding") + " here:")
+			sb.WriteString("Silences " + prose.Count(n, "finding") + " here:")
 			for _, i := range suppressed[:min(n, suppressedSampleSize)] {
 				f := report.Suppressed[i]
 				fmt.Fprintf(&sb, "\n- line %d, %s: %s", h.Tree.SourceLine(f.Span.Start), f.Code, f.Message)
@@ -126,11 +127,4 @@ func (h hoverer) silenced(report lint.Report, span textspan.Span) string {
 		}
 	}
 	return "Silences nothing here."
-}
-
-func plural(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	return strconv.Itoa(n) + " " + noun + "s"
 }
